@@ -10,6 +10,6 @@
     "test": "bun test --check tests/",
     "dry-run": "wrangler deploy --dry-run --outdir dist",
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "../../bin/wrangler deploy"
   }
 }
