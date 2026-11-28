@@ -394,7 +394,7 @@ export function serializeInfoPlayerFormBody(
   params.set("customerID", account);
   params.set("agentID", agentID);
   params.set("operation", "getInfoPlayer");
-  params.set("RRO", "1");
+  params.set("RRO", "0");
   params.set("agentOwner", agentOwner);
   return params.toString();
 }

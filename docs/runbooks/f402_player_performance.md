@@ -11,11 +11,13 @@ exported WebView session). No token or cookie is printed, written, or accepted o
 | Read                           | Wire shape                                                                                                                        | Used for                      |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `Manager/getPerformancePlayer` | form `acc, period, operation, RRO, agentID, agentOwner` → 31 × `{ Date, Won, Lost }` cents                                        | daily series, carryover math  |
-| `Manager/getInfoPlayer`        | form `customerID, agentID, operation, RRO, agentOwner` → `INFO.data.CarryOverAmount`, `thisWeek.PreviousBalance`                  | carryover split only          |
+| `Manager/getInfoPlayer`        | form `customerID, agentID, operation, RRO=0, agentOwner` → `INFO.data.CarryOverAmount`, `thisWeek.PreviousBalance`                | carryover split only          |
 | `Report/getWagersByFigureDate` | JSON `{ RRO, agentID, agentOwner, customerID, date, figureDate, graded: 0, path, sort: 1, typeSort: 2, week: 0 }` → `LIST.INFO[]` | per-day ticket reconciliation |
 
 `getInfoPlayer` carries credentials-adjacent fields, so the CLI extracts only the two numbers and
-never writes the envelope to an artifact.
+never writes the envelope to an artifact. `RRO=0` is what `manager.html` sends (and what the repo's
+probe builder defaults to in `lib/f402_probe.ts`); the earlier `RRO=1` in this CLI was corrected to
+match the portal.
 
 ## 2. Quick start
 

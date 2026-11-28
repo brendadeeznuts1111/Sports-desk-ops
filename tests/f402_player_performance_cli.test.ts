@@ -331,7 +331,7 @@ describe("serialize bodies", () => {
 
   it("emits the observed getInfoPlayer body", () => {
     expect(serializeInfoPlayerFormBody("BB55103", "BILLY666", "BILLY666")).toBe(
-      "customerID=BB55103&agentID=BILLY666&operation=getInfoPlayer&RRO=1&agentOwner=BILLY666",
+      "customerID=BB55103&agentID=BILLY666&operation=getInfoPlayer&RRO=0&agentOwner=BILLY666",
     );
   });
 });
@@ -414,7 +414,7 @@ describe("f402_player_performance CLI", () => {
       "acc=BB55103&period=0&operation=getPerformancePlayer&RRO=1&agentID=BILLY666&agentOwner=BILLY666",
     );
     expect(plan.accounts[0]?.requests[1]?.body).toBe(
-      "customerID=BB55103&agentID=BILLY666&operation=getInfoPlayer&RRO=1&agentOwner=BILLY666",
+      "customerID=BB55103&agentID=BILLY666&operation=getInfoPlayer&RRO=0&agentOwner=BILLY666",
     );
     expect(plan.drillDown?.concurrency).toBe(4);
   });
