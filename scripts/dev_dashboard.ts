@@ -52,8 +52,8 @@ import {
   benchmarkResolverLatency,
   classifyIpAddress,
   getDnsTelemetry,
-  prefetchSportsDeskEndpoints,
   SPORTSDESK_CORE_HOSTS,
+  warmSportsDeskNetwork,
 } from "../lib/bun_dns.ts";
 import type { CustomerRow } from "../lib/customer_profile.ts";
 import { peekCachedRankedPlayer } from "../lib/customer_rankings.ts";
@@ -2088,7 +2088,7 @@ if (import.meta.main) {
     process.exit(0);
   }
 
-  prefetchSportsDeskEndpoints();
+  warmSportsDeskNetwork();
   const handle = startDashboardServer({
     port: flags.port,
     hostname: flags.hostname,
