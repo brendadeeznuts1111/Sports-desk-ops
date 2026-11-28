@@ -68,6 +68,33 @@ account.
 Exit codes: `0` success, `1` transport/HTTP/payload error, `2` usage error, `3` a day diverged
 under `--fail-on-mismatch`.
 
+## 5a. Rate limits and IP bans
+
+Every call this CLI makes is a manager **POST**, even though it only reads; the portal's WAF counts
+POSTs as writes. On 2026-11-28 a bulk `--carryover` run (one `getInfoPlayer` POST per account, no
+pacing) earned the desk IP a "too many writes" block. The CLI now paces every request and fails
+closed on a block:
+
+- minimum spacing between POSTs: **350 ms** (`--min-interval-ms`, env `F402_MIN_INTERVAL_MS`);
+- on HTTP **403/429** (or a Cloudflare challenge body) the run stops and writes
+  `scratch/f402-portal-cooldown.json` with the status, endpoint, and `blockedUntilMs`
+  (default **60 min**; `--cooldown-min` / env `F402_COOLDOWN_MIN`);
+- while the marker is unexpired, a new run sends **nothing** and exits **75** with the remaining
+  time, so re-running to "see if it works" cannot extend the ban;
+- a 401/5xx is not a block and keeps the normal error path.
+
+Carryover values are cached separately, so a repeated sweep does not re-POST `getInfoPlayer` for
+every account: `scratch/f402-carryover-cache.json` (TTL 24 h by default,
+`--carryover-cache-ttl-min`; `--refresh-carryover` forces a refetch). A run that would fetch more
+than `--max-carryover-fetches` uncached values (default 40) refuses **before** the first request
+and names the count, so an accidental large watchlist cannot become a burst of writes. The cache is
+keyed by agent, owner and account; fetched values are written after each success, so an interrupted
+run keeps what it already paid for.
+
+After the window, probe once from a different egress (phone hotspot) with a harmless GET; only if
+that is clear, delete the marker and run again. Do not lower `--min-interval-ms` below the default
+to finish a sweep faster — that is the behaviour that caused the ban.
+
 ## 6. Offline replay
 
 `--drill-down --dump-wagers <dir>` saves each day's raw ticket response under

@@ -22,16 +22,14 @@ import {
   serializePerformanceFormBody,
   UsageError,
   type AccountReport,
+  type CliEnv,
   type CliOptions,
 } from "../scripts/f402_player_performance.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SCRIPT = join(ROOT, "scripts", "f402_player_performance.ts");
 
-function options(
-  argv: readonly string[],
-  env: { F402_AGENT_ID?: string } = {},
-): CliOptions {
+function options(argv: readonly string[], env: CliEnv = {}): CliOptions {
   return buildOptions(parseCliArgs(argv, { valueFlags: CLI_VALUE_FLAGS }), env);
 }
 
@@ -72,7 +70,97 @@ describe("buildOptions", () => {
       fromFile: null,
       wagersDir: null,
       dumpWagersDir: null,
+      minIntervalMs: 350,
+      cooldownMs: 60 * 60_000,
+      refreshCarryover: false,
+      carryoverCacheTtlMs: 1440 * 60_000,
+      maxCarryoverFetches: 40,
     });
+  });
+
+  it("reads the carryover cache controls from flags", () => {
+    const parsed = options([
+      "--acc",
+      "BB55103",
+      "--agent",
+      "BILLY666",
+      "--carryover",
+      "--refresh-carryover",
+      "--carryover-cache-ttl-min",
+      "60",
+      "--max-carryover-fetches",
+      "5",
+    ]);
+    expect(parsed.refreshCarryover).toBe(true);
+    expect(parsed.carryoverCacheTtlMs).toBe(60 * 60_000);
+    expect(parsed.maxCarryoverFetches).toBe(5);
+  });
+
+  it("refuses an over-cap carryover sweep before sending a request", () => {
+    const cache = join(
+      mkdtempSync(join(tmpdir(), "f402-carryover-cap-")),
+      "cache.json",
+    );
+    const result = run(
+      [
+        "--acc",
+        "BB1",
+        "--acc",
+        "BB2",
+        "--agent",
+        "BILLY666",
+        "--carryover",
+        "--max-carryover-fetches",
+        "1",
+      ],
+      { F402_CARRYOVER_CACHE_FILE: cache },
+    );
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("would fetch 2 getInfoPlayer value(s)");
+    expect(result.stderr).toContain("--max-carryover-fetches");
+  });
+
+  it("paces requests and reads the guard settings from flags and env", () => {
+    const fromFlags = options([
+      "--acc",
+      "BB55103",
+      "--agent",
+      "BILLY666",
+      "--min-interval-ms",
+      "900",
+      "--cooldown-min",
+      "15",
+    ]);
+    expect(fromFlags.minIntervalMs).toBe(900);
+    expect(fromFlags.cooldownMs).toBe(15 * 60_000);
+
+    const fromEnv = options(["--acc", "BB55103", "--agent", "BILLY666"], {
+      F402_MIN_INTERVAL_MS: "250",
+      F402_COOLDOWN_MIN: "5",
+    });
+    expect(fromEnv.minIntervalMs).toBe(250);
+    expect(fromEnv.cooldownMs).toBe(5 * 60_000);
+
+    expect(() =>
+      options([
+        "--acc",
+        "BB55103",
+        "--agent",
+        "BILLY666",
+        "--min-interval-ms",
+        "0",
+      ]),
+    ).toThrow(/min-interval-ms must be at least 1/);
+    expect(() =>
+      options([
+        "--acc",
+        "BB55103",
+        "--agent",
+        "BILLY666",
+        "--cooldown-min",
+        "0",
+      ]),
+    ).toThrow(/cooldown-min must be at least 1/);
   });
 
   it("collects repeated --acc flags in order and drops duplicates", () => {
