@@ -324,11 +324,25 @@ async function main() {
   check("apply returns a disposer", () => {
     assert(typeof dispose === "function", "apply did not return a disposer");
   });
-  check("exactly the ten frozen tools are registered", () => {
-    const names = tools.map((tool) => tool.name).sort();
+  check("exactly one frozen tool is registered, over ten views", () => {
+    const names = tools.map((tool) => tool.name);
     assert(
-      JSON.stringify(names) === JSON.stringify(EXPECTED_TOOL_NAMES),
+      names.length === 1 && names[0] === "fraud",
       `registered ${JSON.stringify(names)}`,
+    );
+    const views = (tools[0].parameters?.properties?.view?.enum ?? [])
+      .slice()
+      .sort();
+    const expected = EXPECTED_TOOL_NAMES.map((name) =>
+      name.replace("fraud_", ""),
+    ).sort();
+    assert(
+      JSON.stringify(views) === JSON.stringify(expected),
+      `views are ${JSON.stringify(views)}`,
+    );
+    assert(
+      (tools[0].parameters?.required ?? []).includes("view"),
+      "view is not required",
     );
   });
   check("every tool declares a complete definition", () => {
@@ -375,21 +389,24 @@ async function main() {
       );
     }
   });
-  check("read tools are concurrency-safe and fraud_model is not", () => {
-    for (const tool of tools) {
-      const expected = tool.name !== "fraud_model";
+  check("read views are concurrency-safe and the model view is not", () => {
+    const single = tools.find((entry) => entry.name === "fraud");
+    for (const name of EXPECTED_TOOL_NAMES) {
+      const view = name.replace("fraud_", "");
+      const expected = view !== "model";
       assert(
-        tool.isConcurrencySafe() === expected,
-        `${tool.name}: isConcurrencySafe() is ${tool.isConcurrencySafe()}`,
+        single.isConcurrencySafe({ view }) === expected,
+        `${name}: isConcurrencySafe({ view }) is ${single.isConcurrencySafe({ view })}`,
       );
     }
   });
 
   console.log("verify-load: tool behaviour without the CLI");
   const tool = (name) => {
-    const found = tools.find((entry) => entry.name === name);
-    assert(found !== undefined, `${name} is not registered`);
-    return found;
+    const found = tools.find((entry) => entry.name === "fraud");
+    assert(found !== undefined, "fraud is not registered");
+    const view = name.replace("fraud_", "");
+    return { execute: (args = {}) => found.execute({ view, ...args }) };
   };
   const answer = async (name, args) => {
     const value = await tool(name).execute(args ?? {});
@@ -718,10 +735,7 @@ async function main() {
   });
   check("disposal releases every tool and route registration", () => {
     dispose();
-    assert(
-      toolDisposals.count === EXPECTED_TOOL_NAMES.length,
-      `tool disposals ${toolDisposals.count}`,
-    );
+    assert(toolDisposals.count === 1, `tool disposals ${toolDisposals.count}`);
     assert(
       routeDisposals.count === EXPECTED_ROUTE_PATHS.length,
       `route disposals ${routeDisposals.count}`,
@@ -731,7 +745,7 @@ async function main() {
   console.log("");
   if (failed === 0) {
     console.log(
-      "PASS: 10 tools + 10 read routes load; write path refuses without confirm; CLI-missing is structured; no live or networked path.",
+      "PASS: one `fraud` tool (10 views) + 10 read routes load; write path refuses without confirm; CLI-missing is structured; no live or networked path.",
     );
     process.exit(0);
   }

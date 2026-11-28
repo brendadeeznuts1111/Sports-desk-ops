@@ -547,8 +547,13 @@ export function apply(ctx, config) {
   const cliAbsolutePath = join(repoPath, CLI_RELATIVE_PATH);
   /** Disposers from ctx.tools.register and the web routes, returned as this plugin's cleanup. */
   const disposers = [];
+  /**
+   * Collected tool definitions, keyed by their historical name. They are NOT registered one by
+   * one: `fraud` below is the single tool, and a `view` selects one of these definitions.
+   */
+  const registered = new Map();
   const register = (definition) => {
-    disposers.push(ctx.tools.register(definition));
+    registered.set(definition.name, definition);
   };
 
   /**
@@ -1419,6 +1424,157 @@ export function apply(ctx, config) {
       );
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // fraud — one tool over the ten read-only views above
+  //
+  // Ten per-view schemas cost ~8.9 KB of tool definitions in every model request. The views keep
+  // their own definitions, argument checks and CLI adapters; this wrapper only chooses one.
+  // ---------------------------------------------------------------------------
+  const VIEWS = [
+    "status",
+    "bets",
+    "queue",
+    "explore",
+    "ip_graph",
+    "weblog",
+    "patterns",
+    "model",
+    "dossier",
+    "research",
+  ];
+  const byView = new Map(
+    VIEWS.map((view) => [view, registered.get(`fraud_${view}`)]),
+  );
+  disposers.push(
+    ctx.tools.register(
+      defineTool({
+        name: "fraud",
+        description:
+          "One security/fraud question over the GSLive corpus and the desk's evidence, selected by `view`. " +
+          "Start with status: every log source is measured ok/stale/missing/session_expired with " +
+          "provenance, and MISSING is never reported as zero. Views: " +
+          "status (sources, corpus summary, bet-group integrity, settlement verification). " +
+          "bets (normalized bet records; agent, account, state, since, limit, includeBots). " +
+          "queue (ranked account triage with reasons and flag counts). " +
+          "explore (descriptive candidates and which raw fields this corpus carries). " +
+          "ip_graph (account↔IP clusters and fan-out; identifiers masked). " +
+          "weblog (F402 weblog posture rollup; zero PII). " +
+          "patterns (named findings with observed values, thresholds and provenance). " +
+          "model (the transparent weak-label model: report, fit, or score one account; its proxy " +
+          "label is built from the desk's own flags and is NOT a fraud probability). " +
+          "dossier (one account or agent: hierarchy, aggregates, IP clusters, findings, model band). " +
+          "research (detector terminology, prior art and where each threshold constant comes from). " +
+          "Every payload is one JSON object; a missing source is a measured state, not zero.",
+        parameters: {
+          type: "object",
+          properties: {
+            view: {
+              type: "string",
+              enum: VIEWS,
+              description:
+                "Which view to run. Each view keeps the arguments it had as its own tool.",
+            },
+            agent: {
+              type: "string",
+              description: "bets/patterns: agent id filter.",
+            },
+            account: {
+              type: "string",
+              description:
+                "bets: account/user id filter. model: the account to score for action=score.",
+            },
+            state: {
+              type: "integer",
+              description: "bets: wager state code filter.",
+            },
+            since: {
+              type: "string",
+              description: "bets: ISO date/time lower bound on placement time.",
+            },
+            limit: {
+              type: "integer",
+              description:
+                "Rows returned; the default differs per view — bets 25, queue 25, explore 10, ip_graph 25, patterns 50.",
+            },
+            includeBots: {
+              type: "boolean",
+              description: "bets: include suspected-bot rows (default true).",
+            },
+            minAccounts: {
+              type: "integer",
+              description:
+                "ip_graph: minimum accounts in a cluster (default 2).",
+            },
+            prefix24: {
+              type: "string",
+              description: "ip_graph: restrict to one /24, e.g. 140.248.7.",
+            },
+            minSeverity: {
+              type: "string",
+              enum: ["info", "low", "medium", "high", "critical"],
+              description: "patterns: minimum severity (default info).",
+            },
+            category: {
+              type: "string",
+              description: "patterns: finding category filter.",
+            },
+            action: {
+              type: "string",
+              enum: ["report", "fit", "score"],
+              description: "model: report (default), fit or score.",
+            },
+            proxy: {
+              type: "string",
+              enum: ["desk_flag", "suspected_bot", "reversed_credit"],
+              description:
+                "model: weak-label proxy for fit (default desk_flag).",
+            },
+            split: {
+              type: "number",
+              description: "model: temporal train share for fit (default 0.7).",
+            },
+            l2: {
+              type: "number",
+              description: "model: L2 strength for fit (default 0.01).",
+            },
+            epochs: {
+              type: "integer",
+              description:
+                "model: gradient-descent epochs for fit (default 4000; the 2026-11-04 corpus converges at 1250).",
+            },
+            write: {
+              type: "boolean",
+              description:
+                "model: persist the candidate artifact (requires confirm:true).",
+            },
+            confirm: {
+              type: "boolean",
+              description:
+                "model: must be exactly true to write the model artifact.",
+            },
+            id: {
+              type: "string",
+              description: "dossier: account (userID/login) or agent id.",
+            },
+          },
+          required: ["view"],
+          additionalProperties: false,
+        },
+        isConcurrencySafe: (args) =>
+          byView.get(args?.view)?.isConcurrencySafe?.(args) === true,
+        async execute(args) {
+          const { view, ...rest } = args;
+          const definition =
+            typeof view === "string" ? byView.get(view) : undefined;
+          if (definition === undefined) {
+            return invalidArguments(`view must be one of: ${VIEWS.join(", ")}`);
+          }
+          return definition.execute(rest);
+        },
+      }),
+    ),
+  );
 
   return () => {
     for (const dispose of disposers) dispose();
