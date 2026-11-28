@@ -131,6 +131,21 @@ This is the command the 2026-11-28 incident needed: the agent was ticking every 
 journal said only `error:"exit-nonzero"`, and nothing in one place showed that the installed plist
 pointed at a shared checkout that had moved branches and predated browser-free renewal.
 
+### Failure backoff (do not retry a write every 5 minutes)
+
+A failed refresh is a write attempt against the portal (the login child submits the form). After
+the first failure the runner retries on the next tick; the second failure waits 30 minutes, then
+1 hour, 2 hours, and 6 hours (cap). A success resets the streak, and a `backoff` tick
+(`attempted:false`) neither extends nor resets it. An `auth-rejected` failure (401/403 or a
+Cloudflare challenge) jumps straight to the 30-minute rung.
+
+While a cooldown is active the runner spawns no login and writes
+`reason:"backoff"` with `consecutiveFailures` and `nextAttemptAtMs`, so a banned IP or a broken
+credential cannot turn the 5-minute LaunchAgent into a write loop. This is the lesson of
+2026-11-28: the portal rate-limited the IP after a session expiry made the installed agent retry
+a browser login every 5 minutes for ~50 minutes. `session:refresh:doctor` reports an active
+backoff as `last-tick-failed`/`repeated-failures` with `reason=backoff`.
+
 ### Derived expiry and the 21-minute window
 
 - `sessionFromAuth` (`lib/f402_session.ts`) decodes the bearer's `nbf`/`exp` through

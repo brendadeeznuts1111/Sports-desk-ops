@@ -186,6 +186,77 @@ export function tokenWindowFromSession(
 }
 
 /** Build a stable JSONL line for the runner's journal. No cookie, password, or stderr leaks. */
+/** Cooldown after N consecutive failed refresh attempts; index = streak length - 1. */
+export const REFRESH_BACKOFF_SCHEDULE_MS: readonly number[] = [
+  0, // 1st failure: the next 5-minute tick retries normally
+  30 * 60_000, // 2nd
+  60 * 60_000, // 3rd
+  2 * 60 * 60_000, // 4th
+  6 * 60 * 60_000, // 5th and beyond: cap
+];
+
+export interface RefreshFailureTick {
+  readonly ok: boolean | null;
+  readonly attempted?: boolean | null;
+  readonly observedAtMs: number | null;
+  readonly mintFailure?: string | null;
+}
+
+export interface RefreshBackoffState {
+  /** Trailing failed attempts (successful attempts reset the streak; no-op ticks are skipped). */
+  readonly failures: number;
+  readonly skip: boolean;
+  readonly lastFailureAtMs: number | null;
+  readonly nextAttemptAtMs: number | null;
+}
+
+/**
+ * Trailing failed attempts → cooldown. A failed attempt at the portal is a write attempt; after
+ * 2026-11-28's IP rate-limit (a session expiry retried a browser login every 5 minutes for ~50
+ * minutes) the runner must not treat 5 minutes as a safe retry interval forever.
+ *
+ * A successful attempt ends the streak. `backoff` ticks (`attempted:false`) neither extend nor
+ * reset it. An `auth-rejected` failure (401/403 or a Cloudflare challenge) jumps to the
+ * 30-minute rung immediately: the portal said no, so retrying promptly is the behaviour that
+ * earned the ban.
+ */
+export function computeRefreshBackoff(
+  ticks: readonly RefreshFailureTick[],
+  nowMs: number,
+): RefreshBackoffState {
+  let consecutive = 0;
+  let lastFailureAtMs: number | null = null;
+  let rejected = false;
+  for (let i = ticks.length - 1; i >= 0; i--) {
+    const tick = ticks[i];
+    if (tick === undefined || tick.attempted === false) continue;
+    if (tick.ok !== false) break;
+    consecutive++;
+    lastFailureAtMs ??= tick.observedAtMs;
+    if (tick.mintFailure === "auth-rejected") rejected = true;
+  }
+  if (consecutive === 0) {
+    return {
+      failures: 0,
+      skip: false,
+      lastFailureAtMs: null,
+      nextAttemptAtMs: null,
+    };
+  }
+  const rung = Math.min(consecutive, REFRESH_BACKOFF_SCHEDULE_MS.length);
+  let cooldown = REFRESH_BACKOFF_SCHEDULE_MS[rung - 1] ?? 0;
+  if (rejected)
+    cooldown = Math.max(cooldown, REFRESH_BACKOFF_SCHEDULE_MS[1] ?? 0);
+  const nextAttemptAtMs =
+    lastFailureAtMs === null ? null : lastFailureAtMs + cooldown;
+  return {
+    failures: consecutive,
+    skip: nextAttemptAtMs !== null && nowMs < nextAttemptAtMs,
+    lastFailureAtMs,
+    nextAttemptAtMs,
+  };
+}
+
 export function journalLine(outcome: RefreshOutcome): string {
   const payload = {
     kind: "f402-session-refresh",

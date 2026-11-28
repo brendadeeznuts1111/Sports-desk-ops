@@ -24,6 +24,7 @@
  *   F402_REFRESH_GRACE_MS=600000 bun run scripts/f402_session_refresh.ts
  */
 
+import { readFileSync } from "node:fs";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
@@ -45,12 +46,14 @@ import {
   TOKEN_WINDOW_TOLERANCE_MINUTES,
   buildMintCommand,
   classifyMintStderr,
+  computeRefreshBackoff,
   decideRefresh,
   hasEnvLoginCredentials,
   journalLine,
   tokenWindowFromSession,
   type MintFailureKind,
   type RefreshErrorKind,
+  type RefreshFailureTick,
   type RefreshExit,
   type RefreshOutcome,
 } from "../lib/f402_session_refresh.ts";
@@ -163,6 +166,41 @@ async function appendJournal(path: string, line: string): Promise<void> {
   await appendFile(path, line, { mode: 0o600 });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Newest journal ticks (oldest first); tolerant of missing files and corrupt lines. */
+function readJournalTicksTail(path: string, limit = 32): RefreshFailureTick[] {
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  const ticks: RefreshFailureTick[] = [];
+  const lines = text.split("\n");
+  for (let i = lines.length - 1; i >= 0 && ticks.length < limit; i--) {
+    const line = lines[i]?.trim();
+    if (line === undefined || line === "") continue;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isRecord(raw) || raw.kind !== "f402-session-refresh") continue;
+    ticks.push({
+      ok: typeof raw.ok === "boolean" ? raw.ok : null,
+      attempted: typeof raw.attempted === "boolean" ? raw.attempted : null,
+      observedAtMs:
+        typeof raw.observedAtMs === "number" ? raw.observedAtMs : null,
+      mintFailure: typeof raw.mintFailure === "string" ? raw.mintFailure : null,
+    });
+  }
+  return ticks.reverse();
+}
+
 async function main(): Promise<RefreshExit> {
   const options = parseArgs(
     Bun.argv.slice(2),
@@ -189,6 +227,34 @@ async function main(): Promise<RefreshExit> {
       mintDurationMs: 0,
     };
     await appendJournal(options.journalPath, journalLine(outcome));
+    return REFRESH_EXIT.ok;
+  }
+
+  // A failed attempt is a write against the portal. Stop retrying every 5 minutes once the
+  // streak lengthens; a `backoff` tick is journalled so the watchdog and doctor can see the pause.
+  const backoff = computeRefreshBackoff(
+    readJournalTicksTail(options.journalPath),
+    nowMs,
+  );
+  if (backoff.skip) {
+    const entry = {
+      kind: "f402-session-refresh",
+      observedAtMs: nowMs,
+      reason: "backoff",
+      attempted: false,
+      ok: false,
+      mintDurationMs: 0,
+      consecutiveFailures: backoff.failures,
+      nextAttemptAtMs: backoff.nextAttemptAtMs,
+    };
+    await appendJournal(options.journalPath, `${JSON.stringify(entry)}\n`);
+    process.stderr.write(
+      `[f402-session-refresh] backing off after ${backoff.failures} failed attempt(s); next attempt ${
+        backoff.nextAttemptAtMs === null
+          ? "unknown"
+          : new Date(backoff.nextAttemptAtMs).toISOString()
+      }\n`,
+    );
     return REFRESH_EXIT.ok;
   }
 
