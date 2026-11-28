@@ -6,6 +6,7 @@ import {
 } from "./gslive_session_meta.ts";
 import {
   resolveManagerSessionGate,
+  setLocalSecretBestEffort,
   writeManagerSessionGate,
 } from "./manager_session.ts";
 import {
@@ -356,16 +357,11 @@ export async function mintGsid(
   const gsid = verified.gsid;
   // Persist only after verification, so a failed login never overwrites a usable session.
   cachedGsid = gsid;
-  try {
-    await Bun.secrets.set({
-      service: "com.bookdeskops.sportsdesk",
-      name: GSID_SECRET.name,
-      value: gsid,
-      persist: "local",
-    } as never);
-  } catch {
-    // Best effort: keychain writes are denied (ERR_SECRETS_PLATFORM_ERROR) in some sandboxes.
-  }
+  await setLocalSecretBestEffort({
+    service: "com.bookdeskops.sportsdesk",
+    name: GSID_SECRET.name,
+    value: gsid,
+  });
   if (parsed.meta !== null) {
     await writeGsliveSessionMeta(parsed.meta).catch(() => {
       /* observability only */

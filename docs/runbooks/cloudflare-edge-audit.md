@@ -4,7 +4,7 @@ This check inventories DNS records, Cloudflare Tunnel ingress and health, Worker
 
 ## Run from a remote development runner
 
-Use Bun 1.4.4 and an API token with the *read-only* scopes needed for:
+Use Bun 1.4.4 and an API token with the _read-only_ scopes needed for:
 
 - Account zone listing (Zone Read)
 - DNS listing (DNS Read)
