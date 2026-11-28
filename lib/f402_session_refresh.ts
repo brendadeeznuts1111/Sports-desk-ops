@@ -107,10 +107,59 @@ export interface RefreshOutcome {
    * `http-error`, `expired`, `invalid-token`. Never includes the response body or token.
    */
   readonly renewError?: string;
+  /**
+   * Why the login child failed, when it did: a {@link MintFailureKind} derived from its stderr.
+   * The stderr text itself is never kept.
+   */
+  readonly mintFailure?: MintFailureKind;
 }
 
 export type RefreshErrorKind =
   "exit-nonzero" | "post-read-missing" | "post-read-stale" | "spawn-error";
+
+/**
+ * Why the `session:login` child failed, reduced to a fixed vocabulary. The child's stderr is
+ * read for classification only: no text is logged, journalled, or returned, and the classifier
+ * cannot echo input. This exists because `error: "exit-nonzero"` alone could not tell a missing
+ * browser from a rejected credential (observed 2026-11-28: every 5-minute tick failed for 40+
+ * minutes with no diagnosis).
+ */
+export type MintFailureKind =
+  | "credentials-unavailable"
+  | "chrome-unavailable"
+  | "navigation-failed"
+  | "auth-rejected"
+  | "redirected-to-login"
+  | "timeout"
+  | "unknown";
+
+const MINT_FAILURE_PATTERNS: ReadonlyArray<readonly [MintFailureKind, RegExp]> =
+  [
+    ["timeout", /\btime(?:d)?\s*out\b|ETIMEDOUT/i],
+    [
+      "auth-rejected",
+      /cloudflare|cf_clearance|just a moment|attention required|\b40[13]\b|unauthori[sz]ed|forbidden/i,
+    ],
+    ["redirected-to-login", /redirectlogin|session (?:has )?expired/i],
+    [
+      "credentials-unavailable",
+      /keychain|not found in keychain|1password|parseToken|DecodeSACredentials|OP_SERVICE_ACCOUNT_TOKEN/i,
+    ],
+    [
+      "chrome-unavailable",
+      /chrome(?: process)? closed the pipe|chrome.*not (?:found|available)|no such file.*chrome|webview|headless chrome/i,
+    ],
+    ["navigation-failed", /navigation to .* failed|net::ERR|ERR_[A-Z]{2,}/],
+  ];
+
+/** Classify a failed login child's stderr into {@link MintFailureKind}; never echoes the text. */
+export function classifyMintStderr(stderr: string): MintFailureKind {
+  if (stderr.trim() === "") return "unknown";
+  for (const [kind, pattern] of MINT_FAILURE_PATTERNS) {
+    if (pattern.test(stderr)) return kind;
+  }
+  return "unknown";
+}
 
 /**
  * Observed F402 bearer window (`exp - nbf`), measured 2026-11-17: 21 minutes. This is an
@@ -151,6 +200,9 @@ export function journalLine(outcome: RefreshOutcome): string {
     ...(outcome.renewError === undefined
       ? {}
       : { renewError: outcome.renewError }),
+    ...(outcome.mintFailure === undefined
+      ? {}
+      : { mintFailure: outcome.mintFailure }),
     ...(outcome.tokenWindow === undefined
       ? {}
       : {

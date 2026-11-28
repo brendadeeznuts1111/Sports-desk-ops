@@ -44,10 +44,12 @@ import {
   REFRESH_EXIT,
   TOKEN_WINDOW_TOLERANCE_MINUTES,
   buildMintCommand,
+  classifyMintStderr,
   decideRefresh,
   hasEnvLoginCredentials,
   journalLine,
   tokenWindowFromSession,
+  type MintFailureKind,
   type RefreshErrorKind,
   type RefreshExit,
   type RefreshOutcome,
@@ -95,6 +97,7 @@ async function spawnMint(ttlMinutes: number): Promise<{
   readonly ok: boolean;
   readonly error?: RefreshErrorKind;
   readonly durationMs: number;
+  readonly failure?: MintFailureKind;
 }> {
   const startedNs = Bun.nanoseconds();
   try {
@@ -107,18 +110,24 @@ async function spawnMint(ttlMinutes: number): Promise<{
         ),
       }),
       env: { ...Bun.env, F402_LIVE_LOGIN: "1" },
-      // Child stdio is discarded on purpose: `session:login` prints the cookie-name list and the
-      // expiry to stdout, and while that is not itself the cookie, the policy is to never let the
-      // child's descriptors leak into this process's stdout where a log aggregator would scoop
-      // them up unredacted. The outcome is reported via exit code and the post-read.
+      // The child's stdout stays discarded: `session:login` prints the cookie-name list and the
+      // expiry, and this process must not relay them. stderr is read only to classify the
+      // failure into a fixed enum (`classifyMintStderr`); no text is kept or logged.
       stdout: "ignore",
-      stderr: "ignore",
+      stderr: "pipe",
       stdin: "ignore",
     });
+    const stderrText =
+      proc.stderr === undefined ? "" : await new Response(proc.stderr).text();
     const exitCode = await proc.exited;
     const durationMs = Math.round((Bun.nanoseconds() - startedNs) / 1e6);
     if (exitCode !== 0) {
-      return { ok: false, error: "exit-nonzero", durationMs };
+      return {
+        ok: false,
+        error: "exit-nonzero",
+        durationMs,
+        failure: classifyMintStderr(stderrText.slice(-65_536)),
+      };
     }
     return { ok: true, durationMs };
   } catch (err) {
@@ -222,6 +231,7 @@ async function main(): Promise<RefreshExit> {
     readonly ok: boolean;
     readonly error?: RefreshErrorKind;
     readonly durationMs: number;
+    readonly failure?: MintFailureKind;
   } = renewed
     ? { ok: true, durationMs: 0 }
     : await spawnMint(options.ttlMinutes);
@@ -260,6 +270,7 @@ async function main(): Promise<RefreshExit> {
       mintDurationMs: mint.durationMs,
       method,
       ...(renewError === undefined ? {} : { renewError }),
+      ...(mint.failure === undefined ? {} : { mintFailure: mint.failure }),
       error,
     };
     exit = REFRESH_EXIT.refreshFailed;

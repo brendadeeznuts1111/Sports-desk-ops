@@ -15,6 +15,7 @@ import {
   DEFAULT_REFRESH_TTL_MINUTES,
   REFRESH_EXIT,
   buildMintCommand,
+  classifyMintStderr,
   decideRefresh,
   hasEnvLoginCredentials,
   journalLine,
@@ -182,6 +183,38 @@ describe("journalLine", () => {
   });
 });
 
+describe("classifyMintStderr", () => {
+  test("reduces the failure to a fixed vocabulary without echoing text", () => {
+    expect(classifyMintStderr("")).toBe("unknown");
+    expect(classifyMintStderr("unrelated failure")).toBe("unknown");
+    expect(
+      classifyMintStderr(
+        "navigation to https://www.fantasy402.com/ failed: Error: Chrome process closed the pipe",
+      ),
+    ).toBe("chrome-unavailable");
+    expect(
+      classifyMintStderr(
+        "error: Chrome not found at /Applications/Google Chrome.app",
+      ),
+    ).toBe("chrome-unavailable");
+    expect(classifyMintStderr("HTTP 403 <html>Just a moment...</html>")).toBe(
+      "auth-rejected",
+    );
+    expect(classifyMintStderr("fetch failed: ETIMEDOUT")).toBe("timeout");
+    expect(
+      classifyMintStderr(
+        "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.",
+      ),
+    ).toBe("credentials-unavailable");
+    expect(classifyMintStderr("Location: /redirectlogin.php?x=1")).toBe(
+      "redirected-to-login",
+    );
+    expect(classifyMintStderr("net::ERR_CONNECTION_RESET")).toBe(
+      "navigation-failed",
+    );
+  });
+});
+
 describe("journalLine refresh method", () => {
   test("records the method and the renew fallback error", () => {
     const decision = {
@@ -215,6 +248,20 @@ describe("journalLine refresh method", () => {
     ) as Record<string, unknown>;
     expect(fallback.method).toBe("login");
     expect(fallback.renewError).toBe("http-error");
+
+    const mintFailed = JSON.parse(
+      journalLine({
+        observedAtMs: NOW,
+        decision,
+        attempted: true,
+        ok: false,
+        mintDurationMs: 38_000,
+        method: "login",
+        mintFailure: "chrome-unavailable",
+        error: "exit-nonzero",
+      }).trim(),
+    ) as Record<string, unknown>;
+    expect(mintFailed.mintFailure).toBe("chrome-unavailable");
   });
 });
 

@@ -118,6 +118,12 @@ on ticks that moved the window.
 - Probe: `tail -1 scratch/f402-session-refresh.jsonl | jq .tokenWindowMin` should print `21`
   after a mint. A different value means the vendor changed the window; update
   `EXPECTED_TOKEN_WINDOW_MINUTES` and this runbook together.
+- When the login child fails, the journal records `mintFailure`: a fixed classifier derived from
+  the child's stderr (never the text itself) — `credentials-unavailable`, `chrome-unavailable`,
+  `navigation-failed`, `auth-rejected`, `redirected-to-login`, `timeout`, or `unknown`. The
+  session-watch alert appends the same field, so a browser problem (`chrome-unavailable`) is
+  distinguishable from a credential one (`auth-rejected`, `credentials-unavailable`) without ever
+  reading the child's output. `error` stays `exit-nonzero`; the pair is the diagnosis.
 - Vendor dependency: portal 1.0.287's `security.js` refreshes `sessionStorage.token` in-page
   every 5 minutes (`timeRefresh: 3e5`). The current re-login loop does not rely on it (it closes
   the WebView); any future persistent-page harvester must probe it before enabling.
