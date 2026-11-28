@@ -12,6 +12,32 @@ import {
 } from "../lib/bun_terminal.ts";
 import { hasPty } from "./support/capabilities.ts";
 
+/**
+ * Write a line and wait for its output, re-sending while a loaded runner finishes initialising the
+ * shell. A PTY termios update during bash startup (`TCSAFLUSH`) can discard the first write; the
+ * retry models an operator pressing Enter again and keeps the contract honest (the session must
+ * eventually execute the command and deliver its output).
+ */
+async function writeAndAwait(
+  session: TerminalSession,
+  line: string,
+  expected: string,
+  timeoutMs = 20_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    session.writeLine(line);
+    try {
+      await session.waitForOutput(expected, 1_000);
+      return;
+    } catch (error) {
+      if (!(error instanceof TerminalTimeoutError)) throw error;
+      if (Date.now() >= deadline) throw error;
+      await Bun.sleep(100);
+    }
+  }
+}
+
 describe.skipIf(!hasPty)(
   "Bun.Terminal PTY with compile-time feature flags",
   () => {
@@ -136,19 +162,22 @@ describe.skipIf(!hasPty)(
     }, 30_000);
 
     test("TerminalSession drives interactive bash session and waits for output", async () => {
-      await using session = await TerminalSession.start(["bash"]);
+      await using session = await TerminalSession.start([
+        "bash",
+        "--noprofile",
+        "--norc",
+      ]);
       expect(session.active).toBe(true);
       expect(session.pid).toBeGreaterThan(0);
 
-      session.writeLine("echo 'Agent terminal ready'");
-      const output = await session.waitForOutput(
+      await writeAndAwait(
+        session,
+        "echo 'Agent terminal ready'",
         "Agent terminal ready",
-        15_000,
       );
-      expect(output).toContain("Agent terminal ready");
+      expect(session.text).toContain("Agent terminal ready");
 
-      session.writeLine("echo 'Step 2 complete'");
-      await session.waitForOutput("Step 2 complete", 15_000);
+      await writeAndAwait(session, "echo 'Step 2 complete'", "Step 2 complete");
 
       session.writeLine("exit 0");
       const exitCode = await session.wait();
