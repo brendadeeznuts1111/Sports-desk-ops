@@ -76,6 +76,22 @@ if (process.versions.bun) {
 }
 
 const plugin = await import(new URL("./index.js", import.meta.url).href);
+const VIEW_TOOL_NAMES = [
+  "sportsdesk_customer",
+  "sportsdesk_data",
+  "sportsdesk_dev",
+  "sportsdesk_downline",
+  "sportsdesk_endpoints",
+  "sportsdesk_links",
+  "sportsdesk_markets",
+  "sportsdesk_security",
+  "sportsdesk_sharp",
+  "sportsdesk_status",
+  "sportsdesk_ticker",
+  "sportsdesk_wagers",
+  "sportsdesk_weblogs",
+];
+
 const registered = [];
 plugin.apply(
   {
@@ -87,7 +103,25 @@ plugin.apply(
   },
   CONFIG,
 );
-const byName = new Map(registered.map((tool) => [tool.name, tool]));
+
+/**
+ * The thirteen views share one registered tool. These checks were written against the
+ * per-view tools, so this map keeps that shape: `byName.get("sportsdesk_links")` returns
+ * `{ execute }`, which forwards to `sportsdesk.execute({ view: "links", ...args })`.
+ */
+const asViewMap = (tools) => {
+  const tool = tools.find((candidate) => candidate.name === "sportsdesk");
+  const map = new Map();
+  for (const name of VIEW_TOOL_NAMES) {
+    map.set(name, {
+      execute: (args = {}) =>
+        tool.execute({ view: name.slice("sportsdesk_".length), ...args }),
+    });
+  }
+  return map;
+};
+
+const byName = asViewMap(registered);
 
 /**
  * The book the tool actually read.
@@ -128,7 +162,7 @@ function applyWith(overrides) {
     },
     { ...CONFIG, ...overrides },
   );
-  return new Map(tools.map((tool) => [tool.name, tool]));
+  return asViewMap(tools);
 }
 
 /**
@@ -241,8 +275,13 @@ await check("the shim has Node globals the plugin relies on", () => {
   assert(typeof process.versions === "object", "process.versions is missing");
 });
 
-await check("the module loaded and registered thirteen tools", () => {
-  assert(registered.length === 13, `registered ${registered.length} tools`);
+await check("the module loaded and registered one multiplexed tool", () => {
+  assert(registered.length === 1, `registered ${registered.length} tools`);
+  const views = registered[0].parameters?.properties?.view?.enum ?? [];
+  assert(
+    views.length === VIEW_TOOL_NAMES.length,
+    `the tool exposes ${views.length} views`,
+  );
 });
 
 await check(
