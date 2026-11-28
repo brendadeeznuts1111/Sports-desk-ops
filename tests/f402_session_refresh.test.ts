@@ -182,6 +182,42 @@ describe("journalLine", () => {
   });
 });
 
+describe("journalLine refresh method", () => {
+  test("records the method and the renew fallback error", () => {
+    const decision = {
+      shouldRefresh: true,
+      reason: "expiring-soon",
+      msUntilExpiry: 60_000,
+    } as const;
+    const renewed = JSON.parse(
+      journalLine({
+        observedAtMs: NOW,
+        decision,
+        attempted: true,
+        ok: true,
+        mintDurationMs: 0,
+        method: "renew-token",
+      }).trim(),
+    ) as Record<string, unknown>;
+    expect(renewed.method).toBe("renew-token");
+
+    const fallback = JSON.parse(
+      journalLine({
+        observedAtMs: NOW,
+        decision,
+        attempted: true,
+        ok: false,
+        mintDurationMs: 900,
+        method: "login",
+        renewError: "http-error",
+        error: "exit-nonzero",
+      }).trim(),
+    ) as Record<string, unknown>;
+    expect(fallback.method).toBe("login");
+    expect(fallback.renewError).toBe("http-error");
+  });
+});
+
 describe("constants", () => {
   test("DEFAULT_REFRESH_GRACE_MS is 5 minutes", () => {
     expect(DEFAULT_REFRESH_GRACE_MS).toBe(5 * 60 * 1000);

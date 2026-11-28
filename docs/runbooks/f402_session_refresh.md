@@ -41,11 +41,35 @@ bun run scripts/f402_session_refresh.ts
   │     ├── <  now + grace  → expiring-soon      → refresh
   │     └── >= now + grace  → fresh              → no-op (exit 0)
   │
-  ├── Bun.spawn("bun run session:login --from-keychain --ttl-min 1440",
-  │             F402_LIVE_LOGIN=1, stdio=ignore)  # 1440 is a cap; the file gets exp - 2 min
+  ├── renew-first (browser-free), only while the bearer is still live
+  │     └── renewF402Session()  → POST /cloud/api/System/renewToken
+  │           form: operation=renewToken&agentID=…&agentOwner=…
+  │           sends the current Cookie + Authorization; response { code }
+  │           on success: rotate the session file, journal method=renew-token
+  │
+  ├── fallback (missing / expired / no bearer / no agent id / renew failed)
+  │     └── Bun.spawn("bun run session:login --from-keychain --ttl-min 1440",
+  │                   F402_LIVE_LOGIN=1, stdio=ignore)  # 1440 is a cap; exp - 2 min wins
+  │           journal method=login (+ renewError when renewal was tried)
   │
   └── append JSONL to scratch/f402-session-refresh.jsonl
 ```
+
+### Browser-free renewal (`renewToken`)
+
+The portal renews its bearer every five minutes with `POST /cloud/api/System/renewToken`
+(`operation=renewToken`, current `Cookie` + `Authorization`), and the jQuery prefilter appends
+`agentID`/`agentOwner` to every `/cloud/api` call. The runner now does the same thing before it
+touches Chrome: `lib/f402_session_renew.ts` builds the call with `remintOn401: false` (the
+transport's default 401 path opens a WebView), validates the fresh JWT's `nbf`/`exp` through
+`lib/f402_jwt.ts`, and rewrites the session file with the same cookies and the new bearer. The
+agent id comes from `F402_AGENT_ID`, else the same `f402-agent-id` keychain entry the login uses.
+
+Renewal only slides a **live** window forward. When the session is missing, already expired, has
+no bearer, or the agent id cannot be resolved, the module refuses without a network call and the
+runner falls back to the keychain login. A 401 from `renewToken` means the session is gone — that
+is also a fallback, not a retry loop. This is what makes the 5-minute LaunchAgent survive a
+Chrome/WebView failure: the common case (an expiring bearer) no longer needs a browser at all.
 
 The `--ttl-min 1440` is an upper cap. When the login exposes a portal bearer, the minted file's
 `expiresAtIso` is the JWT `exp` minus the 2-minute margin (`F402_DERIVED_EXPIRY_MARGIN_MS`), so

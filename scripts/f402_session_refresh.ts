@@ -29,6 +29,15 @@ import { dirname, resolve } from "node:path";
 
 import { readF402Session } from "../lib/f402_session.ts";
 import {
+  canRenewSession,
+  renewF402Session,
+  type RenewOutcome,
+} from "../lib/f402_session_renew.ts";
+import {
+  F402_KEYCHAIN_NAMES,
+  readSecretCanonicalThenLegacy,
+} from "../lib/secrets.ts";
+import {
   DEFAULT_REFRESH_GRACE_MS,
   DEFAULT_REFRESH_TTL_MINUTES,
   EXPECTED_TOKEN_WINDOW_MINUTES,
@@ -121,6 +130,25 @@ async function spawnMint(ttlMinutes: number): Promise<{
   }
 }
 
+/**
+ * The agent id the `renewToken` body needs: `F402_AGENT_ID`, else the same keychain entry
+ * `session:login --from-keychain` reads. A null result means renewal is skipped and the login
+ * fallback runs (which needs the same credentials anyway).
+ */
+async function resolveRenewAgentId(): Promise<string | null> {
+  const envAgent = (Bun.env.F402_AGENT_ID ?? "").trim();
+  if (envAgent !== "") return envAgent;
+  try {
+    const keychainAgent =
+      (
+        await readSecretCanonicalThenLegacy(F402_KEYCHAIN_NAMES.agentId)
+      )?.trim() ?? "";
+    return keychainAgent === "" ? null : keychainAgent;
+  } catch {
+    return null;
+  }
+}
+
 async function appendJournal(path: string, line: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await appendFile(path, line, { mode: 0o600 });
@@ -165,26 +193,56 @@ async function main(): Promise<RefreshExit> {
     };
     await appendJournal(options.journalPath, journalLine(outcome));
     process.stdout.write(
-      `dry-run: would refresh (${decision.reason}); grace=${options.graceMs}ms, ttl=${options.ttlMinutes}min\n`,
+      `dry-run: would refresh (${decision.reason}); renew-eligible=${canRenewSession(session, nowMs)}; grace=${options.graceMs}ms, ttl=${options.ttlMinutes}min\n`,
     );
     return REFRESH_EXIT.ok;
   }
 
-  const mint = await spawnMint(options.ttlMinutes);
+  // Renewal-first: the browser-free `renewToken` call moves a live bearer forward and avoids
+  // spawning Chrome. It is only possible while the current token is still valid; anything else
+  // (missing/expired/no bearer/no agent id) falls back to the keychain login exactly as before.
+  const renewAgentId = await resolveRenewAgentId();
+  let renew: RenewOutcome | null = null;
+  let renewError: string | undefined;
+  if (renewAgentId !== null && canRenewSession(session, nowMs)) {
+    renew = await renewF402Session({
+      session,
+      nowMs,
+      agentID: renewAgentId,
+      env: Bun.env,
+    });
+    if (!renew.ok) renewError = renew.reason;
+  } else if (session !== null && canRenewSession(session, nowMs)) {
+    renewError = "agent-required";
+  }
+
+  const renewed = renew?.ok === true;
+  const method: "renew-token" | "login" = renewed ? "renew-token" : "login";
+  const mint: {
+    readonly ok: boolean;
+    readonly error?: RefreshErrorKind;
+    readonly durationMs: number;
+  } = renewed
+    ? { ok: true, durationMs: 0 }
+    : await spawnMint(options.ttlMinutes);
+
   const postRead = readF402Session();
   const postDecision = decideRefresh(postRead, Date.now(), options.graceMs);
   const postWindow = tokenWindowFromSession(postRead);
+  const ok = mint.ok && !postDecision.shouldRefresh;
 
   let outcome: RefreshOutcome;
   let exit: RefreshExit;
 
-  if (mint.ok && !postDecision.shouldRefresh) {
+  if (ok) {
     outcome = {
       observedAtMs: nowMs,
       decision,
       attempted: true,
       ok: true,
       mintDurationMs: mint.durationMs,
+      method,
+      ...(renewError === undefined ? {} : { renewError }),
       ...(postWindow === null ? {} : { tokenWindow: postWindow }),
     };
     exit = REFRESH_EXIT.ok;
@@ -200,6 +258,8 @@ async function main(): Promise<RefreshExit> {
       attempted: true,
       ok: false,
       mintDurationMs: mint.durationMs,
+      method,
+      ...(renewError === undefined ? {} : { renewError }),
       error,
     };
     exit = REFRESH_EXIT.refreshFailed;

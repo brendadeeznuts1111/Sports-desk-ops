@@ -97,6 +97,16 @@ export interface RefreshOutcome {
    * opaque. Never contains the token itself.
    */
   readonly tokenWindow?: TokenWindow;
+  /**
+   * Which mechanism moved the window: `renew-token` (browser-free `renewToken`) or `login`
+   * (the `session:login --from-keychain` child). Absent on no-op ticks.
+   */
+  readonly method?: "renew-token" | "login";
+  /**
+   * Classifier for a failed `renewToken` attempt before falling back to a login, e.g.
+   * `http-error`, `expired`, `invalid-token`. Never includes the response body or token.
+   */
+  readonly renewError?: string;
 }
 
 export type RefreshErrorKind =
@@ -137,6 +147,10 @@ export function journalLine(outcome: RefreshOutcome): string {
     ok: outcome.ok,
     mintDurationMs: outcome.mintDurationMs,
     ...(outcome.error === undefined ? {} : { error: outcome.error }),
+    ...(outcome.method === undefined ? {} : { method: outcome.method }),
+    ...(outcome.renewError === undefined
+      ? {}
+      : { renewError: outcome.renewError }),
     ...(outcome.tokenWindow === undefined
       ? {}
       : {

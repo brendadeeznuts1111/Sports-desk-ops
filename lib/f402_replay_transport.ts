@@ -78,6 +78,12 @@ export interface F402ReplayTransportOptions {
   /** Test seam: replace 401 re-mint (default: `refreshF402Session` + `writeF402Session`). */
   readonly refreshSession?: () => Promise<void>;
   readonly readSession?: () => ReturnType<typeof readF402Session>;
+  /**
+   * When false, a 401 is returned to the caller instead of triggering the default re-mint, which
+   * opens a WebView. Set by the browser-free `renewToken` path (`lib/f402_session_renew.ts`), which
+   * must never fall back to a browser. Default: true.
+   */
+  readonly remintOn401?: boolean;
 }
 
 export async function createF402ReplayTransport(
@@ -213,7 +219,13 @@ export async function createF402ReplayTransport(
         throw new Error("F402ReplayTransport is closed");
       }
       let response = await fetchOnce(url, init);
-      if (response.status !== 401 || isClosed()) return response;
+      if (
+        response.status !== 401 ||
+        options?.remintOn401 === false ||
+        isClosed()
+      ) {
+        return response;
+      }
       try {
         await remintAfterUnauthorizedSingleflight();
       } catch {
