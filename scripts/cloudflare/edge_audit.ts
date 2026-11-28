@@ -51,7 +51,8 @@ export function auditInventory(data: Inventory): Finding[] {
             code: "TUNNEL_UNKNOWN",
             hostname,
             target,
-            detail: "DNS references a tunnel absent from this Cloudflare account",
+            detail:
+              "DNS references a tunnel absent from this Cloudflare account",
           });
           continue;
         }
@@ -88,7 +89,8 @@ export function auditInventory(data: Inventory): Finding[] {
             code: "WORKER_UNKNOWN",
             hostname,
             target: script,
-            detail: "Same-account workers.dev target is absent from Worker inventory",
+            detail:
+              "Same-account workers.dev target is absent from Worker inventory",
           });
         }
       }
@@ -104,7 +106,8 @@ export function auditInventory(data: Inventory): Finding[] {
         code: "ROUTE_DNS_MISSING",
         hostname,
         target: route.script ?? "",
-        detail: "Worker route hostname has no DNS record in the inspected zones",
+        detail:
+          "Worker route hostname has no DNS record in the inspected zones",
       });
     }
   }
@@ -156,13 +159,22 @@ export async function fetchInventory(
   ): Promise<T[]> {
     const values: T[] = [];
     for (let page = 1; page <= 100; page++) {
-      const response = await get<T[]>(path, { ...baseQuery, page, per_page: 100 });
+      const response = await get<T[]>(path, {
+        ...baseQuery,
+        page,
+        per_page: 100,
+      });
       values.push(...response.result);
-      if (!response.result_info?.total_pages || page >= response.result_info.total_pages) {
+      if (
+        !response.result_info?.total_pages ||
+        page >= response.result_info.total_pages
+      ) {
         return values;
       }
     }
-    throw new Error(`Cloudflare inventory pagination exceeded safe limit: ${path}`);
+    throw new Error(
+      `Cloudflare inventory pagination exceeded safe limit: ${path}`,
+    );
   }
   const zones = await all<Zone>("/zones", { "account.id": accountId });
   const [tunnels, workers, subdomain] = await Promise.all([
@@ -173,18 +185,22 @@ export async function fetchInventory(
   const dns: Record<string, DnsRecord[]> = {};
   const routes: Record<string, WorkerRoute[]> = {};
   const ingress: Record<string, Ingress[]> = {};
-  await Promise.all(zones.map(async (z) => {
-    dns[z.id] = await all<DnsRecord>(`/zones/${z.id}/dns_records`);
-    routes[z.id] = (
-      await get<WorkerRoute[]>(`/zones/${z.id}/workers/routes`)
-    ).result;
-  }));
-  await Promise.all(tunnels.map(async (t) => {
-    const response = await get<{ config?: { ingress?: Ingress[] } }>(
-      `/accounts/${accountId}/cfd_tunnel/${t.id}/configurations`,
-    );
-    ingress[t.id.toLowerCase()] = response.result.config?.ingress ?? [];
-  }));
+  await Promise.all(
+    zones.map(async (z) => {
+      dns[z.id] = await all<DnsRecord>(`/zones/${z.id}/dns_records`);
+      routes[z.id] = (
+        await get<WorkerRoute[]>(`/zones/${z.id}/workers/routes`)
+      ).result;
+    }),
+  );
+  await Promise.all(
+    tunnels.map(async (t) => {
+      const response = await get<{ config?: { ingress?: Ingress[] } }>(
+        `/accounts/${accountId}/cfd_tunnel/${t.id}/configurations`,
+      );
+      ingress[t.id.toLowerCase()] = response.result.config?.ingress ?? [];
+    }),
+  );
   return {
     zones,
     dns,
@@ -200,7 +216,9 @@ if (import.meta.main) {
   const token = process.env.CLOUDFLARE_AUDIT_TOKEN;
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (!accountId || !token) {
-    console.error("Set CLOUDFLARE_ACCOUNT_ID and a read-only CLOUDFLARE_AUDIT_TOKEN.");
+    console.error(
+      "Set CLOUDFLARE_ACCOUNT_ID and a read-only CLOUDFLARE_AUDIT_TOKEN.",
+    );
     process.exitCode = 2;
   } else {
     try {
@@ -208,7 +226,11 @@ if (import.meta.main) {
       const findings = auditInventory(inventory);
       console.log(
         JSON.stringify(
-          { zoneCount: inventory.zones.length, tunnelCount: inventory.tunnels.length, findings },
+          {
+            zoneCount: inventory.zones.length,
+            tunnelCount: inventory.tunnels.length,
+            findings,
+          },
           null,
           2,
         ),

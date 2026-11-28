@@ -211,18 +211,42 @@ export async function resolveManagerSessionGate(
   }
 }
 
-/** Persist the browser `ganchrowSessionId` for dual-auth ajax probes (never logged). */
-export async function writeManagerSessionGate(value: string): Promise<void> {
-  const trimmed = value.trim();
-  if (trimmed === "") return;
+/**
+ * Linux with no D-Bus session bus never settles `Bun.secrets.set`: the promise
+ * is still pending after seconds and holds the process. Callers treat the
+ * keychain write as best-effort, so do not start it when it cannot finish.
+ */
+export function localSecretsCanSettle(): boolean {
+  if (process.platform !== "linux") return true;
+  return (env.DBUS_SESSION_BUS_ADDRESS ?? "").trim() !== "";
+}
+
+/** Best-effort local keychain write. A rejection is ignored; a hang is not started. */
+export async function setLocalSecretBestEffort(options: {
+  service: string;
+  name: string;
+  value: string;
+}): Promise<void> {
+  if (!localSecretsCanSettle()) return;
   try {
-    await Bun.secrets.set({
-      service: GANCHROW_SESSION_SECRET.service,
-      name: GANCHROW_SESSION_SECRET.name,
-      value: trimmed,
+    await secrets.set({
+      service: options.service,
+      name: options.name,
+      value: options.value,
       persist: "local",
     } as never);
   } catch {
     /* best effort */
   }
+}
+
+/** Persist the browser `ganchrowSessionId` for dual-auth ajax probes (never logged). */
+export async function writeManagerSessionGate(value: string): Promise<void> {
+  const trimmed = value.trim();
+  if (trimmed === "") return;
+  await setLocalSecretBestEffort({
+    service: GANCHROW_SESSION_SECRET.service,
+    name: GANCHROW_SESSION_SECRET.name,
+    value: trimmed,
+  });
 }
