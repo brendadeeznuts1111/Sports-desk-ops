@@ -5,7 +5,7 @@
   "description": "Doc-style workspace for bun run --filter 'ba*' (see bun.com/docs/runtime#filtering)",
   "type": "module",
   "scripts": {
-    "schema": "bun run --cwd ../.. schema"
+    "schema": "bun -e 'console.log(\"ok\")'"
   },
   "engines": {
     "bun": "1.4.5"

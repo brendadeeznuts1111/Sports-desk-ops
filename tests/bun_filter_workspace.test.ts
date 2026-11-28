@@ -15,6 +15,10 @@ import { join } from "node:path";
  * Re-measured 2026-11-19: a directory path *does* match, but only with a leading `./` —
  * `--filter './packages/ba*'` and `--filter './packages/ba-example'` both run the workspace,
  * while the bare form above stays unmatched. The prefix is the rule, not whether paths work.
+ *
+ * The fixture's `schema` script deliberately does nothing but print a line: these cases pin the
+ * filter's matching rules, and running the repo's real schema pipeline here (as it did until
+ * 2026-11-28) made the exact-path assertion race the schema suites under `bun test --parallel`.
  */
 
 const ROOT = join(import.meta.dir, "..");
