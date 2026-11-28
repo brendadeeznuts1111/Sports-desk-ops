@@ -88,7 +88,9 @@ export function buildListAgentsReplayPlan(
     {
       agentID: bodyFixture.agentID ?? account.agentID,
       agentType: bodyFixture.agentType ?? account.accountInfo.AgentType,
-      agentOwner: bodyFixture.agentOwner,
+      // The portal's jQuery prefilter appends agentOwner to every /cloud/api body; the observed
+      // getListAgenstByAgent body carries it. Default to the account id (a master's own login).
+      agentOwner: bodyFixture.agentOwner ?? account.agentID,
     },
     rro,
   );
