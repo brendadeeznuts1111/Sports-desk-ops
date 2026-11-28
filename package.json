@@ -197,6 +197,7 @@
     "wagers:score-coverage": "bun run scripts/wager_score_coverage.ts",
     "session:login": "bun run scripts/session_login.ts",
     "session:status": "bun run scripts/session_login.ts --status",
+    "session:refresh:install": "bash scripts/install_session_refresh_agent.sh install",
     "mcp:dx": "bun run scripts/mcp_dx_server.ts",
     "mcp:serve": "bun --no-orphans run cli/sportsdesk_mcp_cli.ts",
     "cli": "bun run cli/sportsdesk_cli.ts",

@@ -11,9 +11,14 @@
 # LaunchAgent plist, so an unattended boot never blocks on the `.env` 1Password Desktop FIFO.
 #
 # Usage:
-#   scripts/install_session_refresh_agent.sh install [--target session-refresh|daemon|both]
+#   scripts/install_session_refresh_agent.sh install [options]
 #   scripts/install_session_refresh_agent.sh uninstall [--target session-refresh|daemon|both]
 #   scripts/install_session_refresh_agent.sh status [--target session-refresh|daemon|both]
+#
+# `install --repo-path <dir>` installs the agent for another checkout (for example a clean
+# worktree of main): the plist's WorkingDirectory becomes that path, so the 5-minute refresher
+# runs that tree's code. `--print` / `--dry-run` never write or load; `--no-load` writes without
+# bootstrapping.
 #
 # Defaults to `--target session-refresh` so existing runbooks continue to work unchanged.
 # `--target daemon` (or `both`) requires `.env.op` in the repo root and
@@ -29,19 +34,35 @@ DAEMON_LABEL="com.bookdeskops.sportsdesk.daemon"
 
 TARGET="session-refresh"
 ACTION=""
+REPO_PATH_OVERRIDE=""
+PRINT_ONLY=0
+DRY_RUN=0
+NO_LOAD=0
 
 usage() {
   cat >&2 <<'USAGE'
-install_session_refresh_agent.sh install|uninstall|status [--target session-refresh|daemon|both]
+install_session_refresh_agent.sh install|uninstall|status [options]
 
-  install    Substitute placeholders in the selected template(s), write chmod 0600 plist(s) to
-             ~/Library/LaunchAgents/, run `plutil -lint`, and `launchctl bootstrap` them.
+  install    Render the selected templates, write chmod 0600 plist(s) to
+             ~/Library/LaunchAgents/, lint them when `plutil` is available, and
+             `launchctl bootstrap` them.
              `--target session-refresh` installs the keychain-direct refresher and its
              independent watchdog; no `.env.op`/op token is needed.
              `--target daemon` (or `both`) also installs the op-wrapped webview daemon and
              requires `${REPO_PATH}/.env.op` plus `OP_SERVICE_ACCOUNT_TOKEN`.
   uninstall  `launchctl bootout` the selected agent(s) and remove the installed plist(s).
   status     Print `launchctl print` / `launchctl list` state for the selected agent(s).
+
+Options:
+  --target session-refresh|daemon|both   Which templates (default: session-refresh).
+  --repo-path <dir>                      Checkout the agent should run (default: this script's
+                                         parent repo). The plist's WorkingDirectory is this path;
+                                         it must contain the code the refresher should execute.
+  --print                                Render the plist(s) to stdout and exit; writes and loads
+                                         nothing.
+  --dry-run                              Validate and print the install plan; writes and loads
+                                         nothing.
+  --no-load                              Write the plist(s) but skip launchctl bootstrap.
 USAGE
 }
 
@@ -69,6 +90,30 @@ parse_args() {
         TARGET="${1#--target=}"
         shift
         ;;
+      --repo-path)
+        if [[ $# -lt 2 ]]; then
+          echo "error: --repo-path requires a directory" >&2
+          exit 2
+        fi
+        REPO_PATH_OVERRIDE="$2"
+        shift 2
+        ;;
+      --repo-path=*)
+        REPO_PATH_OVERRIDE="${1#--repo-path=}"
+        shift
+        ;;
+      --print)
+        PRINT_ONLY=1
+        shift
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      --no-load)
+        NO_LOAD=1
+        shift
+        ;;
       -h|--help)
         usage
         exit 0
@@ -93,6 +138,14 @@ parse_args() {
       exit 2
       ;;
   esac
+
+  if [[ -n "${REPO_PATH_OVERRIDE}" ]]; then
+    if [[ ! -d "${REPO_PATH_OVERRIDE}" ]]; then
+      echo "error: --repo-path '${REPO_PATH_OVERRIDE}' is not a directory" >&2
+      exit 2
+    fi
+    REPO_PATH="$(cd "${REPO_PATH_OVERRIDE}" && pwd -P)"
+  fi
 }
 
 selected_labels() {
@@ -103,6 +156,31 @@ selected_labels() {
       printf '%s\n%s\n%s\n' "${DAEMON_LABEL}" "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}"
       ;;
   esac
+}
+
+# The agent runs whatever tree its plist WorkingDirectory names. Refuse a directory that does
+# not look like this repo, and warn when that tree predates browser-free renewal or is a moving
+# branch — the 2026-11-28 failure mode (a shared checkout later switched branches).
+validate_target_repo() {
+  local refresh_script="${REPO_PATH}/scripts/f402_session_refresh.ts"
+  if [[ ! -f "${refresh_script}" ]]; then
+    echo "error: ${refresh_script} not found; --repo-path must point at a sportsdesk-ops checkout" >&2
+    exit 1
+  fi
+  if ! grep -q 'renewF402Session' "${refresh_script}"; then
+    echo "warning: ${REPO_PATH} predates browser-free renewal (no renewF402Session); install from a checkout of main" >&2
+  fi
+  if git -C "${REPO_PATH}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    local branch dirty
+    branch="$(git -C "${REPO_PATH}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+    if [[ "${branch}" != "main" ]]; then
+      echo "warning: ${REPO_PATH} is on branch '${branch}', not main; the agent will run that tree" >&2
+    fi
+    dirty="$(git -C "${REPO_PATH}" status --porcelain 2>/dev/null || true)"
+    if [[ -n "${dirty}" ]]; then
+      echo "warning: ${REPO_PATH} has uncommitted changes; the agent will run that tree" >&2
+    fi
+  fi
 }
 
 # True when any selected template still uses the op wrapper. Keychain-direct templates do not,
@@ -177,14 +255,66 @@ render_plist_from_env() {
       for (const [token, value] of replacements) {
         xml = xml.replaceAll(token, escapeXml(value));
       }
-      writeFileSync(targetPath, xml, { encoding: "utf8", mode: 0o600 });
-      chmodSync(targetPath, 0o600);
+      if (process.env.RENDER_MODE === "stdout") {
+        process.stdout.write(xml);
+      } else {
+        writeFileSync(targetPath, xml, { encoding: "utf8", mode: 0o600 });
+        chmodSync(targetPath, 0o600);
+      }
     '
 }
 
 cmd_install() {
+  validate_target_repo
+
   local needs_op=0
   if templates_need_op; then needs_op=1; fi
+
+  local bun_bin bun_bin_dir uid op_bin
+  bun_bin="$(resolve_bun_bin)"
+  bun_bin_dir="$(dirname "${bun_bin}")"
+  uid="$(id -u)"
+
+  if [[ "${PRINT_ONLY}" -eq 1 ]]; then
+    local label template_plist
+    while IFS= read -r label; do
+      template_plist="${REPO_PATH}/infra/launchd/${label}.plist"
+      if [[ ! -f "${template_plist}" ]]; then
+        echo "error: template missing at ${template_plist}" >&2
+        exit 1
+      fi
+      printf '<!-- %s -->\n' "${label}"
+      RENDER_MODE=stdout \
+      RENDER_HOME="${HOME}" \
+      RENDER_REPO="${REPO_PATH}" \
+      RENDER_OP_BIN="" \
+      RENDER_BUN_BIN="${bun_bin}" \
+      RENDER_BUN_BIN_DIR="${bun_bin_dir}" \
+        render_plist_from_env "${bun_bin}" "${template_plist}" "/dev/null"
+    done < <(selected_labels)
+    return 0
+  fi
+
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "dry-run: repo=${REPO_PATH}"
+    echo "dry-run: bun=${bun_bin}"
+    echo "dry-run: target=${TARGET}"
+    echo "dry-run: labels=$(selected_labels | tr '\n' ',' | sed 's/,$//')"
+    echo "dry-run: would write to ${HOME}/Library/LaunchAgents/"
+    if [[ "${needs_op}" -eq 1 ]]; then
+      if [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
+        echo "dry-run: op token present; daemon templates can be installed"
+      else
+        echo "dry-run: OP_SERVICE_ACCOUNT_TOKEN is unset; a real install of this target would stop"
+      fi
+    fi
+    if [[ "${NO_LOAD}" -eq 1 ]]; then
+      echo "dry-run: --no-load would skip launchctl bootstrap"
+    else
+      echo "dry-run: would launchctl bootstrap the selected labels"
+    fi
+    return 0
+  fi
 
   local env_op_file="${REPO_PATH}/.env.op"
   if [[ "${needs_op}" -eq 1 ]]; then
@@ -198,17 +328,10 @@ cmd_install() {
       echo "error: OP_SERVICE_ACCOUNT_TOKEN is unset; export your 1Password service-account token first" >&2
       exit 1
     fi
-  fi
-
-  local bun_bin op_bin bun_bin_dir uid
-  bun_bin="$(resolve_bun_bin)"
-  if [[ "${needs_op}" -eq 1 ]]; then
     op_bin="$(resolve_op_bin)"
   else
     op_bin=""
   fi
-  bun_bin_dir="$(dirname "${bun_bin}")"
-  uid="$(id -u)"
 
   mkdir -p "${HOME}/Library/LaunchAgents" "${REPO_PATH}/scratch"
 
@@ -221,6 +344,7 @@ cmd_install() {
       exit 1
     fi
 
+    RENDER_MODE=file \
     RENDER_HOME="${HOME}" \
     RENDER_REPO="${REPO_PATH}" \
     RENDER_OP_BIN="${op_bin}" \
@@ -228,10 +352,19 @@ cmd_install() {
     RENDER_BUN_BIN_DIR="${bun_bin_dir}" \
       render_plist_from_env "${bun_bin}" "${template_plist}" "${target_plist}"
 
-    plutil -lint "${target_plist}" >/dev/null
-    launchctl bootout "gui/${uid}/${label}" 2>/dev/null || true
-    launchctl bootstrap "gui/${uid}" "${target_plist}"
-    echo "installed: ${target_plist}"
+    if command -v plutil >/dev/null 2>&1; then
+      plutil -lint "${target_plist}" >/dev/null
+    else
+      echo "warning: plutil not found; skipped plist lint for ${target_plist}" >&2
+    fi
+    if [[ "${NO_LOAD}" -eq 1 ]]; then
+      echo "written (not loaded): ${target_plist}"
+      echo "  load: launchctl bootstrap gui/${uid} ${target_plist}"
+    else
+      launchctl bootout "gui/${uid}/${label}" 2>/dev/null || true
+      launchctl bootstrap "gui/${uid}" "${target_plist}"
+      echo "installed: ${target_plist}"
+    fi
   done < <(selected_labels)
 
   if [[ "${TARGET}" == "session-refresh" || "${TARGET}" == "both" ]]; then

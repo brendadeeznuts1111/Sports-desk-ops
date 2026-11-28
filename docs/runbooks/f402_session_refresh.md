@@ -78,6 +78,35 @@ the ~10 minutes the 12-minute stopgap forced, with no env tuning. If spawning fa
 non-credential reason (e.g. headless Chrome backend not available), the JSONL carries
 `{"ok":false,"error":"exit-nonzero"}` and the runner exits 2; the next tick retries.
 
+### Reinstalling / repairing the agent
+
+The LaunchAgent executes whatever tree its plist `WorkingDirectory` names. A shared checkout can
+move to another branch (or accumulate uncommitted work) after installation, and the agent then
+runs that tree — the 2026-11-28 case, where the installed plist pointed at a checkout whose
+refresher predated browser-free renewal. Install from a clean checkout of `main`, or point the
+installer at one without `cd`-ing:
+
+```sh
+# preview the rendered plist for this checkout; writes and loads nothing
+scripts/install_session_refresh_agent.sh install --print --repo-path "$PWD"
+
+# show the plan; warnings go to stderr
+scripts/install_session_refresh_agent.sh install --dry-run --repo-path "$PWD"
+
+# write the plist but do not bootstrap (inspect or diff it first)
+scripts/install_session_refresh_agent.sh install --no-load --repo-path "$PWD"
+
+# normal install: render, chmod 0600, plutil -lint (when available), bootstrap
+scripts/install_session_refresh_agent.sh install --repo-path "$PWD"
+```
+
+`--repo-path` defaults to the installer's parent repo. The installer warns when the target tree
+has no `renewF402Session` (it predates browser-free renewal), is not on `main`, or has uncommitted
+changes. Those warnings are the first thing to read when the journal keeps showing
+`ok:false, error:"exit-nonzero"`: the fix is usually reinstalling against the intended tree, not
+re-running the login. After a reinstall, the journal's `method` field should read `renew-token`
+on ticks that moved the window.
+
 ### Derived expiry and the 21-minute window
 
 - `sessionFromAuth` (`lib/f402_session.ts`) decodes the bearer's `nbf`/`exp` through
