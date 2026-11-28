@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * @file src/dashboard/quick_search_wire.ts
  * @description `/` command-palette overlay for the pinned Bun declaration

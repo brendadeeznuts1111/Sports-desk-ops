@@ -34,6 +34,10 @@
     "packages/nsh-desk/store.ts",
     "packages/nsh-desk/ui",
     "packages/ui",
+    "src/dashboard",
+    "tests/quick_search_wire.test.ts",
+    "tests/search_index_hydrator.test.ts",
+    "tests/search_index_hash.test.ts",
     "workers"
   ]
 }

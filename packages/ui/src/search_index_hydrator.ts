@@ -1,4 +1,3 @@
-/// <reference lib="dom" />
 /**
  * @file packages/ui/src/search_index_hydrator.ts
  * @description Zero-copy client hydrator for the dashboard's generated
