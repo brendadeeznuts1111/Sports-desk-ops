@@ -4,15 +4,16 @@
  * `/api/agent-tree` re-read and re-parsed a 94 KB JSON file on every request (measured 0.85 ms,
  * versus 0.10 ms for a route that returns a constant), `/api/contests` a 110 KB one, and the graph
  * feed a 217 KB one. The files change only when a capture rewrites them, so the version key is the
- * file's mtime and size: a rewrite invalidates the cache immediately, with no TTL to guess and no
- * window where a stale artifact is served.
+ * file's mtime, size, and a content hash. mtime and size alone miss a same-length
+ * rewrite when mtime does not move, which left a stale observedAt in the wager-list
+ * tie-break. A rewrite invalidates the cache on the next read.
  *
  * A missing file is not cached — it is the "not captured yet" state, and creating the file must be
  * visible on the next request.
  */
 
 export interface ArtifactVersion<T> {
-  /** `mtimeMs:size`, the cache key; also the body-cache version for lib/http_compression. */
+  /** `mtimeMs:size:hash`, the cache key; also the body-cache version for lib/http_compression. */
   readonly version: string;
   readonly value: T;
 }
@@ -23,11 +24,13 @@ const bytes = new Map<string, ArtifactVersion<Uint8Array<ArrayBuffer>>>();
 const MAX_CACHED_FILES = 16;
 
 async function versionOf(path: string): Promise<string | null> {
-  const stat = await Bun.file(path)
-    .stat()
-    .catch(() => null);
+  const file = Bun.file(path);
+  const stat = await file.stat().catch(() => null);
   if (stat === null) return null;
-  return `${stat.mtimeMs}:${stat.size}`;
+  // Same-length rewrites often keep mtime. Hash the bytes so the next read
+  // cannot keep the previous JSON (wager-list tie-break depends on observedAt).
+  const hash = Bun.hash(await file.arrayBuffer());
+  return `${stat.mtimeMs}:${stat.size}:${hash}`;
 }
 
 function remember<T>(
