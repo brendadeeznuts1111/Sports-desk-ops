@@ -107,6 +107,30 @@ changes. Those warnings are the first thing to read when the journal keeps showi
 re-running the login. After a reinstall, the journal's `method` field should read `renew-token`
 on ticks that moved the window.
 
+### Doctor: one read-only view of the chain
+
+`bun run session:refresh:doctor` reports the whole chain in one pass — the installed plist and the
+tree it actually runs (branch, dirty, renewToken present), the session file's expiry and whether
+renewal could keep it alive, the last journal tick (`reason`, `ok`, `method`, `mintFailure`,
+`renewError`, `error`), the consecutive-failure streak, and optionally the Chrome backend. It is
+read-only; `--probe-chrome` is the only option that launches anything.
+
+```sh
+bun run session:refresh:doctor                 # human summary, exit 0/1/2
+bun run session:refresh:doctor --json          # same facts for a script
+bun run session:refresh:doctor --probe-chrome  # + diagnoseChromeBackend()
+```
+
+Exit codes: `0` healthy, `1` attention (a trap is armed: pre-renewal tree, off-main/dirty tree,
+failed last tick, Chrome unavailable), `2` broken (no agent, no renewable session, silent
+journal), `64` usage error. The report ends with one `next:` command, chosen from the findings —
+installing/reinstalling the agent, a GUI login, a `launchctl kickstart`, or `tail -3` of the
+journal.
+
+This is the command the 2026-11-28 incident needed: the agent was ticking every 5 minutes, the
+journal said only `error:"exit-nonzero"`, and nothing in one place showed that the installed plist
+pointed at a shared checkout that had moved branches and predated browser-free renewal.
+
 ### Derived expiry and the 21-minute window
 
 - `sessionFromAuth` (`lib/f402_session.ts`) decodes the bearer's `nbf`/`exp` through
