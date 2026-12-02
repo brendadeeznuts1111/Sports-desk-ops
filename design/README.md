@@ -23,8 +23,8 @@ if an alias targets an unknown token, shadows a canonical token, is defined twic
 `legacy_token_name` is missing/mismatched here.
 
 The drawer's **Copy registry** action rebuilds the served `:root` from the generated registry
-(127 canonical tokens incl. 86 palette primitives + 45 aliases + font/z-index scales at v1.8.0,
-plus the 72 light-theme overrides); a test compares it to `tokens.generated.css`, so the copied
+(127 canonical tokens incl. 86 palette primitives + 46 aliases + font/z-index scales at v1.9.0,
+plus the 73 light-theme overrides); a test compares it to `tokens.generated.css`, so the copied
 block and the page cannot diverge.
 
 ## Light theme (opt-in)
@@ -110,3 +110,10 @@ selectors (colour roles must be covered), the `[variants]` build contract, forbi
 (`@sportsdesk-ops/tokens` + `@sportsdesk-ops/ui`). Consumers keep no
 copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registry` validates it
 (`tests/design_registry.test.ts`).
+
+## Static design preview (`design/preview/`)
+
+`bun design/preview/build.ts` builds the static preview served on `design-preview.bookdeskops.com`
+straight from `tokens.generated.css`, `desk.css`, `design_variants.generated.ts` and
+`design/preview/client.js` (no vendored copies); `--check` builds in memory and runs the fail-closed
+audit. See `design/preview/README.md`.

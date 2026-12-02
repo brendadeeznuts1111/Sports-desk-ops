@@ -4,7 +4,8 @@
  * (surfaceVariant / chipBox / statusChip / densityBox), driven by
  * `sd.primitive.design-variants` (design/tokens.toml `[variants]`):
  * - exact outputs, defaults (md, comfortable) equal the shipped literal geometry;
- * - existing surfaces (`inset`, `well`) resolve to the same dark values;
+ * - `sunken` resolves to the existing `well` dark values; `inset` has its own
+ *   `--sd-surface-inset` step while the legacy `surface("inset")` stays unchanged;
  * - token-only: every var() is a generated token, zero raw hex, zero rgba();
  * - the existing primitives are untouched, so the default render is unchanged.
  */
@@ -74,12 +75,27 @@ describe("surfaceVariant()", () => {
     );
   });
 
-  it("inset / sunken resolve to the same dark values as surface('inset' | 'well')", () => {
-    expect(resolveBag(surfaceVariant("inset"))).toEqual(
-      resolveBag(surface("inset")),
-    );
+  it("sunken resolves to the same dark values as surface('well')", () => {
     expect(resolveBag(surfaceVariant("sunken"))).toEqual(
       resolveBag(surface("well")),
+    );
+  });
+
+  it("inset has its own --sd-surface-inset step (distinct from canvas); legacy surface('inset') is unchanged", () => {
+    // design-preview defect 1: the inset tier used to share --sd-surface-bg with canvas.
+    expect(surfaceVariant("inset")).toEqual({
+      backgroundColor: "var(--sd-surface-inset)",
+      border: "1px solid var(--sd-border-subtle)",
+      borderRadius: "var(--sd-layout-radius-card)",
+    });
+    const inset = resolveBag(surfaceVariant("inset")).backgroundColor;
+    expect(inset).toBe("#0f172a");
+    expect(inset).not.toBe(
+      resolveBag(surfaceVariant("canvas")).backgroundColor,
+    );
+    // The shipped SSR primitive keeps its #548 dark value (no dashboard render change).
+    expect(resolveBag(surface("inset")).backgroundColor).toBe(
+      resolveDark("var(--sd-surface-bg)"),
     );
   });
 
