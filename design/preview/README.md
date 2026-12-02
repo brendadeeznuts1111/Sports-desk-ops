@@ -1,11 +1,23 @@
 # Static design preview
 
 Source of the static, assets-only preview served on `https://design-preview.bookdeskops.com`
-(`sd.pattern.design-preview` in `design/registry.json`). It shows every design variant:
-3 themes (`dark`, `light`, `high-contrast`) x 2 densities x 3 sizes, 5 surface tiers and 6 status
-tones, with synthetic placeholder content only.
+(`sd.pattern.design-preview` in `design/registry.json` **v1.2.0**). It is built from
+`design/tokens.toml` **v1.9.0** on official Bun **1.4.5+** and shows every design variant:
+
+- **Theme:** `dark` · `light` · `high-contrast`
+- **Density:** `comfortable` · `compact`
+- **Size:** `sm` · `md` · `lg`
+- **Surface:** `canvas` · `sunken` · `inset` · `card` · `elevated`
+- **Status / tone:** `ok` · `warn` · `danger` · `info` · `accent` · `neutral`
+
+Content is 100% synthetic placeholders. Product and app display copy is isolated in
+`packages/ui/src/presentation_copy.ts` and is not coupled to tokens, primitives, or this preview.
 
 ```sh
+# Official Bun 1.4.5+:
+bun run gen:tokens
+bun design/variants.ts
+bun run check:design-registry
 bun design/preview/build.ts           # write design/preview/public/ (git-ignored)
 bun design/preview/build.ts --check   # in-memory build: determinism + fail-closed audit
 bun test tests/design_preview_*.test.ts
@@ -33,12 +45,14 @@ bun test tests/design_preview_*.test.ts
   live-region message.
 - Each surface tile shows its computed hex, OKLCH and text contrast.
 - Live audit badges, recomputed from `getComputedStyle()` on every theme or density change:
-  text contrast (AAA in high-contrast, AA otherwise), text hierarchy steps, accent vs warn ΔE00
-  (>= 7), inset luminance step (|ΔL| >= 0.02 vs canvas / card / elevated), pairwise status-tone
-  ΔE00 collisions and status-tone contrast on card.
+  - text contrast: WCAG 2.1 **AAA (>= 7:1)** in high-contrast, **AA (>= 4.5:1)** otherwise;
+  - text hierarchy: three distinct shades, same-direction OKLCH steps |ΔL| >= 0.04;
+  - accent vs warn: CIEDE2000 **ΔE00 >= 7.0**;
+  - inset luminance step: OKLCH **|ΔL| >= 0.02** vs canvas / card / elevated;
+  - pairwise status-tone ΔE00 collisions and status-tone contrast on card;
+  - focus ring (`--sd-focus-ring`) and error border (`--sd-state-danger`): WCAG 2.1 SC 1.4.11
+    **>= 3:1** on every surface an interactive element can sit on.
 - A density delta badge measured from the comfortable and compact panels.
-- Live audit badges for non-text contrast (WCAG 2.1 SC 1.4.11, >= 3:1): the focus ring and the
-  error border on every surface an interactive element can sit on.
 
 ## PR 2 additions
 
