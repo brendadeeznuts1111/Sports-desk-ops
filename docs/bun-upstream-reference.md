@@ -150,7 +150,7 @@ plain mutable install instead of failing.
   `bun install --frozen-lockfile` then `bun prune --check`. `tests/bun_upstream_reference.test.ts`
   re-derives the native flag set from `bun install --help` and fails if a workflow adds a flag
   outside it.
-- `scripts/bun-1.4.4-probe.sh` (P8) deliberately exercises the rejection and asserts the error
+- `scripts/bun-probe.sh` (P8) deliberately exercises the rejection and asserts the error
   text; do not "fix" that invocation.
 - Evidence: `tests/bun_pm_behaviors.test.ts` covers unknown-flag rejection, `--immutable` against
   a dirty lockfile, the ignored `--network-timeout` value, `--env-file`, and the `--save-dev`
