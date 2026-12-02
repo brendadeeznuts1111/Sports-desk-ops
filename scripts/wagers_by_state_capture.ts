@@ -40,6 +40,7 @@ import {
   sessionFromGsliveProfile,
   sessionFromRunningChrome,
 } from "../lib/gslive_session.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
 import {
   createWagersLiveSink,
   resolveWagersGatewayUrl,
@@ -257,8 +258,6 @@ function describeRowCoverage(text: string): string | null {
 
 export type VerboseFetchMode = "curl" | "true";
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
 export function parseVerboseFetchMode(value: string): VerboseFetchMode {
   const normalized = value.trim().toLowerCase();
   if (normalized === "curl" || normalized === "true") return normalized;
@@ -284,7 +283,7 @@ export function assertVerboseFetchAllowed(options: {
       `--verbose-fetch needs an absolute endpoint URL, got ${options.endpoint}`,
     );
   }
-  if (!LOOPBACK_HOSTS.has(hostname)) {
+  if (!LoopbackAddress.isHostname(hostname)) {
     throw new Error(
       "--verbose-fetch is loopback-only: BUN_CONFIG_VERBOSE_FETCH prints the Cookie value " +
         `verbatim, so ${hostname} is refused. Use --debug-wire for the live manager endpoint.`,
