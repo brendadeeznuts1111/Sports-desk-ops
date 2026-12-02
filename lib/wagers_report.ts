@@ -10,6 +10,7 @@
 
 import { useColor } from "./ansi_color.ts";
 import { loadConfig, type WagersConfig } from "./wagers_config.ts";
+import { type DateFilterBy, assertDateFilterBy } from "./plive_date_filter.ts";
 import { InspectableWagerColumns } from "./bitwise_pattern_inspect.ts";
 import type {
   FilterValues,
@@ -876,7 +877,7 @@ export interface BetReportBody {
   betId: string;
   betGroupId: string;
   group: null;
-  dateFilterBy: string;
+  dateFilterBy: DateFilterBy;
   partnerIds: string;
   period: null;
 }
@@ -905,7 +906,10 @@ export function buildBetReportBody(
     betId: "",
     betGroupId: "",
     group: null,
-    dateFilterBy: cfg.live.dateFilterBy,
+    dateFilterBy: assertDateFilterBy(
+      cfg.live.dateFilterBy,
+      "wagers getBetReport",
+    ),
     partnerIds: "",
     period: null,
   };

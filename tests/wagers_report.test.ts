@@ -232,6 +232,17 @@ describe("group sizes, filters, buckets", () => {
     expect(body.toTime).toBe(cfg.live.toTime);
   });
 
+  test("buildBetReportBody refuses a live basis that is not calcTime or logTime", async () => {
+    const cfg = await testConfig();
+    const bad = {
+      ...cfg,
+      live: { ...cfg.live, dateFilterBy: "betTime" },
+    } as unknown as typeof cfg;
+    expect(() => buildBetReportBody(bad, 1792904400, 1793771999)).toThrow(
+      /unknown dateFilterBy "betTime"/,
+    );
+  });
+
   test("buckets sum risk/toWin/result and sort by config order", async () => {
     const cfg = await testConfig();
     const wagers = [
