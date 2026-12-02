@@ -9,6 +9,7 @@ import {
   BUN_COMPILE_TARGETS,
   bunAdhocSignsOutput,
   COMPILE_LOCKDOWN_ARGV,
+  COMPILE_NO_AUTOLOAD_ARGV,
   compileArgv,
   CompileArgvError,
   compileBinary,
@@ -37,8 +38,12 @@ function codeOf(fn: () => unknown): string {
 }
 
 describe("compileArgv", () => {
-  test("fixed order: build, entry, --compile, lockdown, target, defines, extra, --outfile", () => {
+  test("fixed order: build, entry, --compile, lockdown, no-autoload, target, defines, extra, --outfile", () => {
     expect(COMPILE_LOCKDOWN_ARGV).toEqual([LOCKDOWN]);
+    expect(COMPILE_NO_AUTOLOAD_ARGV).toEqual([
+      "--no-compile-autoload-dotenv",
+      "--no-compile-autoload-bunfig",
+    ]);
     expect(
       compileArgv({
         entrypoint: "scripts/x.ts",
@@ -52,6 +57,8 @@ describe("compileArgv", () => {
       "scripts/x.ts",
       "--compile",
       LOCKDOWN,
+      "--no-compile-autoload-dotenv",
+      "--no-compile-autoload-bunfig",
       "--target=bun-darwin-arm64",
       '--define=process.env.NODE_ENV:"production"',
       "--minify",
@@ -72,6 +79,11 @@ describe("compileArgv", () => {
     const none = compileArgv({ ...base, constants: null });
     expect(none.some((a) => a.startsWith("--define"))).toBe(false);
     expect(none).toContain(LOCKDOWN);
+    for (const flag of COMPILE_NO_AUTOLOAD_ARGV) expect(none).toContain(flag);
+    // Every constants mode keeps autoload off, and never emits the positive spelling.
+    for (const argv of [none, compileArgv({ ...base, constants: "prod" })]) {
+      expect(argv.some((a) => a.startsWith("--compile-autoload"))).toBe(false);
+    }
   });
 
   test("extra registered defines merge, sorted, and duplicates conflict", () => {
@@ -108,6 +120,10 @@ describe("compileArgv", () => {
     for (const arg of [
       "--compile",
       "--compile-exec-argv=--allow-code-generation",
+      "--compile-autoload-dotenv",
+      "--no-compile-autoload-dotenv",
+      "--compile-autoload-bunfig",
+      "--no-compile-autoload-bunfig",
       "--define=X:1",
       "--define",
       "--outfile=other",
@@ -187,6 +203,21 @@ describe("compileArgv", () => {
 });
 
 describe("tip-of-Bun compile contract", () => {
+  test("every contract flag is a flag Bun's own CLI declares (docs/snippets/cli/build.mdx)", async () => {
+    const help = Bun.spawnSync([process.execPath, "build", "--help"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const text = `${help.stdout}${help.stderr}`;
+    for (const flag of [
+      "--compile",
+      "--compile-exec-argv",
+      ...COMPILE_NO_AUTOLOAD_ARGV,
+    ]) {
+      expect(text).toContain(flag);
+    }
+  });
+
   test("targets are exactly Bun.Build.CompileTarget (docs/compiler/executables.mdx)", () => {
     expect<string[]>([...BUN_COMPILE_TARGETS].sort()).toEqual(
       [

@@ -5,7 +5,7 @@
  * elimination through both the API and the CLI form (including a compiled executable).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -378,6 +378,84 @@ describe("CLI --define dead-branch elimination matches the Bun.build define map"
       }
     });
   }
+});
+
+describe("compiled CLI ignores cwd config", () => {
+  test("a contract build ignores .env and bunfig.toml; a bare --compile loads both", async () => {
+    const work = join(dir, "autoload");
+    mkdirSync(work, { recursive: true });
+    writeFileSync(
+      join(work, "probe.ts"),
+      `console.log(JSON.stringify({ secret: process.env.PROBE_DOTENV ?? null }));
+`,
+    );
+    writeFileSync(join(work, "pre.ts"), 'console.log("PRELOAD_RAN");\n');
+    // The run directory carries a `.env` and a bunfig that preloads code.
+    const runDir = join(dir, "autoload-run");
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, ".env"), "PROBE_DOTENV=from-dotenv\n");
+    writeFileSync(join(runDir, "pre.ts"), 'console.log("PRELOAD_RAN");\n');
+    writeFileSync(join(runDir, "bunfig.toml"), 'preload = ["./pre.ts"]\n');
+
+    const bare = join(dir, "autoload-bare");
+    const hardened = join(dir, "autoload-hardened");
+    const entry = join(work, "probe.ts");
+    for (const [outfile, argv] of [
+      [bare, [BUN, "build", entry, "--compile", "--outfile", bare]],
+      [
+        hardened,
+        [
+          BUN,
+          ...compileArgv({
+            entrypoint: entry,
+            outfile: hardened,
+            constants: null,
+          }),
+        ],
+      ],
+    ] as const) {
+      const built = Bun.spawnSync([...argv], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(built.exitCode).toBe(0);
+      expect(outfile).toBeTruthy();
+    }
+    const runIn = (bin: string) =>
+      Bun.spawnSync([bin], {
+        cwd: runDir,
+        stdout: "pipe",
+        stderr: "pipe",
+      }).stdout.toString();
+
+    // Control: without the contract the binary silently picks up cwd config.
+    const bareOut = runIn(bare);
+    expect(bareOut).toContain("PRELOAD_RAN");
+    expect(bareOut).toContain('"secret":"from-dotenv"');
+    // With the contract neither is read.
+    const hardenedOut = runIn(hardened);
+    expect(hardenedOut).not.toContain("PRELOAD_RAN");
+    expect(hardenedOut.trim()).toBe('{"secret":null}');
+  }, 120_000);
+
+  test("Bun itself rejects re-enabling autoload next to the contract flag", () => {
+    const entry = join(dir, "entry.ts");
+    const res = Bun.spawnSync(
+      [
+        BUN,
+        "build",
+        entry,
+        "--compile",
+        "--no-compile-autoload-dotenv",
+        "--compile-autoload-dotenv",
+        "--outfile",
+        join(dir, "never"),
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(res.exitCode).not.toBe(0);
+    expect(res.stderr.toString()).toContain("Cannot use both");
+  });
 });
 
 describe("compiled CLI", () => {

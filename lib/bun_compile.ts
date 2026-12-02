@@ -7,6 +7,7 @@
  *   - the string-codegen lockdown (`--compile-exec-argv=--disallow-code-generation-from-strings=strict`)
  *     is always baked in. A compiled binary ignores that flag at runtime and forwards it to the
  *     app as an argument, so only the build-time form hardens the executable;
+ *   - `.env` and `bunfig.toml` autoload are always disabled ({@link COMPILE_NO_AUTOLOAD_ARGV});
  *   - compile-time constants come from `lib/build_constants.ts` as `--define=NAME:JSON` tokens
  *     (never hand-written), so the compiled CLI inlines the same `NODE_ENV` a `prod` bundle does.
  *     `--compile` "implies --production" per `bun build --help`, but measured on Bun
@@ -32,6 +33,19 @@ import {
 /** Runtime flag the compiled executable must always run with. */
 export const STRING_CODEGEN_LOCKDOWN =
   "--disallow-code-generation-from-strings=strict";
+
+/**
+ * Build-time flags that stop a compiled executable from loading `.env` and `bunfig.toml` from
+ * whatever directory it is run in (both default to ON in Bun; `src/runtime/cli/Arguments.rs`,
+ * `docs/compiler/executables.mdx` "Disabling config loading at runtime"). Matches the
+ * LaunchAgents' `--no-env-file`. `bunfig.toml` matters as much as `.env`: measured on Bun 1.4.5,
+ * a `preload = [...]` in the cwd's bunfig runs inside a compiled binary unless this is set.
+ * `tsconfig.json` / `package.json` autoload already default to off and are left alone.
+ */
+export const COMPILE_NO_AUTOLOAD_ARGV: readonly string[] = Object.freeze([
+  "--no-compile-autoload-dotenv",
+  "--no-compile-autoload-bunfig",
+]);
 
 /** The build-time flag that bakes {@link STRING_CODEGEN_LOCKDOWN} into the executable. */
 export const COMPILE_LOCKDOWN_ARGV: readonly string[] = Object.freeze([
@@ -92,6 +106,12 @@ export interface CompileBinaryOptions {
 const RESERVED_FLAGS = [
   "--compile",
   "--compile-exec-argv",
+  // Bun itself rejects the positive and negative spelling together; refusing both here keeps the
+  // contract's own flag from being duplicated or re-enabled through extraArgs.
+  "--compile-autoload-dotenv",
+  "--no-compile-autoload-dotenv",
+  "--compile-autoload-bunfig",
+  "--no-compile-autoload-bunfig",
   "--define",
   "--outfile",
   "--outdir",
@@ -187,7 +207,7 @@ export function compileDefines(options: CompileBinaryOptions): DefineMap {
 
 /**
  * The exact `bun build` argv (without the `bun` executable itself):
- * `build <entry> --compile <lockdown> [--target=T] [--define=...] [extra...] --outfile <out>`.
+ * `build <entry> --compile <lockdown> <no-autoload> [--target=T] [--define=...] [extra...] --outfile <out>`.
  */
 export function compileArgv(options: CompileBinaryOptions): string[] {
   assertPathArg("ERR_COMPILE_ENTRY_INVALID", "entrypoint", options.entrypoint);
@@ -216,6 +236,7 @@ export function compileArgv(options: CompileBinaryOptions): string[] {
     options.entrypoint,
     "--compile",
     ...COMPILE_LOCKDOWN_ARGV,
+    ...COMPILE_NO_AUTOLOAD_ARGV,
     ...(options.compileTarget === undefined
       ? []
       : [`--target=${options.compileTarget}`]),

@@ -14,6 +14,11 @@ const SCRIPT = "scripts/build_token_watch.ts";
 /** The runtime flag the baked `--compile-exec-argv` must make permanent. */
 const RUNTIME_LOCKDOWN = "--disallow-code-generation-from-strings=strict";
 const LOCKDOWN = `--compile-exec-argv=${RUNTIME_LOCKDOWN}`;
+/** Added by the shared compile contract: no `.env` / `bunfig.toml` autoload in the binary. */
+const NO_AUTOLOAD = [
+  "--no-compile-autoload-dotenv",
+  "--no-compile-autoload-bunfig",
+];
 
 /**
  * Probe fixture: succeeds only when string code generation is allowed. A hardened build must
@@ -81,6 +86,7 @@ describe("tokenWatchBuildArgs", () => {
       entrypoint,
       "--compile",
       LOCKDOWN,
+      ...NO_AUTOLOAD,
       "--outfile",
       outfile,
     ]);
@@ -104,6 +110,7 @@ describe("tokenWatchBuildArgs", () => {
       "scripts/token_watch_entry.ts",
       "--compile",
       LOCKDOWN,
+      ...NO_AUTOLOAD,
       "--minify",
       "--sourcemap=external",
       "--outfile",
