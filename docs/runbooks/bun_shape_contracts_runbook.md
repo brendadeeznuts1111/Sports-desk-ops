@@ -664,7 +664,6 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/ArrayBufferSink)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Instance members (9):** `_getFd`, `close`, `end`, `flush`, `ref`, `sinkId`, `start`, `unref`, `write`
 - **Here:** `lib/schema_binary.ts`
 - **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/shared_array_buffer_contract.test.ts`, `probe:crypto.compress`
 
