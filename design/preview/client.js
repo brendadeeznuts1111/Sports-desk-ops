@@ -9,21 +9,54 @@
  * The colour maths (WCAG 2.1 relative luminance / contrast, OKLCH, CIEDE2000) and
  * the keyboard-shortcut guard are exported as pure functions so
  * tests/design_preview_client.test.ts can pin them against lib/validation/token_validator.ts.
+ *
+ * PR 2 adds (pure helpers exported for tests/design_preview_features.test.ts):
+ *  - `#compare=a,b` split view: two same-origin iframe panes of this page, each loaded with
+ *    `#embed=pane&theme=…&density=…`, so every `:root[data-theme]` / `:root[data-density]`
+ *    rule applies to its own document and nothing bleeds between panes;
+ *  - CVD filter (`data-cvd` on the stage), reduced motion (`data-reduced-motion` on <html>)
+ *    and viewport width presets (`data-vw` on the stage); `r` resets all of them.
  */
 
 export const THEMES = /** @type {const} */ (["dark", "light", "high-contrast"]);
 export const DENSITIES = /** @type {const} */ (["comfortable", "compact"]);
 export const SIZES = /** @type {const} */ (["sm", "md", "lg"]);
+/** Mirrors design/preview/features.ts (tests pin the two lists together). */
+export const VIEWPORTS = /** @type {const} */ (["full", "1280", "768", "390"]);
+export const CVD_MODES = /** @type {const} */ ([
+  "none",
+  "protanopia",
+  "deuteranopia",
+  "tritanopia",
+  "achromatopsia",
+]);
+export const MOTION_MODES = /** @type {const} */ (["full", "reduced"]);
 export const DEFAULTS = Object.freeze({
   theme: "dark",
   density: "comfortable",
   size: "md",
+  compare: "",
+  cvd: "none",
+  motion: "full",
+  vw: "full",
 });
-/** Mirrors packages/ui/src/theme.ts and density.ts storage keys. */
+/** Axes PR 1 mirrors into the hash unconditionally; the PR 2 axes appear only when not default. */
+export const BASE_AXES = /** @type {const} */ (["theme", "density", "size"]);
+export const EXTRA_AXES = /** @type {const} */ ([
+  "compare",
+  "cvd",
+  "motion",
+  "vw",
+]);
+/** Mirrors packages/ui/src/theme.ts and density.ts storage keys (PR 2 axes are not persisted). */
 export const STORAGE_KEYS = Object.freeze({
   theme: "sd-theme",
   density: "sd-density",
   size: "",
+  compare: "",
+  cvd: "",
+  motion: "",
+  vw: "",
 });
 
 /** Audit floors shown on the live badges (pass / warn). */
@@ -42,7 +75,20 @@ export const AUDIT = Object.freeze({
   insetStepL: 0.02,
   /** OKLCH lightness step between adjacent text levels (primary > secondary > muted). */
   textStepL: 0.04,
+  /** WCAG 2.1 SC 1.4.11 non-text contrast: focus ring and error border vs adjacent surfaces. */
+  nonText: 3,
 });
+
+/** Surfaces an interactive element can sit on (focus ring / error border must clear 3:1). */
+export const INTERACTIVE_SURFACES = Object.freeze([
+  "--sd-surface-bg",
+  "--sd-surface-card",
+  "--sd-surface-elevated",
+  "--sd-surface-inset",
+  "--sd-surface-hover",
+  "--sd-surface-row-hover",
+  "--sd-surface-selected",
+]);
 
 /** Tier -> background token (design/tokens.toml [variants.surface]). */
 export const TIER_TOKENS = Object.freeze({
@@ -385,6 +431,27 @@ export function runAudit(read, theme) {
       "WCAG 2.1 contrast of every tone on --sd-surface-card; target >= 4.5:1",
     tokens: tones.map((t) => t.token),
   });
+  const surfaces = INTERACTIVE_SURFACES.map((token) => ({
+    token,
+    rgb: get(token),
+  }));
+  for (const [id, label, token] of /** @type {const} */ ([
+    ["focus-ring", "Focus ring (non-text)", "--sd-focus-ring"],
+    ["error-border", "Error border (non-text)", "--sd-state-danger"],
+  ])) {
+    const rgb = get(token);
+    const worst = surfaces
+      .map((s) => ({ s: s.token, r: contrastRatio(rgb, s.rgb) }))
+      .sort((a, b) => a.r - b.r)[0];
+    badges.push({
+      id,
+      label,
+      grade: grade(worst?.r ?? 0, AUDIT.nonText, AUDIT.nonText),
+      value: `min ${(worst?.r ?? 0).toFixed(2)}:1 (${String(worst?.s).replace("--sd-surface-", "")})`,
+      detail: `WCAG 2.1 SC 1.4.11 contrast of ${token} on ${surfaces.length} interactive surfaces; target >= ${AUDIT.nonText}:1`,
+      tokens: [token, ...INTERACTIVE_SURFACES],
+    });
+  }
   return badges;
 }
 
@@ -466,26 +533,154 @@ export function shortcutAction(event) {
 }
 
 /**
- * Parses `#theme=…&density=…&size=…`; unknown keys and values are dropped.
+ * Parses one `#compare=` value: exactly two distinct `theme[:density]` panes, e.g.
+ * `dark,light`, `dark,high-contrast`, `dark:comfortable,dark:compact`. Returns null for
+ * anything else (unknown theme or density, one or three panes, duplicate panes).
+ * @param {string} value
+ * @returns {{ key: string, panes: { theme: string, density: string | null }[] } | null}
+ */
+export function parseCompare(value) {
+  const parts = String(value).trim().toLowerCase().split(",");
+  if (parts.length !== 2) return null;
+  /** @type {{ theme: string, density: string | null }[]} */
+  const panes = [];
+  for (const part of parts) {
+    const m = /^([a-z-]+)(?::([a-z]+))?$/u.exec(part.trim());
+    if (!m) return null;
+    const theme = m[1] ?? "";
+    const density = m[2] ?? null;
+    if (!(/** @type {readonly string[]} */ (THEMES).includes(theme)))
+      return null;
+    if (
+      density !== null &&
+      !(/** @type {readonly string[]} */ (DENSITIES).includes(density))
+    )
+      return null;
+    panes.push({ theme, density });
+  }
+  const key = serializeCompare(panes);
+  const [a, b] = key.split(",");
+  if (a === b) return null;
+  return { key, panes };
+}
+
+/**
+ * Canonical `#compare=` value for two panes.
+ * @param {readonly { theme: string, density?: string | null }[]} panes
+ */
+export function serializeCompare(panes) {
+  return panes
+    .map((p) => (p.density ? `${p.theme}:${p.density}` : p.theme))
+    .join(",");
+}
+
+/** @type {Readonly<Record<string, readonly string[]>>} */
+const HASH_VALUES = Object.freeze({
+  theme: THEMES,
+  density: DENSITIES,
+  size: SIZES,
+  cvd: CVD_MODES,
+  motion: MOTION_MODES,
+  vw: VIEWPORTS,
+  embed: ["pane"],
+});
+
+/**
+ * Parses `#theme=…&density=…&size=…` plus the PR 2 keys `compare`, `cvd`, `motion`, `vw`
+ * and `embed`; unknown keys, invalid values and malformed escapes are dropped.
  * @param {string} hash
- * @returns {{ theme?: string, density?: string, size?: string }}
+ * @returns {{ theme?: string, density?: string, size?: string, compare?: string, cvd?: string, motion?: string, vw?: string, embed?: string }}
  */
 export function parseHash(hash) {
   /** @type {Record<string, string>} */
   const out = {};
-  const allowed = { theme: THEMES, density: DENSITIES, size: SIZES };
   for (const part of String(hash).replace(/^#/u, "").split("&")) {
     const [name, raw] = part.split("=");
-    if (!name || !raw || !Object.hasOwn(allowed, name)) continue;
-    const value = decodeURIComponent(raw);
-    if (
-      /** @type {readonly string[]} */ (
-        allowed[/** @type {keyof typeof allowed} */ (name)]
-      ).includes(value)
-    )
-      out[name] = value;
+    if (!name || !raw) continue;
+    let value;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      continue;
+    }
+    if (name === "compare") {
+      const parsed = parseCompare(value);
+      if (parsed) out.compare = parsed.key;
+      continue;
+    }
+    if (!Object.hasOwn(HASH_VALUES, name)) continue;
+    if ((HASH_VALUES[name] ?? []).includes(value)) out[name] = value;
   }
   return out;
+}
+
+/**
+ * The hash `apply()` writes: the three PR 1 axes always (so PR 1 links stay identical),
+ * then each PR 2 axis only when it differs from its default.
+ * @param {{ theme: string, density: string, size: string, compare?: string, cvd?: string, motion?: string, vw?: string }} state
+ * @param {boolean} [embed]
+ */
+export function serializeHash(state, embed = false) {
+  const parts = BASE_AXES.map((a) => `${a}=${state[a]}`);
+  for (const a of EXTRA_AXES) {
+    const v = state[a] ?? DEFAULTS[a];
+    if (v && v !== DEFAULTS[a]) parts.push(`${a}=${v}`);
+  }
+  return `#${embed ? "embed=pane&" : ""}${parts.join("&")}`;
+}
+
+/**
+ * Hash for one compare pane: the pane's theme and density (falling back to the global
+ * density), the global size and reduced motion. CVD and width stay on the parent stage.
+ * @param {{ theme: string, density: string | null }} pane
+ * @param {{ density: string, size: string, motion?: string }} state
+ */
+export function paneHash(pane, state) {
+  return serializeHash(
+    {
+      theme: pane.theme,
+      density: pane.density ?? state.density,
+      size: state.size,
+      motion: state.motion ?? DEFAULTS.motion,
+    },
+    true,
+  );
+}
+
+/**
+ * Pixel width for a viewport preset, or null for `full`.
+ * @param {string} vw
+ */
+export function viewportWidth(vw) {
+  return vw === "full" ||
+    !(/** @type {readonly string[]} */ (VIEWPORTS).includes(vw))
+    ? null
+    : Number(vw);
+}
+
+/**
+ * Validates one axis value; invalid values fall back to the default.
+ * @param {keyof typeof DEFAULTS} axis
+ * @param {string} value
+ */
+export function normalizeAxis(axis, value) {
+  if (axis === "compare") return parseCompare(value)?.key ?? DEFAULTS.compare;
+  const allowed = HASH_VALUES[axis] ?? [];
+  return allowed.includes(value) ? value : DEFAULTS[axis];
+}
+
+/** State after `r` / Reset: every axis back to its default (compare off, no CVD filter, motion on, full width). */
+export function resetState() {
+  return { ...DEFAULTS };
+}
+
+/**
+ * The live numeric input in the states matrix is invalid once it holds anything but
+ * digits, separators and a sign.
+ * @param {string} value
+ */
+export function isInvalidNumber(value) {
+  return /[^\d.,+\-\s]/u.test(String(value));
 }
 
 // ── Browser boot (skipped when imported by tests) ─────────────────────────────
@@ -493,13 +688,16 @@ export function parseHash(hash) {
 function boot() {
   const doc = document;
   const root = doc.documentElement;
-  /** @type {{ theme: string, density: string, size: string }} */
+  /** @type {{ theme: string, density: string, size: string, compare: string, cvd: string, motion: string, vw: string }} */
   const state = { ...DEFAULTS };
+  /** A `#compare=` pane: no control bar, no persistence, no shortcuts, never nests panes. */
+  const embedded = parseHash(window.location.hash).embed === "pane";
+  if (embedded) root.setAttribute("data-embed", "pane");
   let surfaceIndex = -1;
 
   /** @param {string} key */
   const readStored = (key) => {
-    if (!key) return null;
+    if (!key || embedded) return null;
     try {
       return window.localStorage.getItem(key);
     } catch {
@@ -508,7 +706,7 @@ function boot() {
   };
   /** @param {string} key @param {string} value */
   const writeStored = (key, value) => {
-    if (!key) return;
+    if (!key || embedded) return;
     try {
       window.localStorage.setItem(key, value);
     } catch {
@@ -598,11 +796,158 @@ function boot() {
     badge.textContent = `${state.density} · ${delta.text}`;
   };
 
+  // ── PR 2: states matrix readouts, motion indicator, viewport, compare panes ──
+
+  /**
+   * Contrast of the states the matrix pins, from the resolved tokens (the specimens'
+   * own computed colours would read mid-transition right after a theme switch).
+   */
+  const renderStateReadout = () => {
+    const out = doc.getElementById("pv-ix-readout");
+    if (!out) return;
+    /** @param {string} fg @param {string} bg */
+    const ratio = (fg, bg) => {
+      const a = readToken(fg);
+      const b = readToken(bg);
+      return a && b ? `${contrastRatio(a, b).toFixed(2)}:1` : "n/a";
+    };
+    out.textContent = `disabled text ${ratio("--sd-text-muted", "--sd-surface-backdrop")} · focus ring ${ratio("--sd-focus-ring", "--sd-surface-card")} on card · error border ${ratio("--sd-state-danger", "--sd-surface-card")} on card`;
+  };
+
+  const renderMotion = () => {
+    const dot = doc.getElementById("pv-motion-dot");
+    const out = doc.getElementById("pv-motion-readout");
+    if (!dot || !out) return;
+    const name = getComputedStyle(dot).animationName;
+    const running =
+      name !== "none" &&
+      (typeof dot.getAnimations !== "function" ||
+        dot.getAnimations().some((a) => a.playState === "running"));
+    const os = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    out.dataset.motion = running ? "running" : "stopped";
+    out.textContent = running
+      ? `motion: running (${name})`
+      : `motion: stopped (${state.motion === "reduced" ? "reduced motion on" : os ? "OS prefers reduced motion" : "no animation"})`;
+  };
+
+  const stage = doc.getElementById("pv-stage");
+  const frame = doc.getElementById("pv-frame");
+  const compareHost = doc.getElementById("pv-compare");
+
+  const renderViewport = () => {
+    const out = doc.getElementById("pv-vw-readout");
+    if (!out || !stage) return;
+    const panes =
+      compareHost && !compareHost.hidden
+        ? [...compareHost.querySelectorAll(".pv-pane")]
+        : frame
+          ? [frame]
+          : [];
+    const widths = panes.map((p) =>
+      Math.round(p.getBoundingClientRect().width),
+    );
+    const target = viewportWidth(state.vw);
+    out.dataset.widths = widths.join(",");
+    out.textContent = `stage ${state.vw === "full" ? "Full" : `${target}px`}: ${widths.map((w) => `${w}px`).join(" | ") || "n/a"}`;
+  };
+
+  const readPanes = () => {
+    if (!compareHost) return;
+    for (const fig of compareHost.querySelectorAll(".pv-pane")) {
+      const iframe = fig.querySelector("iframe");
+      const out = fig.querySelector("[data-pane-readout]");
+      let text = "loading";
+      try {
+        const pdoc = iframe?.contentDocument;
+        if (pdoc?.body) {
+          const rgb = parseColor(getComputedStyle(pdoc.body).backgroundColor);
+          const theme =
+            pdoc.documentElement.getAttribute("data-theme") ?? "dark";
+          const density =
+            pdoc.documentElement.getAttribute("data-density") ?? "comfortable";
+          if (fig instanceof HTMLElement && rgb) {
+            fig.dataset.computedBg = toHex(rgb);
+            fig.dataset.computedTheme = theme;
+            fig.dataset.computedDensity = density;
+          }
+          text = `canvas ${rgb ? toHex(rgb) : "n/a"} · ${theme} / ${density} · ${Math.round(pdoc.documentElement.clientWidth)}px`;
+        }
+      } catch {
+        text = "unreadable";
+      }
+      if (out) out.textContent = text;
+    }
+    renderViewport();
+  };
+
+  const renderCompare = () => {
+    if (!compareHost || !frame) return;
+    const parsed =
+      embedded || !state.compare ? null : parseCompare(state.compare);
+    const close = doc.getElementById("pv-compare-close");
+    if (close) close.hidden = !parsed;
+    if (!parsed) {
+      compareHost.hidden = true;
+      compareHost.replaceChildren();
+      frame.hidden = false;
+      return;
+    }
+    frame.hidden = true;
+    compareHost.hidden = false;
+    parsed.panes.forEach((pane, i) => {
+      let fig = compareHost.querySelector(`[data-pane="${i}"]`);
+      if (!fig) {
+        fig = doc.createElement("figure");
+        fig.className = "pv-pane";
+        fig.setAttribute("data-pane", String(i));
+        const cap = doc.createElement("figcaption");
+        const name = doc.createElement("strong");
+        name.setAttribute("data-pane-label", "");
+        const readout = doc.createElement("span");
+        readout.className = "pv-mono";
+        readout.setAttribute("data-pane-readout", "");
+        cap.append(name, readout);
+        const iframe = doc.createElement("iframe");
+        iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
+        iframe.setAttribute("referrerpolicy", "no-referrer");
+        iframe.addEventListener("load", () => {
+          iframe.dataset.loaded = "true";
+          readPanes();
+          iframe.contentWindow?.addEventListener("hashchange", () =>
+            window.setTimeout(readPanes, 0),
+          );
+        });
+        fig.append(cap, iframe);
+        compareHost.append(fig);
+      }
+      const density = pane.density ?? state.density;
+      const label = fig.querySelector("[data-pane-label]");
+      if (label)
+        label.textContent = `${i === 0 ? "Left" : "Right"}: ${pane.theme} / ${density}`;
+      const iframe = fig.querySelector("iframe");
+      if (!iframe) return;
+      iframe.title = `Preview pane ${i + 1}: ${pane.theme} / ${density}`;
+      const url = `${window.location.pathname}${paneHash(pane, state)}`;
+      if (iframe.dataset.src === url) return;
+      iframe.dataset.src = url;
+      if (iframe.dataset.loaded === "true" && iframe.contentWindow)
+        iframe.contentWindow.location.replace(url);
+      else iframe.src = url;
+    });
+  };
+
   const apply = () => {
     if (state.theme === "dark") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", state.theme);
     if (state.density === "comfortable") root.removeAttribute("data-density");
     else root.setAttribute("data-density", state.density);
+    if (state.motion === "reduced")
+      root.setAttribute("data-reduced-motion", "true");
+    else root.removeAttribute("data-reduced-motion");
+    if (stage) {
+      stage.dataset.vw = state.vw;
+      stage.dataset.cvd = state.cvd;
+    }
     for (const chip of doc.querySelectorAll("[data-live-size]"))
       chip.setAttribute("data-size", state.size);
     for (const input of doc.querySelectorAll("input[data-axis]")) {
@@ -611,28 +956,58 @@ function boot() {
           state[/** @type {keyof typeof state} */ (input.dataset.axis)] ===
           input.value;
     }
+    const compareSelect = doc.getElementById("pv-compare-select");
+    if (compareSelect instanceof HTMLSelectElement) {
+      if (
+        state.compare &&
+        ![...compareSelect.options].some((o) => o.value === state.compare)
+      ) {
+        const o = doc.createElement("option");
+        o.value = state.compare;
+        o.textContent = state.compare.replace(",", " | ");
+        compareSelect.append(o);
+      }
+      compareSelect.value = state.compare;
+    }
+    const cvdSelect = doc.getElementById("pv-cvd-select");
+    if (cvdSelect instanceof HTMLSelectElement) cvdSelect.value = state.cvd;
+    const motion = doc.getElementById("pv-motion-toggle");
+    if (motion instanceof HTMLInputElement)
+      motion.checked = state.motion === "reduced";
     const current = doc.getElementById("pv-current");
     if (current)
-      current.textContent = `${state.theme} / ${state.density} / ${state.size}`;
-    const hash = `#theme=${state.theme}&density=${state.density}&size=${state.size}`;
+      current.textContent = [
+        `${state.theme} / ${state.density} / ${state.size}`,
+        state.compare ? `compare ${state.compare}` : "",
+        state.cvd !== "none" ? `cvd ${state.cvd}` : "",
+        state.motion === "reduced" ? "reduced motion" : "",
+        state.vw !== "full" ? `${state.vw}px` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    const hash = serializeHash(state, embedded);
     if (window.location.hash !== hash)
       window.history.replaceState(null, "", hash);
     renderReadouts();
     renderAudit();
     renderDensity();
+    renderStateReadout();
+    renderMotion();
+    renderCompare();
+    renderViewport();
   };
 
-  /** @param {"theme" | "density" | "size"} axis @param {string} value @param {boolean} persist */
+  /** @param {keyof typeof DEFAULTS} axis @param {string} value @param {boolean} persist */
   const set = (axis, value, persist) => {
-    const values = /** @type {readonly string[]} */ (
-      { theme: THEMES, density: DENSITIES, size: SIZES }[axis]
-    );
-    state[axis] = values.includes(value) ? value : DEFAULTS[axis];
+    state[axis] = normalizeAxis(axis, value);
     if (persist) writeStored(STORAGE_KEYS[axis], state[axis]);
   };
   const reset = () => {
-    for (const axis of /** @type {const} */ (["theme", "density", "size"]))
-      set(axis, DEFAULTS[axis], true);
+    const next = resetState();
+    for (const axis of /** @type {(keyof typeof DEFAULTS)[]} */ (
+      Object.keys(next)
+    ))
+      set(axis, next[axis], true);
     apply();
   };
 
@@ -665,32 +1040,87 @@ function boot() {
     }, 1200);
   };
 
+  /** Live column of the states matrix: pressed / checked / selected toggles. */
+  /** @param {Element} el */
+  const toggleLive = (el) => {
+    const kind = el.getAttribute("data-ix-live");
+    const attr =
+      kind === "toggle"
+        ? "aria-checked"
+        : kind === "row"
+          ? "aria-selected"
+          : "aria-pressed";
+    el.setAttribute(attr, el.getAttribute(attr) === "true" ? "false" : "true");
+  };
+
   const init = () => {
     const fromHash = parseHash(window.location.hash);
-    for (const axis of /** @type {const} */ (["theme", "density", "size"]))
+    for (const axis of BASE_AXES)
       set(
         axis,
         fromHash[axis] ?? readStored(STORAGE_KEYS[axis]) ?? DEFAULTS[axis],
         false,
       );
+    for (const axis of EXTRA_AXES)
+      set(axis, fromHash[axis] ?? DEFAULTS[axis], false);
     for (const input of doc.querySelectorAll("input[data-axis]")) {
       input.addEventListener("change", () => {
         if (!(input instanceof HTMLInputElement)) return;
         set(
-          /** @type {"theme" | "density" | "size"} */ (input.dataset.axis),
+          /** @type {keyof typeof DEFAULTS} */ (input.dataset.axis),
           input.value,
           true,
         );
         apply();
       });
     }
+    for (const [id, axis] of /** @type {const} */ ([
+      ["pv-compare-select", "compare"],
+      ["pv-cvd-select", "cvd"],
+    ])) {
+      const el = doc.getElementById(id);
+      el?.addEventListener("change", () => {
+        if (!(el instanceof HTMLSelectElement)) return;
+        set(axis, el.value, false);
+        apply();
+      });
+    }
+    const motion = doc.getElementById("pv-motion-toggle");
+    motion?.addEventListener("change", () => {
+      if (!(motion instanceof HTMLInputElement)) return;
+      set("motion", motion.checked ? "reduced" : "full", false);
+      apply();
+    });
+    doc.getElementById("pv-compare-close")?.addEventListener("click", () => {
+      set("compare", "", false);
+      apply();
+    });
     doc.getElementById("pv-reset")?.addEventListener("click", reset);
     doc.addEventListener("click", (e) => {
-      const target =
-        e.target instanceof Element ? e.target.closest("[data-token]") : null;
-      if (target instanceof HTMLElement) void copyToken(target);
+      const el = e.target instanceof Element ? e.target : null;
+      const target = el?.closest("[data-token]");
+      if (target instanceof HTMLElement) return void copyToken(target);
+      const liveEl = el?.closest(
+        '[data-ix-live="button"], [data-ix-live="chip"], [data-ix-live="toggle"], [data-ix-live="row"]',
+      );
+      if (liveEl) toggleLive(liveEl);
+    });
+    doc.addEventListener("input", (e) => {
+      const el = e.target;
+      if (el instanceof HTMLInputElement && el.dataset.ixLive === "input")
+        el.setAttribute("aria-invalid", String(isInvalidNumber(el.value)));
     });
     doc.addEventListener("keydown", (e) => {
+      const row =
+        e.target instanceof Element && e.target.matches('[data-ix-live="row"]')
+          ? e.target
+          : null;
+      if (row && (e.key === "Enter" || e.key === " ") && !e.repeat) {
+        e.preventDefault();
+        toggleLive(row);
+        return;
+      }
+      if (embedded) return;
       const action = shortcutAction(e);
       if (!action) return;
       e.preventDefault();
@@ -718,10 +1148,14 @@ function boot() {
     });
     window.addEventListener("hashchange", () => {
       const next = parseHash(window.location.hash);
-      for (const axis of /** @type {const} */ (["theme", "density", "size"]))
+      for (const axis of BASE_AXES)
         if (next[axis]) set(axis, next[axis], false);
+      // PR 2 axes are omitted from the hash when default, so absence means default.
+      for (const axis of EXTRA_AXES)
+        set(axis, next[axis] ?? DEFAULTS[axis], false);
       apply();
     });
+    window.addEventListener("resize", renderViewport);
     apply();
   };
 
