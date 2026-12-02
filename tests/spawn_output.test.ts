@@ -90,7 +90,7 @@ describe("SpawnOutput.collect", () => {
       [
         BUN,
         "-e",
-        'process.stdout.write("done"); process.stderr.write("e".repeat(300000)); process.exit(2)',
+        'process.stdout.write("done"); process.stderr.write("e".repeat(300000)); process.exitCode = 2',
       ],
       { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
     );
