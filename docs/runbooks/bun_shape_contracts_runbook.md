@@ -107,7 +107,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/isStandaloneExecutable)
 - **Shape:** value: `boolean` · writable false · enumerable true
-- **Here:** `bin/bun_surface.ts`, `scripts/code_mode_binary_reference.ts`
+- **Here:** `bin/bun_surface.ts`, `lib/bun_cli_flags.ts`
 - **Evidence:** `surface:isStandaloneExecutable`, `test:tests/bun_capabilities.test.ts`
 
 #### Bun.main
