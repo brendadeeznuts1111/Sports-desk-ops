@@ -16,7 +16,12 @@
  *
  * `ambiguousIsNarrow` is fixed here and passed to both `stringWidth` and `wrapAnsi`, because a
  * measurement and a wrap that disagree let a cell overflow the width it was padded to.
+ *
+ * Column counts are `int32` (`import type { int32 } from "bun"`): a terminal row is never near 2^31
+ * columns, and `Bun.stringWidth` of a string (at most 2^29 code units) cannot exceed it either.
  */
+import type { int32 } from "bun";
+import { Int32 } from "./int32.ts";
 
 /** Ambiguous-width characters count as one column, in measurement and wrapping alike. */
 export const AMBIGUOUS_IS_NARROW = true as const;
@@ -29,10 +34,12 @@ export interface DisplayWidthOptions {
 export function displayWidth(
   text: string,
   options: DisplayWidthOptions = {},
-): number {
-  return Bun.stringWidth(text, {
-    ambiguousIsNarrow: options.ambiguousIsNarrow ?? AMBIGUOUS_IS_NARROW,
-  });
+): int32 {
+  return (
+    Bun.stringWidth(text, {
+      ambiguousIsNarrow: options.ambiguousIsNarrow ?? AMBIGUOUS_IS_NARROW,
+    }) | 0
+  );
 }
 
 /** Strip every ANSI sequence — CSI and OSC (hyperlinks included). */
@@ -49,12 +56,15 @@ export function padDisplay(
   width: number,
   align: "left" | "right" | "center" = "left",
 ): string {
-  const pad = Math.max(0, width - displayWidth(text));
+  // `clamp` saturates (a huge width stays huge, as before) rather than wrapping to a negative.
+  const target = Int32.clamp(width);
+  const used = displayWidth(text);
+  const pad: int32 = target > used ? (target - used) | 0 : 0;
   if (align === "right") return `${" ".repeat(pad)}${text}`;
   if (align === "center") {
     // An odd gap gives the extra column to the right, matching the markdown tables.
-    const left = Math.floor(pad / 2);
-    return `${" ".repeat(left)}${text}${" ".repeat(pad - left)}`;
+    const left: int32 = (pad >> 1) | 0;
+    return `${" ".repeat(left)}${text}${" ".repeat((pad - left) | 0)}`;
   }
   return `${text}${" ".repeat(pad)}`;
 }
