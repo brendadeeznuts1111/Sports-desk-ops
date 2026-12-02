@@ -4,21 +4,14 @@
  * Consumes specification-grade CSS Houdini custom properties emitted in `./tokens.generated.css`.
  */
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
+/* Box-sizing reset and body font come from @sportsdesk-ops/ui/styles/reset.css. */
 html,
 body {
   margin: 0;
   padding: 0;
   background-color: var(--sd-surface-bg);
   color: var(--sd-text-primary);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -59,9 +52,7 @@ tr:hover td {
 }
 
 code {
-  font-family:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-    monospace;
+  font-family: var(--font-mono);
   color: var(--sd-tier-steam);
   background: rgba(30, 41, 59, 0.65);
   padding: 2px 6px;
@@ -183,9 +174,7 @@ blockquote {
 }
 
 .sd-mono {
-  font-family:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
-    monospace;
+  font-family: var(--font-mono);
 }
 
 .sd-token-swatch {

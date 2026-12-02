@@ -8,18 +8,23 @@
  * 3. Never import this file into a *.module.css file (avoids duplicate injection).
  * 4. Colors use literal values with sRGB fallbacks so older browser baselines don't drop rules.
  * 5. CI Invariant: `oklch(` may only appear in this file within src/dashboard/styles/.
+ * 6. Never redefine a custom property emitted by src/dashboard/tokens.generated.css
+ *    (`--sd-*` tokens and their `[aliases.*]`). This file loads after it, so a
+ *    same-named property here silently overrides the generated SSOT value.
+ *    Enforced by tests/dashboard_ui_token_layers.test.ts.
  */
 
 :root {
   /* ══ 1. Color Primitives ══ */
 
   /* Neutral scale (Dark-first desk surface palette)
-     Note: Steps 5, 6, 8 intentionally omitted; no surface exists between border-strong and text-muted */
+     Note: Steps 6, 8 intentionally omitted; step 5 exists only as the scrollbar-thumb hover */
   --neutral-0: #070b14; /* oklch(10% 0.02 260) - deepest page/terminal backing */
   --neutral-1: #0d1527; /* oklch(14% 0.03 260) - panel backdrop */
   --neutral-2: #131d35; /* oklch(18% 0.04 260) - row hover / elevated card */
   --neutral-3: #1e293b; /* oklch(24% 0.03 260) - default border */
   --neutral-4: #334155; /* oklch(32% 0.03 260) - strong border / divider */
+  --neutral-5: #475569; /* oklch(42% 0.03 260) - scrollbar thumb hover */
   --neutral-7: #64748b; /* oklch(52% 0.04 260) - subtle caption / disabled */
   --neutral-9: #94a3b8; /* oklch(68% 0.03 260) - muted text */
   --neutral-10: #cbd5e1; /* oklch(84% 0.02 260) - secondary text */
@@ -37,16 +42,30 @@
   --surface-panel: var(--neutral-1);
   --surface-elevated: var(--neutral-2);
   --surface-overlay: #0b1120;
+  --surface-table-header: #0f172a;
 
   --border-default: var(--neutral-3);
-  --border-strong: var(--neutral-4);
+  /* Not `--border-strong`: that name is a generated alias of --sd-border-strong. */
+  --border-emphasis: var(--neutral-4);
 
   --text-primary: var(--neutral-11);
-  --text-secondary: var(--neutral-10);
+  /* --text-secondary comes from the generated alias (--sd-text-secondary, same #cbd5e1). */
   --text-muted: var(--neutral-9);
   --text-faint: var(--neutral-7);
 
+  --text-hover: #f8fafc;
+
   --accent-primary: var(--color-blue);
+  --accent-link-hover: #7dd3fc;
+  --accent-soft-text: #bae6fd;
+
+  /* Typography: system stacks only (no web-font requests, no font-swap CLS). */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu,
+    Cantarell, "Helvetica Neue", sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
 
   /* ══ 3. Risk Grammar Axis (Desk Threat vs Retained Profit)
      Rule: Exposure = threat TO THE DESK (bettor winning sharp).
@@ -73,7 +92,16 @@
   --row-selected: rgba(56, 189, 248, 0.08);
   --row-selected-border: var(--color-blue);
   --row-focus-ring: var(--color-blue);
-  --focus-ring: 0 0 0 2px var(--surface-page), 0 0 0 4px var(--color-blue);
+  --focus-outline: var(--color-blue);
+  /* Not `--focus-ring`: that name is a generated colour alias of --sd-focus-ring. */
+  --focus-ring-shadow:
+    0 0 0 2px var(--surface-page), 0 0 0 4px var(--color-blue);
+
+  /* Scrollbars (thin, dark) */
+  --scrollbar-thumb: var(--neutral-4);
+  --scrollbar-thumb-hover: var(--neutral-5);
+  --scrollbar-track: #090d16;
+  --scrollbar-track-terminal: #060913;
 
   /* ══ 6. Stacking Order (Z-Index Scale)
      Invariant: --z-frozen-col MUST outrank --z-sticky-header (11 > 10)

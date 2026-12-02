@@ -9,8 +9,8 @@
 
 .sd-ops-toolbar {
   padding: 8px 24px;
-  background-color: #0b1120;
-  border-bottom: 1px solid #1e293b;
+  background-color: var(--surface-overlay);
+  border-bottom: 1px solid var(--border-default);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -27,13 +27,20 @@
 
 .sd-page-btn:not(:disabled):hover {
   border-color: rgba(56, 189, 248, 0.5) !important;
-  color: #38bdf8 !important;
+  color: var(--accent-primary) !important;
 }
 
+/* One focus ring for every interactive desk control. */
 .sd-page-btn:focus-visible,
 .sd-quick-jump-ribbon button:focus-visible,
-.sd-quick-jump-ribbon a:focus-visible {
-  outline: 2px solid #38bdf8;
+.sd-quick-jump-ribbon a:focus-visible,
+.sd-tab-btn:focus-visible,
+.sd-filter-pill:focus-visible,
+.sd-kpi-card:focus-visible,
+.sd-telemetry-btn:focus-visible,
+.sd-telemetry-link:focus-visible,
+.sd-footer-link:focus-visible {
+  outline: 2px solid var(--focus-outline);
   outline-offset: 2px;
 }
 
@@ -47,21 +54,14 @@
 
 .sd-tab-btn:hover {
   border-color: rgba(56, 189, 248, 0.4) !important;
-  color: #f8fafc !important;
+  color: var(--text-hover) !important;
   background-color: rgba(30, 41, 59, 0.9) !important;
 }
 
 .sd-tab-btn[aria-pressed="true"]:hover {
   border-color: rgba(56, 189, 248, 0.7) !important;
-  color: #38bdf8 !important;
+  color: var(--accent-primary) !important;
   background-color: rgba(56, 189, 248, 0.22) !important;
-}
-
-.sd-tab-btn:focus-visible,
-.sd-filter-pill:focus-visible,
-.sd-kpi-card:focus-visible {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
 }
 
 button.sd-kpi-card:hover {
@@ -71,11 +71,11 @@ button.sd-kpi-card:hover {
 
 .sd-filter-pill:hover {
   border-color: rgba(56, 189, 248, 0.45) !important;
-  color: #f8fafc !important;
+  color: var(--text-hover) !important;
 }
 
 .sd-search-input:focus {
-  border-color: #38bdf8 !important;
+  border-color: var(--accent-primary) !important;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
 }
 
@@ -96,42 +96,52 @@ button.sd-kpi-card:hover {
 .sd-footer-link:hover {
   border-color: rgba(56, 189, 248, 0.55) !important;
   background-color: rgba(56, 189, 248, 0.16) !important;
-  color: #bae6fd !important;
+  color: var(--accent-soft-text) !important;
 }
 
-.sd-telemetry-btn:focus-visible,
-.sd-telemetry-link:focus-visible,
-.sd-footer-link:focus-visible {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
+/* ── Thin dark scrollbars (one rule set; containers pick the track colour) ── */
+.sd-terminal-body,
+.sd-terminal-output,
+.profiles-wrap,
+.detail-panel {
+  --scrollbar-track-current: var(--scrollbar-track);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-current);
 }
 
 .sd-terminal-body,
 .sd-terminal-output {
-  scrollbar-width: thin;
-  scrollbar-color: #334155 #060913;
+  --scrollbar-track-current: var(--scrollbar-track-terminal);
 }
 
 .sd-terminal-body::-webkit-scrollbar,
-.sd-terminal-output::-webkit-scrollbar {
+.sd-terminal-output::-webkit-scrollbar,
+.profiles-wrap::-webkit-scrollbar,
+.detail-panel::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 .sd-terminal-body::-webkit-scrollbar-track,
-.sd-terminal-output::-webkit-scrollbar-track {
-  background: #060913;
+.sd-terminal-output::-webkit-scrollbar-track,
+.profiles-wrap::-webkit-scrollbar-track,
+.detail-panel::-webkit-scrollbar-track {
+  background: var(--scrollbar-track-current);
 }
 
 .sd-terminal-body::-webkit-scrollbar-thumb,
-.sd-terminal-output::-webkit-scrollbar-thumb {
-  background: #334155;
+.sd-terminal-output::-webkit-scrollbar-thumb,
+.profiles-wrap::-webkit-scrollbar-thumb,
+.detail-panel::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
   border-radius: 999px;
 }
 
 .sd-terminal-body::-webkit-scrollbar-thumb:hover,
-.sd-terminal-output::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+.sd-terminal-output::-webkit-scrollbar-thumb:hover,
+.profiles-wrap::-webkit-scrollbar-thumb:hover,
+.detail-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
 .sd-terminal-output a {
@@ -140,7 +150,7 @@ button.sd-kpi-card:hover {
 }
 
 .sd-terminal-output a:hover {
-  color: #7dd3fc !important;
+  color: var(--accent-link-hover) !important;
   background-color: rgba(56, 189, 248, 0.12);
 }
 
@@ -151,15 +161,13 @@ button.sd-kpi-card:hover {
   border: 1px solid var(--border-default);
   border-radius: 8px;
   background-color: var(--surface-panel);
-  scrollbar-width: thin;
-  scrollbar-color: #334155 #090d16;
 
   thead th {
     position: sticky;
     top: 0;
     z-index: var(--z-sticky-header);
-    background: #0f172a;
-    box-shadow: 0 1px 0 var(--border-strong);
+    background: var(--surface-table-header);
+    box-shadow: 0 1px 0 var(--border-emphasis);
     user-select: none;
 
     &.sortable {
@@ -190,7 +198,7 @@ button.sd-kpi-card:hover {
   }
   thead th.directive {
     z-index: calc(var(--z-frozen-col) + 1);
-    background: #0f172a;
+    background: var(--surface-table-header);
   }
   tbody tr:hover td.directive {
     background: var(--surface-elevated);
@@ -204,30 +212,6 @@ button.sd-kpi-card:hover {
   max-height: calc(100vh - 96px);
   overflow-y: auto;
   z-index: var(--z-inspector);
-  scrollbar-width: thin;
-  scrollbar-color: #334155 #090d16;
-}
-
-.profiles-wrap::-webkit-scrollbar,
-.detail-panel::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.profiles-wrap::-webkit-scrollbar-track,
-.detail-panel::-webkit-scrollbar-track {
-  background: #090d16;
-}
-
-.profiles-wrap::-webkit-scrollbar-thumb,
-.detail-panel::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 999px;
-}
-
-.profiles-wrap::-webkit-scrollbar-thumb:hover,
-.detail-panel::-webkit-scrollbar-thumb:hover {
-  background: #475569;
 }
 
 @media (max-width: 1080px) {
