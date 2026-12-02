@@ -2,6 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { DAEMON_ROUTES } from "../lib/daemon_routes.ts";
 import { startServer } from "../services/sportsdesk_webview_server.ts";
+import { useSyntheticWatchlist } from "./helpers/synthetic_watchlist.ts";
+
+// Issue #304: the server reads the configured watchlist roster; use the synthetic source.
+useSyntheticWatchlist();
 
 /**
  * Live reachability smoke for the daemon route table.

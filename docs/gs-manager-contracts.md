@@ -90,6 +90,14 @@ partner scope. Do not insert partner `118` into `partnerIds` without capture evi
 UI route parameters (`bot`, `partnerId`, `searchBy`, ISO date strings) as the API query encoding
 (`zip:contracts/report-surfaces.md:39`).
 
+Builder defaults (issue #304): `buildGsLiveGetBetReportPayload` in
+`lib/gslive_manager_watchlist.ts` sends the unfiltered shape (`sId: ""`, `period: null`, as
+`scripts/fetch-bet-tally.ts` does) unless the caller passes a filter; the observed `"2"` / `"s3"`
+values above are capture evidence, not defaults. The `agent` field matches one exact agent code and
+does not roll up sub-agents, so agent-scoped pulls expand the downline explicitly
+(`lib/manager_downline.ts`). Every Manager Tools request on the shared fetch paths is checked
+against the read-only allow-list in `lib/manager_tools_allowlist.ts` before `fetch` runs.
+
 ### 2.1 Observed hash URLs — browser route state, not the request body
 
 Two live Manager URLs have been observed for Partner 118. Both are **SPA hash state**: they do not
