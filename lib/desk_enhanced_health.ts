@@ -22,7 +22,7 @@ import {
   F402_KEYCHAIN_NAMES,
   getSecretBounded,
   KeychainTimeoutError,
-  LEGACY_SECRETS_SERVICE,
+  SecretsService,
 } from "./secrets.ts";
 
 export const GSLIVE_HEALTH_PROBE_TIMEOUT_MS = 2_000;
@@ -376,14 +376,12 @@ function httpStatusFor(operational: DeskOperationalStatus): number {
   return operational === "down" ? 503 : 200;
 }
 
-const SECRETS_SERVICE = "com.bookdeskops.sportsdesk";
-
 async function secretPresent(
   name: string,
   legacyAlias?: string,
 ): Promise<boolean> {
   const names = legacyAlias === undefined ? [name] : [name, legacyAlias];
-  for (const service of [SECRETS_SERVICE, LEGACY_SECRETS_SERVICE]) {
+  for (const service of SecretsService.readOrder) {
     for (const candidate of names) {
       try {
         const value = await getSecretBounded(Bun.secrets, {
