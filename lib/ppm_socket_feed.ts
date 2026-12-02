@@ -1,6 +1,6 @@
 /**
  * @file lib/ppm_socket_feed.ts
- * @description Client for the PPM push feed (`wss://spandora.ganchrow.com`).
+ * @description Client for the PPM push feed (`wss://pandora.ganchrow.com`).
  *
  * The protocol is socket.io over engine.io v4, and it is small enough to speak
  * without the socket.io client:
@@ -118,7 +118,7 @@ export interface PpmSocketFeedOptions {
 }
 
 export const PPM_FEED_URL =
-  "wss://spandora.ganchrow.com/socket.io/?EIO=4&transport=websocket";
+  "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket";
 export const PPM_HERITAGE_TOPIC = "prematch.main.U0VWU1NWUkJSMFU9.eventData";
 
 /** Prefix for the per-event coefficient topic: `<prefix>.<eventId>`. */
