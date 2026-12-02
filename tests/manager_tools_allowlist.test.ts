@@ -379,3 +379,43 @@ describe("refusals happen before fetch", () => {
     ).not.toThrow();
   });
 });
+
+describe("getBetReport dateFilterBy", () => {
+  const AJAX = `${MANAGER_TOOLS_ORIGIN}/manager-tools/ajax.php`;
+
+  test("calcTime and logTime pass; betTime, empty and null are refused before fetch", () => {
+    for (const dateFilterBy of ["calcTime", "logTime"]) {
+      expect(
+        assertManagerRequestAllowed(
+          {
+            method: "POST",
+            url: AJAX,
+            body: { action: "getBetReport", dateFilterBy },
+          },
+          PROD,
+        ),
+      ).toBe("getBetReport");
+    }
+    for (const dateFilterBy of ["betTime", "", null]) {
+      expect(() =>
+        assertManagerRequestAllowed(
+          {
+            method: "POST",
+            url: AJAX,
+            body: JSON.stringify({ action: "getBetReport", dateFilterBy }),
+          },
+          PROD,
+        ),
+      ).toThrow(EndpointNotAllowedError);
+    }
+  });
+
+  test("a body without dateFilterBy keeps its existing verdict", () => {
+    expect(
+      assertManagerRequestAllowed(
+        { method: "POST", url: AJAX, body: { action: "getBetReport" } },
+        PROD,
+      ),
+    ).toBe("getBetReport");
+  });
+});

@@ -36,6 +36,13 @@ import { z } from "zod";
 import { argv, env, write } from "bun";
 
 import { assertManagerRequestAllowed } from "../lib/manager_tools_allowlist.ts";
+import {
+  BET_REPORT_DATE_FILTERS,
+  DEFAULT_BET_REPORT_DATE_FILTER,
+  type DateFilterBy,
+  assertDateFilterBy,
+  isDateFilterBy,
+} from "../lib/plive_date_filter.ts";
 
 export const AJAX_URL =
   "https://plive.sportswidgets.pro/manager-tools/ajax.php";
@@ -79,15 +86,15 @@ export const GSLIVE_NUMERIC_STATE_MAP: Readonly<Record<number, string>> = {
 };
 
 /**
- * `dateFilterBy` values the `getBetReport` body accepts, proven by live captures:
- * `calcTime` filters by grade time, `logTime` filters by bet (placement) time.
- *
- * `betTime` is NOT a body value. It only appears as the SPA hash-route parameter on
- * `#/events/bet-history` links, so it is rejected here rather than sent to the endpoint.
+ * `dateFilterBy` values the `getBetReport` body accepts (`calcTime` = grade time, `logTime` =
+ * bet time). The contract lives in `lib/plive_date_filter.ts`; re-exported here so the script's
+ * public surface is unchanged. `betTime` is rejected (SPA hash-route only, never a body value).
  */
-export const BET_REPORT_DATE_FILTERS = ["calcTime", "logTime"] as const;
-
-export type DateFilterBy = (typeof BET_REPORT_DATE_FILTERS)[number];
+export {
+  BET_REPORT_DATE_FILTERS,
+  type DateFilterBy,
+  isDateFilterBy,
+} from "../lib/plive_date_filter.ts";
 
 const STATE_FIELD_CANDIDATES = ["state", "status", "betState", "betStatus"];
 
@@ -183,7 +190,11 @@ export function buildBetReportPayload(opts: {
     betId: "",
     betGroupId: "",
     group: null,
-    dateFilterBy: opts.dateFilterBy ?? "calcTime",
+    dateFilterBy: assertDateFilterBy(
+      opts.dateFilterBy,
+      "bet-report",
+      DEFAULT_BET_REPORT_DATE_FILTER,
+    ),
     partnerIds: "",
     period: null,
   };
@@ -191,14 +202,6 @@ export function buildBetReportPayload(opts: {
 
 /** Date basis used when the caller supplies none: bet (placement) time. */
 export const DEFAULT_CLI_DATE_FILTER: DateFilterBy = "logTime";
-
-/** True when `value` is a proven `getBetReport` `dateFilterBy` token. */
-export function isDateFilterBy(value: unknown): value is DateFilterBy {
-  return (
-    typeof value === "string" &&
-    (BET_REPORT_DATE_FILTERS as readonly string[]).includes(value)
-  );
-}
 
 /**
  * Normalise the `--date-filter-by` flag. Absent or empty input selects `logTime` (bet time);
@@ -483,7 +486,7 @@ async function fetchBetReportRowsOnce(
       fromEpochSec: opts.fromEpochSec,
       toEpochSec: opts.toEpochSec,
       state: opts.state ?? ALL_STATES,
-      dateFilterBy: opts.dateFilterBy ?? "calcTime",
+      dateFilterBy: opts.dateFilterBy ?? DEFAULT_BET_REPORT_DATE_FILTER,
     }),
     cookieHeader: opts.cookieHeader,
     sessionGate: opts.sessionGate ?? "",
@@ -643,7 +646,11 @@ export async function runBetTally(
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const probe = opts.probe ?? "auto";
   const states = opts.states ?? GSLIVE_STATES;
-  const dateFilterBy = opts.dateFilterBy ?? "calcTime";
+  const dateFilterBy = assertDateFilterBy(
+    opts.dateFilterBy,
+    "bet-report",
+    DEFAULT_BET_REPORT_DATE_FILTER,
+  );
   const sessionGate = opts.sessionGate ?? "";
   const warnings: string[] = [];
   const capturedAt = new Date().toISOString();
