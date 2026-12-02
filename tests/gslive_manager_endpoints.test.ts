@@ -13,8 +13,10 @@ import {
   probeManagerEndpoint,
   probeManagerEndpoints,
 } from "../lib/gslive_manager_endpoints.ts";
-import { fetchAndWriteReportPeriods } from "../scripts/fetch-report-periods.ts";
-import { fetchLiveData } from "../scripts/fetch-live-data.ts";
+import {
+  fetchAndWriteReportPeriods,
+  fetchLiveData,
+} from "../scripts/fetch-manager-reference.ts";
 import { parseStatusArgs } from "../scripts/fetch-report-status.ts";
 
 /** Synthetic partner id for probes (issue #304: no library default). */
