@@ -100,8 +100,8 @@ import {
   loginF402,
   MissingF402CredentialsError,
   SECRET_NAMES,
-  SECRETS_SERVICE,
 } from "./f402_login.ts";
+import { SecretsService } from "../../lib/secrets.ts";
 import { provenanceFromProbePage } from "./provenance_helpers.ts";
 import { promoteProbeFromFile } from "./promote_probe_from_file.ts";
 import { buildCaptureRecord, CaptureStore } from "./recorder.ts";
@@ -237,12 +237,8 @@ export async function resolveAgentId(): Promise<string> {
   if (fromEnv !== "") return fromEnv;
   try {
     return (
-      (
-        await Bun.secrets.get({
-          service: SECRETS_SERVICE,
-          name: SECRET_NAMES.agentId,
-        })
-      )?.trim() ?? ""
+      (await SecretsService.get(Bun.secrets, SECRET_NAMES.agentId))?.trim() ??
+      ""
     );
   } catch {
     return "";

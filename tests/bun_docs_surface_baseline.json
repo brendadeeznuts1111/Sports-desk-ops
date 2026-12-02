@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-28T03:51:47.752Z",
+  "generatedAt": "2026-12-02T22:43:05.256Z",
   "runtime": "Bun 1.4.5",
   "shapes": {
     "$": {
@@ -31,13 +31,29 @@
       "documented": false,
       "link": null
     },
+    "BufferSource": {
+      "documented": true,
+      "link": "https://bun.com/docs/project/bindgen#buffers"
+    },
     "build": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/check#bun-build-1"
     },
+    "BuildConfig": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/plugins#reference"
+    },
+    "BuildMetafile": {
+      "documented": true,
+      "link": "https://bun.com/docs/bundler#outputs"
+    },
     "BunFile": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/binary-data#bunfile"
+    },
+    "BunPlugin": {
+      "documented": true,
+      "link": "https://bun.com/docs/bundler/plugins#usage"
     },
     "BunRequest": {
       "documented": true,
@@ -48,6 +64,14 @@
       "link": "https://bun.com/docs/runtime/color#format-colors-as-css"
     },
     "ColorInput": {
+      "documented": false,
+      "link": null
+    },
+    "CompileBuildOptions": {
+      "documented": true,
+      "link": "https://bun.com/docs/compiler/executables#api-reference"
+    },
+    "CompressionFormat": {
       "documented": false,
       "link": null
     },
@@ -307,6 +331,14 @@
       "documented": true,
       "link": "https://bun.com/docs/runtime/utils#bun-readablestreamto"
     },
+    "ReadableSubprocess": {
+      "documented": false,
+      "link": null
+    },
+    "ReadableSyncSubprocess": {
+      "documented": false,
+      "link": null
+    },
     "redis": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/redis"
@@ -386,6 +418,10 @@
     "ServerWebSocket": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/http/websockets#reference"
+    },
+    "ServerWebSocketSendStatus": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/http/server#reference"
     },
     "sha": {
       "documented": true,

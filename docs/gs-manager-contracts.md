@@ -79,7 +79,7 @@ Source: `zip:contracts/get-bet-report.observed.json:1-22`; typed reading in
 | 15  | `betId`             | string             | `""`             | Empty                                                            |
 | 16  | `betGroupId`        | string             | `""`             | Empty — the earlier fabricated example used `908412`             |
 | 17  | `group`             | null               | `null`           | Only `null` observed; do not broaden without evidence            |
-| 18  | `dateFilterBy`      | string             | `"calcTime"`     | Opaque code; hash URL also shows `betTime` (§2.1)                |
+| 18  | `dateFilterBy`      | string             | `"calcTime"`     | Body: `calcTime` (grade), `logTime` (bet); see §2.13             |
 | 19  | `partnerIds`        | string             | `""`             | Empty; **does not prove tenant 118**                             |
 | 20  | `period`            | string             | `"s3"`           | Opaque source code                                               |
 
@@ -89,6 +89,14 @@ Unknown semantics that must be resolved by capture (`zip:contracts/contract-map.
 partner scope. Do not insert partner `118` into `partnerIds` without capture evidence; do not treat
 UI route parameters (`bot`, `partnerId`, `searchBy`, ISO date strings) as the API query encoding
 (`zip:contracts/report-surfaces.md:39`).
+
+Builder defaults (issue #304): `buildGsLiveGetBetReportPayload` in
+`lib/gslive_manager_watchlist.ts` sends the unfiltered shape (`sId: ""`, `period: null`, as
+`scripts/fetch-bet-tally.ts` does) unless the caller passes a filter; the observed `"2"` / `"s3"`
+values above are capture evidence, not defaults. The `agent` field matches one exact agent code and
+does not roll up sub-agents, so agent-scoped pulls expand the downline explicitly
+(`lib/manager_downline.ts`). Every Manager Tools request on the shared fetch paths is checked
+against the read-only allow-list in `lib/manager_tools_allowlist.ts` before `fetch` runs.
 
 ### 2.1 Observed hash URLs — browser route state, not the request body
 
@@ -114,8 +122,9 @@ https://plive.sportswidgets.pro/manager-tools/#/reports/users?bot=true&eventId=&
 https://plive.sportswidgets.pro/manager-tools/#/events/bet-history?minVolume=0&maxTimeUntilScore=0&from=<epoch s>&to=<epoch s>&toTime=86399&dateFilterBy=calcTime&t=<epoch ms>&partnerUserId=AF12
 ```
 
-- `dateFilterBy` — observed as `calcTime` (settling/populating) and `betTime` (placement). Whether
-  other values are accepted is unverified.
+- `dateFilterBy` — the hash route shows `calcTime` (settling/populating) and `betTime` (placement).
+  The **request body** uses `calcTime` (grade time) and `logTime` (bet time); `betTime` is a
+  hash-route value only and is not sent in the body (§2.13).
 - `partnerUserId` — the **raw login** (`AF12`), _not_ `player_AF12`. This does not imply the wire body
   carries the login: the captured body leaves the field empty (§2, row 2).
 - `from` / `to` — epoch **seconds**; `toTime` is an offset within the desk day, so it is `86399` on a
@@ -506,6 +515,33 @@ Legacy: `cancelBet`, `winningBet`, `losingBet`, `halfWinningBet`, `halfLosingBet
 
 The address-bar route `/manager-tools/block/?group=<id>` is a client-side view; it is not present
 in either bundle's API strings, so it is not listed as a transport route.
+
+### 2.13 `getBetReport` vs `summary-report` — same words, different meanings
+
+Two read-only reports carry money fields with overlapping names. Read them through
+`lib/plive_report_semantics.ts`, which converts each to integer-cents values with one explicit name
+per meaning (`ticketStake`, `actionAmount`, `toWin`, `playerNet`, `bookProfit`).
+
+`dateFilterBy` (request body of `getBetReport`): `calcTime` = **grade time**, `logTime` = **bet
+time**. Nothing else is proven; `scripts/fetch-bet-tally.ts` rejects any other value (including the
+hash-route token `betTime`) before a request is built.
+
+| Concept            | `getBetReport` row (`POST /manager-tools/ajax.php`) | `summary-report` row (`GET /manager-tools/reports/?kind=summary-report`) |
+| ------------------ | --------------------------------------------------- | ------------------------------------------------------------------------ |
+| Ticket stake       | `bet`                                               | `risk` (sum of ticket stakes)                                            |
+| Action amount      | not sent; derive `min(stake, toWin)`                | `bet` (sum of `min(stake, toWin)`)                                       |
+| To win             | `betGroupToWin`                                     | `toWin`                                                                  |
+| Net result         | `betGroupResult`, **player-positive**               | `profit`, **book-positive** (`= -sum(betGroupResult)`)                   |
+| Leg / wager counts | one row per leg                                     | `legCount` numeric **string**; `wagerCount` number (fractional parlays)  |
+
+- `bet` is a stake in one report and an action amount in the other; never share a type or a sum
+  across them.
+- A positive `betGroupResult` means the player won; a positive summary `profit` means the book won.
+- A ticket's `bet`, `betGroupToWin` and `betGroupResult` repeat on every leg row, so total by
+  `betGroupId` (`rollUpBetReportTickets`), never by row.
+- Worked example (synthetic): a straight at -110 with stake 110.00 to win 100.00 that wins has
+  `betGroupResult = 100.00`, action 100.00 and book profit -100.00; a 3-leg parlay with stake 30.00
+  that loses has `betGroupResult = -30.00`, action 30.00 and book profit +30.00.
 
 ## 3. CLI interfaces — local orchestration, not HTTP endpoints
 

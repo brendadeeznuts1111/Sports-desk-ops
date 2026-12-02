@@ -34,6 +34,7 @@
  * returned array is valid only until the next `write()`; copy it if the
  * transport retains it. `packNshBinaryFrame` is the allocating convenience.
  */
+import type { ServerWebSocketSendStatus } from "bun";
 import type {
   OriginDomainId,
   WriterChannelId,
@@ -44,6 +45,7 @@ import {
   originDomainIdOfWireId,
   writerLaneIdOfWireId,
 } from "./domain-enums.ts";
+import { WsSendStatus } from "./ws_send_status.ts";
 
 export const NSH_FRAME_BYTE_LENGTH = 64;
 
@@ -426,7 +428,7 @@ export interface NshPublishServer {
     topic: string,
     data: Uint8Array | ArrayBuffer,
     compress?: boolean,
-  ): number;
+  ): ServerWebSocketSendStatus;
 }
 
 export interface BroadcastFrameResult {
@@ -435,7 +437,10 @@ export interface BroadcastFrameResult {
 }
 
 export interface NshSubscriberSocket {
-  send(data: Uint8Array | ArrayBuffer, compress?: boolean): number;
+  send(
+    data: Uint8Array | ArrayBuffer,
+    compress?: boolean,
+  ): ServerWebSocketSendStatus;
   pause(): void;
   resume(): void;
 }
@@ -449,12 +454,13 @@ export function broadcastFrame(
   frame: Uint8Array,
   topic: string = NSH_BLOTTER_PUBLISH_TOPIC,
 ): BroadcastFrameResult {
-  const result = server.publish(topic, frame, false);
-  if (result === -1) {
+  const result: ServerWebSocketSendStatus = server.publish(topic, frame, false);
+  const outcome = WsSendStatus.classify(result);
+  if (outcome === "BACKPRESSURE") {
     console.warn("[Backpressure] NSH Blotter client is slow. Pausing stream.");
     return { disposition: "BACKPRESSURED", bytesOrStatus: -1 };
   }
-  if (result === 0) {
+  if (outcome === "DROPPED") {
     console.error("[Drop] Frame dropped: No subscribers or buffer full.");
     return { disposition: "DROPPED", bytesOrStatus: 0 };
   }
@@ -473,11 +479,12 @@ export function sendNshFrameToSubscriber(
   ws: NshSubscriberSocket,
   frame: Uint8Array,
 ): BroadcastFrameResult {
-  const result = ws.send(frame, false);
-  if (result === -1) {
+  const result: ServerWebSocketSendStatus = ws.send(frame, false);
+  const outcome = WsSendStatus.classify(result);
+  if (outcome === "BACKPRESSURE") {
     return { disposition: "BACKPRESSURED", bytesOrStatus: -1 };
   }
-  if (result === 0) {
+  if (outcome === "DROPPED") {
     return { disposition: "DROPPED", bytesOrStatus: 0 };
   }
   return { disposition: "PUBLISHED", bytesOrStatus: result };

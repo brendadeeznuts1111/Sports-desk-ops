@@ -25,6 +25,10 @@ import {
   type SyndicateRingsSnapshotManifest,
 } from "../../../../src/lib/syndicate_adjacency_rollup.ts";
 import {
+  maskSorLabelByRole,
+  resolveInspectVisibility,
+} from "../../../../lib/inspect_redactor.ts";
+import {
   R2ManifestCasError,
   R2_BUCKET,
   RETIRED_FALLBACK_ENV_KEYS,
@@ -134,6 +138,47 @@ export interface PairwiseCrossRefR2Payload {
   };
   readonly hydratedRows: number;
   readonly analysis: PairwiseCrossRefJsonAnalysis;
+}
+
+/**
+ * Chunk integrity gate (#349): the SoA chunk named by `manifests/wagers-by-state/latest` is
+ * content-addressed — the publisher stores `sha256(chunkBytes)` as `merkle_root_sha256`
+ * (see `writeContentAddressedChunkWithRetry`). Re-derive it from the fetched bytes and fail
+ * closed (exit 74, `ERR_R2_CHUNK_*`) before anything is parsed or hydrated.
+ */
+export class PairwiseChunkIntegrity {
+  public static readonly ROOT_RE = /^[0-9a-f]{64}$/;
+
+  public static sha256Hex(bytes: Uint8Array): string {
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(bytes);
+    return hasher.digest("hex");
+  }
+
+  public static assertMatchesManifestRoot(
+    chunkBytes: Uint8Array,
+    manifestRoot: unknown,
+    chunkKey: string,
+  ): void {
+    if (
+      typeof manifestRoot !== "string" ||
+      !PairwiseChunkIntegrity.ROOT_RE.test(manifestRoot)
+    ) {
+      throw new PairwiseCrossRefError(
+        "ERR_R2_CHUNK_MERKLE_ROOT_INVALID",
+        `ERR_R2_CHUNK_MERKLE_ROOT_INVALID: ${WAGERS_BY_STATE_MANIFEST_KEY} merkle_root_sha256 must be 64 lowercase hex chars`,
+        74,
+      );
+    }
+    const actual = PairwiseChunkIntegrity.sha256Hex(chunkBytes);
+    if (actual !== manifestRoot) {
+      throw new PairwiseCrossRefError(
+        "ERR_R2_CHUNK_MERKLE_MISMATCH",
+        `ERR_R2_CHUNK_MERKLE_MISMATCH: ${chunkKey} sha256=${actual} does not match manifest merkle_root_sha256=${manifestRoot}`,
+        74,
+      );
+    }
+  }
 }
 
 export class PairwiseCrossRefError extends Error {
@@ -394,6 +439,12 @@ export async function executePairwiseCrossRefFromR2(params: {
     params.r2,
     wagersManifest.chunk_key,
   );
+  // #349: verify fetched bytes against the manifest merkle root BEFORE header parse/hydration.
+  PairwiseChunkIntegrity.assertMatchesManifestRoot(
+    chunkBytes,
+    wagersManifest.merkle_root_sha256,
+    wagersManifest.chunk_key,
+  );
   let hydratedRows: number;
   let store: PairwiseWagerColumnStore;
   try {
@@ -506,7 +557,7 @@ export function formatPairwiseCrossRefHumanReport(
     `  Pregame Follows (A->B)     : ${analysis.pregameFollowsAtoB} [API<=5s: ${analysis.pregameApiBotFollowsAtoB}] (B->A: ${analysis.pregameFollowsBtoA} [API<=5s: ${analysis.pregameApiBotFollowsBtoA}])`,
     `  Same-Side Lag (Avg / Min)  : ${analysis.avgSameSideLagMsU32}ms / ${analysis.minSameSideLagMsU32}ms`,
     `  Customer A Lead Share      : ${analysis.customerALeadShareBps} bps`,
-    `  Participation Lift         : ${analysis.bPresentParticipationBps} bps (A present) vs ${analysis.bAbsentParticipationBps} bps (A absent) -> ${analysis.liftRatioBps >= 0 ? "+" : ""}${analysis.liftRatioBps} bps [${analysis.inferredRoleB}]`,
+    `  Participation Lift         : ${analysis.bPresentParticipationBps} bps (A present) vs ${analysis.bAbsentParticipationBps} bps (A absent) -> ${analysis.liftRatioBps >= 0 ? "+" : ""}${analysis.liftRatioBps} bps [${maskSorLabelByRole(analysis.inferredRoleB, resolveInspectVisibility())}]`,
   ];
   return `${lines.join("\n")}\n`;
 }

@@ -17,7 +17,6 @@
  * Stdlib only (bun + node builtins); no third-party dependencies.
  */
 
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -1003,7 +1002,7 @@ export function checkIndexHtml(html: string): CheckOutcome {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Check: functions/_headers                                                  */
+/* Check: infra/pages/_headers                                                */
 /* -------------------------------------------------------------------------- */
 
 const REQUIRED_HEADERS = [
@@ -1035,7 +1034,7 @@ export function checkHeaders(headers: string): CheckOutcome {
       issues.push(
         problem(
           CODES.HEADER_REQUIRED,
-          `functions/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
+          `infra/pages/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
         ),
       );
     }
@@ -1045,7 +1044,7 @@ export function checkHeaders(headers: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADER_CSP_CDN,
-        `functions/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
+        `infra/pages/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
       ),
     );
   }
@@ -1639,26 +1638,29 @@ function renderGeneratedFile(
   const tempDir = mkdtempSync(join(tmpdir(), "sportsdesk-docs-gen-"));
   try {
     const renderedPath = join(tempDir, "generated");
-    const withOut = spawnSync(
-      bun,
-      ["run", scriptRelativePath, "--out", renderedPath],
-      { cwd: root, encoding: "utf8", timeout },
+    const withOut = Bun.spawnSync(
+      [bun, "run", scriptRelativePath, "--out", renderedPath],
+      { cwd: root, stdout: "pipe", stderr: "pipe", timeout },
     );
-    if (withOut.status === 0 && existsSync(renderedPath)) {
+    if (withOut.exitCode === 0 && existsSync(renderedPath)) {
       return { bytes: readFileSync(renderedPath), failure: undefined };
     }
-    const inPlace = spawnSync(bun, ["run", scriptRelativePath], {
+    const inPlace = Bun.spawnSync([bun, "run", scriptRelativePath], {
       cwd: root,
-      encoding: "utf8",
+      stdout: "pipe",
+      stderr: "pipe",
       timeout,
     });
     try {
-      if (inPlace.status !== 0) {
-        const stderr = typeof inPlace.stderr === "string" ? inPlace.stderr : "";
-        const stdout = typeof inPlace.stdout === "string" ? inPlace.stdout : "";
+      if (inPlace.exitCode !== 0) {
+        const stderr = inPlace.stderr.toString();
+        const stdout = inPlace.stdout.toString();
+        const exit = inPlace.exitedDueToTimeout
+          ? "timeout"
+          : String(inPlace.exitCode);
         return {
           bytes: undefined,
-          failure: `${scriptRelativePath} exited ${String(inPlace.status)}: ${truncate((stderr || stdout).trim() || "no output")}`,
+          failure: `${scriptRelativePath} exited ${exit}: ${truncate((stderr || stdout).trim() || "no output")}`,
         };
       }
       if (!existsSync(committedPath)) {
@@ -1863,7 +1865,7 @@ export function checkDistParity(root: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADERS_MISSING,
-        `functions/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
+        `infra/pages/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
       ),
     );
   }

@@ -673,7 +673,7 @@ function scanRepositoryHazards(root: string, findings: Finding[]): void {
         rel,
         1,
         "BUN-ENV-S-SHEBANG",
-        "`#!/usr/bin/env -S` commands do not run on the pinned 1.4.4 runtime; use a direct interpreter or upgrade past 1.4.5.",
+        "`#!/usr/bin/env -S` commands do not run on the pinned 1.4.5 runtime; use a direct interpreter or upgrade past 1.4.5.",
         firstLine,
       );
     }

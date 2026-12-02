@@ -323,7 +323,7 @@ case "$cmd" in
       exec bun "$REPO_ROOT/scripts/dx_run_control.ts" help "$@"
     fi
     cat <<'EOF'
-SportsDesk DX — operator commands (Bun 1.4.4)
+SportsDesk DX — operator commands (Bun 1.4.5)
 
 Usage: ./bin/dx <command> [args...]
 
@@ -712,15 +712,15 @@ VERSION_HELP
     ;;
   fetch-i18n)
     cd "$REPO_ROOT"
-    dx_bun_run scripts/fetch-i18n.ts "$@"
+    dx_bun_run scripts/fetch-manager-reference.ts i18n "$@"
     ;;
   fetch-common)
     cd "$REPO_ROOT"
-    dx_bun_run scripts/fetch-common.ts "$@"
+    dx_bun_run scripts/fetch-manager-reference.ts common "$@"
     ;;
   fetch-live-data)
     cd "$REPO_ROOT"
-    dx_bun_run scripts/fetch-live-data.ts "$@"
+    dx_bun_run scripts/fetch-manager-reference.ts live-data "$@"
     ;;
   fetch-report-status)
     cd "$REPO_ROOT"
@@ -728,7 +728,7 @@ VERSION_HELP
     ;;
   fetch-report-periods)
     cd "$REPO_ROOT"
-    dx_bun_run scripts/fetch-report-periods.ts "$@"
+    dx_bun_run scripts/fetch-manager-reference.ts report-periods "$@"
     ;;
   wagers-by-state)
     cd "$REPO_ROOT"
@@ -736,7 +736,7 @@ VERSION_HELP
     ;;
   wagers-by-state-live)
     cd "$REPO_ROOT"
-    dx_bun_run scripts/wagers_by_state_live.ts -- "$@"
+    dx_bun_run scripts/wagers_by_state_capture.ts state-report -- "$@"
     ;;
   ticket)
     cd "$REPO_ROOT"

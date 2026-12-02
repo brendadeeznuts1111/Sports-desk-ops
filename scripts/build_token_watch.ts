@@ -15,10 +15,16 @@
  *   bun run scripts/build_token_watch.ts --entry <path> --out <path> -- <extra bun build args>
  */
 
-/** The build-time flag that hardens the standalone executable against string codegen. */
-export const TOKEN_WATCH_LOCKDOWN_ARGV: readonly string[] = [
-  "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
-];
+import type { ReadableSyncSubprocess } from "bun";
+import { COMPILE_LOCKDOWN_ARGV, compileArgv } from "../lib/bun_compile.ts";
+import { SpawnOutput } from "../lib/spawn_output.ts";
+
+/**
+ * The build-time flag that hardens the standalone executable against string codegen (owned by
+ * `lib/bun_compile.ts`, the shared compile argv contract).
+ */
+export const TOKEN_WATCH_LOCKDOWN_ARGV: readonly string[] =
+  COMPILE_LOCKDOWN_ARGV;
 
 export interface TokenWatchBuildOptions {
   readonly entrypoint: string;
@@ -28,15 +34,16 @@ export interface TokenWatchBuildOptions {
 
 /** The exact `bun build` argv for a hardened token-watch binary (arrays only, no shell string). */
 export function tokenWatchBuildArgs(options: TokenWatchBuildOptions): string[] {
-  return [
-    "build",
-    options.entrypoint,
-    "--compile",
-    ...TOKEN_WATCH_LOCKDOWN_ARGV,
-    ...(options.extraArgs ?? []),
-    "--outfile",
-    options.outfile,
-  ];
+  // `constants: null` keeps this argv byte-identical to the measured token-watch contract;
+  // reserved flags in `extraArgs` (a second lockdown, `--define`, `--outfile`) throw.
+  return compileArgv({
+    entrypoint: options.entrypoint,
+    outfile: options.outfile,
+    constants: null,
+    ...(options.extraArgs === undefined
+      ? {}
+      : { extraArgs: options.extraArgs }),
+  });
 }
 
 /** Injectable build step result; the default runner is `Bun.spawnSync`. */
@@ -52,14 +59,12 @@ export type TokenWatchBuildResult =
 type TokenWatchRunner = (argv: readonly string[]) => TokenWatchRunResult;
 
 const defaultRun: TokenWatchRunner = (argv) => {
-  const proc = Bun.spawnSync([process.execPath, ...argv], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return {
-    exitCode: proc.exitCode ?? 1,
-    stderr: proc.stderr?.toString() ?? "",
-  };
+  const proc: ReadableSyncSubprocess = Bun.spawnSync(
+    [process.execPath, ...argv],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const { exitCode, stderr } = SpawnOutput.fromSync(proc);
+  return { exitCode, stderr };
 };
 
 /**
@@ -125,7 +130,16 @@ if (import.meta.main) {
     console.error(USAGE);
     process.exit(2);
   }
-  const result = buildTokenWatch(parsed);
+  let result: TokenWatchBuildResult;
+  try {
+    result = buildTokenWatch(parsed);
+  } catch (err) {
+    console.error(
+      `token-watch build: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    console.error(USAGE);
+    process.exit(2);
+  }
   if (!result.ok) {
     console.error(
       `token-watch build failed (exit ${result.exitCode}): ${result.stderr.trim() || "no stderr"}`,

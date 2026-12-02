@@ -23,9 +23,9 @@ import { startServer } from "../services/sportsdesk_webview_server.ts";
  * Why this binds 0.0.0.0 instead of using `server.fetch()` for an in-process call.
  *
  * Measured: `server.requestIP(req)` returns `null` for a request passed straight to
- * `server.fetch()`, and `isLoopbackAddress(null)` is true ("unix socket = local"), so a pii route
- * answers 200 in-process. An in-process call therefore cannot distinguish a guarded route from an
- * unguarded one — the guard's whole input is the peer address, and in-process there isn't one.
+ * `server.fetch()`. Before the fail-closed `LoopbackAddress.isPeer` that read as "local" and a pii
+ * route answered 200 in-process; now a missing peer is refused. Either way an in-process call
+ * cannot exercise the guard's real input, the peer address — in-process there isn't one.
  *
  * In-process dispatch is only ~1.3x faster anyway (70.6 µs vs 93.1 µs, handler work dominating),
  * so the socket cost is not the reason to reach for it.

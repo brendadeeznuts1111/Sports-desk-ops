@@ -1,5 +1,7 @@
 /**
- * Build-time flags via `bun --define SCHEMA_STRICT:true` etc.
+ * Build-time flags via `bun --define SCHEMA_STRICT:true` etc. Both identifiers are
+ * registered as boolean constants in `lib/build_constants.ts`; a `--define` for any
+ * other name or a non-boolean value fails `parseDefineFlags`.
  */
 
 declare const SCHEMA_STRICT: boolean | undefined;

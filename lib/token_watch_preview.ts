@@ -12,10 +12,12 @@
  * calls `resume()` and clears the marker. `message` answers the literal `PING` text frame with
  * `PONG` and ignores every other client frame, because the preview feed is server-push.
  */
+import type { ServerWebSocketSendStatus } from "bun";
+import { WsSendStatus } from "./ws_send_status.ts";
 
 /** The slice of `ServerWebSocket` the hub drives. */
 export interface PreviewSocket {
-  send(data: string | Uint8Array): number;
+  send(data: string | Uint8Array): ServerWebSocketSendStatus;
   pause(): void;
   resume(): void;
   close(code?: number, reason?: string): void;
@@ -116,7 +118,7 @@ export function createPreviewHub(): PreviewHub {
       // Snapshot the set: a send fault removes its socket part-way through the loop.
       // Array.from (not a spread) keeps the snapshot explicit and satisfies no-useless-spread.
       for (const ws of Array.from(sockets)) {
-        let status: number;
+        let status: ServerWebSocketSendStatus;
         try {
           status = ws.send(payload);
         } catch {
@@ -126,13 +128,14 @@ export function createPreviewHub(): PreviewHub {
           dropped += 1;
           continue;
         }
-        if (status > 0) {
+        const outcome = WsSendStatus.classify(status);
+        if (outcome === "SENT") {
           delivered += 1;
-        } else if (status === 0) {
+        } else if (outcome === "DROPPED") {
           // Bun drops the frame past the limit but leaves the connection open, so the client
           // stays in the hub; `closeAll` is the caller's explicit teardown.
           dropped += 1;
-        } else if (status === -1) {
+        } else {
           pausedCount += 1;
           if (!paused.has(ws)) {
             paused.add(ws);
@@ -147,9 +150,6 @@ export function createPreviewHub(): PreviewHub {
               dropped += 1;
             }
           }
-        } else {
-          // Any other result carries no delivery guarantee.
-          dropped += 1;
         }
       }
       return { delivered, paused: pausedCount, dropped };

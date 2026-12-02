@@ -90,9 +90,11 @@ export const WAGERS_DEFAULTS = Object.freeze({
  * Positive means the customer beat the closing line (desk liability).
  */
 export function clvEdgeTone(cents: number | null): string {
-  if (cents === null) return "#94a3b8";
-  if (cents <= 0) return "#4ade80";
-  return cents >= WAGERS_THRESHOLDS.clv_hot_cents ? "#ef4444" : "#f59e0b";
+  if (cents === null) return "var(--sd-text-muted)";
+  if (cents <= 0) return "var(--sd-state-ok)";
+  return cents >= WAGERS_THRESHOLDS.clv_hot_cents
+    ? "var(--sd-palette-red-500)"
+    : "var(--sd-state-warn)";
 }
 
 /** Row-level stake emphasis: one risk number, owned by dashboard.toml. */

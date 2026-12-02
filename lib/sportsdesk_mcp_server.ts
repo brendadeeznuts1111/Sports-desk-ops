@@ -12,6 +12,9 @@
  *  - `get_live_line_trading_board`: `lib/layoff_risk_engine.ts` + live line ladder & multi-match cards
  *  - `get_active_bet_blotter`: `lib/live_wagers.ts`, `lib/provenance_palette.ts` + read-only blotter & OTC snapshots
  *  - `get_liability_and_polymarket_liquidity`: `lib/execution_decision.ts` + book liability vs Polymarket CLOB depth
+ *  - `resolve_ppm_feed_endpoint`: `lib/ppm_socket_feed.ts` (`resolvePpmFeedUrl`, production/staging hosts)
+ *  - `inspect_f402_server_timestamp`: `lib/f402_eastern_time.ts`, `lib/f402_vip_flag.ts`
+ *  - `get_r2_manifest_contract`: `lib/r2_chunk_manifest.ts`, `lib/f402_document_proxy_client.ts`
  *
  * Supports both stateful `Mcp-Session-Id` StreamableHTTP sessions (default) and
  * per-request `--stateless` operation, gated by constant-time `SPORTSDESK_ADMIN_TOKEN`
@@ -19,6 +22,8 @@
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -93,7 +98,38 @@ import {
   provenanceCssFor,
   provenanceCssForColor,
 } from "./provenance_palette.ts";
+import { LoopbackAddress } from "./loopback.ts";
 import { SPORT_CATEGORIES, sportCategoryFor } from "./sport_taxonomy.ts";
+import {
+  DOCPROXY_DEFAULT_TIMEOUT_MS,
+  DOCPROXY_F402_PATH_PREFIX,
+  DOCPROXY_F402_READ_ROUTES,
+  DOCPROXY_MAX_TIMEOUT_MS,
+  DOCPROXY_PUBLIC_BASE_URL,
+} from "./f402_document_proxy_client.ts";
+import {
+  F402_SERVER_TIME_ZONE,
+  f402ServerDateYmd,
+  parseF402ServerTimestampMs,
+} from "./f402_eastern_time.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
+import {
+  PPM_PRODUCTION_FEED_HOST,
+  PPM_PRODUCTION_FEED_URL,
+  PPM_STAGING_FEED_HOST,
+  PPM_STAGING_FEED_URL,
+  resolvePpmFeedUrl,
+} from "./ppm_socket_feed.ts";
+import {
+  LIVE_STREAM_IDS,
+  NO_ACTIVE_STREAM,
+  chunkManifestSchema,
+  latestPointerKey,
+  latestPointerSchema,
+  liveStreamIdSchema,
+  manifestKey,
+  type LiveStreamId,
+} from "./r2_chunk_manifest.ts";
 
 export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
   new URL("..", import.meta.url),
@@ -3600,6 +3636,296 @@ export function runGetLiabilityAndPolymarketLiquidityTool(
 }
 
 // ============================================================================
+// 1b. CORE HELPER TOOLS (PPM feed endpoint, F402 server timestamp, R2 manifest contract)
+// ============================================================================
+
+const PPM_FEED_ENVIRONMENT_VALUES = [
+  "production",
+  "staging",
+  "override",
+] as const;
+
+export const RESOLVE_PPM_FEED_ENDPOINT_INPUT = {
+  staging: z
+    .boolean()
+    .optional()
+    .describe(
+      "Select the vendor staging feed instead of the production default (explicit override only)",
+    ),
+  url: z
+    .string()
+    .min(1)
+    .max(512)
+    .optional()
+    .describe(
+      "Optional explicit wss:// feed URL override to classify; takes precedence over staging",
+    ),
+};
+
+const RESOLVE_PPM_FEED_ENDPOINT_OUTPUT = {
+  url: z.string(),
+  scheme: z.string(),
+  host: z.string(),
+  environment: z.enum(PPM_FEED_ENVIRONMENT_VALUES),
+  productionHost: z.string(),
+  stagingHost: z.string(),
+  processEnvConsulted: z.literal(false),
+};
+
+export const INSPECT_F402_SERVER_TIMESTAMP_INPUT = {
+  timestamp: z
+    .string()
+    .max(64)
+    .describe(
+      "Server timestamp: bare `YYYY-MM-DD HH:MM:SS[.fff]` wall clock (portal zone) or an instant with Z / UTC offset",
+    ),
+  vip: z
+    .union([z.string().max(64), z.number(), z.boolean()])
+    .optional()
+    .describe("Optional raw `VIP` wire field to classify alongside the stamp"),
+};
+
+const INSPECT_F402_SERVER_TIMESTAMP_OUTPUT = {
+  timestamp: z.string(),
+  valid: z.boolean(),
+  epochMs: z.number().nullable(),
+  isoUtc: z.string().nullable(),
+  serverDateYmd: z.string().nullable(),
+  serverTimeZone: z.string(),
+  isVip: z.boolean().nullable(),
+};
+
+export const GET_R2_MANIFEST_CONTRACT_INPUT = {
+  streamId: liveStreamIdSchema
+    .optional()
+    .describe("Optional live stream id to resolve concrete manifest keys for"),
+  slot: z
+    .string()
+    .max(64)
+    .optional()
+    .describe(
+      "Optional slot to resolve a concrete chunk manifest key (needs streamId)",
+    ),
+  timestampNs: z
+    .string()
+    .max(20)
+    .optional()
+    .describe(
+      "Optional decimal nanosecond timestamp for the concrete chunk manifest key (needs streamId + slot)",
+    ),
+};
+
+const GET_R2_MANIFEST_CONTRACT_OUTPUT = {
+  chunkManifest: z.object({
+    version: z.literal(1),
+    keyPattern: z.string(),
+    contentType: z.string(),
+    immutable: z.literal(true),
+    existsErrorCode: z.string(),
+    fields: z.array(z.string()),
+  }),
+  latestPointer: z.object({
+    version: z.literal(1),
+    keyPattern: z.string(),
+    fields: z.array(z.string()),
+  }),
+  streamIds: z.array(z.string()),
+  noActiveStream: z.string(),
+  documentProxy: z.object({
+    publicBaseUrl: z.string(),
+    pathPrefix: z.string(),
+    methods: z.array(z.literal("GET")),
+    readRoutes: z.array(z.string()),
+    defaultTimeoutMs: z.number().int(),
+    maxTimeoutMs: z.number().int(),
+  }),
+  resolved: z
+    .object({
+      streamId: z.string(),
+      latestPointerKey: z.string(),
+      manifestKey: z.string().nullable(),
+    })
+    .nullable(),
+};
+
+type ResolvePpmFeedEndpointInput = z.infer<
+  z.ZodObject<typeof RESOLVE_PPM_FEED_ENDPOINT_INPUT>
+>;
+type InspectF402ServerTimestampInput = z.infer<
+  z.ZodObject<typeof INSPECT_F402_SERVER_TIMESTAMP_INPUT>
+>;
+type GetR2ManifestContractInput = z.infer<
+  z.ZodObject<typeof GET_R2_MANIFEST_CONTRACT_INPUT>
+>;
+
+/**
+ * Pure, deterministic read-only wrappers over the merged core helpers. No network, no process
+ * env, no secrets: the PPM resolver gets an empty env bag so `PPM_FEED_URL` is never consulted.
+ * Static-only namespace.
+ */
+export class SportsdeskMcpCoreHelperTools {
+  private constructor() {}
+
+  private static ok(payload: Record<string, unknown>): CallToolResult {
+    return {
+      structuredContent: payload,
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+    };
+  }
+
+  /** `resolvePpmFeedUrl` with process env excluded; override URLs must be credential-free `wss:`. */
+  static resolvePpmFeedEndpoint(
+    input: ResolvePpmFeedEndpointInput,
+  ): CallToolResult {
+    try {
+      const url = resolvePpmFeedUrl({
+        ...(input.url === undefined ? {} : { url: input.url }),
+        staging: input.staging === true,
+        env: {},
+      });
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override is not a valid absolute URL",
+        );
+      }
+      if (parsed.protocol !== "wss:") {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override must use the wss: scheme",
+        );
+      }
+      if (parsed.username !== "" || parsed.password !== "") {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override must not carry credentials",
+        );
+      }
+      const host = parsed.hostname;
+      const environment =
+        url === PPM_PRODUCTION_FEED_URL
+          ? "production"
+          : url === PPM_STAGING_FEED_URL
+            ? "staging"
+            : "override";
+      return SportsdeskMcpCoreHelperTools.ok({
+        url,
+        scheme: "wss",
+        host,
+        environment,
+        productionHost: PPM_PRODUCTION_FEED_HOST,
+        stagingHost: PPM_STAGING_FEED_HOST,
+        processEnvConsulted: false,
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_ppm_feed_url");
+    }
+  }
+
+  /** `parseF402ServerTimestampMs` + `f402ServerDateYmd`, plus `isF402VipFlag` when `vip` is given. */
+  static inspectF402ServerTimestamp(
+    input: InspectF402ServerTimestampInput,
+  ): CallToolResult {
+    const epochMs = parseF402ServerTimestampMs(input.timestamp);
+    const valid = Number.isFinite(epochMs);
+    return SportsdeskMcpCoreHelperTools.ok({
+      timestamp: input.timestamp,
+      valid,
+      epochMs: valid ? epochMs : null,
+      isoUtc: valid ? new Date(epochMs).toISOString() : null,
+      serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
+      serverTimeZone: F402_SERVER_TIME_ZONE,
+      isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
+    });
+  }
+
+  /** Chunk manifest + latest pointer + document-proxy read contract, all from the source modules. */
+  static getR2ManifestContract(
+    input: GetR2ManifestContractInput,
+  ): CallToolResult {
+    try {
+      if (input.streamId === undefined && input.slot !== undefined) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "slot requires streamId",
+        );
+      }
+      if (input.slot === undefined && input.timestampNs !== undefined) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "timestampNs requires slot",
+        );
+      }
+      const shape = chunkManifestSchema.shape;
+      if (
+        input.slot !== undefined &&
+        !shape.slot.safeParse(input.slot).success
+      ) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "slot does not match the manifest slot contract",
+        );
+      }
+      if (
+        input.timestampNs !== undefined &&
+        !shape.timestamp_ns.safeParse(input.timestampNs).success
+      ) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "timestampNs must be a decimal string",
+        );
+      }
+      const resolved =
+        input.streamId === undefined
+          ? null
+          : {
+              streamId: input.streamId,
+              latestPointerKey: latestPointerKey(input.streamId),
+              manifestKey:
+                input.slot !== undefined && input.timestampNs !== undefined
+                  ? manifestKey(input.streamId, input.slot, input.timestampNs)
+                  : null,
+            };
+      return SportsdeskMcpCoreHelperTools.ok({
+        chunkManifest: {
+          version: 1,
+          keyPattern: manifestKey(
+            "<stream_id>" as LiveStreamId,
+            "<slot>",
+            "<timestamp_ns>",
+          ),
+          contentType: "application/yaml",
+          immutable: true,
+          existsErrorCode: "ERR_R2_MANIFEST_EXISTS",
+          fields: Object.keys(shape),
+        },
+        latestPointer: {
+          version: 1,
+          keyPattern: latestPointerKey("<stream_id>" as LiveStreamId),
+          fields: Object.keys(latestPointerSchema.shape),
+        },
+        streamIds: [...LIVE_STREAM_IDS],
+        noActiveStream: NO_ACTIVE_STREAM,
+        documentProxy: {
+          publicBaseUrl: DOCPROXY_PUBLIC_BASE_URL,
+          pathPrefix: DOCPROXY_F402_PATH_PREFIX,
+          methods: ["GET"],
+          readRoutes: [...DOCPROXY_F402_READ_ROUTES],
+          defaultTimeoutMs: DOCPROXY_DEFAULT_TIMEOUT_MS,
+          maxTimeoutMs: DOCPROXY_MAX_TIMEOUT_MS,
+        },
+        resolved,
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_manifest_query");
+    }
+  }
+}
+
+// ============================================================================
 // 2. MCP SERVER FACTORY
 // ============================================================================
 
@@ -3755,6 +4081,54 @@ export function createSportsdeskMcpServer(
       ),
   );
 
+  server.registerTool(
+    "resolve_ppm_feed_endpoint",
+    {
+      title: "Resolve PPM Feed Endpoint",
+      description:
+        "Resolve the PPM Socket.IO feed URL (production default, explicit staging, or a credential-free wss override) and classify it against the canonical production and staging hosts. Never reads process env; zero network.",
+      inputSchema: RESOLVE_PPM_FEED_ENDPOINT_INPUT,
+      outputSchema: RESOLVE_PPM_FEED_ENDPOINT_OUTPUT,
+      annotations: {
+        title: "Resolve PPM Feed Endpoint",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.resolvePpmFeedEndpoint(input),
+  );
+
+  server.registerTool(
+    "inspect_f402_server_timestamp",
+    {
+      title: "Inspect F402 Server Timestamp",
+      description:
+        "Parse an F402 server timestamp (bare wall clock read in the portal zone, DST-aware; explicit Z or offset taken as written) into epoch ms, UTC ISO, and the portal calendar date, and optionally classify a raw VIP wire flag. Pure and deterministic.",
+      inputSchema: INSPECT_F402_SERVER_TIMESTAMP_INPUT,
+      outputSchema: INSPECT_F402_SERVER_TIMESTAMP_OUTPUT,
+      annotations: {
+        title: "Inspect F402 Server Timestamp",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.inspectF402ServerTimestamp(input),
+  );
+
+  server.registerTool(
+    "get_r2_manifest_contract",
+    {
+      title: "Get R2 Manifest Contract",
+      description:
+        "Summarize the sealed-chunk YAML manifest and latest-pointer contract (key patterns, fields, stream ids) and the read-only document-proxy F402 route contract, optionally resolving concrete manifest keys. Pure metadata; zero network.",
+      inputSchema: GET_R2_MANIFEST_CONTRACT_INPUT,
+      outputSchema: GET_R2_MANIFEST_CONTRACT_OUTPUT,
+      annotations: {
+        title: "Get R2 Manifest Contract",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.getR2ManifestContract(input),
+  );
+
   return server;
 }
 
@@ -3814,6 +4188,336 @@ export function verifyMcpBearerAuth(
   return { ok: true };
 }
 
+/**
+ * Failure to build a safe discovery manifest (a mutating tool, or content that looks like a secret
+ * or an internal filesystem path). Fail closed: the endpoint answers 500 instead of publishing it.
+ */
+export class SportsdeskMcpManifestError extends Error {
+  override readonly name = "SportsdeskMcpManifestError";
+  readonly code = "ERR_MCP_MANIFEST_INVALID" as const;
+
+  constructor(detail: string) {
+    super(`ERR_MCP_MANIFEST_INVALID: ${detail}`);
+  }
+}
+
+export interface SportsdeskMcpManifestTool {
+  readonly name: string;
+  readonly title: string | null;
+  readonly description: string | null;
+  readonly inputSchema: unknown;
+  readonly outputSchema: unknown;
+  readonly annotations: unknown;
+}
+
+export interface SportsdeskMcpDiscoveryManifest {
+  readonly schemaVersion: 1;
+  readonly name: typeof SPORTSDESK_MCP_SERVER_NAME;
+  readonly version: typeof SPORTSDESK_MCP_SERVER_VERSION;
+  readonly description: string;
+  readonly readOnly: true;
+  readonly transports: readonly [
+    {
+      readonly type: "streamable-http";
+      readonly path: "/mcp";
+      readonly modes: readonly ["stateful", "stateless"];
+      readonly sessionHeader: "Mcp-Session-Id";
+      readonly readOnly: true;
+    },
+  ];
+  readonly capabilities: {
+    readonly tools: {
+      readonly readOnly: true;
+      readonly mutating: readonly [];
+      readonly count: number;
+    };
+  };
+  readonly auth: {
+    readonly required: boolean;
+    readonly schemes: readonly "bearer"[];
+    readonly credentialsPublished: false;
+  };
+  readonly endpoints: readonly [
+    {
+      readonly path: "/mcp";
+      readonly methods: readonly ["GET", "POST", "DELETE"];
+      readonly access: "auth-gated" | "public";
+      readonly readOnly: true;
+    },
+    {
+      readonly path: "/.well-known/mcp.json";
+      readonly methods: readonly ["GET"];
+      readonly access: "public";
+      readonly readOnly: true;
+    },
+  ];
+  readonly tools: readonly SportsdeskMcpManifestTool[];
+}
+
+export interface SportsdeskMcpDiscoveryOptions {
+  /** Mirror the handler's `requireAuth` so the manifest never overstates the gate (default: true). */
+  readonly authRequired?: boolean | undefined;
+}
+
+/**
+ * Read-only `GET /.well-known/mcp.json` discovery document, same shape as the `document-proxy`
+ * manifest (`schemaVersion`, `name`, `version`, `readOnly`, `transports`, `capabilities`, `auth`,
+ * `endpoints`) plus the advertised tool catalog. The catalog is read from the real server through
+ * an in-memory `tools/list`, so it cannot drift from what `/mcp` serves. Static-only namespace.
+ */
+export class SportsdeskMcpDiscovery {
+  static readonly PATH = "/.well-known/mcp.json" as const;
+  static readonly ALLOW = "GET" as const;
+  /** Headers on every discovery response, success or error. */
+  static readonly HEADERS: Readonly<Record<string, string>> = Object.freeze({
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+  });
+
+  /** Absolute paths, file URLs, and credential-shaped text must never reach the document. */
+  private static readonly FORBIDDEN_CONTENT: readonly RegExp[] = [
+    /file:\/\//iu,
+    /(?:^|[\s"'`(=])\/(?:home|Users|root|tmp|var|etc|opt|workspace)\//u,
+    /[A-Za-z]:\\\\/u,
+    /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/iu,
+    /\b[0-9a-f]{40,}\b/iu,
+  ];
+
+  private static toolCatalog: Promise<
+    readonly SportsdeskMcpManifestTool[]
+  > | null = null;
+
+  private constructor() {}
+
+  static matches(pathname: string): boolean {
+    return pathname === SportsdeskMcpDiscovery.PATH;
+  }
+
+  /** Tool catalog as `tools/list` serves it, cached for the process (the catalog is static). */
+  static listTools(): Promise<readonly SportsdeskMcpManifestTool[]> {
+    SportsdeskMcpDiscovery.toolCatalog ??=
+      SportsdeskMcpDiscovery.readToolCatalog().catch((error: unknown) => {
+        SportsdeskMcpDiscovery.toolCatalog = null;
+        throw error;
+      });
+    return SportsdeskMcpDiscovery.toolCatalog;
+  }
+
+  private static async readToolCatalog(): Promise<
+    readonly SportsdeskMcpManifestTool[]
+  > {
+    const server = createSportsdeskMcpServer();
+    const client = new Client({
+      name: `${SPORTSDESK_MCP_SERVER_NAME}-discovery`,
+      version: SPORTSDESK_MCP_SERVER_VERSION,
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const tools: SportsdeskMcpManifestTool[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTools(cursor ? { cursor } : undefined);
+        for (const tool of page.tools) {
+          tools.push(
+            Object.freeze({
+              name: tool.name,
+              title: tool.title ?? null,
+              description: tool.description ?? null,
+              inputSchema: tool.inputSchema,
+              outputSchema: tool.outputSchema ?? null,
+              annotations: tool.annotations ?? null,
+            }),
+          );
+        }
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      return Object.freeze(tools);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+
+  /** Builds and validates the manifest; throws `SportsdeskMcpManifestError` rather than publish. */
+  static async build(
+    options: SportsdeskMcpDiscoveryOptions = {},
+  ): Promise<SportsdeskMcpDiscoveryManifest> {
+    const authRequired = options.authRequired ?? true;
+    const tools = await SportsdeskMcpDiscovery.listTools();
+    for (const tool of tools) {
+      const annotations = tool.annotations as {
+        readOnlyHint?: boolean;
+        destructiveHint?: boolean;
+      } | null;
+      if (
+        annotations?.readOnlyHint !== true ||
+        annotations.destructiveHint === true
+      ) {
+        throw new SportsdeskMcpManifestError(
+          `tool ${tool.name} is not annotated read-only`,
+        );
+      }
+    }
+    const manifest: SportsdeskMcpDiscoveryManifest = {
+      schemaVersion: 1,
+      name: SPORTSDESK_MCP_SERVER_NAME,
+      version: SPORTSDESK_MCP_SERVER_VERSION,
+      description:
+        "Read-only operations spine: routing provenance, bridge catalog, slippage checks, frame decode, desk snapshots, and core helper contracts.",
+      readOnly: true,
+      transports: [
+        {
+          type: "streamable-http",
+          path: "/mcp",
+          modes: ["stateful", "stateless"],
+          sessionHeader: "Mcp-Session-Id",
+          readOnly: true,
+        },
+      ],
+      capabilities: {
+        tools: { readOnly: true, mutating: [], count: tools.length },
+      },
+      auth: {
+        required: authRequired,
+        schemes: authRequired ? ["bearer"] : [],
+        credentialsPublished: false,
+      },
+      endpoints: [
+        {
+          path: "/mcp",
+          methods: ["GET", "POST", "DELETE"],
+          access: authRequired ? "auth-gated" : "public",
+          readOnly: true,
+        },
+        {
+          path: SportsdeskMcpDiscovery.PATH,
+          methods: ["GET"],
+          access: "public",
+          readOnly: true,
+        },
+      ],
+      tools,
+    };
+    const serialized = JSON.stringify(manifest);
+    for (const pattern of SportsdeskMcpDiscovery.FORBIDDEN_CONTENT) {
+      if (pattern.test(serialized)) {
+        throw new SportsdeskMcpManifestError(
+          "manifest content matched a forbidden path or credential pattern",
+        );
+      }
+    }
+    return manifest;
+  }
+
+  /** Full HTTP behavior for the discovery path: `GET` only, everything else a clean 405. */
+  static async respond(
+    req: Request,
+    options: SportsdeskMcpDiscoveryOptions = {},
+  ): Promise<Response> {
+    if (req.method !== "GET") {
+      return Response.json(
+        {
+          error: {
+            code: "METHOD_NOT_ALLOWED",
+            message: `Method not allowed; use ${SportsdeskMcpDiscovery.ALLOW} ${SportsdeskMcpDiscovery.PATH}.`,
+          },
+        },
+        {
+          status: 405,
+          headers: {
+            ...SportsdeskMcpDiscovery.HEADERS,
+            Allow: SportsdeskMcpDiscovery.ALLOW,
+          },
+        },
+      );
+    }
+    try {
+      return Response.json(await SportsdeskMcpDiscovery.build(options), {
+        headers: SportsdeskMcpDiscovery.HEADERS,
+      });
+    } catch {
+      // Never echo the cause: it can name tools or matched content.
+      return Response.json(
+        {
+          error: {
+            code: "MANIFEST_UNAVAILABLE",
+            message: "Discovery manifest is unavailable.",
+          },
+        },
+        { status: 500, headers: SportsdeskMcpDiscovery.HEADERS },
+      );
+    }
+  }
+}
+
+/** Shared HTTP hardening constants for `/mcp` responses. Static-only namespace. */
+export class SportsdeskMcpHttpPolicy {
+  /** Added to every `/mcp` response on top of CORS and `Cache-Control`/`nosniff`. */
+  static readonly BASELINE_HEADERS: Readonly<Record<string, string>> =
+    Object.freeze({
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+    });
+
+  /** JSON-RPC `-32603` for a handler fault; the message is fixed so no internals leak. */
+  static internalError(extraHeaders: Record<string, string>): Response {
+    return jsonRpcErrorResponse(500, -32603, "Internal error", extraHeaders);
+  }
+
+  /**
+   * The SDK transport echoes `String(error)` into JSON-RPC `error.data` on parse failures. Drop any
+   * string `data` from JSON error bodies so internals never reach the client; the numeric code and
+   * the fixed message stay, so clients see the same deterministic error.
+   */
+  static async redactErrorData(response: Response): Promise<Response> {
+    const contentType = (
+      response.headers.get("content-type") ?? ""
+    ).toLowerCase();
+    if (
+      response.status < 400 ||
+      response.body === null ||
+      !contentType.includes("application/json")
+    ) {
+      return response;
+    }
+    const text = await response.text();
+    let body = text;
+    try {
+      const parsed = JSON.parse(text) as {
+        error?: { data?: unknown } | null;
+      } | null;
+      if (
+        typeof parsed?.error === "object" &&
+        parsed.error !== null &&
+        typeof parsed.error.data === "string"
+      ) {
+        delete parsed.error.data;
+        body = JSON.stringify(parsed);
+      }
+    } catch {
+      // Not JSON after all: pass the original text through unchanged.
+    }
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
+  private constructor() {}
+}
+
 export interface SportsdeskMcpHttpHandlerOptions {
   /** Run without `Mcp-Session-Id` state; each request uses an isolated server/transport pair. */
   readonly stateless?: boolean | undefined;
@@ -3850,46 +4554,6 @@ export interface SportsdeskMcpHttpHandler {
   readonly closeAll: () => Promise<void>;
 }
 
-function isValidOptionalPortSuffix(suffix: string): boolean {
-  if (suffix === "") return true;
-  if (!/^:\d{1,5}$/.test(suffix)) return false;
-  const port = Number(suffix.slice(1));
-  return port >= 1 && port <= 65_535;
-}
-
-function isLoopbackHostHeader(hostHeader: string | null): boolean {
-  if (hostHeader === null) return false;
-  const trimmed = hostHeader.trim().toLowerCase();
-  if (trimmed === "") return false;
-  if (trimmed === "::1") return true;
-  if (trimmed.startsWith("[")) {
-    const closeBracket = trimmed.indexOf("]");
-    if (closeBracket < 0) return false;
-    const ipv6Host = trimmed.slice(1, closeBracket);
-    const suffix = trimmed.slice(closeBracket + 1);
-    return ipv6Host === "::1" && isValidOptionalPortSuffix(suffix);
-  }
-  const colonIndex = trimmed.indexOf(":");
-  const hostOnly = colonIndex >= 0 ? trimmed.slice(0, colonIndex) : trimmed;
-  const suffix = colonIndex >= 0 ? trimmed.slice(colonIndex) : "";
-  return (
-    (hostOnly === "127.0.0.1" || hostOnly === "localhost") &&
-    isValidOptionalPortSuffix(suffix)
-  );
-}
-
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return false;
-    }
-    return isLoopbackHostHeader(parsed.host);
-  } catch {
-    return false;
-  }
-}
-
 function buildMcpSecurityHeaders(
   req: Request,
   allowedOrigins: readonly string[],
@@ -3900,6 +4564,7 @@ function buildMcpSecurityHeaders(
     "Access-Control-Expose-Headers": MCP_EXPOSE_HEADERS,
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
+    ...SportsdeskMcpHttpPolicy.BASELINE_HEADERS,
     Vary: "Origin, Authorization",
   };
   const origin = req.headers.get("origin");
@@ -4279,6 +4944,18 @@ export function createSportsdeskMcpHttpHandler(
     }
   }
 
+  /** Turns an unexpected throw into a deterministic JSON-RPC 500 with the security headers. */
+  async function guardInternalErrors(
+    secHeaders: Record<string, string>,
+    run: () => Promise<Response>,
+  ): Promise<Response> {
+    try {
+      return await SportsdeskMcpHttpPolicy.redactErrorData(await run());
+    } catch {
+      return SportsdeskMcpHttpPolicy.internalError(secHeaders);
+    }
+  }
+
   async function handleRequest(req: Request): Promise<Response> {
     const secHeaders = buildMcpSecurityHeaders(req, allowedOrigins);
 
@@ -4320,7 +4997,7 @@ export function createSportsdeskMcpHttpHandler(
       }
     } else {
       const effectiveHost = req.headers.get("host") ?? requestUrl.host;
-      if (!isLoopbackHostHeader(effectiveHost)) {
+      if (!LoopbackAddress.isHostHeader(effectiveHost)) {
         return jsonRpcErrorResponse(
           403,
           -32000,
@@ -4331,7 +5008,7 @@ export function createSportsdeskMcpHttpHandler(
       if (
         originHeader !== null &&
         originHeader !== requestOrigin &&
-        !isLoopbackOrigin(originHeader) &&
+        !LoopbackAddress.isOrigin(originHeader) &&
         !allowedOrigins.includes(originHeader)
       ) {
         return jsonRpcErrorResponse(
@@ -4355,7 +5032,9 @@ export function createSportsdeskMcpHttpHandler(
           },
         );
       }
-      return handleStatelessRequest(req, secHeaders);
+      return guardInternalErrors(secHeaders, () =>
+        handleStatelessRequest(req, secHeaders),
+      );
     }
 
     if (
@@ -4369,7 +5048,9 @@ export function createSportsdeskMcpHttpHandler(
       });
     }
 
-    return handleStatefulRequest(req, secHeaders);
+    return guardInternalErrors(secHeaders, () =>
+      handleStatefulRequest(req, secHeaders),
+    );
   }
 
   async function closeAll(): Promise<void> {

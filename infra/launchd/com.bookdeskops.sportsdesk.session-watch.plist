@@ -5,9 +5,9 @@
 
   Runs `scripts/f402_session_watch.ts` every 5 minutes. It is independent of the refresher AND
   of the `op` path on purpose: a shared startup dependency would let one auth failure silence
-  both the watched agent and its alarm. This agent runs Bun directly with `--no-env-file` and
+  both the watched agent and its alarm. This agent runs Bun directly with its `no-env-file` flag and
   resolves Telegram credentials from the login keychain via `resolveTelegramCredentials` (the
-  refresher's `--from-keychain` mints show the keychain is reachable under launchd). It reads no
+  refresher's `from-keychain` mints show the keychain is reachable under launchd). It reads no
   op env file and carries no service-account token.
 
   It reads `scratch/f402-session-refresh.jsonl` and pages when the journal is missing, older than

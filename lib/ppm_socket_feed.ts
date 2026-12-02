@@ -1,6 +1,7 @@
 /**
  * @file lib/ppm_socket_feed.ts
- * @description Client for the PPM push feed (`wss://spandora.ganchrow.com`).
+ * @description Client for the PPM push feed (`wss://pandora.ganchrow.com`).
+ * Vendor staging (`wss://spandora.ganchrow.com`) is an explicit override only.
  *
  * The protocol is socket.io over engine.io v4, and it is small enough to speak
  * without the socket.io client:
@@ -109,7 +110,17 @@ export interface PpmSocketFeedOptions {
   readonly partnerId?: string;
   readonly flavor?: string;
   readonly topics?: readonly string[];
+  /**
+   * Explicit feed URL. When omitted, {@link resolvePpmFeedUrl} uses the
+   * production host, or the vendor staging host when `staging` is true.
+   */
   readonly url?: string;
+  /**
+   * When true and `url` is omitted, connect to
+   * {@link PPM_STAGING_FEED_URL} (`spandora.ganchrow.com`). The production
+   * default is unchanged.
+   */
+  readonly staging?: boolean;
   readonly onFrame: (frame: PpmFrame) => void;
   readonly onError?: (error: Error) => void;
   readonly onReady?: () => void;
@@ -117,8 +128,49 @@ export interface PpmSocketFeedOptions {
   readonly socketFactory?: (url: string) => PpmSocketLike;
 }
 
-export const PPM_FEED_URL =
-  "wss://spandora.ganchrow.com/socket.io/?EIO=4&transport=websocket";
+/** Production PPM Socket.IO host. Canonical client and Worker default. */
+export const PPM_PRODUCTION_FEED_HOST = "pandora.ganchrow.com";
+
+/**
+ * Vendor staging PPM Socket.IO host. Same wire shape as production; never a
+ * source of record. Select it only through an explicit override.
+ */
+export const PPM_STAGING_FEED_HOST = "spandora.ganchrow.com";
+
+const PPM_FEED_SOCKET_PATH = "/socket.io/?EIO=4&transport=websocket";
+
+export const PPM_PRODUCTION_FEED_URL = `wss://${PPM_PRODUCTION_FEED_HOST}${PPM_FEED_SOCKET_PATH}`;
+
+/** Explicit vendor-staging override; never the unattended default. */
+export const PPM_STAGING_FEED_URL = `wss://${PPM_STAGING_FEED_HOST}${PPM_FEED_SOCKET_PATH}`;
+
+/** Canonical production default, matching the live Worker `PPM_FEED_URL`. */
+export const PPM_FEED_URL = PPM_PRODUCTION_FEED_URL;
+
+export interface ResolvePpmFeedUrlOptions {
+  readonly url?: string;
+  readonly staging?: boolean;
+  /** Optional env bag; when omitted, `Bun.env.PPM_FEED_URL` is consulted. */
+  readonly env?: { readonly PPM_FEED_URL?: string | undefined };
+}
+
+/**
+ * Picks the PPM Socket.IO URL: explicit `url`, then the staging flag, then a
+ * non-empty `PPM_FEED_URL` env override, then the production default.
+ */
+export function resolvePpmFeedUrl(
+  options: ResolvePpmFeedUrlOptions = {},
+): string {
+  const explicit = options.url?.trim();
+  if (explicit) return explicit;
+  if (options.staging) return PPM_STAGING_FEED_URL;
+  const envUrl = (
+    options.env === undefined ? Bun.env.PPM_FEED_URL : options.env.PPM_FEED_URL
+  )?.trim();
+  if (envUrl) return envUrl;
+  return PPM_PRODUCTION_FEED_URL;
+}
+
 export const PPM_HERITAGE_TOPIC = "prematch.main.U0VWU1NWUkJSMFU9.eventData";
 
 /** Prefix for the per-event coefficient topic: `<prefix>.<eventId>`. */
@@ -130,29 +182,99 @@ export function coefficientTopic(eventId: string | number): string {
   return `${PPM_COEFFICIENTS_TOPIC_PREFIX}.${eventId}`;
 }
 
-/** Market-group descriptor carried alongside the coefficient vector. */
-export interface PpmMarketGroup {
-  readonly gp: number;
-  readonly marketIds: readonly number[];
-  readonly selections: readonly (readonly number[])[];
+/**
+ * Live-state block (`m`) carried on an `eventCoefficients.<eventId>` snapshot.
+ *
+ * Wire shape (live flavor): `{gp, ht, m: [home, away], m_cnr?, s, t, tu}`; `m`
+ * is `null` on prematch events. `m` here is the **[home, away] score pair**, not
+ * a list of market ids, matching `extractScoreSnapshot` in
+ * `workers/ppm-live-ticks/src/spandora_wire.ts`. Every field degrades to `null`
+ * when it is absent or mistyped; nothing is coerced.
+ */
+export interface PpmLiveState {
+  readonly period: number | null;
+  readonly homeScore: number | null;
+  readonly awayScore: number | null;
+  readonly clockSec: number | null;
   readonly updatedAtMs: number | null;
+}
+
+/** One open market inside the object-shaped `c`: `{o:{<selection|line>: number|number[]}, r?}`. */
+export interface PpmMarketPrices {
+  /** Period key as sent on the wire (`m`, `h1`, `h2`, `s1..sN`). */
+  readonly period: string;
+  readonly marketId: string;
+  /** Selection or line key -> price (or price list). Non-numeric values are dropped. */
+  readonly outcomes: Readonly<Record<string, number | readonly number[]>>;
 }
 
 export interface PpmCoefficientPayload {
   readonly eventId: string;
-  /** Empty when the event has no open market; prices arrive via the bootstrap. */
+  /** Flat numeric vector when `c` is an array; empty when the event has no open market. */
   readonly coefficients: readonly number[];
-  readonly group: PpmMarketGroup | null;
+  /** Open markets when `c` is an object; empty for an array-shaped or empty `c`. */
+  readonly markets: readonly PpmMarketPrices[];
+  /** `null` when the event carries no live-state block (every prematch event). */
+  readonly live: PpmLiveState | null;
+}
+
+/** Pure readers for the `eventCoefficients` payload; no state, no I/O. */
+class PpmCoefficientWire {
+  static finiteNumber(value: unknown): number | null {
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+
+  static liveState(raw: unknown): PpmLiveState | null {
+    if (!isRecord(raw)) return null;
+    const score = Array.isArray(raw.m) && raw.m.length >= 2 ? raw.m : null;
+    return {
+      period: PpmCoefficientWire.finiteNumber(raw.gp),
+      homeScore: PpmCoefficientWire.finiteNumber(score?.[0]),
+      awayScore: PpmCoefficientWire.finiteNumber(score?.[1]),
+      clockSec: PpmCoefficientWire.finiteNumber(raw.t),
+      updatedAtMs: PpmCoefficientWire.finiteNumber(raw.tu),
+    };
+  }
+
+  static price(value: unknown): number | readonly number[] | null {
+    const single = PpmCoefficientWire.finiteNumber(value);
+    if (single !== null) return single;
+    if (!Array.isArray(value)) return null;
+    const list = value.filter(
+      (entry): entry is number =>
+        PpmCoefficientWire.finiteNumber(entry) !== null,
+    );
+    return list.length > 0 ? list : null;
+  }
+
+  static markets(raw: Record<string, unknown>): PpmMarketPrices[] {
+    const markets: PpmMarketPrices[] = [];
+    for (const [period, byMarket] of Object.entries(raw)) {
+      if (!isRecord(byMarket)) continue;
+      for (const [marketId, market] of Object.entries(byMarket)) {
+        if (!isRecord(market) || !isRecord(market.o)) continue;
+        const outcomes: Record<string, number | readonly number[]> = {};
+        for (const [key, value] of Object.entries(market.o)) {
+          const price = PpmCoefficientWire.price(value);
+          if (price !== null) outcomes[key] = price;
+        }
+        if (Object.keys(outcomes).length > 0) {
+          markets.push({ period, marketId, outcomes });
+        }
+      }
+    }
+    return markets;
+  }
 }
 
 /**
  * Decodes a coefficient frame.
  *
- * Measured 2026-11-13, correcting an earlier reading: this topic ships the
- * market-group descriptor on subscribe, and its coefficient vector is empty for
- * events with no open market — not because of a session gate. The full price
- * table comes from the HTTP bootstrap (`getUpdates?groupId=…`, see
- * `ppm_bootstrap.ts`). Empty stays empty; it is never turned into a price.
+ * `c` is `[]` for an event with no open market and an object
+ * `{<period>: {<marketId>: {o: {...}}}}` otherwise; both shapes are accepted.
+ * `m` is the live-state block (score pair, period, clock) or `null`.
+ * Empty stays empty; it is never turned into a price. The full price table for
+ * a prematch event still comes from the HTTP bootstrap (see `ppm_bootstrap.ts`).
  */
 export function decodeCoefficientFrame(
   bytes: Uint8Array<ArrayBuffer>,
@@ -165,23 +287,15 @@ export function decodeCoefficientFrame(
   const coefficients = Array.isArray(payload.c)
     ? payload.c.filter((value): value is number => typeof value === "number")
     : [];
-  const rawGroup = payload.m;
-  let group: PpmMarketGroup | null = null;
-  if (isRecord(rawGroup)) {
-    group = {
-      gp: typeof rawGroup.gp === "number" ? rawGroup.gp : 0,
-      marketIds: Array.isArray(rawGroup.m)
-        ? rawGroup.m.filter(
-            (value): value is number => typeof value === "number",
-          )
-        : [],
-      selections: Array.isArray(rawGroup.s)
-        ? rawGroup.s.filter(Array.isArray).map((row) => row as number[])
-        : [],
-      updatedAtMs: typeof rawGroup.tu === "number" ? rawGroup.tu : null,
-    };
-  }
-  return { eventId: payload.id, coefficients, group };
+  const markets = isRecord(payload.c)
+    ? PpmCoefficientWire.markets(payload.c)
+    : [];
+  return {
+    eventId: payload.id,
+    coefficients,
+    markets,
+    live: PpmCoefficientWire.liveState(payload.m),
+  };
 }
 
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
@@ -226,7 +340,7 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
   const partnerId = options.partnerId ?? "118";
   const flavor = options.flavor ?? "prematch";
   const topics = options.topics ?? [PPM_HERITAGE_TOPIC];
-  const url = options.url ?? PPM_FEED_URL;
+  const url = resolvePpmFeedUrl(options);
   const factory =
     options.socketFactory ??
     ((target: string) => new WebSocket(target) as PpmSocketLike);

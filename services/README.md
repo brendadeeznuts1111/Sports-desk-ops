@@ -20,7 +20,7 @@ message-size/channel validation.
 
 Required env: `BLOB_API_TOKEN`, `BLOB_TICKET_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `R2_BUCKET_NAME`, plus `R2_ENDPOINT` or `CLOUDFLARE_ACCOUNT_ID`. Optional caps:
-`BLOB_MAX_UPLOAD_BYTES` (default 5 MiB), `BLOB_MAX_PIXELS` (default 4096²), `PORT` (default 3000).
+`BLOB_MAX_UPLOAD_BYTES` (default 5 MiB), `BLOB_MAX_PIXELS` (default 4096²), `BLOB_PORT` (default 4021).
 `bun test tests/blob_and_live_bets_server.test.ts` covers auth, key validation, upload caps, pixel
 bombs, presign redirects, WS tickets, PING/PONG, channel validation and message limits.
 

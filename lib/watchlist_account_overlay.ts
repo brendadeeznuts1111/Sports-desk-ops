@@ -4,12 +4,13 @@
  *
  * WHY THIS EXISTS
  *
- * The watchlist registry (`lib/gslive_manager_watchlist.ts`) is a hard-coded array. The
- * autobet signal engine only derives signals from accounts in that registry, so "watch this
- * account" used to require editing TypeScript source — and the captures show real customer
- * logins, which must not be committed into tracked code.
+ * The watchlist registry (`lib/gslive_manager_watchlist.ts`) is loaded from a configured
+ * source (`GSLIVE_WATCHLIST_PATH` or `configureWatchlistSource`, issue #304); it used to be a
+ * hard-coded array. The autobet signal engine only derives signals from accounts in that
+ * registry, and the captures show real customer logins, which must not be committed into
+ * tracked code.
  *
- * This module keeps the code-defined registry as the immutable base and adds an operator
+ * This module keeps the configured registry as the read-only base and adds an operator
  * overlay in an untracked JSON file (`config/watchlist-accounts.json`, gitignored). The
  * autobet pipeline merges base + overlay when it derives signals; every other consumer of
  * the base registry is unchanged. A missing overlay is an empty overlay, never an error.

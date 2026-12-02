@@ -1,0 +1,113 @@
+{
+  "$schema": "./stylesheets.manifest.schema.json",
+  "brandScope": "unified",
+  "schema": "design-stylesheets/v1",
+  "sourceCommit": "03dbb25bbf5bd2fc20a55296d363d6716681b685",
+  "stylesheets": [
+    {
+      "brandScope": "unified",
+      "bytes": 13298,
+      "generated": false,
+      "lvhaStatus": "pass",
+      "path": "packages/ui/src/desk.css",
+      "role": "components",
+      "sha256": "0797b0d5ad3d6e046e4f3defc6b748f908b3f88a85064144ee2b1cf25fd2008b",
+      "source": "hand-written",
+      "tokenPrefixes": ["--sd-*"]
+    },
+    {
+      "brandScope": "unified",
+      "bytes": 836,
+      "generated": false,
+      "lvhaStatus": "n/a",
+      "path": "packages/ui/src/styles/reset.css",
+      "role": "base",
+      "sha256": "9d0216febf3c768189ecf63234f16198f2fc23826549d946692085a7ce28c816",
+      "source": "hand-written",
+      "tokenPrefixes": ["--sd-*"]
+    },
+    {
+      "brandScope": "unified",
+      "bytes": 9626,
+      "generated": false,
+      "lvhaStatus": "pass",
+      "path": "src/dashboard/dashboard.css",
+      "role": "components",
+      "sha256": "6e4a5f7ba607e4f94ed0bffaf5668f8619ea5dac9162770dc3581a3f8d64a8c7",
+      "source": "hand-written",
+      "tokenPrefixes": ["--sd-*"]
+    },
+    {
+      "brandScope": "unified",
+      "bytes": 26725,
+      "generated": true,
+      "lvhaStatus": "n/a",
+      "path": "src/dashboard/tokens.generated.css",
+      "role": "generated-tokens",
+      "sha256": "704771099bc2be330dadfd88ed63d7bfb0ccc3b7764d32ba155f06070fa3a7a4",
+      "source": "scripts/generate_tokens.ts (design/tokens.toml)",
+      "tokenPrefixes": ["--sd-*"]
+    }
+  ],
+  "surfaces": {
+    "dashboard": {
+      "cascade": {
+        "layers": [],
+        "loadOrder": [
+          {
+            "entry": "src/dashboard/index.html",
+            "hrefs": ["./tokens.generated.css", "./dashboard.css"],
+            "kind": "html-link"
+          },
+          {
+            "entry": "src/dashboard/index.tsx",
+            "hrefs": ["@sportsdesk-ops/ui/styles/reset.css"],
+            "kind": "js-import"
+          },
+          {
+            "entry": "packages/ui/src/App.tsx",
+            "hrefs": ["./desk.css"],
+            "kind": "js-import"
+          }
+        ]
+      },
+      "ids": [
+        "src/dashboard/tokens.generated.css",
+        "src/dashboard/dashboard.css",
+        "packages/ui/src/styles/reset.css",
+        "packages/ui/src/desk.css"
+      ]
+    },
+    "design-preview": {
+      "cascade": {
+        "layers": [],
+        "loadOrder": [
+          {
+            "entry": "design/preview/preview.ts#renderIndexHtml",
+            "hrefs": ["/tokens.generated.css", "/desk.css", "/variants.css"],
+            "kind": "html-render"
+          },
+          {
+            "entry": "design/preview/preview.ts#renderNotFoundHtml",
+            "hrefs": ["/tokens.generated.css", "/variants.css"],
+            "kind": "html-render"
+          }
+        ]
+      },
+      "ids": ["src/dashboard/tokens.generated.css", "packages/ui/src/desk.css"],
+      "pins": {
+        "sportsdesk-cloudflare-ops/design-preview/public/desk.css": "packages/ui/src/desk.css",
+        "sportsdesk-cloudflare-ops/design-preview/public/tokens.generated.css": "src/dashboard/tokens.generated.css",
+        "sportsdesk-cloudflare-ops/design-preview/public/variants.css": "design/preview/preview.ts#renderVariantsCss"
+      }
+    }
+  },
+  "variants": {
+    "density": ["comfortable", "compact"],
+    "size": ["sm", "md", "lg"],
+    "status": ["ok", "warn", "danger", "info", "accent", "neutral"],
+    "surface": ["canvas", "sunken", "inset", "card", "elevated"],
+    "theme": ["dark", "light", "high-contrast"]
+  },
+  "version": "1.0.0"
+}

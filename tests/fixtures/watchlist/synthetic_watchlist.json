@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "masterAgentId": "SYNTH_MASTER",
+  "entries": [
+    {
+      "rank": 1,
+      "customerLogin": "SYNTH_CUST_1",
+      "agentId": "SYNTH_AGENT_A",
+      "proxyWallet": "0x0000000000000000000000000000000000000001",
+      "category": "POLY_ONCHAIN_CTF_WHALE",
+      "archetype": "Synthetic archetype 1",
+      "openVolumeUsd": 1000,
+      "openLegsCount": 1,
+      "primaryRotations": ["ROT 101"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    },
+    {
+      "rank": 2,
+      "customerLogin": "SYNTH_CUST_2",
+      "agentId": "SYNTH_AGENT_B",
+      "proxyWallet": "0x0000000000000000000000000000000000000002",
+      "category": "POLY_PARLAY_SYNDICATE",
+      "archetype": "Synthetic archetype 2",
+      "openVolumeUsd": 2000,
+      "openLegsCount": 2,
+      "primaryRotations": ["ROT 102"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    },
+    {
+      "rank": 3,
+      "customerLogin": "SYNTH_CUST_3",
+      "agentId": "SYNTH_AGENT_A",
+      "proxyWallet": "0x0000000000000000000000000000000000000003",
+      "category": "SUBNET_BRIDGED_SHARP",
+      "archetype": "Synthetic archetype 3",
+      "openVolumeUsd": 0,
+      "openLegsCount": 0,
+      "primaryRotations": ["ROT 103"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    },
+    {
+      "rank": 4,
+      "customerLogin": "SYNTH_CUST_4",
+      "agentId": "SYNTH_AGENT_B",
+      "proxyWallet": null,
+      "category": "SIX_GATE_BET1_DISCOVERY",
+      "archetype": "Synthetic archetype 4",
+      "openVolumeUsd": 0,
+      "openLegsCount": 0,
+      "primaryRotations": ["ROT 104"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    },
+    {
+      "rank": 5,
+      "customerLogin": "SYNTH_CUST_5",
+      "agentId": "SYNTH_AGENT_A",
+      "proxyWallet": null,
+      "category": "INTERNAL_F402_SHARP",
+      "archetype": "Synthetic archetype 5",
+      "openVolumeUsd": 0,
+      "openLegsCount": 0,
+      "primaryRotations": ["ROT 105"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    },
+    {
+      "rank": 6,
+      "customerLogin": "SYNTH_CUST_6",
+      "agentId": "SYNTH_AGENT_B",
+      "proxyWallet": null,
+      "category": "FUNDING_DISTRIBUTOR_ROOT",
+      "archetype": "Synthetic archetype 6",
+      "openVolumeUsd": 0,
+      "openLegsCount": 0,
+      "primaryRotations": ["ROT 106"],
+      "openBetsSummary": "synthetic",
+      "enforcementStatus": "SYNTHETIC"
+    }
+  ]
+}

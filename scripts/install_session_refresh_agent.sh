@@ -203,7 +203,7 @@ resolve_bun_bin() {
     bun_bin="${HOME}/.bun/bin/bun"
   fi
   if [[ -z "${bun_bin}" ]]; then
-    echo "error: 'bun' not found; install Bun 1.4.4+ before running install" >&2
+    echo "error: 'bun' not found; install Bun 1.4.5+ before running install" >&2
     exit 1
   fi
   printf '%s' "${bun_bin}"

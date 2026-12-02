@@ -18,6 +18,10 @@ import {
   TIER_KEYWORD_RE,
 } from "../lib/terminal_emulator.ts";
 import { parseAnsiTokens, renderAnsiReact } from "../src/dashboard/ansi.tsx";
+import { tint } from "../packages/ui/src/style_primitives.ts";
+
+/** ANSI 42 background: tint() of the green-500 primitive (rgba(34, 197, 94, 0.2) in dark). */
+const ANSI_GREEN_BG = tint("--sd-palette-green-500", 20);
 
 describe("Dashboard Build and Markdown Pipeline", () => {
   describe("Wager Tier Tokens & TrueColor ANSI Bridge", () => {
@@ -130,8 +134,8 @@ describe("Dashboard Build and Markdown Pipeline", () => {
 
       // First segment: red fg, green bg
       expect(tokens[0]?.text).toBe("colored");
-      expect(tokens[0]?.color).toBe("#f87171");
-      expect(tokens[0]?.bg).toBe("rgba(34, 197, 94, 0.2)");
+      expect(tokens[0]?.color).toBe("var(--sd-palette-red-400)");
+      expect(tokens[0]?.bg).toBe(ANSI_GREEN_BG);
 
       // Second segment: reset by 39;49
       expect(tokens[1]?.text).toBe(" reset ");
@@ -169,8 +173,8 @@ describe("Dashboard Build and Markdown Pipeline", () => {
 
     it("ensures SGR state is per-call and does not leak between renders", () => {
       const first = parseAnsiTokens("\x1b[31;42mred-on-green");
-      expect(first[0]?.color).toBe("#f87171");
-      expect(first[0]?.bg).toBe("rgba(34, 197, 94, 0.2)");
+      expect(first[0]?.color).toBe("var(--sd-palette-red-400)");
+      expect(first[0]?.bg).toBe(ANSI_GREEN_BG);
 
       const second = parseAnsiTokens("plain fresh call");
       expect(second[0]?.color).toBeUndefined();

@@ -22,6 +22,14 @@ import type {
   CustomerSortKey,
   ShowcaseCustomer,
 } from "../types.ts";
+import {
+  flexRow,
+  plainLink,
+  textSize,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface CustomersTabPanelProps {
   readonly bannerDismissed: boolean;
@@ -166,12 +174,42 @@ const RADAR_AXES: readonly RadarAxisSpec[] = [
 ];
 
 const KPI_TONE_ACCENT: Record<CustomerCohortKpiTone, string> = {
-  sky: "#38bdf8",
-  red: "#f87171",
-  amber: "#fbbf24",
-  slate: "#94a3b8",
-  emerald: "#34d399",
-  violet: "#a78bfa",
+  sky: "var(--sd-state-accent)",
+  red: "var(--sd-palette-red-400)",
+  amber: "var(--sd-palette-amber-400)",
+  slate: "var(--sd-text-muted)",
+  emerald: "var(--sd-palette-emerald-400)",
+  violet: "var(--sd-palette-violet-400)",
+};
+
+const CAPS_FIELD_LABEL: React.CSSProperties = {
+  fontSize: "11px",
+  color: "var(--sd-palette-slate-500)",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  fontWeight: 600,
+  marginRight: "4px",
+};
+
+const SMALL_ACTION_BTN: React.CSSProperties = {
+  ...styles.actionBtn,
+  padding: "4px 8px",
+  fontSize: "11px",
+  cursor: "pointer",
+};
+
+const INSET_CARD: React.CSSProperties = {
+  padding: "8px",
+  borderRadius: "6px",
+  backgroundColor: "var(--sd-palette-ink-481)",
+  border: "1px solid var(--sd-palette-slate-800)",
+};
+
+const CAPS_CAPTION: React.CSSProperties = {
+  fontSize: "10px",
+  color: "var(--sd-text-muted)",
+  textTransform: "uppercase",
+  marginBottom: "4px",
 };
 
 export function CustomersTabPanel({
@@ -266,10 +304,10 @@ export function CustomersTabPanel({
             marginBottom: "16px",
             padding: "10px 14px",
             borderRadius: "8px",
-            background: "rgba(245, 158, 11, 0.1)",
-            border: "1px solid rgba(245, 158, 11, 0.2)",
+            background: tint("--sd-state-warn", 10),
+            border: `1px solid ${tint("--sd-state-warn", 20)}`,
             fontSize: "12px",
-            color: "#fbbf24",
+            color: "var(--sd-palette-amber-400)",
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "space-between",
@@ -298,7 +336,7 @@ export function CustomersTabPanel({
             style={{
               background: "none",
               border: "none",
-              color: "#fbbf24",
+              color: "var(--sd-palette-amber-400)",
               fontSize: "16px",
               cursor: "pointer",
               padding: "0 4px",
@@ -335,7 +373,7 @@ export function CustomersTabPanel({
           <span
             style={{
               fontSize: "11px",
-              color: "#64748b",
+              color: "var(--sd-palette-slate-500)",
               textTransform: "uppercase",
               letterSpacing: "0.05em",
               fontWeight: 600,
@@ -353,9 +391,9 @@ export function CustomersTabPanel({
                 fontWeight: 700,
                 padding: "2px 8px",
                 borderRadius: "999px",
-                color: "#34d399",
-                backgroundColor: "rgba(16, 185, 129, 0.14)",
-                border: "1px solid rgba(52, 211, 153, 0.4)",
+                color: "var(--sd-palette-emerald-400)",
+                backgroundColor: tint("--sd-palette-emerald-500", 14),
+                border: `1px solid ${tint("--sd-sla-fresh", 40)}`,
                 whiteSpace: "nowrap",
                 flexShrink: 0,
               }}
@@ -381,7 +419,7 @@ export function CustomersTabPanel({
             {provenanceBadge.badgeText}
           </span>
           {!usingFormulaCards && cohortsReport?.provenance.sourcePath ? (
-            <span style={{ fontSize: "10px", color: "#64748b" }}>
+            <span style={textTone("--sd-palette-slate-500", "10px")}>
               {cohortsReport.provenance.sourcePath}
             </span>
           ) : null}
@@ -390,10 +428,10 @@ export function CustomersTabPanel({
           type="button"
           className="sd-filter-pill"
           style={{
-            background: "rgba(56, 189, 248, 0.08)",
-            border: "1px solid rgba(56, 189, 248, 0.28)",
+            background: tint("--sd-state-accent", 8),
+            border: `1px solid ${tint("--sd-state-accent", 28)}`,
             borderRadius: "6px",
-            color: "#38bdf8",
+            color: "var(--sd-state-accent)",
             fontSize: "11px",
             fontWeight: 600,
             cursor: "pointer",
@@ -422,9 +460,9 @@ export function CustomersTabPanel({
           {kpiCards.map((card) => {
             const accent =
               card.status === "unavailable"
-                ? "#f87171"
+                ? "var(--sd-palette-red-400)"
                 : card.status === "pending"
-                  ? "#64748b"
+                  ? "var(--sd-palette-slate-500)"
                   : KPI_TONE_ACCENT[card.tone];
             const isInteractive =
               card.status === "ready" && card.filterTier !== null;
@@ -433,7 +471,7 @@ export function CustomersTabPanel({
               card.filterTier !== "ALL" &&
               filterTier === card.filterTier;
             const { border: _ignoredBorder, ...kpiCardBase } = styles.kpiCard;
-            const sideBorder = `1px solid ${isActiveFilter ? accent : "#1e293b"}`;
+            const sideBorder = `1px solid ${isActiveFilter ? accent : "var(--sd-palette-slate-800)"}`;
             const cardStyle: React.CSSProperties = {
               ...kpiCardBase,
               borderTop: sideBorder,
@@ -446,14 +484,7 @@ export function CustomersTabPanel({
             };
             const content = (
               <>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
+                <div style={flexRow("8px", { center: true, between: true })}>
                   <span style={styles.kpiLabel}>{card.label}</span>
                   {card.sharePct !== null &&
                     card.id !== "unique-surveillance" &&
@@ -463,8 +494,8 @@ export function CustomersTabPanel({
                           fontSize: "10px",
                           fontWeight: 700,
                           color: accent,
-                          backgroundColor: "rgba(15, 23, 42, 0.85)",
-                          border: "1px solid #1e293b",
+                          backgroundColor: tint("--sd-surface-chip", 85),
+                          border: "1px solid var(--sd-palette-slate-800)",
                           borderRadius: "999px",
                           padding: "1px 6px",
                           whiteSpace: "nowrap",
@@ -480,10 +511,10 @@ export function CustomersTabPanel({
                     ...styles.kpiVal,
                     color:
                       card.status === "ready"
-                        ? "#f1f5f9"
+                        ? "var(--sd-text-primary)"
                         : card.status === "unavailable"
-                          ? "#fca5a5"
-                          : "#94a3b8",
+                          ? "var(--sd-palette-red-300)"
+                          : "var(--sd-text-muted)",
                   }}
                 >
                   {card.value}
@@ -642,13 +673,13 @@ export function CustomersTabPanel({
                   cursor: "default",
                   color:
                     avgClv === null
-                      ? "#94a3b8"
+                      ? "var(--sd-text-muted)"
                       : avgClv > 0
-                        ? "#4ade80"
+                        ? "var(--sd-state-ok)"
                         : avgClv < 0
-                          ? "#f87171"
-                          : "#e2e8f0",
-                  border: "1px solid rgba(56, 189, 248, 0.25)",
+                          ? "var(--sd-palette-red-400)"
+                          : "var(--sd-palette-slate-200)",
+                  border: `1px solid ${tint("--sd-state-accent", 25)}`,
                 }}
                 title="Mean measured book/backtest CLV (bps) across visible cohort rows"
               >
@@ -690,18 +721,7 @@ export function CustomersTabPanel({
             margin: "0 0 12px",
           }}
         >
-          <span
-            style={{
-              fontSize: "11px",
-              color: "#64748b",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              fontWeight: 600,
-              marginRight: "4px",
-            }}
-          >
-            Universe:
-          </span>
+          <span style={CAPS_FIELD_LABEL}>Universe:</span>
           {(
             [
               {
@@ -763,7 +783,7 @@ export function CustomersTabPanel({
               data-customers-rankings-loading="true"
               style={{
                 fontSize: "11px",
-                color: "#38bdf8",
+                color: "var(--sd-state-accent)",
                 marginLeft: "4px",
               }}
             >
@@ -784,18 +804,7 @@ export function CustomersTabPanel({
             margin: "-4px 0 12px",
           }}
         >
-          <span
-            style={{
-              fontSize: "11px",
-              color: "#64748b",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              fontWeight: 600,
-              marginRight: "4px",
-            }}
-          >
-            BILLY666 Tree:
-          </span>
+          <span style={CAPS_FIELD_LABEL}>BILLY666 Tree:</span>
           {(
             [
               {
@@ -850,15 +859,16 @@ export function CustomersTabPanel({
             margin: "0 12px 10px",
             padding: "10px 12px",
             borderRadius: "8px",
-            border: "1px solid rgba(56, 189, 248, 0.35)",
-            background:
-              "linear-gradient(90deg, rgba(56, 189, 248, 0.1), rgba(168, 85, 247, 0.08))",
+            border: `1px solid ${tint("--sd-state-accent", 35)}`,
+            background: `linear-gradient(90deg, ${tint("--sd-state-accent", 10)}, ${tint("--sd-palette-purple-500", 8)})`,
             fontSize: "12px",
-            color: "#cbd5e1",
+            color: "var(--sd-text-secondary)",
           }}
         >
-          <strong style={{ color: "#7dd3fc" }}>Matrix overlay</strong> merges{" "}
-          <b>{matrixProfileOverlay.cohort}</b> cohort rows,{" "}
+          <strong style={textTone("--sd-palette-sky-300")}>
+            Matrix overlay
+          </strong>{" "}
+          merges <b>{matrixProfileOverlay.cohort}</b> cohort rows,{" "}
           <b>{matrixProfileOverlay.ranked}</b> ranked players, and{" "}
           <b>{matrixProfileOverlay.liveOpen}</b> live-open customers (
           {matrixProfileOverlay.liveWagersDistinct} on the wager tape). Tiers
@@ -873,7 +883,7 @@ export function CustomersTabPanel({
           style={{
             margin: "0 12px 8px",
             fontSize: "11px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
           }}
         >
           {profilesProvenance}
@@ -888,9 +898,9 @@ export function CustomersTabPanel({
           style={{
             margin: "0 12px 10px",
             padding: "10px 14px",
-            border: "1px solid rgba(245, 158, 11, 0.45)",
-            backgroundColor: "rgba(245, 158, 11, 0.10)",
-            color: "#fcd34d",
+            border: `1px solid ${tint("--sd-state-warn", 45)}`,
+            backgroundColor: tint("--sd-state-warn", 10),
+            color: "var(--sd-palette-amber-300)",
             fontSize: "12px",
           }}
         >
@@ -933,7 +943,7 @@ export function CustomersTabPanel({
               style={{
                 ...styles.tablePanel,
                 textAlign: "center",
-                color: "#94a3b8",
+                color: "var(--sd-text-muted)",
                 fontSize: "13px",
               }}
             >
@@ -941,7 +951,7 @@ export function CustomersTabPanel({
                 style={{
                   margin: "0 0 8px",
                   fontSize: "16px",
-                  color: "#f8fafc",
+                  color: "var(--sd-palette-slate-50)",
                 }}
               >
                 No live profile source yet
@@ -1013,23 +1023,22 @@ export function CustomersTabPanel({
                   marginBottom: "10px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <h3 style={{ margin: 0, fontSize: "16px", color: "#f8fafc" }}>
+                <div style={flexRow("10px", { wrap: true, center: true })}>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "16px",
+                      color: "var(--sd-palette-slate-50)",
+                    }}
+                  >
                     Profiled Bettors ({sortedCustomers.length})
                   </h3>
                   <span
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
-                      color: "#7dd3fc",
+                      backgroundColor: tint("--sd-state-accent", 12),
+                      color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
                     }}
@@ -1040,24 +1049,22 @@ export function CustomersTabPanel({
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(239, 68, 68, 0.14)",
-                      color: "#fca5a5",
+                      backgroundColor: tint("--sd-palette-red-500", 14),
+                      color: "var(--sd-palette-red-300)",
                       fontSize: "11px",
                       fontWeight: 600,
                     }}
                   >
                     {cohortSummary.alertCount} Alerts
                   </span>
-                  <span style={{ fontSize: "11px", color: "#94a3b8" }}>
+                  <span style={textTone("--sd-text-muted", "11px")}>
                     Σ VaR ({cohortSummary.varRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalVarUsd.toLocaleString()}</b> · Σ
                     Caps ({cohortSummary.capRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalCapUsd.toLocaleString()}</b>
                   </span>
                 </div>
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
-                >
+                <div style={flexRow("8px", { center: true })}>
                   {hasActiveFilter && (
                     <button
                       type="button"
@@ -1065,9 +1072,9 @@ export function CustomersTabPanel({
                       style={{
                         padding: "2px 8px",
                         borderRadius: "4px",
-                        backgroundColor: "rgba(245, 158, 11, 0.14)",
-                        border: "1px solid rgba(251, 191, 36, 0.35)",
-                        color: "#fbbf24",
+                        backgroundColor: tint("--sd-state-warn", 14),
+                        border: `1px solid ${tint("--sd-risk-watch", 35)}`,
+                        color: "var(--sd-palette-amber-400)",
                         fontSize: "11px",
                         fontWeight: 600,
                         cursor: "pointer",
@@ -1076,7 +1083,7 @@ export function CustomersTabPanel({
                       ✕ Reset filters
                     </button>
                   )}
-                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                  <span style={textTone("--sd-palette-slate-500", "11px")}>
                     Click header to sort · Pinned Directive
                   </span>
                 </div>
@@ -1093,10 +1100,10 @@ export function CustomersTabPanel({
                     marginBottom: "8px",
                     padding: "6px 10px",
                     borderRadius: "6px",
-                    border: "1px solid #1e293b",
-                    backgroundColor: "rgba(15, 23, 42, 0.72)",
+                    border: "1px solid var(--sd-palette-slate-800)",
+                    backgroundColor: tint("--sd-surface-chip", 72),
                     fontSize: "11px",
-                    color: "#94a3b8",
+                    color: "var(--sd-text-muted)",
                   }}
                 >
                   <span>
@@ -1107,14 +1114,8 @@ export function CustomersTabPanel({
                     ).toLocaleString()}{" "}
                     of {sortedCustomers.length.toLocaleString()}
                   </span>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                  >
-                    <label style={{ color: "#64748b" }}>
+                  <div style={flexRow("6px", { center: true })}>
+                    <label style={textTone("--sd-palette-slate-500")}>
                       Rows:{" "}
                       <select
                         value={pageSize}
@@ -1122,9 +1123,9 @@ export function CustomersTabPanel({
                           setPageSize(Number(e.target.value) || 100)
                         }
                         style={{
-                          backgroundColor: "#0f172a",
-                          color: "#e2e8f0",
-                          border: "1px solid #334155",
+                          backgroundColor: "var(--sd-palette-slate-900)",
+                          color: "var(--sd-palette-slate-200)",
+                          border: "1px solid var(--sd-palette-slate-700)",
                           borderRadius: "4px",
                           padding: "2px 6px",
                           fontSize: "11px",
@@ -1143,9 +1144,12 @@ export function CustomersTabPanel({
                       style={{
                         padding: "2px 8px",
                         borderRadius: "4px",
-                        border: "1px solid #334155",
-                        backgroundColor: "#1e293b",
-                        color: safePage === 0 ? "#475569" : "#e2e8f0",
+                        border: "1px solid var(--sd-palette-slate-700)",
+                        backgroundColor: "var(--sd-palette-slate-800)",
+                        color:
+                          safePage === 0
+                            ? "var(--sd-palette-slate-600)"
+                            : "var(--sd-palette-slate-200)",
                         cursor: safePage === 0 ? "default" : "pointer",
                       }}
                     >
@@ -1164,10 +1168,12 @@ export function CustomersTabPanel({
                       style={{
                         padding: "2px 8px",
                         borderRadius: "4px",
-                        border: "1px solid #334155",
-                        backgroundColor: "#1e293b",
+                        border: "1px solid var(--sd-palette-slate-700)",
+                        backgroundColor: "var(--sd-palette-slate-800)",
                         color:
-                          safePage >= totalPages - 1 ? "#475569" : "#e2e8f0",
+                          safePage >= totalPages - 1
+                            ? "var(--sd-palette-slate-600)"
+                            : "var(--sd-palette-slate-200)",
                         cursor:
                           safePage >= totalPages - 1 ? "default" : "pointer",
                       }}
@@ -1323,11 +1329,7 @@ export function CustomersTabPanel({
                                 href={`https://fantasy402.com/manager.html?customer=${cust.id}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                style={{
-                                  color: "#94a3b8",
-                                  textDecoration: "none",
-                                  fontSize: "11px",
-                                }}
+                                style={plainLink("--sd-text-muted", "11px")}
                                 onClick={(e) => e.stopPropagation()}
                                 title="Open in Fantasy402 Manager Portal"
                               >
@@ -1337,8 +1339,11 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor: "rgba(56, 189, 248, 0.14)",
-                                    color: "#7dd3fc",
+                                    backgroundColor: tint(
+                                      "--sd-state-accent",
+                                      14,
+                                    ),
+                                    color: "var(--sd-palette-sky-300)",
                                   }}
                                   title={`Row source: ${cust.source}`}
                                 >
@@ -1354,8 +1359,11 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor: "rgba(251, 191, 36, 0.16)",
-                                    color: "#fbbf24",
+                                    backgroundColor: tint(
+                                      "--sd-risk-watch",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-amber-400)",
                                   }}
                                   title="Football spread key-number point buyer (3/7/10/14/21)"
                                 >
@@ -1366,9 +1374,11 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor:
-                                      "rgba(167, 139, 250, 0.16)",
-                                    color: "#c4b5fd",
+                                    backgroundColor: tint(
+                                      "--sd-palette-violet-400",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-violet-300)",
                                   }}
                                   title={`Half-point hook buyer (${cust.halfPointBuyRatePct ?? 0}% of 30d wagers)`}
                                 >
@@ -1379,9 +1389,11 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor:
-                                      "rgba(248, 113, 113, 0.16)",
-                                    color: "#fca5a5",
+                                    backgroundColor: tint(
+                                      "--sd-risk-exposure",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-red-300)",
                                   }}
                                   title="Multiple CustomerID seats under one Login"
                                 >
@@ -1393,10 +1405,7 @@ export function CustomersTabPanel({
                               Agent:{" "}
                               <a
                                 href={getLocalAgentHref(cust.agentId)}
-                                style={{
-                                  color: "#38bdf8",
-                                  textDecoration: "none",
-                                }}
+                                style={plainLink("--sd-state-accent")}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (
@@ -1409,7 +1418,7 @@ export function CustomersTabPanel({
                                     onSelectAgent(cust.agentId);
                                   }
                                 }}
-                                title="Open SportsDesk Agent Inspector"
+                                title={UI_COPY.agentInspectorLinkTitle}
                               >
                                 {cust.agentId} ↗
                               </a>
@@ -1449,7 +1458,7 @@ export function CustomersTabPanel({
                               <div
                                 style={{
                                   fontSize: "10px",
-                                  color: "#94a3b8",
+                                  color: "var(--sd-text-muted)",
                                   marginTop: "2px",
                                 }}
                               >
@@ -1465,10 +1474,10 @@ export function CustomersTabPanel({
                                   fontWeight: 700,
                                   color:
                                     cust.clvBps > 0
-                                      ? "#4ade80"
+                                      ? "var(--sd-state-ok)"
                                       : cust.clvBps < 0
-                                        ? "#f87171"
-                                        : "#cbd5e1",
+                                        ? "var(--sd-palette-red-400)"
+                                        : "var(--sd-text-secondary)",
                                 }}
                               >
                                 {cust.clvBps > 0
@@ -1477,7 +1486,9 @@ export function CustomersTabPanel({
                                 bps
                               </span>
                             ) : (
-                              <span style={{ color: "#64748b" }}>—</span>
+                              <span style={textTone("--sd-palette-slate-500")}>
+                                —
+                              </span>
                             )}
                             {typeof cust.clvLegs === "number" &&
                             cust.clvLegs > 0 ? (
@@ -1516,7 +1527,9 @@ export function CustomersTabPanel({
                           ) : null}
                           <td style={styles.td}>
                             {isUnknown(cust, "correlation") ? (
-                              <span style={{ color: "#64748b" }}>—</span>
+                              <span style={textTone("--sd-palette-slate-500")}>
+                                —
+                              </span>
                             ) : (
                               <span
                                 style={styles.corrBadge(cust.correlatedRisk)}
@@ -1535,7 +1548,7 @@ export function CustomersTabPanel({
                               className={
                                 cust.holdPct < 0 ? "hold-neg" : "hold-pos"
                               }
-                              style={{ fontSize: "11px" }}
+                              style={textSize("11px")}
                             >
                               {isUnknown(cust, "holdPct")
                                 ? "Hold: —"
@@ -1562,7 +1575,7 @@ export function CustomersTabPanel({
                           style={{
                             padding: "24px 16px",
                             textAlign: "center",
-                            color: "#94a3b8",
+                            color: "var(--sd-text-muted)",
                             fontSize: "12px",
                           }}
                         >
@@ -1575,9 +1588,9 @@ export function CustomersTabPanel({
                                 marginLeft: "8px",
                                 padding: "3px 10px",
                                 borderRadius: "4px",
-                                backgroundColor: "rgba(56, 189, 248, 0.16)",
-                                border: "1px solid rgba(56, 189, 248, 0.4)",
-                                color: "#7dd3fc",
+                                backgroundColor: tint("--sd-state-accent", 16),
+                                border: `1px solid ${tint("--sd-state-accent", 40)}`,
+                                color: "var(--sd-palette-sky-300)",
                                 fontSize: "11px",
                                 fontWeight: 600,
                                 cursor: "pointer",
@@ -1600,21 +1613,15 @@ export function CustomersTabPanel({
                 <div>
                   <div style={styles.inspectorHeader}>
                     <div>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                        }}
-                      >
+                      <div style={flexRow("8px", { center: true })}>
                         <h2 style={styles.inspectorTitle}>{inspected.id}</h2>
                         {selectedIndex >= 0 && (
                           <span
                             style={{
                               padding: "1px 7px",
                               borderRadius: "999px",
-                              backgroundColor: "#1e293b",
-                              color: "#94a3b8",
+                              backgroundColor: "var(--sd-palette-slate-800)",
+                              color: "var(--sd-text-muted)",
                               fontSize: "11px",
                               fontWeight: 600,
                               whiteSpace: "nowrap",
@@ -1670,9 +1677,11 @@ export function CustomersTabPanel({
                         style={{
                           padding: "4px 7px",
                           borderRadius: "4px",
-                          backgroundColor: "#1e293b",
-                          color: canStepPrev ? "#e2e8f0" : "#475569",
-                          border: "1px solid #334155",
+                          backgroundColor: "var(--sd-palette-slate-800)",
+                          color: canStepPrev
+                            ? "var(--sd-palette-slate-200)"
+                            : "var(--sd-palette-slate-600)",
+                          border: "1px solid var(--sd-palette-slate-700)",
                           fontSize: "11px",
                           cursor: canStepPrev ? "pointer" : "default",
                         }}
@@ -1687,9 +1696,11 @@ export function CustomersTabPanel({
                         style={{
                           padding: "4px 7px",
                           borderRadius: "4px",
-                          backgroundColor: "#1e293b",
-                          color: canStepNext ? "#e2e8f0" : "#475569",
-                          border: "1px solid #334155",
+                          backgroundColor: "var(--sd-palette-slate-800)",
+                          color: canStepNext
+                            ? "var(--sd-palette-slate-200)"
+                            : "var(--sd-palette-slate-600)",
+                          border: "1px solid var(--sd-palette-slate-700)",
                           fontSize: "11px",
                           cursor: canStepNext ? "pointer" : "default",
                         }}
@@ -1699,12 +1710,7 @@ export function CustomersTabPanel({
                       </button>
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
+                        style={SMALL_ACTION_BTN}
                         onClick={() => onOpenTerminalProfile(inspected.id)}
                         title="Inspect this customer in Bun.Terminal emulator"
                       >
@@ -1713,12 +1719,7 @@ export function CustomersTabPanel({
                       {onOpenTerminalRadar ? (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
+                          style={SMALL_ACTION_BTN}
                           onClick={() => onOpenTerminalRadar(inspected.id)}
                           title="Run profile &lt;id&gt; --radar in Bun.Terminal"
                         >
@@ -1728,12 +1729,7 @@ export function CustomersTabPanel({
                       {onViewCustomerWagers && (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
+                          style={SMALL_ACTION_BTN}
                           onClick={() => onViewCustomerWagers(inspected.id)}
                           title="Filter Live Wagers tape to this customer"
                         >
@@ -1742,12 +1738,7 @@ export function CustomersTabPanel({
                       )}
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
+                        style={SMALL_ACTION_BTN}
                         onClick={() => onCopyCli(inspected.id)}
                         title="Copy terminal CLI command to clipboard"
                       >
@@ -1764,7 +1755,7 @@ export function CustomersTabPanel({
                           padding: "4px 8px",
                           fontSize: "11px",
                           textDecoration: "none",
-                          color: "#0f172a",
+                          color: "var(--sd-palette-slate-900)",
                         }}
                         title="Requires active Fantasy402 manager session in your browser"
                       >
@@ -1780,8 +1771,8 @@ export function CustomersTabPanel({
                             fontSize: "10px",
                             padding: "2px 6px",
                             borderRadius: "4px",
-                            backgroundColor: "rgba(148, 163, 184, 0.15)",
-                            color: "#94a3b8",
+                            backgroundColor: tint("--sd-text-muted", 15),
+                            color: "var(--sd-text-muted)",
                           }}
                         >
                           source: {inspected.source}
@@ -1843,8 +1834,8 @@ export function CustomersTabPanel({
                               !isUnknown(inspected, "limit") &&
                               inspected.recommendedLimitUsd > 0 &&
                               inspected.var95Usd > inspected.recommendedLimitUsd
-                                ? "#f87171"
-                                : "#7dd3fc",
+                                ? "var(--sd-palette-red-400)"
+                                : "var(--sd-palette-sky-300)",
                           }}
                         >
                           {!isUnknown(inspected, "var95") &&
@@ -1880,10 +1871,10 @@ export function CustomersTabPanel({
                         <b
                           style={{
                             color: isUnknown(inspected, "holdPct")
-                              ? "#94a3b8"
+                              ? "var(--sd-text-muted)"
                               : inspected.holdPct < 0
-                                ? "#f87171"
-                                : "#4ade80",
+                                ? "var(--sd-palette-red-400)"
+                                : "var(--sd-state-ok)",
                           }}
                         >
                           {isUnknown(inspected, "holdPct")
@@ -1912,7 +1903,7 @@ export function CustomersTabPanel({
                       style={{
                         ...styles.detailCard,
                         marginBottom: "12px",
-                        border: "1px solid rgba(56, 189, 248, 0.28)",
+                        border: `1px solid ${tint("--sd-state-accent", 28)}`,
                       }}
                     >
                       <h4 style={styles.cardHeader}>
@@ -1921,7 +1912,7 @@ export function CustomersTabPanel({
                       </h4>
                       {selectedCustomerRatingLoading &&
                       !selectedCustomerRating ? (
-                        <div style={{ color: "#94a3b8", fontSize: "12px" }}>
+                        <div style={textTone("--sd-text-muted", "12px")}>
                           Evaluating CLV &amp; Bayesian skill rating…
                         </div>
                       ) : selectedCustomerRating ? (
@@ -1950,11 +1941,11 @@ export function CustomersTabPanel({
                                     typeof selectedCustomerRating.clvBps ===
                                     "number"
                                       ? selectedCustomerRating.clvBps > 0
-                                        ? "#4ade80"
+                                        ? "var(--sd-state-ok)"
                                         : selectedCustomerRating.clvBps < 0
-                                          ? "#f87171"
-                                          : "#e2e8f0"
-                                      : "#94a3b8",
+                                          ? "var(--sd-palette-red-400)"
+                                          : "var(--sd-palette-slate-200)"
+                                      : "var(--sd-text-muted)",
                                 }}
                               >
                                 {typeof selectedCustomerRating.clvBps ===
@@ -2041,8 +2032,8 @@ export function CustomersTabPanel({
                                     ...styles.subBadge,
                                     color: selectedCustomerRating.kellyMetrics
                                       .isKellyDisciplined
-                                      ? "#4ade80"
-                                      : "#fbbf24",
+                                      ? "var(--sd-state-ok)"
+                                      : "var(--sd-palette-amber-400)",
                                   }}
                                 >
                                   {selectedCustomerRating.kellyMetrics
@@ -2134,8 +2125,8 @@ export function CustomersTabPanel({
                       style={{
                         ...styles.detailCard,
                         marginBottom: "14px",
-                        border: "1px solid rgba(56, 189, 248, 0.35)",
-                        backgroundColor: "rgba(15, 23, 42, 0.78)",
+                        border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                        backgroundColor: tint("--sd-surface-chip", 78),
                       }}
                     >
                       <div
@@ -2159,17 +2150,17 @@ export function CustomersTabPanel({
                             fontWeight: 700,
                             backgroundColor: inspected.portalReconciliation
                               .creditEquationBalanced
-                              ? "rgba(34, 197, 94, 0.16)"
-                              : "rgba(239, 68, 68, 0.18)",
+                              ? tint("--sd-palette-green-500", 16)
+                              : tint("--sd-palette-red-500", 18),
                             color: inspected.portalReconciliation
                               .creditEquationBalanced
-                              ? "#4ade80"
-                              : "#f87171",
+                              ? "var(--sd-state-ok)"
+                              : "var(--sd-palette-red-400)",
                             border: `1px solid ${
                               inspected.portalReconciliation
                                 .creditEquationBalanced
-                                ? "rgba(74, 222, 128, 0.4)"
-                                : "rgba(248, 113, 113, 0.45)"
+                                ? tint("--sd-state-ok", 40)
+                                : tint("--sd-risk-exposure", 45)
                             }`,
                           }}
                         >
@@ -2187,22 +2178,8 @@ export function CustomersTabPanel({
                           marginBottom: "8px",
                         }}
                       >
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "#091020",
-                            border: "1px solid #1e293b",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getInfoPlayer Credit-Line Identity
                           </div>
                           <div>
@@ -2219,8 +2196,8 @@ export function CustomersTabPanel({
                                 color:
                                   inspected.portalReconciliation
                                     .currentBalanceUsd < 0
-                                    ? "#f87171"
-                                    : "#4ade80",
+                                    ? "var(--sd-palette-red-400)"
+                                    : "var(--sd-state-ok)",
                               }}
                             >
                               {inspected.portalReconciliation
@@ -2231,7 +2208,7 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             Pending Exposure:{" "}
-                            <b style={{ color: "#fbbf24" }}>
+                            <b style={textTone("--sd-palette-amber-400")}>
                               $
                               {inspected.portalReconciliation.pendingWagerBalanceUsd.toLocaleString()}
                             </b>{" "}
@@ -2240,39 +2217,23 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             Available Balance:{" "}
-                            <b style={{ color: "#38bdf8" }}>
+                            <b style={textTone("--sd-state-accent")}>
                               $
                               {inspected.portalReconciliation.availableBalanceUsd.toLocaleString()}
                             </b>
                           </div>
                         </div>
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "#091020",
-                            border: "1px solid #1e293b",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getPerformancePlayer ↔ CarryOver Split
                           </div>
                           <div>
                             Carryover Prefix:{" "}
-                            <b style={{ color: "#f87171" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
                               {inspected.portalReconciliation.carryOverUsd.toLocaleString()}
                             </b>{" "}
-                            <span
-                              style={{ fontSize: "10px", color: "#4ade80" }}
-                            >
+                            <span style={textTone("--sd-state-ok", "10px")}>
                               (
                               {inspected.portalReconciliation
                                 .carryOverParityMatched
@@ -2281,7 +2242,7 @@ export function CustomersTabPanel({
                               )
                             </span>
                           </div>
-                          <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+                          <div style={textTone("--sd-text-muted", "11px")}>
                             Window:{" "}
                             {inspected.portalReconciliation.carryOverWindow}
                           </div>
@@ -2292,8 +2253,8 @@ export function CustomersTabPanel({
                                 color:
                                   inspected.portalReconciliation
                                     .postCarryOverNetUsd < 0
-                                    ? "#4ade80"
-                                    : "#f87171",
+                                    ? "var(--sd-state-ok)"
+                                    : "var(--sd-palette-red-400)",
                               }}
                             >
                               {inspected.portalReconciliation
@@ -2304,7 +2265,7 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             31d Customer Net:{" "}
-                            <b style={{ color: "#f87171" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
                               {inspected.portalReconciliation.net31dUsd.toLocaleString()}
                             </b>{" "}
@@ -2321,7 +2282,7 @@ export function CustomersTabPanel({
                           flexWrap: "wrap",
                           gap: "6px",
                           fontSize: "11px",
-                          color: "#cbd5e1",
+                          color: "var(--sd-text-secondary)",
                           marginBottom: "6px",
                         }}
                       >
@@ -2376,13 +2337,7 @@ export function CustomersTabPanel({
                           </b>
                         </span>
                       </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: "5px",
-                        }}
-                      >
+                      <div style={flexRow("5px", { wrap: true })}>
                         {inspected.portalReconciliation.postureFlags.map(
                           (flag) => (
                             <span
@@ -2392,20 +2347,20 @@ export function CustomersTabPanel({
                                 borderRadius: "4px",
                                 fontSize: "10px",
                                 fontWeight: 700,
-                                fontFamily: "monospace",
+                                fontFamily: "var(--sd-font-mono)",
                                 backgroundColor:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
-                                    ? "rgba(239, 68, 68, 0.16)"
+                                    ? tint("--sd-palette-red-500", 16)
                                     : flag === "BETTING_ALERTS_DISABLED"
-                                      ? "rgba(245, 158, 11, 0.16)"
-                                      : "rgba(56, 189, 248, 0.12)",
+                                      ? tint("--sd-state-warn", 16)
+                                      : tint("--sd-state-accent", 12),
                                 color:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
-                                    ? "#fca5a5"
+                                    ? "var(--sd-palette-red-300)"
                                     : flag === "BETTING_ALERTS_DISABLED"
-                                      ? "#fbbf24"
-                                      : "#7dd3fc",
-                                border: "1px solid rgba(148, 163, 184, 0.25)",
+                                      ? "var(--sd-palette-amber-400)"
+                                      : "var(--sd-palette-sky-300)",
+                                border: `1px solid ${tint("--sd-text-muted", 25)}`,
                               }}
                             >
                               {flag}

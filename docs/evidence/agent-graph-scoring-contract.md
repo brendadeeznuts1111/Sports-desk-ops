@@ -78,7 +78,7 @@ number; always note which edge source a table used.
 - Envelope at `scratch/raw-f402-list-agents.json` (or path from `resolveDefaultAgentGraphEnvelope`).
 - For portal baseline rows: `scratch/agent-graph.json` from `bun run graph:agent`.
 - Graphviz `dot` on `PATH` for Graphviz engines and all view builds.
-- Bun **1.4.4** (repo pin); ELK layouts spawn a worker that must terminate cleanly.
+- Bun **1.4.5** (repo pin); ELK layouts spawn a worker that must terminate cleanly.
 
 Commands:
 

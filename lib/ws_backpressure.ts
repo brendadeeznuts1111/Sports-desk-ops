@@ -9,6 +9,8 @@
  * subscriber silently misses frames and the page desyncs without any signal. A closed socket is
  * recoverable (the client reconnects and resubscribes); a silent gap is not.
  */
+import type { ServerWebSocketSendStatus } from "bun";
+import { WsSendStatus } from "./ws_send_status.ts";
 
 /** Per-connection buffer cap. Frames are small JSON, so 1 MiB is many seconds of a stalled reader. */
 export const WS_BACKPRESSURE_LIMIT_BYTES = 1024 * 1024;
@@ -27,7 +29,7 @@ export const WS_BACKPRESSURE_OPTIONS = {
 
 /** The slice of `ServerWebSocket` the writer needs. */
 export type WsFrameSocket = {
-  send: (frame: string) => number;
+  send: (frame: string) => ServerWebSocketSendStatus;
   close: (code?: number, reason?: string) => void;
 };
 
@@ -42,8 +44,8 @@ export function sendFrameOrClose(
   socket: WsFrameSocket,
   frame: string,
 ): boolean {
-  const status = socket.send(frame);
-  if (status > 0 || (status === 0 && frame === "")) return true;
+  const status: ServerWebSocketSendStatus = socket.send(frame);
+  if (WsSendStatus.isClean(status, frame === "")) return true;
   socket.close(WS_CLOSE_BACKPRESSURE, "backpressure");
   return false;
 }

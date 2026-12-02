@@ -1740,7 +1740,7 @@ export async function fetchWagersByStateLive(
     opts.payload === undefined ? null : parseBetReportRequest(opts.payload);
   const fromEpochSec = supplied?.from ?? opts.fromEpochSec;
   const toEpochSec = supplied?.to ?? opts.toEpochSec;
-  const dateFilterBy = supplied?.dateFilterBy ?? opts.dateFilterBy ?? "betTime";
+  const dateFilterBy = supplied?.dateFilterBy ?? opts.dateFilterBy ?? "logTime";
   const rows =
     supplied === null
       ? await fetchBetReportRows({
@@ -1846,9 +1846,11 @@ const captureRunSchema = z.object({
   ajaxUrl: z.string().nullable(),
   fromEpochSec: z.number().nullable(),
   toEpochSec: z.number().nullable(),
+  // Journals written before `betTime` was removed may carry it; keep those runs, drop the token.
   dateFilterBy: z
-    .union([z.literal("calcTime"), z.literal("betTime"), z.literal("logTime")])
-    .nullable(),
+    .union([z.literal("calcTime"), z.literal("logTime"), z.literal("betTime")])
+    .nullable()
+    .transform((value) => (value === "betTime" ? null : value)),
   legs: z.number().nullable(),
   wagers: z.number().nullable(),
   states: z.number().nullable(),
@@ -2880,7 +2882,7 @@ async function main(args: readonly string[]): Promise<void> {
       from: { type: "string" },
       to: { type: "string" },
       payload: { type: "string" },
-      "date-filter-by": { type: "string", default: "betTime" },
+      "date-filter-by": { type: "string", default: "logTime" },
       timeout: { type: "string", default: "15000" },
       out: { type: "string" },
       json: { type: "string" },

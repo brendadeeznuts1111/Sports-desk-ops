@@ -1,7 +1,9 @@
 /** F402 WebLog + Mode 6 overlap bridge: streaming corpus profiling, IP clusters, sessions, gates. */
 import type { WeblogAccountCoverage } from "./f402_weblog_capture.ts";
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { mergeUint8JsonlChunks } from "./jsonl_stream_replay.ts";
+import { StreamCompression } from "./compression_stream.ts";
 
 export const WEBLOG_KIND = "f402-weblog";
 export const NEGATIVE_CONTROLS = [
@@ -194,7 +196,7 @@ export function classifyIp(ip: string): string {
 }
 
 export function parseAccessMs(value: string): number {
-  return Date.parse(`${value.trim().replace(" ", "T")}Z`);
+  return parseF402ServerTimestampMs(value);
 }
 
 /** Bytes handed to one `Bun.JSONL.parseChunk` call; bounds one window, never the corpus. */
@@ -433,16 +435,6 @@ export async function readWeblogJsonlFile(
 
 let cachedDecompressionSupport: WeblogDecompressionSupport | undefined;
 
-function probeDecompressionStream(format: "gzip" | "zstd"): boolean {
-  try {
-    // The ambient `CompressionFormat` types predate zstd; the runtime accepts "zstd" (probed).
-    new DecompressionStream(format as never);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Whether this Bun runtime can stream gzip/zstd through `DecompressionStream`.
  *
@@ -454,8 +446,8 @@ export function weblogDecompressionSupport(): WeblogDecompressionSupport {
   const cached = cachedDecompressionSupport;
   if (cached !== undefined) return cached;
   const measured: WeblogDecompressionSupport = {
-    gzip: probeDecompressionStream("gzip"),
-    zstd: probeDecompressionStream("zstd"),
+    gzip: StreamCompression.supports("gzip"),
+    zstd: StreamCompression.supports("zstd"),
   };
   cachedDecompressionSupport = measured;
   return measured;
@@ -516,10 +508,10 @@ async function weblogFileChunks(path: string): Promise<WeblogJsonlByteSource> {
         `f402_weblog: ${path} is gzip but this Bun runtime has no gzip DecompressionStream`,
       );
     }
-    return file.stream().pipeThrough(new DecompressionStream("gzip" as never));
+    return StreamCompression.decompress(file.stream(), "gzip");
   }
   if (support.zstd) {
-    return file.stream().pipeThrough(new DecompressionStream("zstd" as never));
+    return StreamCompression.decompress(file.stream(), "zstd");
   }
   // Degraded path for a runtime without streaming zstd. It materializes the file instead of
   // streaming it; it cannot run on Bun 1.4.4, where the probe above reports zstd support.

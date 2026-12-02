@@ -1,5 +1,9 @@
 import path from "node:path";
-import { BUILD_FEATURES } from "../types/features.ts";
+import {
+  assertBuildTarget,
+  buildConstantDefines,
+  buildTargetFeatures,
+} from "../lib/build_constants.ts";
 
 /**
  * SportsDesk Target Bundler
@@ -14,21 +18,30 @@ export interface TargetBuildConfig {
 
 export type BuildConfig = Parameters<typeof Bun.build>[0];
 
+// The constants themselves live in `lib/build_constants.ts`, the single registry every build and
+// compile entrypoint goes through; re-exported here for existing callers.
+export {
+  buildConstantDefines,
+  NODE_ENV_BY_TARGET,
+} from "../lib/build_constants.ts";
+
 /** Raw wrapper around Bun.build for tooling scripts */
 export async function runBunBuild(options: BuildConfig) {
   return await Bun.build(options);
 }
 
 export async function buildTarget(config: TargetBuildConfig) {
-  const targetFeatures = BUILD_FEATURES[config.target];
+  const target = assertBuildTarget(config.target, "config.target");
+  const targetFeatures = buildTargetFeatures(target);
   console.log(
-    `[Bun.build] Target "${config.target}" enabled features: ${targetFeatures.join(", ") || "(none)"}`,
+    `[Bun.build] Target "${target}" enabled features: ${targetFeatures.join(", ") || "(none)"}`,
   );
 
   const buildOptions: Parameters<typeof Bun.build>[0] = {
     entrypoints: config.entrypoints,
-    features: [...targetFeatures],
-    minify: config.minify ?? config.target === "prod",
+    features: targetFeatures,
+    minify: config.minify ?? target === "prod",
+    define: buildConstantDefines(target),
   };
   if (config.outdir !== undefined) {
     buildOptions.outdir = config.outdir;
@@ -39,7 +52,8 @@ export async function buildTarget(config: TargetBuildConfig) {
 
 // CLI direct execution: bun run scripts/build.ts [prod|dev|test] [entrypoint]
 if (import.meta.main) {
-  const target = (process.argv[2] as "prod" | "dev" | "test") || "prod";
+  // No argument builds `prod`; anything else must be a real target (no silent cast).
+  const target = assertBuildTarget(process.argv[2] ?? "prod", "argv[2]");
   const defaultEntry = path.join(
     import.meta.dir,
     "../examples/feature_flags/risk_engine.ts",

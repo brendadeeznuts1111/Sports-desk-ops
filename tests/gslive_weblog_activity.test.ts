@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { SYNTHETIC_WATCHLIST_PATH } from "./helpers/synthetic_watchlist.ts";
 import { dirname, join, resolve } from "node:path";
 
 import {
@@ -502,6 +503,8 @@ describe("scripts/gslive_weblog_refresh.ts --dry-run", () => {
           GSID_COOKIE: "",
           GSLIVE_SESSION_FILE: "/nonexistent/gslive-session",
           XDG_CONFIG_HOME: "/nonexistent-xdg",
+          // Issue #304: the roster is configured, not a source literal.
+          GSLIVE_WATCHLIST_PATH: SYNTHETIC_WATCHLIST_PATH,
         },
         stdout: "pipe",
         stderr: "pipe",

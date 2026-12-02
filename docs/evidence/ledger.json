@@ -1861,7 +1861,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:610-693",
+          "source": "services/blob_and_live_bets_server.ts:624-707",
           "kind": "implementation",
           "note": "Bearer-auth presigned redirect; key validated before presigning; 400/401/502 paths implemented."
         }
@@ -1878,7 +1878,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:610-693",
+          "source": "services/blob_and_live_bets_server.ts:624-707",
           "kind": "implementation",
           "note": "Bearer-auth bounded upload: size caps, image allowlist, Bun.Image maxPixels, no upscaling, deterministic WebP, width/height metadata."
         }
@@ -1895,7 +1895,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:782-800",
+          "source": "services/blob_and_live_bets_server.ts:796-814",
           "kind": "implementation",
           "note": "Bearer-auth DELETE checks existence (404 when absent), removes the stored object, and returns 204; delete failures are 502."
         }
@@ -1912,7 +1912,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:523-547",
+          "source": "services/blob_and_live_bets_server.ts:537-561",
           "kind": "implementation",
           "note": "Bearer-auth ticket issuance: HMAC {exp, nonce}, pending allowlist cap 4096, 429 when full."
         }
@@ -1929,7 +1929,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:548-594",
+          "source": "services/blob_and_live_bets_server.ts:562-608",
           "kind": "implementation",
           "note": "Bearer-auth publish: bounded body, channel regex, JSON serialization, Server.publish subscriber count."
         }
@@ -1946,7 +1946,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:801-830",
+          "source": "services/blob_and_live_bets_server.ts:815-844",
           "kind": "implementation",
           "note": "Upgrade requires an issued unused ticket via query or Sec-WebSocket-Protocol, echoes live-bets.v1, bounded JSON messages and channel validation."
         }
@@ -2515,13 +2515,13 @@
     }
   ],
   "citationAnchors": {
-    "services/sportsdesk_webview_server.ts:259-278": "return isLoopbackAddress(address);",
+    "services/sportsdesk_webview_server.ts:259-278": "return LoopbackAddress.isPeer(address);",
     "services/sportsdesk_webview_server.ts:847-861": "export function resolveAllowedOrigins(",
-    "services/blob_and_live_bets_server.ts:523-547": "\"/api/v1/ws-tickets\": {",
-    "services/blob_and_live_bets_server.ts:548-594": "\"/api/v1/live-bets\": {",
-    "services/blob_and_live_bets_server.ts:610-693": "\"/api/v1/blobs/:key\": {",
-    "services/blob_and_live_bets_server.ts:782-800": "DELETE: async (request: BunRequest<\"/api/v1/blobs/:key\">) => {",
-    "services/blob_and_live_bets_server.ts:801-830": "\"/ws/live-bets\": (request: Request",
+    "services/blob_and_live_bets_server.ts:537-561": "\"/api/v1/ws-tickets\": {",
+    "services/blob_and_live_bets_server.ts:562-608": "\"/api/v1/live-bets\": {",
+    "services/blob_and_live_bets_server.ts:624-707": "\"/api/v1/blobs/:key\": {",
+    "services/blob_and_live_bets_server.ts:796-814": "DELETE: async (request: BunRequest<\"/api/v1/blobs/:key\">) => {",
+    "services/blob_and_live_bets_server.ts:815-844": "\"/ws/live-bets\": (request: Request",
     "services/sportsdesk_webview_server.ts:3498-3507": "if (pathname === \"/api/agents/search\") {",
     "services/sportsdesk_telegram_bot.ts:80-84": "export const REPORT_TYPES = [",
     "catalog/fantasy402_sport_catalog.ts:133-140": "export type CatalogDigestSet = {",
@@ -2566,7 +2566,7 @@
     "lib/fantasy402_wager_universe_scope.ts:22-31": "getHistory: {",
     "lib/fantasy402_wager_universe_scope.ts:32-38": "getGrading: {",
     "lib/live_wagers.ts:12-14": "`M` has no documented meaning in this",
-    "scripts/capture/f402_probe.ts:371-376": "if (includeUnconfirmed && !hasFlag(parsed, \"--i-understand-mutations\"))",
+    "scripts/capture/f402_probe.ts:367-372": "if (includeUnconfirmed && !hasFlag(parsed, \"--i-understand-mutations\"))",
     "scripts/portal_tile_crawler.ts:109-120": "tileName: \"3rd Party Limits\"",
     "scripts/portal_tile_crawler.ts:122-132": "tileName: \"Analysis\"",
     "scripts/portal_tile_crawler.ts:134-149": "tileName: \"Scores\"",

@@ -1,5 +1,6 @@
 import React from "react";
 import { DASHBOARD_TAB_SPECS } from "./types.ts";
+import { flexRow, textTone, tint } from "./style_primitives.ts";
 
 export interface ErrorBoundaryProps {
   readonly children: React.ReactNode;
@@ -99,41 +100,22 @@ export class ErrorBoundary extends React.Component<
         role="alert"
         data-error-boundary="true"
         style={{
-          backgroundColor: "#0f172a",
-          border: "1px solid rgba(248, 113, 113, 0.45)",
+          backgroundColor: "var(--sd-palette-slate-900)",
+          border: `1px solid ${tint("--sd-risk-exposure", 45)}`,
           borderRadius: "10px",
           padding: "20px 24px",
-          color: "#f1f5f9",
+          color: "var(--sd-text-primary)",
           display: "flex",
           flexDirection: "column",
           gap: "14px",
-          boxShadow: "0 10px 28px rgba(2, 6, 23, 0.45)",
+          boxShadow: `0 10px 28px ${tint("--sd-palette-slate-950", 45)}`,
         }}
       >
         <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-          }}
+          style={flexRow("10px", { wrap: true, center: true, between: true })}
         >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "10px",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "15px",
-                fontWeight: 700,
-                color: "#fca5a5",
-              }}
-            >
+          <div style={flexRow("10px", { wrap: true, center: true })}>
+            <span style={textTone("--sd-palette-red-300", "15px", 700)}>
               ⚠️ Panel Render Error
             </span>
             {panelName && (
@@ -141,13 +123,12 @@ export class ErrorBoundary extends React.Component<
                 style={{
                   padding: "2px 8px",
                   borderRadius: "999px",
-                  border: "1px solid rgba(56, 189, 248, 0.35)",
-                  backgroundColor: "rgba(56, 189, 248, 0.12)",
-                  color: "#7dd3fc",
+                  border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                  backgroundColor: tint("--sd-state-accent", 12),
+                  color: "var(--sd-palette-sky-300)",
                   fontSize: "11px",
                   fontWeight: 600,
-                  fontFamily:
-                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                  fontFamily: "var(--sd-font-mono)",
                 }}
               >
                 panel: {panelName}
@@ -158,9 +139,9 @@ export class ErrorBoundary extends React.Component<
             style={{
               padding: "2px 8px",
               borderRadius: "999px",
-              border: "1px solid rgba(245, 158, 11, 0.35)",
-              backgroundColor: "rgba(245, 158, 11, 0.12)",
-              color: "#fbbf24",
+              border: `1px solid ${tint("--sd-state-warn", 35)}`,
+              backgroundColor: tint("--sd-state-warn", 12),
+              color: "var(--sd-palette-amber-400)",
               fontSize: "11px",
               fontWeight: 600,
               whiteSpace: "nowrap",
@@ -175,9 +156,8 @@ export class ErrorBoundary extends React.Component<
             margin: 0,
             fontSize: "13px",
             lineHeight: "1.5",
-            color: "#e2e8f0",
-            fontFamily:
-              "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+            color: "var(--sd-palette-slate-200)",
+            fontFamily: "var(--sd-font-mono)",
           }}
         >
           {errorTitle}
@@ -186,9 +166,9 @@ export class ErrorBoundary extends React.Component<
         {diagnosticText && (
           <details
             style={{
-              border: "1px solid #1e293b",
+              border: "1px solid var(--sd-palette-slate-800)",
               borderRadius: "8px",
-              backgroundColor: "#060913",
+              backgroundColor: "var(--sd-palette-ink-254)",
               padding: "8px 12px",
             }}
           >
@@ -197,7 +177,7 @@ export class ErrorBoundary extends React.Component<
                 cursor: "pointer",
                 fontSize: "12px",
                 fontWeight: 600,
-                color: "#94a3b8",
+                color: "var(--sd-text-muted)",
                 userSelect: "none",
               }}
             >
@@ -208,11 +188,10 @@ export class ErrorBoundary extends React.Component<
                 margin: "10px 0 0",
                 fontSize: "11.5px",
                 lineHeight: "1.45",
-                color: "#cbd5e1",
+                color: "var(--sd-text-secondary)",
                 overflowX: "auto",
                 whiteSpace: "pre",
-                fontFamily:
-                  "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                fontFamily: "var(--sd-font-mono)",
               }}
             >
               {diagnosticText}
@@ -220,14 +199,7 @@ export class ErrorBoundary extends React.Component<
           </details>
         )}
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "10px",
-          }}
-        >
+        <div style={flexRow("10px", { wrap: true, center: true })}>
           <button
             type="button"
             data-error-boundary-retry="true"
@@ -235,9 +207,9 @@ export class ErrorBoundary extends React.Component<
             style={{
               padding: "6px 12px",
               borderRadius: "6px",
-              border: "1px solid #38bdf8",
-              backgroundColor: "rgba(56, 189, 248, 0.16)",
-              color: "#e0f2fe",
+              border: "1px solid var(--sd-state-accent)",
+              backgroundColor: tint("--sd-state-accent", 16),
+              color: "var(--sd-palette-sky-100)",
               fontSize: "12px",
               fontWeight: 600,
               cursor: "pointer",
@@ -253,9 +225,9 @@ export class ErrorBoundary extends React.Component<
               style={{
                 padding: "6px 12px",
                 borderRadius: "6px",
-                border: "1px solid #334155",
-                backgroundColor: "#1e293b",
-                color: "#cbd5e1",
+                border: "1px solid var(--sd-palette-slate-700)",
+                backgroundColor: "var(--sd-palette-slate-800)",
+                color: "var(--sd-text-secondary)",
                 fontSize: "12px",
                 fontWeight: 600,
                 cursor: "pointer",
@@ -270,9 +242,9 @@ export class ErrorBoundary extends React.Component<
             style={{
               padding: "6px 12px",
               borderRadius: "6px",
-              border: "1px solid #334155",
+              border: "1px solid var(--sd-palette-slate-700)",
               backgroundColor: "transparent",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
               fontSize: "12px",
               fontWeight: 600,
               cursor: "pointer",

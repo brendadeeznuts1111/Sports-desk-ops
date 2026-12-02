@@ -17,8 +17,10 @@ import {
 } from "../lib/agent_diagnostics.ts";
 import {
   BUN_RUN_FLAG_CATEGORIES,
+  BunRuntimeUnavailableError,
   formatConnectedBunRunHelp,
   readBunRunCliSurface,
+  requireBunExecutable,
   suggestBunRunFlag,
   type BunRunCliSurface,
   type BunRunFlagCategory,
@@ -155,7 +157,7 @@ export function buildDxRunPlan(
     readonly stamp?: string | undefined;
   } = {},
 ): ResolvedDxRunPlan {
-  const bunPath = options.bunPath ?? process.execPath;
+  const bunPath = options.bunPath ?? requireBunExecutable();
   const envTokens = options.envFlags ? splitShellTokens(options.envFlags) : [];
   const combined = [...envTokens, ...argv];
 
@@ -745,8 +747,26 @@ function renderLiveBetsHuman(res: LiveBetsV2Response, via: string): string {
   return lines.join("\n");
 }
 
+/**
+ * The live `bun run --help` surface, or `null` from a compiled executable with no separate `bun`
+ * on PATH (help then degrades to the static sections instead of re-spawning the executable).
+ */
+function readLiveBunRunSurfaceOrNull(): BunRunCliSurface | null {
+  try {
+    return readBunRunCliSurface();
+  } catch (err) {
+    if (err instanceof BunRuntimeUnavailableError) {
+      console.error(
+        `dx help: live \`bun run --help\` surface skipped (${err.name}: ${err.message})`,
+      );
+      return null;
+    }
+    throw err;
+  }
+}
+
 async function handleHelpCommand(argv: readonly string[]): Promise<number> {
-  const surface = readBunRunCliSurface();
+  const surface = readLiveBunRunSurfaceOrNull();
   let full = false;
   let raw = false;
   let category: BunRunFlagCategory | undefined;
@@ -809,6 +829,7 @@ async function handleHelpCommand(argv: readonly string[]): Promise<number> {
     return 2;
   }
 
+  if (surface === null) return 0;
   console.log(
     formatConnectedBunRunHelp(surface, {
       full,
@@ -821,16 +842,29 @@ async function handleHelpCommand(argv: readonly string[]): Promise<number> {
 }
 
 async function handleRunCommand(argv: readonly string[]): Promise<number> {
-  const surface = readBunRunCliSurface();
   if (
     argv.length === 0 ||
     argv[0] === "-h" ||
     argv[0] === "--help" ||
     argv[0] === "help"
   ) {
+    const helpSurface = readLiveBunRunSurfaceOrNull();
     console.log(DX_RUN_HELP_HEADER);
-    console.log(formatConnectedBunRunHelp(surface, { full: true }));
+    if (helpSurface !== null) {
+      console.log(formatConnectedBunRunHelp(helpSurface, { full: true }));
+    }
     return 0;
+  }
+
+  let surface: BunRunCliSurface;
+  try {
+    surface = readBunRunCliSurface();
+  } catch (err) {
+    if (err instanceof BunRuntimeUnavailableError) {
+      console.error(`dx run: ${err.name}: ${err.message}`);
+      return 2;
+    }
+    throw err;
   }
 
   let plan: ResolvedDxRunPlan;

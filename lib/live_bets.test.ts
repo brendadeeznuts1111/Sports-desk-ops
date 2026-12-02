@@ -90,6 +90,97 @@ describe("stripPII", () => {
     expect(clean.AmountWagered).toBe(6500);
     expect(clean.LogoTeam1).toBe("Arsenal FC.png");
   });
+
+  /** Obviously fake contact values; every phone/fax key the strip list names. */
+  const PHONE_FIELDS = {
+    Phone: "555-0100",
+    PhoneNumber: "+1-555-0101",
+    HomePhone: "555-0102",
+    BusinessPhone: "555-0103",
+    CellPhone: "555-0104",
+    WorkPhone: "555-0105",
+    SMSPhoneNumber: "555-0106",
+    Fax: "555-0107",
+    phone: "555-0108",
+    phoneNumber: "555-0109",
+  } as const;
+
+  test("PII_KEYS names credentials, name, login and every phone/fax variant", () => {
+    for (const key of [
+      "Password",
+      "NameFirst",
+      "Login",
+      ...Object.keys(PHONE_FIELDS),
+    ]) {
+      expect(PII_KEYS as readonly string[]).toContain(key);
+    }
+    expect(new Set(PII_KEYS).size).toBe(PII_KEYS.length);
+    // `buildArtifact` tracks survivors in a 32-bit mask.
+    expect(PII_KEYS.length).toBeLessThan(32);
+  });
+
+  test("drops every phone and fax variant alongside the credentials", () => {
+    const dirty = { ...soccerRow, ...PHONE_FIELDS };
+    const clean = stripPII(dirty) as Record<string, unknown>;
+    for (const key of PII_KEYS) expect(clean).not.toHaveProperty(key);
+    const serialised = JSON.stringify(clean);
+    for (const value of Object.values(PHONE_FIELDS)) {
+      expect(serialised).not.toContain(value);
+    }
+    expect(serialised).not.toContain("not-a-real-secret");
+    expect(serialised).not.toContain("John Hoeft");
+  });
+
+  test("strips each phone key on its own", () => {
+    for (const [key, value] of Object.entries(PHONE_FIELDS)) {
+      const clean = stripPII({ ...soccerRow, [key]: value }) as Record<
+        string,
+        unknown
+      >;
+      expect(clean).not.toHaveProperty(key);
+      expect(JSON.stringify(clean)).not.toContain(value);
+    }
+  });
+
+  test("keeps every non-PII field, including look-alike names", () => {
+    const lookAlikes = {
+      PhoneRate: "kept",
+      Telephone: "kept",
+      ShowPhone: "kept",
+      TicketWriter: "Phone",
+      Email: "kept@example.invalid",
+    };
+    const dirty = { ...soccerRow, ...PHONE_FIELDS, ...lookAlikes };
+    const clean = stripPII(dirty) as Record<string, unknown>;
+    const expected = { ...dirty } as Record<string, unknown>;
+    for (const key of PII_KEYS) delete expected[key];
+    expect(clean).toEqual(expected);
+    expect(clean.TicketWriter).toBe("Phone");
+    expect(clean.ShowPhone).toBe("kept");
+    expect(clean.TicketNumber).toBe(1072983884);
+    expect(clean.AmountWagered).toBe(6500);
+  });
+
+  test("does not mutate the input row and returns a fresh object", () => {
+    const dirty = { ...soccerRow, ...PHONE_FIELDS };
+    const snapshot = structuredClone(dirty);
+    const clean = stripPII(dirty);
+    expect(clean).not.toBe(dirty);
+    expect(dirty).toEqual(snapshot);
+    for (const key of Object.keys(PHONE_FIELDS))
+      expect(dirty).toHaveProperty(key);
+    expect(dirty).toHaveProperty("Password");
+  });
+
+  test("a row without any PII comes back equal, as a copy", () => {
+    const { NameFirst, Password, Login, ...rest } = soccerRow;
+    void NameFirst;
+    void Password;
+    void Login;
+    const clean = stripPII(rest);
+    expect(clean).toEqual(rest);
+    expect(clean).not.toBe(rest);
+  });
 });
 
 describe("toLiveBetGame", () => {
@@ -213,6 +304,34 @@ describe("buildArtifact", () => {
     const serialised = JSON.stringify(artifact);
     expect(serialised).not.toContain("not-a-real-secret");
     expect(serialised).not.toContain("John Hoeft");
+    for (const key of PII_KEYS) expect(serialised).not.toContain(`"${key}"`);
+  });
+
+  test("never serialises a phone or fax number", () => {
+    const dirty = {
+      ...soccerRow,
+      Phone: "555-0100",
+      PhoneNumber: "+1-555-0101",
+      HomePhone: "555-0102",
+      SMSPhoneNumber: "555-0106",
+      Fax: "555-0107",
+      phone: "555-0108",
+    };
+    const artifact = buildArtifact([dirty], {
+      operation: "/cloud/api/Report/Pending",
+      capturedAt: null,
+    });
+    const serialised = JSON.stringify(artifact);
+    for (const digits of [
+      "555-0100",
+      "555-0101",
+      "555-0102",
+      "555-0106",
+      "555-0107",
+      "555-0108",
+    ]) {
+      expect(serialised).not.toContain(digits);
+    }
     for (const key of PII_KEYS) expect(serialised).not.toContain(`"${key}"`);
   });
 

@@ -14,6 +14,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
+import { BuildMetadata } from "../lib/build_metadata.ts";
 import {
   REPORT_TYPES,
   SportsDeskTelegramService,
@@ -2121,6 +2122,14 @@ export async function printConnectedCliHelp(
 }
 
 export async function main(): Promise<void> {
+  // `--version` / `--version --json` answer before any network prefetch (the signed-build smoke
+  // check runs the compiled binary this way; see scripts/build_signed.ts).
+  const versionOutput = BuildMetadata.versionOutput(process.argv.slice(2));
+  if (versionOutput !== null) {
+    console.log(versionOutput);
+    return;
+  }
+
   // Pre-warm mission-critical desk endpoints in background
   try {
     prefetchSportsDeskEndpoints();
