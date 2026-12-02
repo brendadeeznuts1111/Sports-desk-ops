@@ -113,7 +113,7 @@ better: `--sd-viz-context: #5b6b82` and `--sd-viz-accent: #fbbf24`, giving grey 
 Captured with `Bun.WebView` (Chrome backend) through `scripts/webview_shot_cli.ts`, from
 server-rendered fixture panels. Historical before/after PNG captures were unused (no
 code, test, CI, config, or HTML-loader references) and were dropped as Wave 1
-dead-weight; the observations they illustrated remain:
+dead-weight (PR #593); the observations they illustrated remain:
 
 - Elasticity panel, before → after
 - Slices panel, before → after
