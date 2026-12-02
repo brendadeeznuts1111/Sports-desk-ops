@@ -168,16 +168,6 @@ function hasUrlCredentials(value: string): boolean {
   }
 }
 
-/** True for loopback-only hosts where a proxy hop would be pointless. */
-export function isLoopbackHost(host: string): boolean {
-  const normalized = host
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized);
-}
-
 /**
  * Match a host against a NO_PROXY list.
  *
