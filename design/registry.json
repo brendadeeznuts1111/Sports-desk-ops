@@ -33,11 +33,11 @@
       "owns_tokens": true,
       "owner_id": "sd",
       "hydration": "client-only",
-      "theme": "dark-only",
+      "theme": "light-dark",
       "observed": {
         "entry": "src/dashboard/index.tsx createRoot; static/*.html are snapshots; lib/markdown_react_ssr.ts renderToString only"
       },
-      "note": "No hydrateRoot anywhere. hydration.ts is data-feed normalisation, not React hydration. Light theme is generated ([themes.light] in tokens.toml) and opt-in via data-theme=\"light\" on <html>; nothing sets it yet, so the dashboard still renders dark only."
+      "note": "No hydrateRoot anywhere. hydration.ts is data-feed normalisation, not React hydration. Dark is the default :root; light is generated ([themes.light] in tokens.toml) and selected with data-theme=\"light\" on <html> by sd.panel.theme-toggle (header) and sd.primitive.theme-preference (localStorage \"sd-theme\", applied before first paint by src/dashboard/index.tsx). With no stored preference nothing sets data-theme, so dark renders exactly as before."
     },
     {
       "repo": "bw496915-cmyk/document-proxy",
@@ -200,7 +200,7 @@
       "disposition": "reuse",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "Props-driven modal with no effects or network; tokens only."
+      "rationale": "Props-driven modal with no effects or network; tokens only. Round 4: zero rgba() (tint() of tokens) and 14 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions). The six KPI cards share one KPI_CARD/KPI_LABEL definition."
     },
     {
       "id": "sd.primitive.style-primitives",
@@ -209,7 +209,25 @@
       "disposition": "reuse",
       "scope": "shared",
       "hydration": "none",
-      "rationale": "Token-only style primitives: token(), tint() (color-mix of a token, theme-following), hairline(), SURFACES/surface(), TONES/toneChip(), toggleChip(). No hex, rgba, effects or network; imports only react types."
+      "rationale": "Token-only style primitives: token(), tint() (color-mix of a token, theme-following), hairline(), SURFACES/surface(), TONES/toneChip(), toggleChip(), and the Round 4 layout/text bags textTone(), flexRow(), flexColumn(). No hex, rgba, effects or network; imports only react types. Every former rgba() literal in packages/ui (309) is now a tint() of an --sd-* token."
+    },
+    {
+      "id": "sd.primitive.theme-preference",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/theme.ts",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "none",
+      "rationale": "Pure theme preference helpers: parseTheme, read/writeStoredTheme (localStorage key sd-theme, every access guarded for missing/throwing storage and invalid values), applyTheme/initTheme/setTheme/toggleTheme syncing data-theme on <html>. No imports, effects or network; no stored preference = DOM untouched = dark default."
+    },
+    {
+      "id": "sd.panel.theme-toggle",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/ThemeToggle.tsx",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "client-only",
+      "rationale": "Single aria-pressed button (pressed = light) with a decorative icon and an explicit aria-label. Colours from toggleChip() (tokens only, zero hex/rgba); imports only react, sd.primitive.style-primitives and sd.primitive.theme-preference. Mounted in the App header status cluster."
     },
     {
       "id": "sd.style.dashboard-styles",
@@ -227,7 +245,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "3547-line shell with 22 effects and 87 inline styles mixing routing, polling, header and tab chrome. Rebuild from registry shell, tab and header primitives. Mounted with createRoot; there is no server render."
+      "rationale": "3547-line shell with 22 effects and 87 inline styles mixing routing, polling, header and tab chrome. Rebuild from registry shell, tab and header primitives. Mounted with createRoot; there is no server render. Round 4: zero rgba() (tint() of tokens), header status cluster hosts sd.panel.theme-toggle, and its plain text/layout bags use sd.primitive.style-primitives."
     },
     {
       "id": "sd.panel.customers",
@@ -236,7 +254,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "2500 lines and 181 inline styles; table, filters and drilldown share no primitives. Regenerate from registry table and card primitives."
+      "rationale": "2500 lines and 181 inline styles; table, filters and drilldown share no primitives. Regenerate from registry table and card primitives. Round 4: zero rgba() (tint() of tokens) and 19 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.live-wagers",
@@ -245,7 +263,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "1533 lines, 129 inline styles, 5 effects. Same table and chip patterns as the other tabs."
+      "rationale": "1533 lines, 129 inline styles, 5 effects. Same table and chip patterns as the other tabs. Round 4: zero rgba() (tint() of tokens) and 15 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.r2-pipeline",
@@ -254,7 +272,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "1443 lines, 114 inline styles. No effects, but the layout is hand-rolled cards and grids that registry primitives replace."
+      "rationale": "1443 lines, 114 inline styles. No effects, but the layout is hand-rolled cards and grids that registry primitives replace. Round 4: zero rgba() (tint() of tokens) and 48 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.bet-ticker",
@@ -263,7 +281,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "954 lines, 124 inline styles."
+      "rationale": "954 lines, 124 inline styles. Round 4: zero rgba() (tint() of tokens) and 15 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.alerts",
@@ -272,7 +290,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "846 lines, 84 inline styles; status colours repeat the status-chip pattern."
+      "rationale": "846 lines, 84 inline styles; status colours repeat the status-chip pattern. Round 4: zero rgba() (tint() of tokens) and 15 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.rankings",
@@ -317,7 +335,7 @@
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "client-only",
-      "rationale": "661 lines, 104 inline styles, with no effects. Seven local imports tie it to wager display logic; split the view from the logic."
+      "rationale": "661 lines, 104 inline styles, with no effects. Seven local imports tie it to wager display logic; split the view from the logic. Round 4: zero rgba() (tint() of tokens) and 37 duplicated inline text/layout bags now come from sd.primitive.style-primitives (tests/style_primitives_layout.test.ts blocks regressions)."
     },
     {
       "id": "sd.panel.gslive-game-log",

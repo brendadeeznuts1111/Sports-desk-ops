@@ -22,6 +22,7 @@ import type {
   CustomerSortKey,
   ShowcaseCustomer,
 } from "../types.ts";
+import { flexRow, textTone, tint } from "../style_primitives.ts";
 
 export interface CustomersTabPanelProps {
   readonly bannerDismissed: boolean;
@@ -266,8 +267,8 @@ export function CustomersTabPanel({
             marginBottom: "16px",
             padding: "10px 14px",
             borderRadius: "8px",
-            background: "rgba(245, 158, 11, 0.1)",
-            border: "1px solid rgba(245, 158, 11, 0.2)",
+            background: tint("--sd-state-warn", 10),
+            border: `1px solid ${tint("--sd-state-warn", 20)}`,
             fontSize: "12px",
             color: "var(--sd-palette-amber-400)",
             display: "flex",
@@ -354,8 +355,8 @@ export function CustomersTabPanel({
                 padding: "2px 8px",
                 borderRadius: "999px",
                 color: "var(--sd-palette-emerald-400)",
-                backgroundColor: "rgba(16, 185, 129, 0.14)",
-                border: "1px solid rgba(52, 211, 153, 0.4)",
+                backgroundColor: tint("--sd-palette-emerald-500", 14),
+                border: `1px solid ${tint("--sd-sla-fresh", 40)}`,
                 whiteSpace: "nowrap",
                 flexShrink: 0,
               }}
@@ -381,9 +382,7 @@ export function CustomersTabPanel({
             {provenanceBadge.badgeText}
           </span>
           {!usingFormulaCards && cohortsReport?.provenance.sourcePath ? (
-            <span
-              style={{ fontSize: "10px", color: "var(--sd-palette-slate-500)" }}
-            >
+            <span style={textTone("--sd-palette-slate-500", "10px")}>
               {cohortsReport.provenance.sourcePath}
             </span>
           ) : null}
@@ -392,8 +391,8 @@ export function CustomersTabPanel({
           type="button"
           className="sd-filter-pill"
           style={{
-            background: "rgba(56, 189, 248, 0.08)",
-            border: "1px solid rgba(56, 189, 248, 0.28)",
+            background: tint("--sd-state-accent", 8),
+            border: `1px solid ${tint("--sd-state-accent", 28)}`,
             borderRadius: "6px",
             color: "var(--sd-state-accent)",
             fontSize: "11px",
@@ -465,7 +464,7 @@ export function CustomersTabPanel({
                           fontSize: "10px",
                           fontWeight: 700,
                           color: accent,
-                          backgroundColor: "rgba(15, 23, 42, 0.85)",
+                          backgroundColor: tint("--sd-surface-chip", 85),
                           border: "1px solid var(--sd-palette-slate-800)",
                           borderRadius: "999px",
                           padding: "1px 6px",
@@ -650,7 +649,7 @@ export function CustomersTabPanel({
                         : avgClv < 0
                           ? "var(--sd-palette-red-400)"
                           : "var(--sd-palette-slate-200)",
-                  border: "1px solid rgba(56, 189, 248, 0.25)",
+                  border: `1px solid ${tint("--sd-state-accent", 25)}`,
                 }}
                 title="Mean measured book/backtest CLV (bps) across visible cohort rows"
               >
@@ -852,14 +851,13 @@ export function CustomersTabPanel({
             margin: "0 12px 10px",
             padding: "10px 12px",
             borderRadius: "8px",
-            border: "1px solid rgba(56, 189, 248, 0.35)",
-            background:
-              "linear-gradient(90deg, rgba(56, 189, 248, 0.1), rgba(168, 85, 247, 0.08))",
+            border: `1px solid ${tint("--sd-state-accent", 35)}`,
+            background: `linear-gradient(90deg, ${tint("--sd-state-accent", 10)}, ${tint("--sd-palette-purple-500", 8)})`,
             fontSize: "12px",
             color: "var(--sd-text-secondary)",
           }}
         >
-          <strong style={{ color: "var(--sd-palette-sky-300)" }}>
+          <strong style={textTone("--sd-palette-sky-300")}>
             Matrix overlay
           </strong>{" "}
           merges <b>{matrixProfileOverlay.cohort}</b> cohort rows,{" "}
@@ -892,8 +890,8 @@ export function CustomersTabPanel({
           style={{
             margin: "0 12px 10px",
             padding: "10px 14px",
-            border: "1px solid rgba(245, 158, 11, 0.45)",
-            backgroundColor: "rgba(245, 158, 11, 0.10)",
+            border: `1px solid ${tint("--sd-state-warn", 45)}`,
+            backgroundColor: tint("--sd-state-warn", 10),
             color: "var(--sd-palette-amber-300)",
             fontSize: "12px",
           }}
@@ -1017,14 +1015,7 @@ export function CustomersTabPanel({
                   marginBottom: "10px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                  }}
-                >
+                <div style={flexRow("10px", { wrap: true, center: true })}>
                   <h3
                     style={{
                       margin: 0,
@@ -1038,7 +1029,7 @@ export function CustomersTabPanel({
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
+                      backgroundColor: tint("--sd-state-accent", 12),
                       color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
@@ -1050,7 +1041,7 @@ export function CustomersTabPanel({
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(239, 68, 68, 0.14)",
+                      backgroundColor: tint("--sd-palette-red-500", 14),
                       color: "var(--sd-palette-red-300)",
                       fontSize: "11px",
                       fontWeight: 600,
@@ -1058,18 +1049,14 @@ export function CustomersTabPanel({
                   >
                     {cohortSummary.alertCount} Alerts
                   </span>
-                  <span
-                    style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}
-                  >
+                  <span style={textTone("--sd-text-muted", "11px")}>
                     Σ VaR ({cohortSummary.varRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalVarUsd.toLocaleString()}</b> · Σ
                     Caps ({cohortSummary.capRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalCapUsd.toLocaleString()}</b>
                   </span>
                 </div>
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
-                >
+                <div style={flexRow("8px", { center: true })}>
                   {hasActiveFilter && (
                     <button
                       type="button"
@@ -1077,8 +1064,8 @@ export function CustomersTabPanel({
                       style={{
                         padding: "2px 8px",
                         borderRadius: "4px",
-                        backgroundColor: "rgba(245, 158, 11, 0.14)",
-                        border: "1px solid rgba(251, 191, 36, 0.35)",
+                        backgroundColor: tint("--sd-state-warn", 14),
+                        border: `1px solid ${tint("--sd-risk-watch", 35)}`,
                         color: "var(--sd-palette-amber-400)",
                         fontSize: "11px",
                         fontWeight: 600,
@@ -1088,12 +1075,7 @@ export function CustomersTabPanel({
                       ✕ Reset filters
                     </button>
                   )}
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      color: "var(--sd-palette-slate-500)",
-                    }}
-                  >
+                  <span style={textTone("--sd-palette-slate-500", "11px")}>
                     Click header to sort · Pinned Directive
                   </span>
                 </div>
@@ -1111,7 +1093,7 @@ export function CustomersTabPanel({
                     padding: "6px 10px",
                     borderRadius: "6px",
                     border: "1px solid var(--sd-palette-slate-800)",
-                    backgroundColor: "rgba(15, 23, 42, 0.72)",
+                    backgroundColor: tint("--sd-surface-chip", 72),
                     fontSize: "11px",
                     color: "var(--sd-text-muted)",
                   }}
@@ -1124,14 +1106,8 @@ export function CustomersTabPanel({
                     ).toLocaleString()}{" "}
                     of {sortedCustomers.length.toLocaleString()}
                   </span>
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                    }}
-                  >
-                    <label style={{ color: "var(--sd-palette-slate-500)" }}>
+                  <div style={flexRow("6px", { center: true })}>
+                    <label style={textTone("--sd-palette-slate-500")}>
                       Rows:{" "}
                       <select
                         value={pageSize}
@@ -1359,7 +1335,10 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor: "rgba(56, 189, 248, 0.14)",
+                                    backgroundColor: tint(
+                                      "--sd-state-accent",
+                                      14,
+                                    ),
                                     color: "var(--sd-palette-sky-300)",
                                   }}
                                   title={`Row source: ${cust.source}`}
@@ -1376,7 +1355,10 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor: "rgba(251, 191, 36, 0.16)",
+                                    backgroundColor: tint(
+                                      "--sd-risk-watch",
+                                      16,
+                                    ),
                                     color: "var(--sd-palette-amber-400)",
                                   }}
                                   title="Football spread key-number point buyer (3/7/10/14/21)"
@@ -1388,8 +1370,10 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor:
-                                      "rgba(167, 139, 250, 0.16)",
+                                    backgroundColor: tint(
+                                      "--sd-palette-violet-400",
+                                      16,
+                                    ),
                                     color: "var(--sd-palette-violet-300)",
                                   }}
                                   title={`Half-point hook buyer (${cust.halfPointBuyRatePct ?? 0}% of 30d wagers)`}
@@ -1401,8 +1385,10 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor:
-                                      "rgba(248, 113, 113, 0.16)",
+                                    backgroundColor: tint(
+                                      "--sd-risk-exposure",
+                                      16,
+                                    ),
                                     color: "var(--sd-palette-red-300)",
                                   }}
                                   title="Multiple CustomerID seats under one Login"
@@ -1499,9 +1485,7 @@ export function CustomersTabPanel({
                                 bps
                               </span>
                             ) : (
-                              <span
-                                style={{ color: "var(--sd-palette-slate-500)" }}
-                              >
+                              <span style={textTone("--sd-palette-slate-500")}>
                                 —
                               </span>
                             )}
@@ -1542,9 +1526,7 @@ export function CustomersTabPanel({
                           ) : null}
                           <td style={styles.td}>
                             {isUnknown(cust, "correlation") ? (
-                              <span
-                                style={{ color: "var(--sd-palette-slate-500)" }}
-                              >
+                              <span style={textTone("--sd-palette-slate-500")}>
                                 —
                               </span>
                             ) : (
@@ -1605,8 +1587,8 @@ export function CustomersTabPanel({
                                 marginLeft: "8px",
                                 padding: "3px 10px",
                                 borderRadius: "4px",
-                                backgroundColor: "rgba(56, 189, 248, 0.16)",
-                                border: "1px solid rgba(56, 189, 248, 0.4)",
+                                backgroundColor: tint("--sd-state-accent", 16),
+                                border: `1px solid ${tint("--sd-state-accent", 40)}`,
                                 color: "var(--sd-palette-sky-300)",
                                 fontSize: "11px",
                                 fontWeight: 600,
@@ -1630,13 +1612,7 @@ export function CustomersTabPanel({
                 <div>
                   <div style={styles.inspectorHeader}>
                     <div>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                        }}
-                      >
+                      <div style={flexRow("8px", { center: true })}>
                         <h2 style={styles.inspectorTitle}>{inspected.id}</h2>
                         {selectedIndex >= 0 && (
                           <span
@@ -1814,7 +1790,7 @@ export function CustomersTabPanel({
                             fontSize: "10px",
                             padding: "2px 6px",
                             borderRadius: "4px",
-                            backgroundColor: "rgba(148, 163, 184, 0.15)",
+                            backgroundColor: tint("--sd-text-muted", 15),
                             color: "var(--sd-text-muted)",
                           }}
                         >
@@ -1946,7 +1922,7 @@ export function CustomersTabPanel({
                       style={{
                         ...styles.detailCard,
                         marginBottom: "12px",
-                        border: "1px solid rgba(56, 189, 248, 0.28)",
+                        border: `1px solid ${tint("--sd-state-accent", 28)}`,
                       }}
                     >
                       <h4 style={styles.cardHeader}>
@@ -1955,12 +1931,7 @@ export function CustomersTabPanel({
                       </h4>
                       {selectedCustomerRatingLoading &&
                       !selectedCustomerRating ? (
-                        <div
-                          style={{
-                            color: "var(--sd-text-muted)",
-                            fontSize: "12px",
-                          }}
-                        >
+                        <div style={textTone("--sd-text-muted", "12px")}>
                           Evaluating CLV &amp; Bayesian skill rating…
                         </div>
                       ) : selectedCustomerRating ? (
@@ -2173,8 +2144,8 @@ export function CustomersTabPanel({
                       style={{
                         ...styles.detailCard,
                         marginBottom: "14px",
-                        border: "1px solid rgba(56, 189, 248, 0.35)",
-                        backgroundColor: "rgba(15, 23, 42, 0.78)",
+                        border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                        backgroundColor: tint("--sd-surface-chip", 78),
                       }}
                     >
                       <div
@@ -2198,8 +2169,8 @@ export function CustomersTabPanel({
                             fontWeight: 700,
                             backgroundColor: inspected.portalReconciliation
                               .creditEquationBalanced
-                              ? "rgba(34, 197, 94, 0.16)"
-                              : "rgba(239, 68, 68, 0.18)",
+                              ? tint("--sd-palette-green-500", 16)
+                              : tint("--sd-palette-red-500", 18),
                             color: inspected.portalReconciliation
                               .creditEquationBalanced
                               ? "var(--sd-state-ok)"
@@ -2207,8 +2178,8 @@ export function CustomersTabPanel({
                             border: `1px solid ${
                               inspected.portalReconciliation
                                 .creditEquationBalanced
-                                ? "rgba(74, 222, 128, 0.4)"
-                                : "rgba(248, 113, 113, 0.45)"
+                                ? tint("--sd-state-ok", 40)
+                                : tint("--sd-risk-exposure", 45)
                             }`,
                           }}
                         >
@@ -2270,7 +2241,7 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             Pending Exposure:{" "}
-                            <b style={{ color: "var(--sd-palette-amber-400)" }}>
+                            <b style={textTone("--sd-palette-amber-400")}>
                               $
                               {inspected.portalReconciliation.pendingWagerBalanceUsd.toLocaleString()}
                             </b>{" "}
@@ -2279,7 +2250,7 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             Available Balance:{" "}
-                            <b style={{ color: "var(--sd-state-accent)" }}>
+                            <b style={textTone("--sd-state-accent")}>
                               $
                               {inspected.portalReconciliation.availableBalanceUsd.toLocaleString()}
                             </b>
@@ -2305,16 +2276,11 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             Carryover Prefix:{" "}
-                            <b style={{ color: "var(--sd-palette-red-400)" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
                               {inspected.portalReconciliation.carryOverUsd.toLocaleString()}
                             </b>{" "}
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                color: "var(--sd-state-ok)",
-                              }}
-                            >
+                            <span style={textTone("--sd-state-ok", "10px")}>
                               (
                               {inspected.portalReconciliation
                                 .carryOverParityMatched
@@ -2323,12 +2289,7 @@ export function CustomersTabPanel({
                               )
                             </span>
                           </div>
-                          <div
-                            style={{
-                              fontSize: "11px",
-                              color: "var(--sd-text-muted)",
-                            }}
-                          >
+                          <div style={textTone("--sd-text-muted", "11px")}>
                             Window:{" "}
                             {inspected.portalReconciliation.carryOverWindow}
                           </div>
@@ -2351,7 +2312,7 @@ export function CustomersTabPanel({
                           </div>
                           <div>
                             31d Customer Net:{" "}
-                            <b style={{ color: "var(--sd-palette-red-400)" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
                               {inspected.portalReconciliation.net31dUsd.toLocaleString()}
                             </b>{" "}
@@ -2423,13 +2384,7 @@ export function CustomersTabPanel({
                           </b>
                         </span>
                       </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: "5px",
-                        }}
-                      >
+                      <div style={flexRow("5px", { wrap: true })}>
                         {inspected.portalReconciliation.postureFlags.map(
                           (flag) => (
                             <span
@@ -2442,17 +2397,17 @@ export function CustomersTabPanel({
                                 fontFamily: "var(--sd-font-mono)",
                                 backgroundColor:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
-                                    ? "rgba(239, 68, 68, 0.16)"
+                                    ? tint("--sd-palette-red-500", 16)
                                     : flag === "BETTING_ALERTS_DISABLED"
-                                      ? "rgba(245, 158, 11, 0.16)"
-                                      : "rgba(56, 189, 248, 0.12)",
+                                      ? tint("--sd-state-warn", 16)
+                                      : tint("--sd-state-accent", 12),
                                 color:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
                                     ? "var(--sd-palette-red-300)"
                                     : flag === "BETTING_ALERTS_DISABLED"
                                       ? "var(--sd-palette-amber-400)"
                                       : "var(--sd-palette-sky-300)",
-                                border: "1px solid rgba(148, 163, 184, 0.25)",
+                                border: `1px solid ${tint("--sd-text-muted", 25)}`,
                               }}
                             >
                               {flag}

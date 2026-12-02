@@ -9,6 +9,7 @@ import { ApiUsageCard } from "./ApiUsageCard.tsx";
 import { ReverseDnsForensicsCard } from "./ReverseDnsForensicsCard.tsx";
 import { ThresholdsPanel } from "./ThresholdsPanel.tsx";
 import { VIZ_COLORS } from "../viz/perceptual.ts";
+import { tint } from "../style_primitives.ts";
 
 const DNS_CACHE_CAPACITY = DASHBOARD_PANELS.dns_cache_capacity;
 
@@ -45,31 +46,31 @@ function resolveDnsBadge(
     return {
       label: `${errors} ERR`,
       color: "var(--sd-palette-red-300)",
-      bg: "rgba(239, 68, 68, 0.16)",
-      border: "rgba(248, 113, 113, 0.45)",
+      bg: tint("--sd-palette-red-500", 16),
+      border: tint("--sd-risk-exposure", 45),
     };
   }
   if (hitRatePercent >= DASHBOARD_PANELS.dns_warm_hit_rate_pct) {
     return {
       label: "WARM",
       color: "var(--sd-palette-emerald-400)",
-      bg: "rgba(16, 185, 129, 0.14)",
-      border: "rgba(52, 211, 153, 0.4)",
+      bg: tint("--sd-palette-emerald-500", 14),
+      border: tint("--sd-sla-fresh", 40),
     };
   }
   if (hitRatePercent >= DASHBOARD_PANELS.dns_active_hit_rate_pct) {
     return {
       label: "ACTIVE",
       color: "var(--sd-state-accent)",
-      bg: "rgba(56, 189, 248, 0.14)",
-      border: "rgba(56, 189, 248, 0.4)",
+      bg: tint("--sd-state-accent", 14),
+      border: tint("--sd-state-accent", 40),
     };
   }
   return {
     label: "COLD",
     color: "var(--sd-palette-amber-400)",
-    bg: "rgba(245, 158, 11, 0.16)",
-    border: "rgba(251, 191, 36, 0.4)",
+    bg: tint("--sd-state-warn", 16),
+    border: tint("--sd-risk-watch", 40),
   };
 }
 
@@ -369,11 +370,11 @@ export function SurveillanceTabPanel({
                   style={{
                     padding: "3px 8px",
                     borderRadius: "4px",
-                    backgroundColor: "rgba(56, 189, 248, 0.1)",
+                    backgroundColor: tint("--sd-state-accent", 10),
                     color: "var(--sd-palette-sky-300)",
                     fontSize: "11px",
                     fontWeight: 600,
-                    border: "1px solid rgba(56, 189, 248, 0.3)",
+                    border: `1px solid ${tint("--sd-state-accent", 30)}`,
                     cursor: "pointer",
                   }}
                 >
@@ -526,7 +527,7 @@ export function SurveillanceTabPanel({
               alignItems: "center",
               gap: "10px 14px",
               padding: "10px 16px",
-              backgroundColor: "rgba(4, 7, 14, 0.55)",
+              backgroundColor: tint("--sd-surface-cli", 55),
               borderBottom: "1px solid var(--sd-palette-slate-800)",
               fontSize: "12px",
               color: "var(--sd-text-secondary)",
@@ -547,8 +548,8 @@ export function SurveillanceTabPanel({
               <span
                 style={pillStyle(
                   "var(--sd-state-accent)",
-                  "rgba(56, 189, 248, 0.14)",
-                  "rgba(56, 189, 248, 0.4)",
+                  tint("--sd-state-accent", 14),
+                  tint("--sd-state-accent", 40),
                 )}
                 title="Rendered server-side by the native Markdown renderer (GFM tables, strikethrough, tasklists, autolinks, heading IDs, tagFilter)"
               >
@@ -558,8 +559,8 @@ export function SurveillanceTabPanel({
                 <span
                   style={pillStyle(
                     "var(--sd-palette-emerald-400)",
-                    "rgba(16, 185, 129, 0.12)",
-                    "rgba(52, 211, 153, 0.35)",
+                    tint("--sd-palette-emerald-500", 12),
+                    tint("--sd-sla-fresh", 35),
                   )}
                   title="Heading ID anchors enabled (headings: { ids: true })"
                 >
@@ -635,11 +636,11 @@ export function SurveillanceTabPanel({
                     style={{
                       padding: "3px 8px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(56, 189, 248, 0.1)",
+                      backgroundColor: tint("--sd-state-accent", 10),
                       color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
-                      border: "1px solid rgba(56, 189, 248, 0.3)",
+                      border: `1px solid ${tint("--sd-state-accent", 30)}`,
                       cursor: "pointer",
                     }}
                   >
@@ -667,7 +668,7 @@ export function SurveillanceTabPanel({
                   gap: "6px",
                   padding: "8px 16px",
                   borderBottom: "1px solid var(--sd-palette-slate-800)",
-                  backgroundColor: "rgba(9, 16, 32, 0.7)",
+                  backgroundColor: tint("--sd-palette-ink-481", 70),
                 }}
               >
                 {briefSummary.sections.map((section) =>

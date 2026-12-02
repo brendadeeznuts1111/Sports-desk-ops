@@ -1,6 +1,7 @@
 import type React from "react";
 import type { ReverseDnsForensicsView } from "../../../../lib/reverse_dns_forensics.ts";
 import { formatReverseDnsForensicsPlain } from "../../../../lib/reverse_dns_forensics.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface ReverseDnsForensicsCardProps {
   readonly view: ReverseDnsForensicsView;
@@ -21,10 +22,10 @@ export function ReverseDnsForensicsCard({
         marginTop: "8px",
         padding: "10px 12px",
         borderRadius: "8px",
-        border: `1px solid ${highRisk ? "rgba(248, 113, 113, 0.45)" : "rgba(74, 222, 128, 0.35)"}`,
+        border: `1px solid ${highRisk ? tint("--sd-risk-exposure", 45) : tint("--sd-state-ok", 35)}`,
         backgroundColor: highRisk
-          ? "rgba(127, 29, 29, 0.25)"
-          : "rgba(6, 78, 59, 0.2)",
+          ? tint("--sd-palette-red-900", 25)
+          : tint("--sd-palette-emerald-900", 20),
         fontFamily: "var(--sd-font-mono)",
         fontSize: "12px",
         lineHeight: 1.55,

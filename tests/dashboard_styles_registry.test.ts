@@ -8,10 +8,9 @@
  * - zero raw hex/rgba/hsl, every var() is a generated --sd-* token, and every themable
  *   role follows the light theme; palette-direct references are an explicit allowlist;
  * - zero duplicate style bags; shared surfaces come from SURFACES;
- * - rgba() literals elsewhere in packages/ui may only go down (ratchet).
+ * - packages/ui-wide rgba() = 0 lives in tests/ui_rgba_zero.test.ts.
  */
 import { describe, expect, it } from "bun:test";
-import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { styles } from "../packages/ui/src/dashboard_styles.ts";
@@ -245,41 +244,5 @@ describe("dashboard_styles: registry alignment", () => {
   });
 });
 
-/** rgba()/hsl() literals per file in packages/ui/src: may only go down. */
-const RGBA_BASELINE: Record<string, number> = {
-  "packages/ui/src/App.tsx": 48,
-  "packages/ui/src/ErrorBoundary.tsx": 7,
-  "packages/ui/src/ansi.tsx": 6,
-  "packages/ui/src/hydration.ts": 12,
-  "packages/ui/src/panels/AgentInspectorModal.tsx": 4,
-  "packages/ui/src/panels/AlertAuditDetail.tsx": 1,
-  "packages/ui/src/panels/AlertsTabPanel.tsx": 18,
-  "packages/ui/src/panels/BetTickerTabPanel.tsx": 12,
-  "packages/ui/src/panels/BuildMatrixDrawer.tsx": 6,
-  "packages/ui/src/panels/CustomersTabPanel.tsx": 36,
-  "packages/ui/src/panels/GsliveGameLogSection.tsx": 16,
-  "packages/ui/src/panels/LiveWagersTabPanel.tsx": 21,
-  "packages/ui/src/panels/R2PipelineTabPanel.tsx": 37,
-  "packages/ui/src/panels/RankingsTabPanel.tsx": 5,
-  "packages/ui/src/panels/ReverseDnsForensicsCard.tsx": 4,
-  "packages/ui/src/panels/ShiftHandoffModal.tsx": 6,
-  "packages/ui/src/panels/SurveillanceTabPanel.tsx": 18,
-  "packages/ui/src/panels/TerminalTabPanel.tsx": 14,
-  "packages/ui/src/panels/ThresholdsPanel.tsx": 12,
-  "packages/ui/src/panels/TicketInspectorPanel.tsx": 7,
-  "packages/ui/src/panels/WireContractChip.tsx": 5,
-};
-
-describe("packages/ui rgba ratchet", () => {
-  it("no file gains rgba()/hsl() literals (new code uses tint() of a token)", async () => {
-    const over: string[] = [];
-    for await (const f of new Glob("packages/ui/src/**/*.{ts,tsx}").scan(
-      root,
-    )) {
-      const n = [...read(f).matchAll(/\b(?:rgba?|hsla?)\(\s*\d/gu)].length;
-      if (n > (RGBA_BASELINE[f] ?? 0))
-        over.push(`${f}: ${n} > ${RGBA_BASELINE[f] ?? 0}`);
-    }
-    expect(over).toEqual([]);
-  });
-});
+// The packages/ui rgba()/hsl() ratchet reached 0 in Round 4 and is now an exact-zero
+// gate: tests/ui_rgba_zero.test.ts.

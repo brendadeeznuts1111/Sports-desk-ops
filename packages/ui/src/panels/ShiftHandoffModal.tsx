@@ -1,5 +1,19 @@
 import type React from "react";
 import type { ShiftSummaryData } from "../types.ts";
+import { flexRow, textTone, tint } from "../style_primitives.ts";
+
+/** One handoff KPI card (six per summary): defined once instead of six inline bags. */
+const KPI_CARD: React.CSSProperties = {
+  background: "var(--sd-palette-ink-487)",
+  border: "1px solid var(--sd-palette-slate-800)",
+  borderRadius: "8px",
+  padding: "12px 14px",
+};
+
+const KPI_LABEL: React.CSSProperties = {
+  ...textTone("--sd-text-muted", "11px"),
+  marginBottom: "4px",
+};
 
 export interface ShiftHandoffModalProps {
   readonly shiftOperator: string;
@@ -26,7 +40,7 @@ export function ShiftHandoffModal({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: "rgba(3, 7, 18, 0.75)",
+        backgroundColor: tint("--sd-palette-gray-950", 75),
         backdropFilter: "blur(6px)",
         zIndex: 9999,
         display: "flex",
@@ -45,7 +59,7 @@ export function ShiftHandoffModal({
           backgroundColor: "var(--sd-palette-ink-694)",
           border: "1px solid var(--sd-palette-slate-800)",
           borderRadius: "12px",
-          boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)",
+          boxShadow: `0 25px 50px -12px ${tint("--sd-palette-black", 50)}`,
           overflow: "hidden",
         }}
       >
@@ -57,10 +71,10 @@ export function ShiftHandoffModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            background: "rgba(15, 23, 42, 0.6)",
+            background: tint("--sd-surface-chip", 60),
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={flexRow("10px", { center: true })}>
             <span style={{ fontSize: "18px" }}>📋</span>
             <div>
               <h3
@@ -72,7 +86,7 @@ export function ShiftHandoffModal({
               >
                 Operator Shift Handoff Summary
               </h3>
-              <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+              <div style={textTone("--sd-text-muted", "11px")}>
                 Surveillance alerts, DLQ disposition, and security audit log
               </div>
             </div>
@@ -114,13 +128,7 @@ export function ShiftHandoffModal({
               border: "1px solid var(--sd-palette-slate-800)",
             }}
           >
-            <label
-              style={{
-                fontSize: "12px",
-                color: "var(--sd-text-muted)",
-                fontWeight: 600,
-              }}
-            >
+            <label style={textTone("--sd-text-muted", "12px", 600)}>
               Operator:
             </label>
             <input
@@ -182,95 +190,28 @@ export function ShiftHandoffModal({
               gap: "10px",
             }}
           >
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                Total Surveillance Alerts
-              </div>
-              <div
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  color: "var(--sd-state-accent)",
-                }}
-              >
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>Total Surveillance Alerts</div>
+              <div style={textTone("--sd-state-accent", "20px", 700)}>
                 {shiftSummary?.totalAlerts ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 Classified by TOML risk engine
               </div>
             </div>
 
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                Delivered to Telegram
-              </div>
-              <div
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  color: "var(--sd-state-ok)",
-                }}
-              >
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>Delivered to Telegram</div>
+              <div style={textTone("--sd-state-ok", "20px", 700)}>
                 {shiftSummary?.deliveredAlerts ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 200 OK from Bot API
               </div>
             </div>
 
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                Dead-Letter DLQ Alerts
-              </div>
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>Dead-Letter DLQ Alerts</div>
               <div
                 style={{
                   fontSize: "20px",
@@ -283,120 +224,37 @@ export function ShiftHandoffModal({
               >
                 {shiftSummary?.deadLetterAlerts ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 Exceeded retry ceiling
               </div>
             </div>
 
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                Operator Acknowledged
-              </div>
-              <div
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  color: "var(--sd-palette-purple-400)",
-                }}
-              >
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>Operator Acknowledged</div>
+              <div style={textTone("--sd-palette-purple-400", "20px", 700)}>
                 {shiftSummary?.acknowledgedAlerts ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 Cleared via Ack or Replay
               </div>
             </div>
 
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                Delivery Retries & Errors
-              </div>
-              <div
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  color: "var(--sd-palette-amber-400)",
-                }}
-              >
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>Delivery Retries & Errors</div>
+              <div style={textTone("--sd-palette-amber-400", "20px", 700)}>
                 {shiftSummary?.failedAttempts ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 429 backoff or network retries
               </div>
             </div>
 
-            <div
-              style={{
-                background: "var(--sd-palette-ink-487)",
-                border: "1px solid var(--sd-palette-slate-800)",
-                borderRadius: "8px",
-                padding: "12px 14px",
-              }}
-            >
-              <div
-                style={{
-                  fontSize: "11px",
-                  color: "var(--sd-text-muted)",
-                  marginBottom: "4px",
-                }}
-              >
-                PTY Terminal Commands
-              </div>
-              <div
-                style={{
-                  fontSize: "20px",
-                  fontWeight: 700,
-                  color: "var(--sd-palette-slate-200)",
-                }}
-              >
+            <div style={KPI_CARD}>
+              <div style={KPI_LABEL}>PTY Terminal Commands</div>
+              <div style={textTone("--sd-palette-slate-200", "20px", 700)}>
                 {shiftSummary?.terminalCommandsCount ?? 0}
               </div>
-              <div
-                style={{
-                  fontSize: "10px",
-                  color: "var(--sd-palette-slate-500)",
-                }}
-              >
+              <div style={textTone("--sd-palette-slate-500", "10px")}>
                 Interactive terminal forensics
               </div>
             </div>
@@ -409,8 +267,8 @@ export function ShiftHandoffModal({
               borderRadius: "6px",
               background:
                 (shiftSummary?.deadLetterAlerts ?? 0) > 0
-                  ? "rgba(239, 68, 68, 0.1)"
-                  : "rgba(34, 197, 94, 0.1)",
+                  ? tint("--sd-palette-red-500", 10)
+                  : tint("--sd-palette-green-500", 10),
               border: `1px solid ${
                 (shiftSummary?.deadLetterAlerts ?? 0) > 0
                   ? "var(--sd-palette-red-500)"
@@ -436,7 +294,7 @@ export function ShiftHandoffModal({
             borderTop: "1px solid var(--sd-palette-slate-800)",
             display: "flex",
             justifyContent: "flex-end",
-            background: "rgba(15, 23, 42, 0.6)",
+            background: tint("--sd-surface-chip", 60),
           }}
         >
           <button
