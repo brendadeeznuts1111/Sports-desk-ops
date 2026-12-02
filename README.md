@@ -11,6 +11,7 @@ Repository: [bw496915-cmyk/Sports-desk-ops](https://github.com/bw496915-cmyk/Spo
 - [Day-1 Operator Onboarding & 60-Second Triage Guide](#-day-1-operator-onboarding--60-second-triage-guide)
 - [Schema registry & prod dump parity](#schema-registry--prod-dump-parity)
 - [Quick Start](#quick-start)
+- [Engineering standards](#engineering-standards)
 - [Pinned Bun compatibility tests](#pinned-bun-compatibility-tests)
 - [Runtime Architecture & Server Policies](#runtime-architecture--server-policies)
   - [Server Port & Hostname Binding Policy](#server-port--hostname-binding-policy)
@@ -148,9 +149,19 @@ fields document the required version; CI explicitly selects it. The canonical
 local checkout on this machine is `~/code/sportsdesk-ops`; the dotfiles symlink
 is only a convenience pointer.
 
+## Engineering standards
+
+Landed (and in-flight) desk standards — Bun 1.4.5 pin, native `Bun.semver`, fail-closed
+static helper classes, the core-vs-brand separation rule, WebP metadata validation,
+Keychain codesigning and object-style `--define`, the 11-tool MCP discovery registry,
+and the F402 / PLIVE unified read-only pipelines — are recorded in
+**[docs/engineering-standards.md](docs/engineering-standards.md)**. Agent-facing
+notes live in [AGENTS.md](AGENTS.md).
+
 ## Pinned Bun compatibility tests
 
-Tests distinguish Fetch-spec requirements from behavior observed on the 1.4.4 runtime.
+Tests distinguish Fetch-spec requirements from behavior first observed on the 1.4.4
+runtime (still the recorded compatibility baseline on the 1.4.5 pin).
 The pinned `Request` constructor retains GET/HEAD bodies and accepts spec-forbidden
 methods. It also maps mixed-case `Delete` to `GET` and uppercases custom verbs.
 These are compatibility differences, not application guarantees: use explicit
@@ -238,7 +249,7 @@ Mini App launches carry a signed `initData` payload. Server-side verification us
 
 ## Performance Telemetry & Micro-Benchmarks
 
-Empirical measurements on the 1.4.4 runtime (macOS arm64, Apple Silicon). Benchmarks reflect streaming production wager corpora (`f402-bets.jsonl`, 468.8 MB / 934,246 rows) alongside lazy server handles:
+Empirical measurements first taken on the 1.4.4 runtime (macOS arm64, Apple Silicon); the current pin is 1.4.5. Benchmarks reflect streaming production wager corpora (`f402-bets.jsonl`, 468.8 MB / 934,246 rows) alongside lazy server handles:
 
 | Operation / Workload                  | Legacy / Baseline       | Native Bun 1.4 Path        | Benchmark / Speedup                    |
 | :------------------------------------ | :---------------------- | :------------------------- | :------------------------------------- |
@@ -364,6 +375,7 @@ See **[ROOT_LAYOUT.md](ROOT_LAYOUT.md)** for the full map. At a glance:
 
 See [docs/runbooks/README.md](docs/runbooks/README.md) for the full index. Highlights:
 
+- [Engineering standards](docs/engineering-standards.md) — Bun 1.4.5 pin, `Bun.semver`, landed MCP / WebP / signing / read-only pipeline standards.
 - [Bun Server Runtime Shapes Runbook](docs/runbooks/bun_server_runtime_shapes_runbook.md) — `Server extends Disposable`, `WebSocketHandler<T>`, and `TLSOptions`.
 - [Token Architecture & Verification Runbook](docs/runbooks/token_architecture_and_verification_runbook.md) — CIEDE2000, WCAG contrast, and token code generation.
 - [Cloudflare R2 & API Runbook](docs/runbooks/cloudflare_r2_and_api_runbook.md) — Cloudflare API & R2 storage guide.
