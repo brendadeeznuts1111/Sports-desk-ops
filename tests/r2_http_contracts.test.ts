@@ -48,7 +48,7 @@ const RAW_HEADER_ALLOWLIST: ReadonlyArray<
   ["lib/f402_cdn_pin.ts", "etag", 1],
   ["lib/f402_in_page_fetch.ts", "accept-encoding", 1],
   ["lib/f402_in_page_fetch.ts", "content-encoding", 1],
-  ["lib/http_compression.ts", "accept-encoding", 4],
+  ["lib/http_compression.ts", "accept-encoding", 3],
   ["lib/http_compression.ts", "content-encoding", 3],
   ["lib/r2_s3_client.ts", "etag", 1],
   ["lib/r2_s3_client.ts", "if-match", 1],

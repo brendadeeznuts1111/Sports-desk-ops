@@ -6,6 +6,7 @@
  * contract and the `x-amz-meta-*` PUT path Bun's writer does not expose.
  */
 
+import { R2_HTTP_HEADER } from "./r2_http_contracts.ts";
 import type {
   S3File,
   S3FilePresignOptions,
@@ -707,7 +708,7 @@ export class R2S3Client {
     });
     // Compression can turn an object ETag into W/"...", which is never valid for
     // If-Match's strong comparison. Read the identity representation for CAS.
-    requestHeaders.set("accept-encoding", "identity");
+    requestHeaders.set(R2_HTTP_HEADER.acceptEncoding, "identity");
     const doFetch = options.fetchImpl ?? fetch;
     const response = await doFetch(`${endpoint.origin}${path}`, {
       method: "HEAD",

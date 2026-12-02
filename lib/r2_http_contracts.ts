@@ -29,6 +29,16 @@ export type R2HttpHeaderName =
   (typeof R2_HTTP_HEADER)[keyof typeof R2_HTTP_HEADER];
 
 /**
+ * Title-case spellings for typed header-object keys (`{ "If-Match": … }`) that a
+ * caller reads back by the exact key. HTTP itself is case-insensitive; these keep
+ * the literal in this module so the raw-header ratchet stays closed.
+ */
+export const R2_HTTP_HEADER_TITLE = {
+  ifMatch: "If-Match",
+  ifNoneMatch: "If-None-Match",
+} as const;
+
+/**
  * Sent and signed on every signed R2 request, with `decompress: false`, so no hop
  * may answer with a compressed representation whose ETag differs from the stored
  * object's. Same value as #394 `R2_IDENTITY_ENCODING_HEADERS`.

@@ -12,6 +12,7 @@
  * The unit test drives it through a fake client; the CLI (`bun run xml:taxonomy`) is the shipped
  * path, so the tested code is the code that runs.
  */
+import { R2_HTTP_HEADER_TITLE } from "../../lib/r2_http_contracts.ts";
 import {
   R2PreconditionFailedError,
   type R2S3Client,
@@ -28,8 +29,8 @@ export interface PortalTaxonomyR2ManifestPut {
   readonly method: "PUT";
   readonly headers: {
     readonly "Content-Type": string;
-    readonly "If-Match"?: string;
-    readonly "If-None-Match"?: string;
+    readonly [R2_HTTP_HEADER_TITLE.ifMatch]?: string;
+    readonly [R2_HTTP_HEADER_TITLE.ifNoneMatch]?: string;
   };
   readonly body: string;
 }
@@ -68,8 +69,8 @@ export function createPortalTaxonomyR2Client(
   return {
     write: (key, data, opts) => s3.write(key, data, opts),
     async fetch(key, init) {
-      const ifMatch = init.headers["If-Match"];
-      const ifNoneMatch = init.headers["If-None-Match"];
+      const ifMatch = init.headers[R2_HTTP_HEADER_TITLE.ifMatch];
+      const ifNoneMatch = init.headers[R2_HTTP_HEADER_TITLE.ifNoneMatch];
       try {
         await s3.writeWithMetadata(key, init.body, {
           type: init.headers["Content-Type"],
@@ -179,8 +180,8 @@ export async function publishPortalTaxonomyToR2(
       headers: {
         "Content-Type": "application/json",
         ...(firstPublish
-          ? { "If-None-Match": "*" }
-          : { "If-Match": input.prevManifestETag }),
+          ? { [R2_HTTP_HEADER_TITLE.ifNoneMatch]: "*" }
+          : { [R2_HTTP_HEADER_TITLE.ifMatch]: input.prevManifestETag }),
       },
       body: manifestBody,
     });

@@ -12,6 +12,10 @@
  *  - Standardized CORS and CSP frame-ancestors for Telegram Mini App embedding (no X-Frame-Options) and structured 500 JSON errors.
  */
 
+import {
+  R2_HTTP_HEADER,
+  R2_HTTP_HEADER_TITLE,
+} from "../lib/r2_http_contracts.ts";
 import type { TrackerState } from "../lib/tracker_dashboard.ts";
 import { writeAuditEntry } from "../lib/audit_log.ts";
 import crypto from "node:crypto";
@@ -4285,7 +4289,7 @@ async function fetchXmlOddsSoaText(
     return {
       ok: true,
       text: new TextDecoder().decode(bytes),
-      etag: response.headers.get("etag"),
+      etag: response.headers.get(R2_HTTP_HEADER.etag),
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -4520,7 +4524,9 @@ export async function readXmlOddsSoaFromR2(
     `manifest ${manifestKey}`,
     timeoutMs,
     MAX_XML_ODDS_MANIFEST_BYTES,
-    options.ifNoneMatch ? { "If-None-Match": options.ifNoneMatch } : {},
+    options.ifNoneMatch
+      ? { [R2_HTTP_HEADER_TITLE.ifNoneMatch]: options.ifNoneMatch }
+      : {},
   );
   if (!manifestText.ok) {
     if (manifestText.notModified === true) {

@@ -10,6 +10,7 @@
  * the API & WebSocket router without HTML bundling or UI file watchers.
  */
 
+import { R2_HTTP_HEADER } from "../lib/r2_http_contracts.ts";
 import {
   computeCustomersCohortPayload,
   createAgentDetailService,
@@ -1473,7 +1474,7 @@ export function startDashboardServer(
     for (const hopHeader of HOP_BY_HOP_REQUEST_HEADERS) {
       headers.delete(hopHeader);
     }
-    headers.set("accept-encoding", "identity");
+    headers.set(R2_HTTP_HEADER.acceptEncoding, "identity");
 
     const controller = new AbortController();
     const onReqAbort = () => {
@@ -1507,7 +1508,7 @@ export function startDashboardServer(
       }
 
       const outHeaders = new Headers(upstream.headers);
-      outHeaders.delete("content-encoding");
+      outHeaders.delete(R2_HTTP_HEADER.contentEncoding);
       outHeaders.delete("content-length");
       outHeaders.delete("transfer-encoding");
       outHeaders.delete("connection");

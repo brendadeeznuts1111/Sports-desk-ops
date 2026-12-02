@@ -7,6 +7,7 @@
  * client send buffer is full.
  */
 
+import { R2_HTTP_HEADER } from "./r2_http_contracts.ts";
 import type { Server, ServerWebSocket, WebSocketOptions } from "bun";
 
 export interface RawHttpProxyOptions {
@@ -122,7 +123,7 @@ function forwardedHeaders(
   } else {
     out.delete("x-forwarded-for");
   }
-  if (!websocket) out.set("accept-encoding", "identity");
+  if (!websocket) out.set(R2_HTTP_HEADER.acceptEncoding, "identity");
   return out;
 }
 
@@ -398,7 +399,11 @@ export function createRawHttpProxy(options: RawHttpProxyOptions): RawHttpProxy {
       response.headers.forEach((value, name) => {
         const lower = name.toLowerCase();
         if (HOP_BY_HOP.has(lower) || connection.has(lower)) return;
-        if (lower === "content-length" || lower === "content-encoding") return;
+        if (
+          lower === "content-length" ||
+          lower === R2_HTTP_HEADER.contentEncoding
+        )
+          return;
         responseHeaders.append(name, value);
       });
       return new Response(responseBody, {

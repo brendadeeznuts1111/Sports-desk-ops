@@ -12,6 +12,8 @@
  * version string derived from the file's mtime and size.
  */
 
+import { R2_HTTP_HEADER } from "./r2_http_contracts.ts";
+
 export type ArtifactEncoding = "gzip" | "zstd";
 
 /**
@@ -198,7 +200,7 @@ function respondWithBytes(
 ): Response {
   const headers = new Headers(options.headers);
   headers.set("Content-Type", options.contentType);
-  headers.set("ETag", etag);
+  headers.set(R2_HTTP_HEADER.etag, etag);
   if (!headers.has("Cache-Control")) {
     headers.set("Cache-Control", "private, no-cache");
   }
@@ -211,7 +213,7 @@ function respondWithBytes(
     encoding !== null && plain.byteLength >= MIN_COMPRESS_BYTES;
   if (willEncode) appendVary(headers, "Accept-Encoding");
 
-  if (ifNoneMatchMatches(req.headers.get("if-none-match"), etag)) {
+  if (ifNoneMatchMatches(req.headers.get(R2_HTTP_HEADER.ifNoneMatch), etag)) {
     headers.delete("Content-Type");
     headers.delete("Content-Length");
     return new Response(null, { status: 304, headers });

@@ -8,6 +8,7 @@
  * it through `createXmlIngestR2Client` against a mock S3 endpoint: tested path === shipped path.
  */
 
+import { R2_HTTP_HEADER_TITLE } from "../../lib/r2_http_contracts.ts";
 import { BRIDGE_R2_SINK_SPECS } from "../../lib/r2_manifest_cas.ts";
 import {
   R2PreconditionFailedError,
@@ -31,8 +32,8 @@ export interface XmlIngestR2ManifestPut {
   readonly method: "PUT";
   readonly headers: {
     readonly "Content-Type": string;
-    readonly "If-Match"?: string;
-    readonly "If-None-Match"?: string;
+    readonly [R2_HTTP_HEADER_TITLE.ifMatch]?: string;
+    readonly [R2_HTTP_HEADER_TITLE.ifNoneMatch]?: string;
   };
   readonly body: string;
 }
@@ -70,8 +71,8 @@ export function createXmlIngestR2Client(s3: R2S3Client): XmlIngestR2Client {
   return {
     write: (key, data, opts) => s3.write(key, data, opts),
     async fetch(key, init) {
-      const ifMatch = init.headers["If-Match"];
-      const ifNoneMatch = init.headers["If-None-Match"];
+      const ifMatch = init.headers[R2_HTTP_HEADER_TITLE.ifMatch];
+      const ifNoneMatch = init.headers[R2_HTTP_HEADER_TITLE.ifNoneMatch];
       try {
         await s3.writeWithMetadata(key, init.body, {
           type: init.headers["Content-Type"],
