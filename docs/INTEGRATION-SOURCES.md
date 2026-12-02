@@ -56,6 +56,13 @@ Base: `https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` (`R2_PUBLIC_BASE` in
 | `app.bookdeskops.com`  | CF Access app surface                         | **No** direct `fetch` in `lib/`, `scripts/`, `services/*.ts`       |
 | `ops.bookdeskops.com`  | CF Access ops surface                         | **No** direct `fetch`                                              |
 
+Other first-party `bookdeskops.com` hostnames (repo evidence only; neither is in the `classifyHostname` allow-list in `scripts/audit_hostnames.ts`):
+
+| Host                    | Role                                                                                                                      | Evidence                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `ticks.bookdeskops.com` | Cloudflare Worker `ppm-live-ticks` (Custom Domain route, `workers_dev: false`)                                            | `workers/ppm-live-ticks/wrangler.jsonc`, `workers/ppm-live-ticks/src/index.ts`       |
+| `dsh.bookdeskops.com`   | Browser origin allowed by the daemon CORS list (`SPORTSDESK_ALLOWED_ORIGINS`); no `fetch` to it from `lib/` or `scripts/` | `dsh-plugin-sidebar/README.md`, `docs/runbooks/bun_server_runtime_shapes_runbook.md` |
+
 Without `CF-Access-Client-Id` / `Secret` or a service token, `fetch()` to these hosts returns an HTML login page (often after a 302). Code expecting JSON must not call them bare — same failure class as “silent wrong JSON”.
 
 Desk F402 traffic uses the **portal host** (`fantasy402.com` / configured replay base), not the CF Access desk subdomains, unless explicitly wired with tokens.
@@ -82,7 +89,7 @@ These power graph feeds, quotes, and paper execution — **not** `/api/kpis` `Kp
 | ---------------- | ----------------------------------------------- | --------------------------- | --------------------------------- |
 | Polymarket gamma | `https://gamma-api.polymarket.com`              | Public read for many routes | `lib/polymarket_*`, bridge router |
 | Kalshi trade API | `https://api.elections.kalshi.com/trade-api/v2` | API key + PEM in keychain   | `lib/kalshi_client.ts`, autobet   |
-| GSLive           | `live.sportswidgets.pro` (see hostname audit)   | GSID session                | GSLive rollup, weblog             |
+| GSLive           | `plive.sportswidgets.pro` (see hostname audit)  | GSID session                | GSLive rollup, weblog             |
 
 Graph dashboard static bundle intentionally **does not** embed live Kalshi/Polymarket host strings in shipped JS (fixtures only in tests).
 

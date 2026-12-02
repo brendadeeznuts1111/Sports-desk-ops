@@ -157,7 +157,9 @@ with `bun run audit:tool-calls`.
   binary (`BUN_LINT_BIN`, `bun-canary` on PATH, or `~/.bun/bin/bun-canary*`) and **exit 2** when
   none is present. Native lint auto-discovers `.oxlintrc.json`; the type-aware config is passed
   explicitly by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
-  pin; use `bun run lint:check` on a machine with a native binary.
+  pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware` pass first
+  generates the gitignored `packages/nsh-desk/.nsh/types` with `bun run nsh:check` (exit 2 with the
+  install command when no `nsh` is found: `bash scripts/ci/install-nsh.sh`).
 - **CI's lint gate is the required `lint-native` job** on `bun-version: canary`; it runs
   `bun run lint:native` / `bun run lint:native:type-aware`. The pin stays exact — one X.Y.Z
   across `.bun-version`, `engines.bun`, `packageManager` and `@types/bun`; `@types/bun` has no
