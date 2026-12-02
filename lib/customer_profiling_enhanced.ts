@@ -18,14 +18,14 @@
 import {
   type CustomerRow,
   type TicketRow,
-  CustomerObservations,
   normalizeCustomerId,
 } from "./customer_profile.ts";
 import {
   type CustomerRating,
   type RatingAction,
-  rateCustomerFromObservations,
+  rateCustomerBookRow,
   rateCustomerFromTickets,
+  ticketRowsToObservationTickets,
 } from "./customer_rating.ts";
 import {
   formatCustomerOsc8Markdown,
@@ -468,8 +468,13 @@ export function buildPortfolioRiskForensics(
   const netLife = Number(row.lifetime_net_usd) || 0;
   const hazard = Number(row.churn_hazard) || 0.15;
 
+  const rawHoldPct =
+    typeof row.hold_pct === "number" && Number.isFinite(row.hold_pct)
+      ? Math.round(row.hold_pct * 10) / 10
+      : null;
   const holdPct =
-    volLife > 0 ? Math.round((-netLife / volLife) * 1000) / 10 : 0.0;
+    rawHoldPct ??
+    (volLife > 0 ? Math.round((-netLife / volLife) * 1000) / 10 : 0.0);
 
   // Compute 7d VaR and CVaR from recent ticket stakes
   const stakes = tickets
@@ -724,7 +729,7 @@ export function computeSharpnessCompositeIndex(
 ): SharpnessCompositeIndex {
   // 1. CLV component: 0.0 to 3.0
   let clvScore = 0.0;
-  if (rating.clvSignificance) {
+  if (rating.clvSignificance && rating.clvSignificance.sampleCount >= 2) {
     const t = rating.clvSignificance.tStatistic;
     if (t >= 3.0) clvScore = 3.0;
     else if (t >= 2.0) clvScore = 2.4;
@@ -784,12 +789,14 @@ export function computeSharpnessCompositeIndex(
   }
   timingExploitationScore = Math.min(1.0, timingExploitationScore);
 
+  const roundedClv = Math.round(clvScore * 10) / 10;
+  const roundedBayes = Math.round(bayesianSkillScore * 10) / 10;
+  const roundedSizing = Math.round(sizingDisciplineScore * 10) / 10;
+  const roundedSig = Math.round(signatureSpecializationScore * 10) / 10;
+  const roundedTiming = Math.round(timingExploitationScore * 10) / 10;
+
   const rawSum =
-    clvScore +
-    bayesianSkillScore +
-    sizingDisciplineScore +
-    signatureSpecializationScore +
-    timingExploitationScore;
+    roundedClv + roundedBayes + roundedSizing + roundedSig + roundedTiming;
   const overallScore = Math.min(10.0, Math.round(rawSum * 10) / 10);
 
   let tier: CompositeSharpnessTier = "TIER_5_RECREATIONAL";
@@ -799,20 +806,19 @@ export function computeSharpnessCompositeIndex(
   else if (overallScore >= 4.0) tier = "TIER_4_SEMI_SHARP";
 
   const explanation =
-    `Decomposed Score ${overallScore.toFixed(1)}/10.0 [CLV: ${clvScore.toFixed(1)}/3.0, ` +
-    `Skill: ${bayesianSkillScore.toFixed(1)}/2.5, Sizing: ${sizingDisciplineScore.toFixed(1)}/1.5, ` +
-    `Sig: ${signatureSpecializationScore.toFixed(1)}/2.0, Timing/Parlay: ${timingExploitationScore.toFixed(1)}/1.0] -> ${tier}`;
+    `Decomposed Score ${overallScore.toFixed(1)}/10.0 [CLV: ${roundedClv.toFixed(1)}/3.0, ` +
+    `Skill: ${roundedBayes.toFixed(1)}/2.5, Sizing: ${roundedSizing.toFixed(1)}/1.5, ` +
+    `Sig: ${roundedSig.toFixed(1)}/2.0, Timing/Parlay: ${roundedTiming.toFixed(1)}/1.0] -> ${tier}`;
 
   return {
     overallScore,
     tier,
     components: {
-      clvScore: Math.round(clvScore * 10) / 10,
-      bayesianSkillScore: Math.round(bayesianSkillScore * 10) / 10,
-      sizingDisciplineScore: Math.round(sizingDisciplineScore * 10) / 10,
-      signatureSpecializationScore:
-        Math.round(signatureSpecializationScore * 10) / 10,
-      timingExploitationScore: Math.round(timingExploitationScore * 10) / 10,
+      clvScore: roundedClv,
+      bayesianSkillScore: roundedBayes,
+      sizingDisciplineScore: roundedSizing,
+      signatureSpecializationScore: roundedSig,
+      timingExploitationScore: roundedTiming,
     },
     explanation,
   };
@@ -1018,26 +1024,28 @@ export function buildComprehensiveCustomerProfile(
     masterAgent,
   );
   const riskForensics = buildPortfolioRiskForensics(row, tickets);
+  const effectiveObsTickets =
+    observationTickets.length > 0
+      ? observationTickets
+      : tickets.length > 0
+        ? ticketRowsToObservationTickets(customerId, tickets, agentId)
+        : [];
   const correlatedParlayProfile =
-    buildCorrelatedParlayProfile(observationTickets);
-  const timingProfile = buildTimingFingerprintProfile(observationTickets);
+    buildCorrelatedParlayProfile(effectiveObsTickets);
+  const timingProfile = buildTimingFingerprintProfile(effectiveObsTickets);
 
-  let rating: CustomerRating;
-  if (observationTickets.length > 0) {
-    rating = rateCustomerFromTickets(customerId, observationTickets);
-  } else {
-    // Fallback from customer book row numbers
-    const obs = new CustomerObservations(
-      customerId,
-      tickets.length,
-      riskForensics.lifetimeVolumeUsd,
-      riskForensics.lifetimeNetUsd,
-      [],
-      "2026-10-01",
-      "2026-11-09",
-    );
-    rating = rateCustomerFromObservations(obs);
-  }
+  const hasTicketClv = effectiveObsTickets.some(
+    (t) =>
+      (t.priceVsCloseCents !== null && t.priceVsCloseCents !== undefined) ||
+      t.movedInFavor !== null,
+  );
+  const hasBookClv =
+    typeof row.clv_bps === "number" && Number.isFinite(row.clv_bps);
+
+  const rating: CustomerRating =
+    observationTickets.length > 0 && (hasTicketClv || !hasBookClv)
+      ? rateCustomerFromTickets(customerId, observationTickets)
+      : rateCustomerBookRow(row, customerId, effectiveObsTickets);
 
   const compositeSharpness = computeSharpnessCompositeIndex(
     rating,

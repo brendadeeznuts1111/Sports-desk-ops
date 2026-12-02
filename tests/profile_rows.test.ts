@@ -3,8 +3,10 @@ import {
   backtestRowsToProfiles,
   bookRowsToProfiles,
   mergeProfileRows,
+  profileApiPayloadToShowcase,
   selectProfileRows,
 } from "../packages/ui/src/profile_rows.ts";
+import { buildSharpnessDecomposition } from "../packages/ui/src/viz/SharpnessDecomposition.tsx";
 
 const row = {
   customer_id: "SYNTH_SYN_01",
@@ -337,5 +339,125 @@ describe("mergeProfileRows", () => {
       lower ? [lower] : [],
     );
     expect(merged).toHaveLength(1);
+    expect(merged[0]?.clvBps).toBe(40);
+  });
+
+  test("preserves backtest avgClvBps and maps on-demand /api/customer/profile payloads", () => {
+    const [bt] = backtestRowsToProfiles([
+      { customerId: "BGD101", sharpScore: 91.4, avgClvBps: 295 },
+    ]);
+    expect(bt?.clvBps).toBe(295);
+
+    const hydrated = profileApiPayloadToShowcase(
+      {
+        profile: {
+          customerId: "BGD101",
+          agentId: "BIGDAD",
+          masterAgent: "BILLY666",
+          contextType: "EXECUTION_SNIPER",
+          riskForensics: {
+            lifetimeNetUsd: -152600,
+            lifetimeVolumeUsd: 310000,
+            holdPct: -49.2,
+            portfolioVar95Usd: 18500,
+            portfolioCvar95Usd: 24000,
+          },
+          stakeProfile: {
+            sampleCount: 62,
+            meanStakeUsd: 5000,
+            giniCoefficient: 0.12,
+            sizingStrategy: "FLAT_UNIT",
+          },
+        },
+      },
+      {
+        customerId: "BGD101",
+        score: 8.6,
+        tier: "ELITE_SHARP",
+        riskLevel: "CRITICAL",
+        primaryArchetype: "closing_line_sharp",
+        componentScores: {
+          keyNumberScore: 0,
+          clvEdgeScore: 8.7,
+          steamLatencyScore: 0,
+          timingDisciplineScore: 0,
+          derivativeSharpScore: 0,
+        },
+        confidence: 0.9,
+        sampleSize: 62,
+        totalRiskUsd: 310000,
+        netUsd: 152600,
+        recommendedAction: "ALERT_OPERATOR",
+        autoExecute: false,
+        summary: "ok",
+        clvBps: 295,
+        clvSource: "book_clv_bps",
+      },
+    );
+    expect(hydrated?.id).toBe("BGD101");
+    expect(hydrated?.clvBps).toBe(295);
+    expect(hydrated?.source).toBe("book");
+    expect(hydrated?.holdPct).toBe(-49.2);
+
+    const checkRadarConservation = (c: NonNullable<typeof hydrated>) =>
+      buildSharpnessDecomposition(
+        [
+          {
+            key: "clvScore",
+            label: "CLV Beat Margin",
+            value: c.clvScore,
+            cap: 3,
+          },
+          {
+            key: "skillScore",
+            label: "Bayesian Skill",
+            value: c.skillScore,
+            cap: 2.5,
+          },
+          {
+            key: "sizingScore",
+            label: "Sizing Discipline",
+            value: c.sizingScore,
+            cap: 1.5,
+          },
+          { key: "sigScore", label: "Sig", value: c.sigScore, cap: 2 },
+          { key: "timingScore", label: "Timing", value: c.timingScore, cap: 1 },
+        ],
+        c.score,
+      );
+
+    expect(() => checkRadarConservation(hydrated!)).not.toThrow();
+
+    const withComposite = profileApiPayloadToShowcase({
+      profile: {
+        customerId: "BCC2730",
+        agentId: "SPEN",
+        masterAgent: "NOLAWOLF",
+        compositeSharpness: {
+          overallScore: 4.1,
+          tier: "TIER_4_SEMI_SHARP",
+          components: {
+            clvScore: 1.8,
+            bayesianSkillScore: 0,
+            sizingDisciplineScore: 1.5,
+            signatureSpecializationScore: 0.8,
+            timingExploitationScore: 0,
+          },
+        },
+        riskForensics: {
+          lifetimeNetUsd: -7880,
+          lifetimeVolumeUsd: 0,
+          holdPct: 0,
+        },
+        stakeProfile: {
+          sampleCount: 4,
+          meanStakeUsd: 75,
+          giniCoefficient: 0.296,
+          sizingStrategy: "PENDING_TICKETS",
+        },
+      },
+    });
+    expect(withComposite?.score).toBe(4.1);
+    expect(() => checkRadarConservation(withComposite!)).not.toThrow();
   });
 });

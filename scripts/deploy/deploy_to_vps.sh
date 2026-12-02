@@ -66,7 +66,7 @@ fi
 echo -e "${GREEN}[2/7] Installing Bun runtime...${NC}"
 if ! command -v bun &>/dev/null; then
   # Download to a file first: no network-to-shell pipe. Pin the version so CI and the VPS agree.
-  BUN_VERSION="${BUN_VERSION:-1.4.4}"
+  BUN_VERSION="${BUN_VERSION:-1.4.5}"
   BUN_INSTALLER="$(mktemp)"
   curl -fsSL https://bun.sh/install -o "$BUN_INSTALLER"
   sh "$BUN_INSTALLER" "bun-v${BUN_VERSION}"
@@ -110,7 +110,7 @@ cp -f "${REPO_ROOT}/bun.lock" "${REPO_ROOT}/.bun-version" "${APP_DIR}/"
 # Native resolution is right here (the VPS installs for itself), so no --os/--cpu/--libc. The
 # workspace packages/ are not shipped; Bun notes the two missing ones and skips them.
 echo -e "      Installing locked production dependencies..."
-(cd "$APP_DIR" && "$BUN_BIN" ci --production)
+(cd "$APP_DIR" && "$BUN_BIN" ci --production --no-env-file)
 
 # Prepare Production .env
 if [ -f "${REPO_ROOT}/.env" ]; then

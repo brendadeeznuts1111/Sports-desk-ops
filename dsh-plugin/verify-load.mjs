@@ -3,7 +3,7 @@
  * Stage 1 of two: prove DSH can LOAD this plugin under Bun, and that its tools REFUSE
  * input they do not understand.
  *
- * WHAT THIS PROVES: the module imports, `apply` registers exactly the thirteen tools, every tool
+ * WHAT THIS PROVES: the module imports, `apply` registers exactly the fifteen tools, every tool
  * declaration is complete (description, parameters, output schema/render, execute), and the
  * closed sets reject unknown names — including prototype keys such as `toString` and
  * `__proto__`, which a plain `in` check would let through.
@@ -24,6 +24,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -160,7 +161,7 @@ const WAGERS_FIXTURE = {
   schemaVersion: 2,
   source: {
     kind: "offline-csv",
-    path: "/tmp/fixture/bet-report.csv",
+    path: "/fixtures/bet-report.csv",
     mtime: "2026-10-25T01:54:46.516Z",
     dateFilterBy: null,
   },
@@ -572,6 +573,7 @@ function assertLosslessJson(label, value) {
 }
 
 const EXPECTED = [
+  "sportsdesk_console_depth",
   "sportsdesk_customer",
   "sportsdesk_data",
   "sportsdesk_dev",
@@ -582,6 +584,7 @@ const EXPECTED = [
   "sportsdesk_security",
   "sportsdesk_sharp",
   "sportsdesk_status",
+  "sportsdesk_terminal_profile",
   "sportsdesk_ticker",
   "sportsdesk_wagers",
   "sportsdesk_weblogs",
@@ -607,7 +610,46 @@ check("module exports the cordis apply/name/inject contract", () => {
   }
 });
 
-check("registers exactly the thirteen read-only tools", () => {
+/**
+ * Rows the bundle patch inserts, parsed by Bun's YAML parser. The patch is the row a profile
+ * enables, so a malformed file has to fail here instead of inside the loader.
+ */
+function insertRows(text) {
+  const parsed = Bun.YAML.parse(text);
+  const documents = Array.isArray(parsed) ? parsed : [parsed];
+  const rows = documents.flatMap((doc) =>
+    Array.isArray(doc?.insert) ? doc.insert : [],
+  );
+  assert(rows.length > 0, "patch has no insert rows");
+  return rows;
+}
+
+check("bundle patch inserts one row with a portable config", () => {
+  const [row] = insertRows(
+    readFileSync(join(HERE, "cordis.patch.yml"), "utf8"),
+  );
+  assert(row !== undefined, "patch has no insert rows");
+  assert(row.id === plugin.name, `patch row id ${JSON.stringify(row.id)}`);
+  assert(
+    row.name === "dsh-plugin-sportsdesk-ops",
+    `patch row name ${JSON.stringify(row.name)}`,
+  );
+  const config = row.config ?? {};
+  assert(
+    config.bunPath === "bun",
+    `patch bunPath ${JSON.stringify(config.bunPath)}`,
+  );
+  assert(typeof config.serviceUrl === "string", "patch row has no serviceUrl");
+  assert(typeof config.timeoutMs === "number", "patch row has no timeoutMs");
+  // `repoPath:` exists only in the patch's comments: the loader resolves the checkout, so an
+  // absolute path here would pin one operator's machine.
+  assert(
+    !Object.hasOwn(config, "repoPath"),
+    "patch row must not bake in a repoPath",
+  );
+});
+
+check("registers exactly the fifteen read-only tools", () => {
   assert(
     registered.length === EXPECTED.length,
     `registered ${registered.length} tools`,
@@ -932,6 +974,21 @@ await checkAsync(
 );
 
 console.log("\nverify-load: read-only tools answer against the real repo");
+
+await checkAsync(
+  "sportsdesk_status skipped service is not reported as down",
+  async () => {
+    const result = await byName.get("sportsdesk_status").execute({
+      service: false,
+    });
+    assert(result.service?.skipped === true, "service was not marked skipped");
+    assert(
+      !/Start the local webview service/.test(result.nextStep),
+      `skipped service advised: ${result.nextStep}`,
+    );
+    assert(Number.isInteger(result.probeDurationMs), "probeDurationMs missing");
+  },
+);
 
 await checkAsync("sportsdesk_status reads the checkout", async () => {
   const result = await byName.get("sportsdesk_status").execute({
@@ -2982,7 +3039,7 @@ await checkAsync(
 
 console.log(
   failed === 0
-    ? "\nverify-load: PASS — 13 tools load and refuse invalid input (stage 1/2)."
+    ? "\nverify-load: PASS — 15 tools load and refuse invalid input (stage 1/2)."
     : `\nverify-load: ${failed} FAILURE(S) (stage 1/2).`,
 );
 process.exit(failed === 0 ? 0 : 1);

@@ -22,7 +22,9 @@ export interface PreflightResult {
   readonly tls: TlsProvenance | null;
   readonly ok: boolean;
   readonly error: string | null;
+  /** True only when a prefetch was actually issued (skipped host/port and `skipDnsPrefetch` are false). */
   readonly dnsPrefetched?: boolean;
+  /** Snapshot taken after the lookup, so it includes that lookup's hit or miss. */
   readonly dnsCacheStats?: Record<string, number>;
 }
 
@@ -35,11 +37,16 @@ export interface PreflightResult {
  * is skipped rather than propagated — port `0` is accepted by Bun but means
  * nothing to a prefetch, so it is skipped too.
  */
-export function prefetchDns(host: string, port = 443): void {
+export function prefetchDns(host: string, port = 443): boolean {
   const trimmed = host.trim();
-  if (trimmed === "") return;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) return;
-  Bun.dns.prefetch(trimmed, port);
+  if (trimmed === "") return false;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+  try {
+    Bun.dns.prefetch(trimmed, port);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function readDnsCacheStats(): Record<string, number> | undefined {
@@ -62,6 +69,8 @@ export function readDnsCacheStats(): Record<string, number> | undefined {
 export function warmCaptureNetwork(baseUrl: string): {
   host: string;
   port: number;
+  dnsPrefetched: boolean;
+  preconnected: boolean;
 } {
   const parsed = new URL(baseUrl);
   const port =
@@ -70,15 +79,17 @@ export function warmCaptureNetwork(baseUrl: string): {
       : parsed.protocol === "https:"
         ? 443
         : 80;
-  prefetchDns(parsed.hostname, port);
+  const dnsPrefetched = prefetchDns(parsed.hostname, port);
+  let preconnected = false;
   if (parsed.protocol === "https:" || parsed.protocol === "http:") {
     try {
       fetch.preconnect(parsed.origin);
+      preconnected = true;
     } catch {
       // preconnect is best-effort
     }
   }
-  return { host: parsed.hostname, port };
+  return { host: parsed.hostname, port, dnsPrefetched, preconnected };
 }
 
 export async function resolveHost(host: string): Promise<DnsAnswer[]> {
@@ -99,12 +110,17 @@ export async function preflight(
   } = {},
 ): Promise<PreflightResult> {
   const port = options.port ?? 443;
-  if (!options.skipDnsPrefetch) prefetchDns(host, port);
-  const dnsCacheStats = readDnsCacheStats();
+  const dnsPrefetched = options.skipDnsPrefetch
+    ? false
+    : prefetchDns(host, port);
   let dns: DnsAnswer[] = [];
+  let dnsCacheStats: Record<string, number> | undefined;
   try {
     dns = await resolveHost(host);
+    // Sample after the lookup so the reported hits/misses include it, not the pre-lookup state.
+    dnsCacheStats = readDnsCacheStats();
   } catch (error) {
+    dnsCacheStats = readDnsCacheStats();
     return {
       host,
       port,
@@ -112,7 +128,7 @@ export async function preflight(
       tls: null,
       ok: false,
       error: `DNS lookup failed for ${host}: ${(error as Error).message}`,
-      dnsPrefetched: !options.skipDnsPrefetch,
+      dnsPrefetched,
       ...(dnsCacheStats ? { dnsCacheStats } : {}),
     };
   }
@@ -130,7 +146,7 @@ export async function preflight(
       tls,
       ok: true,
       error: null,
-      dnsPrefetched: !options.skipDnsPrefetch,
+      dnsPrefetched,
       ...(dnsCacheStats ? { dnsCacheStats } : {}),
     };
   } catch (error) {
@@ -141,7 +157,7 @@ export async function preflight(
       tls: null,
       ok: false,
       error: `TLS handshake failed for ${host}:${port}: ${(error as Error).message}`,
-      dnsPrefetched: !options.skipDnsPrefetch,
+      dnsPrefetched,
       ...(dnsCacheStats ? { dnsCacheStats } : {}),
     };
   }

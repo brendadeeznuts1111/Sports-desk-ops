@@ -8,6 +8,8 @@ import type {
   BetTickerTicketRow,
   BetTickerTypeBucket,
   BridgeJobStatusSummary,
+  CustomerRatingApiPayload,
+  CustomerRatingApiResponse,
   CustomersApiResponse,
   CustomersCohortsSummary,
   Daemon4020State,
@@ -16,6 +18,7 @@ import type {
   DashboardSourceProvenance,
   DashboardWsTopic,
   LiveWagersApiResponse,
+  LiveWagersClvSummary,
   R2PipelineApiResponse,
   R2PipelineHistoryApiResponse,
   R2SinkDetail,
@@ -40,6 +43,8 @@ export type {
   BetTickerTicketRow,
   BetTickerTypeBucket,
   BridgeJobStatusSummary,
+  CustomerRatingApiPayload,
+  CustomerRatingApiResponse,
   CustomersApiResponse,
   CustomersCohortsSummary,
   Daemon4020State,
@@ -48,6 +53,7 @@ export type {
   DashboardSourceProvenance,
   DashboardWsTopic,
   LiveWagersApiResponse,
+  LiveWagersClvSummary,
   R2PipelineApiResponse,
   R2PipelineHistoryApiResponse,
   R2SinkDetail,
@@ -167,8 +173,49 @@ export interface ShowcaseCustomer {
     "book" | "fixture" | "backtest" | "rankings" | "live-open" | undefined;
   /** Human tier label when the API carried one (30d rankings). */
   readonly tierLabel?: string | undefined;
-  /** Open risk in USD when synthesized from the live wager tape (`?matrix=1` overlay). */
+  /** Measured CLV in basis points when present on book, rankings, live-open, or backtest rows. */
+  readonly clvBps?: number | null | undefined;
+  /** Number of CLV-matched legs behind `clvBps` (from DOD6 spine). */
+  readonly clvLegs?: number | undefined;
+  /** Open risk in USD when active on the live wager tape. */
   readonly openRiskUsd?: number | undefined;
+  /** True when the row came from synthetic demo data (`SYNTH_*`). */
+  readonly synthetic?: boolean | undefined;
+  /** Latest wager timestamp (`YYYY-MM-DD HH:MM:SS...` or `YYYY-MM-DD`). */
+  readonly lastWagerAt?: string | undefined;
+  /** Measured wager count when supplied (30d rankings or backtest). */
+  readonly totalWagers?: number | undefined;
+  /** Rolling 30-day handle in USD (kept separate from lifetime volume). */
+  readonly handle30dUsd?: number | undefined;
+  /** Formula-computed behavioral signals from 30d JSONL stream + DOD6 spine. */
+  readonly keyNumberBuys30d?: number | undefined;
+  readonly halfPointBuys30d?: number | undefined;
+  readonly halfPointBuyRatePct?: number | undefined;
+  readonly seatCount?: number | undefined;
+  readonly isKeyNumberBuyer?: boolean | undefined;
+  readonly isHalfPointHookBuyer?: boolean | undefined;
+  readonly isMultiSeatCluster?: boolean | undefined;
+  readonly isProxyConduit?: boolean | undefined;
+  readonly sharpCandidateGatePassed?: boolean | undefined;
+}
+
+export interface LiveBetsV2SummarySnapshot {
+  readonly dataSource: string;
+  readonly fallbackUsed: boolean;
+  readonly totalGames: number;
+  readonly totalPending: number;
+  readonly totalWageredCents: number;
+  readonly totalToWinCents: number;
+  readonly capturedAt: string | null;
+  readonly generatedAt: string | null;
+}
+
+export interface RankedPlayerScoreComponents {
+  readonly clv: number;
+  readonly volume: number;
+  readonly sizing: number;
+  readonly timing: number;
+  readonly combo: number;
 }
 
 export interface RankedPlayer30d {
@@ -186,6 +233,20 @@ export interface RankedPlayer30d {
   readonly dominantSport: string;
   readonly isProxy: boolean;
   readonly limitUsd: number;
+  readonly lastWagerAt?: string | undefined;
+  readonly clvBps?: number | null | undefined;
+  readonly clvLegs?: number | undefined;
+  readonly dodSharpScore?: number | null | undefined;
+  readonly lifetimeNetUsd?: number | null | undefined;
+  readonly sharpCandidateGatePassed?: boolean | undefined;
+  readonly scoreComponents?: RankedPlayerScoreComponents | undefined;
+  readonly keyNumberBuys30d?: number | undefined;
+  readonly halfPointBuys30d?: number | undefined;
+  readonly halfPointBuyRatePct?: number | undefined;
+  readonly seatCount?: number | undefined;
+  readonly isKeyNumberBuyer?: boolean | undefined;
+  readonly isHalfPointHookBuyer?: boolean | undefined;
+  readonly isMultiSeatCluster?: boolean | undefined;
 }
 
 export interface ProxyConduit30d {
@@ -219,6 +280,10 @@ export interface LiveWager {
   readonly toWinUsd: number;
   /** Real CLV in cents, or null when no closing-line comparison exists. */
   readonly clvCents: number | null;
+  /** Customer book-level CLV in basis points (distinct from ticket-level clvCents). */
+  readonly customerClvBps?: number | null | undefined;
+  /** Customer composite sharp score from book/cohort lookup (0-100). */
+  readonly customerSharpScore?: number | null | undefined;
   readonly vip?: boolean | undefined;
   readonly alertTier: WagerTier;
   readonly alertBadge: string;
@@ -253,19 +318,59 @@ export interface DashboardAlertRecord {
 }
 
 export interface HealthData {
+  readonly schemaVersion?: number | undefined;
   readonly status: "ok" | "warning" | "degraded" | "healthy" | "down";
   readonly operationalStatus?: "ok" | "degraded" | "down" | undefined;
   readonly dataStatus?: "ok" | "stale" | undefined;
   readonly httpStatus?: number | undefined;
   readonly uptimeSeconds: number;
+  readonly build?:
+    | {
+        readonly bunVersion: string;
+        readonly expectedBunVersion: string;
+        readonly bunVersionDrift: boolean;
+      }
+    | undefined;
+  readonly runtime?:
+    | {
+        readonly uptimeSeconds: number;
+        readonly rssBytes: number;
+        readonly heapUsedBytes: number;
+      }
+    | undefined;
+  readonly server?:
+    | {
+        readonly port: number | undefined;
+        readonly pendingRequests: number;
+        readonly pendingWebSockets: number;
+        readonly wsBackpressureBytes: number;
+      }
+    | undefined;
+  readonly dependencies?:
+    | {
+        readonly db: { readonly status: "ok" | "unconfigured" | "error" };
+        readonly r2: {
+          readonly status: "ok" | "degraded" | "error";
+          readonly lastSnapshotAgeMs: number | null;
+        };
+      }
+    | undefined;
+  readonly sessions?:
+    | {
+        readonly active: number;
+        readonly purged: number;
+      }
+    | undefined;
   readonly alerts?:
     | {
-        readonly status: "ok" | "warning" | "degraded";
+        readonly status: "ok" | "warning" | "degraded" | "down";
         readonly queued: number;
         readonly delivered: number;
         readonly dead: number;
         readonly backlog: number;
         readonly acknowledged?: number | undefined;
+        readonly oldestQueuedAgeMs?: number | undefined;
+        readonly lastDeliveryAt?: string | null | undefined;
       }
     | undefined;
   readonly degradedReasons?:
@@ -377,11 +482,12 @@ export const DASHBOARD_TAB_SPECS: Readonly<
   },
   surveillance: {
     id: "surveillance",
-    label: "Telemetry",
+    label: "Risk Overview",
     icon: "📊",
     shortcut: "Ctrl+2",
-    description: "Bun.dns cache telemetry, dispatch thresholds & risk brief",
-    aliases: ["telemetry", "dns", "overview"],
+    description:
+      "Risk overview, dispatch thresholds, Bun.dns cache telemetry & risk brief",
+    aliases: ["risk-overview", "risk", "telemetry", "dns", "overview"],
   },
   terminal: {
     id: "terminal",
@@ -506,6 +612,7 @@ export type AlertFilter = (typeof ALERT_FILTERS)[number];
 export const CUSTOMER_SORT_KEYS = [
   "id",
   "score",
+  "clvBps",
   "gini",
   "var95Usd",
   "holdPct",
@@ -544,6 +651,10 @@ export interface TerminalHistoryEntry {
    * statistics must not infer "did not execute" from the duration.
    */
   readonly synthetic?: boolean;
+  /** True when the PTY output cap was hit; `stdout` holds only the retained tail. */
+  readonly truncated?: boolean;
+  /** Total bytes the command produced before the cap (byte-accurate). */
+  readonly outputBytes?: number;
 }
 
 export interface TierSwatchStyle {
@@ -553,3 +664,32 @@ export interface TierSwatchStyle {
 }
 
 export type TierStyleConfig = Readonly<Record<string, TierSwatchStyle>>;
+
+export type CustomerAccountScope =
+  | "ALL_REAL"
+  | "ACTIVE_7D"
+  | "LIVE_OPEN"
+  | "WITH_CLV"
+  | "CURATED"
+  | "ALL_WITH_SYNTHETIC";
+
+export interface CustomerScopeCounts {
+  readonly allReal: number;
+  readonly active7d: number;
+  readonly liveOpen: number;
+  readonly withClv: number;
+  readonly curated: number;
+  readonly synthetic: number;
+}
+
+export type Billy666BranchFilter =
+  "ALL" | "NOLAWOLF" | "BILLY667" | "RTEST5" | "SAINTS2009" | "OTHER";
+
+export interface Billy666BranchCounts {
+  readonly all: number;
+  readonly NOLAWOLF: number;
+  readonly BILLY667: number;
+  readonly RTEST5: number;
+  readonly SAINTS2009: number;
+  readonly OTHER: number;
+}
