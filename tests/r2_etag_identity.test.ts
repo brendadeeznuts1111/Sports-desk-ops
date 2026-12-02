@@ -432,15 +432,25 @@ describe("weak ETags never reach If-Match", () => {
     expect(r2.objects.size).toBe(objectsBefore);
   });
 
-  test("a weak ETag read by HEAD is returned as weak and refused by the CAS", async () => {
+  test("a weak ETag read by the identity HEAD is refused before the CAS", async () => {
+    // main (#512 era) refuses a weak tag at the signed HEAD itself: the request asked
+    // for the identity representation, so W/ there is never carried toward If-Match.
     r2.reset();
-    r2.store(MANIFEST, '{"generation":1}');
+    const stored = r2.store(MANIFEST, '{"generation":1}');
     r2.etagStyle = "weak";
     const c = client();
-    const probe = await probeR2ManifestState(c, MANIFEST);
-    expect(probe.etag).toMatch(/^W\//);
-    const error = await rejection(promote(c, probe.etag, 2));
+    const error = await rejection(probeR2ManifestState(c, MANIFEST));
     expect(error).toBeInstanceOf(R2WeakETagError);
+    expect(error).toMatchObject({
+      code: "ERR_R2_WEAK_ETAG",
+      etag: `W/${stored}`,
+      key: MANIFEST,
+      method: "HEAD",
+    });
+    expect(mapR2ErrorExitCode(error)).toBe(74);
+    // The weak tag cannot be smuggled into a promote by hand either.
+    const promoteError = await rejection(promote(c, `W/${stored}`, 2));
+    expect(promoteError).toBeInstanceOf(R2WeakETagError);
     expect(r2.count("PUT")).toBe(0);
   });
 

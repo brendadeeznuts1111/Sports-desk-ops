@@ -20,7 +20,19 @@ describe("f402 hierarchy replay scaffolding", () => {
       agentType: "M",
       operation: "getListAgenstByAgent",
       RRO: "1",
+      agentOwner: "AGENT1",
     });
+  });
+
+  test("serializes the observed manager wire body", () => {
+    const account = loadAccountInfoOwnerFixture({
+      agentID: "BILLY666",
+      accountInfo: { AgentType: "M" },
+    });
+    const plan = buildListAgentsReplayPlan(account, {}, { rro: 1 });
+    expect(plan.body.toString()).toBe(
+      "agentID=BILLY666&agentType=M&operation=getListAgenstByAgent&RRO=1&agentOwner=BILLY666",
+    );
   });
 
   test("strict envelope keys reject login HTML wrapper", () => {

@@ -41,11 +41,35 @@ bun run scripts/f402_session_refresh.ts
   │     ├── <  now + grace  → expiring-soon      → refresh
   │     └── >= now + grace  → fresh              → no-op (exit 0)
   │
-  ├── Bun.spawn("bun run session:login --from-keychain --ttl-min 1440",
-  │             F402_LIVE_LOGIN=1, stdio=ignore)  # 1440 is a cap; the file gets exp - 2 min
+  ├── renew-first (browser-free), only while the bearer is still live
+  │     └── renewF402Session()  → POST /cloud/api/System/renewToken
+  │           form: operation=renewToken&agentID=…&agentOwner=…
+  │           sends the current Cookie + Authorization; response { code }
+  │           on success: rotate the session file, journal method=renew-token
+  │
+  ├── fallback (missing / expired / no bearer / no agent id / renew failed)
+  │     └── Bun.spawn("bun run session:login --from-keychain --ttl-min 1440",
+  │                   F402_LIVE_LOGIN=1, stdio=ignore)  # 1440 is a cap; exp - 2 min wins
+  │           journal method=login (+ renewError when renewal was tried)
   │
   └── append JSONL to scratch/f402-session-refresh.jsonl
 ```
+
+### Browser-free renewal (`renewToken`)
+
+The portal renews its bearer every five minutes with `POST /cloud/api/System/renewToken`
+(`operation=renewToken`, current `Cookie` + `Authorization`), and the jQuery prefilter appends
+`agentID`/`agentOwner` to every `/cloud/api` call. The runner now does the same thing before it
+touches Chrome: `lib/f402_session_renew.ts` builds the call with `remintOn401: false` (the
+transport's default 401 path opens a WebView), validates the fresh JWT's `nbf`/`exp` through
+`lib/f402_jwt.ts`, and rewrites the session file with the same cookies and the new bearer. The
+agent id comes from `F402_AGENT_ID`, else the same `f402-agent-id` keychain entry the login uses.
+
+Renewal only slides a **live** window forward. When the session is missing, already expired, has
+no bearer, or the agent id cannot be resolved, the module refuses without a network call and the
+runner falls back to the keychain login. A 401 from `renewToken` means the session is gone — that
+is also a fallback, not a retry loop. This is what makes the 5-minute LaunchAgent survive a
+Chrome/WebView failure: the common case (an expiring bearer) no longer needs a browser at all.
 
 The `--ttl-min 1440` is an upper cap. When the login exposes a portal bearer, the minted file's
 `expiresAtIso` is the JWT `exp` minus the 2-minute margin (`F402_DERIVED_EXPIRY_MARGIN_MS`), so
@@ -53,6 +77,74 @@ the refresher fires roughly every 15–20 minutes with the 5-minute tick and gra
 the ~10 minutes the 12-minute stopgap forced, with no env tuning. If spawning fails for a
 non-credential reason (e.g. headless Chrome backend not available), the JSONL carries
 `{"ok":false,"error":"exit-nonzero"}` and the runner exits 2; the next tick retries.
+
+### Reinstalling / repairing the agent
+
+The LaunchAgent executes whatever tree its plist `WorkingDirectory` names. A shared checkout can
+move to another branch (or accumulate uncommitted work) after installation, and the agent then
+runs that tree — the 2026-11-28 case, where the installed plist pointed at a checkout whose
+refresher predated browser-free renewal. Install from a clean checkout of `main`, or point the
+installer at one without `cd`-ing:
+
+```sh
+# preview the rendered plist for this checkout; writes and loads nothing
+scripts/install_session_refresh_agent.sh install --print --repo-path "$PWD"
+
+# show the plan; warnings go to stderr
+scripts/install_session_refresh_agent.sh install --dry-run --repo-path "$PWD"
+
+# write the plist but do not bootstrap (inspect or diff it first)
+scripts/install_session_refresh_agent.sh install --no-load --repo-path "$PWD"
+
+# normal install: render, chmod 0600, plutil -lint (when available), bootstrap
+scripts/install_session_refresh_agent.sh install --repo-path "$PWD"
+```
+
+`--repo-path` defaults to the installer's parent repo. The installer warns when the target tree
+has no `renewF402Session` (it predates browser-free renewal), is not on `main`, or has uncommitted
+changes. Those warnings are the first thing to read when the journal keeps showing
+`ok:false, error:"exit-nonzero"`: the fix is usually reinstalling against the intended tree, not
+re-running the login. After a reinstall, the journal's `method` field should read `renew-token`
+on ticks that moved the window.
+
+### Doctor: one read-only view of the chain
+
+`bun run session:refresh:doctor` reports the whole chain in one pass — the installed plist and the
+tree it actually runs (branch, dirty, renewToken present), the session file's expiry and whether
+renewal could keep it alive, the last journal tick (`reason`, `ok`, `method`, `mintFailure`,
+`renewError`, `error`), the consecutive-failure streak, and optionally the Chrome backend. It is
+read-only; `--probe-chrome` is the only option that launches anything.
+
+```sh
+bun run session:refresh:doctor                 # human summary, exit 0/1/2
+bun run session:refresh:doctor --json          # same facts for a script
+bun run session:refresh:doctor --probe-chrome  # + diagnoseChromeBackend()
+```
+
+Exit codes: `0` healthy, `1` attention (a trap is armed: pre-renewal tree, off-main/dirty tree,
+failed last tick, Chrome unavailable), `2` broken (no agent, no renewable session, silent
+journal), `64` usage error. The report ends with one `next:` command, chosen from the findings —
+installing/reinstalling the agent, a GUI login, a `launchctl kickstart`, or `tail -3` of the
+journal.
+
+This is the command the 2026-11-28 incident needed: the agent was ticking every 5 minutes, the
+journal said only `error:"exit-nonzero"`, and nothing in one place showed that the installed plist
+pointed at a shared checkout that had moved branches and predated browser-free renewal.
+
+### Failure backoff (do not retry a write every 5 minutes)
+
+A failed refresh is a write attempt against the portal (the login child submits the form). After
+the first failure the runner retries on the next tick; the second failure waits 30 minutes, then
+1 hour, 2 hours, and 6 hours (cap). A success resets the streak, and a `backoff` tick
+(`attempted:false`) neither extends nor resets it. An `auth-rejected` failure (401/403 or a
+Cloudflare challenge) jumps straight to the 30-minute rung.
+
+While a cooldown is active the runner spawns no login and writes
+`reason:"backoff"` with `consecutiveFailures` and `nextAttemptAtMs`, so a banned IP or a broken
+credential cannot turn the 5-minute LaunchAgent into a write loop. This is the lesson of
+2026-11-28: the portal rate-limited the IP after a session expiry made the installed agent retry
+a browser login every 5 minutes for ~50 minutes. `session:refresh:doctor` reports an active
+backoff as `last-tick-failed`/`repeated-failures` with `reason=backoff`.
 
 ### Derived expiry and the 21-minute window
 
@@ -65,6 +157,12 @@ non-credential reason (e.g. headless Chrome backend not available), the JSONL ca
 - Probe: `tail -1 scratch/f402-session-refresh.jsonl | jq .tokenWindowMin` should print `21`
   after a mint. A different value means the vendor changed the window; update
   `EXPECTED_TOKEN_WINDOW_MINUTES` and this runbook together.
+- When the login child fails, the journal records `mintFailure`: a fixed classifier derived from
+  the child's stderr (never the text itself) — `credentials-unavailable`, `chrome-unavailable`,
+  `navigation-failed`, `auth-rejected`, `redirected-to-login`, `timeout`, or `unknown`. The
+  session-watch alert appends the same field, so a browser problem (`chrome-unavailable`) is
+  distinguishable from a credential one (`auth-rejected`, `credentials-unavailable`) without ever
+  reading the child's output. `error` stays `exit-nonzero`; the pair is the diagnosis.
 - Vendor dependency: portal 1.0.287's `security.js` refreshes `sessionStorage.token` in-page
   every 5 minutes (`timeRefresh: 3e5`). The current re-login loop does not rely on it (it closes
   the WebView); any future persistent-page harvester must probe it before enabling.

@@ -9,17 +9,48 @@ import {
   formatDnsTelemetryMarkdown,
   getDnsTelemetry,
   lookupHost,
+  preconnectSportsDeskEndpoints,
   prefetchSportsDeskEndpoints,
   resolveDnsRecordSet,
   resolveDnsTtlSeconds,
   resolvePrimaryAddress,
   SPORTSDESK_CORE_HOSTS,
+  warmSportsDeskNetwork,
 } from "../lib/bun_dns.ts";
 
 describe("Bun Native DNS & Networking Engine", () => {
   it("prefetches core SportsDesk endpoints without throwing", () => {
     const prefetched = prefetchSportsDeskEndpoints();
     expect(prefetched).toBe(SPORTSDESK_CORE_HOSTS.length);
+  });
+
+  it("preconnects every core origin once, with ports in the origin", () => {
+    const origins: string[] = [];
+    const warmth = warmSportsDeskNetwork(SPORTSDESK_CORE_HOSTS, {
+      preconnect: (origin) => origins.push(origin),
+    });
+    expect(warmth.dnsPrefetched).toBe(SPORTSDESK_CORE_HOSTS.length);
+    expect(warmth.preconnected).toBe(SPORTSDESK_CORE_HOSTS.length);
+    expect(origins).toContain("https://fantasy402.com");
+    expect(new Set(origins).size).toBe(origins.length);
+
+    const custom: string[] = [];
+    const port = preconnectSportsDeskEndpoints(
+      [{ hostname: "desk.example", port: 8443, serviceName: "desk" }],
+      (origin) => custom.push(origin),
+    );
+    expect(port).toBe(1);
+    expect(custom).toEqual(["https://desk.example:8443"]);
+  });
+
+  it("counts a failed preconnect instead of throwing", () => {
+    const count = preconnectSportsDeskEndpoints(
+      [{ hostname: "example.invalid", port: 443, serviceName: "unreachable" }],
+      () => {
+        throw new Error("blocked");
+      },
+    );
+    expect(count).toBe(0);
   });
 
   it("rejects a NaN prefetch port", () => {
@@ -226,14 +257,21 @@ describe("Bun Native DNS & Networking Engine", () => {
     expect(typeof set.timestamp).toBe("string");
   });
 
-  it("ContinuousDnsWarmingManager manages background cycle", () => {
+  it("ContinuousDnsWarmingManager warms DNS and connections each cycle", () => {
+    const origins: string[] = [];
     const manager = new ContinuousDnsWarmingManager(
       SPORTSDESK_CORE_HOSTS,
       5000,
+      { preconnect: (origin) => origins.push(origin) },
     );
     expect(manager.active()).toBe(false);
+    expect(manager.lastCycle()).toBeNull();
     manager.start();
     expect(manager.active()).toBe(true);
+    const cycle = manager.lastCycle();
+    expect(cycle?.dnsPrefetched).toBe(SPORTSDESK_CORE_HOSTS.length);
+    expect(cycle?.preconnected).toBe(SPORTSDESK_CORE_HOSTS.length);
+    expect(origins.length).toBe(SPORTSDESK_CORE_HOSTS.length);
     manager.stop();
     expect(manager.active()).toBe(false);
   });

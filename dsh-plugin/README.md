@@ -6,6 +6,8 @@ shelling out and scraping stdout.
 
 ```
 sportsdesk_status    the local desk stack: checkout state, webview service health AND build age
+sportsdesk_console_depth  console-depth chain: profile env, resolved option, bunfig, effective winner
+sportsdesk_terminal_profile  persisted terminal profiles: console depth, token/theme counts, settings
 sportsdesk_data      what the desk has on disk: dataset inventory, record counts, ages
 sportsdesk_downline  questions over the downline snapshot: summary, one agent, top agents
 sportsdesk_customer  customer-book questions with every count DERIVED at call time
@@ -327,7 +329,7 @@ values of the right shape, falling back to the defaults in `DEFAULT_CONFIG`:
 
 | Key                 | Default                                       | Meaning                                                                |
 | ------------------- | --------------------------------------------- | ---------------------------------------------------------------------- |
-| `repoPath`          | `/Users/nolarose/code/sportsdesk-ops`         | Checkout the tools read and shell.                                     |
+| `repoPath`          | `/path/to/sportsdesk-ops`                     | Checkout the tools read and shell.                                     |
 | `bunPath`           | `bun`                                         | Bun executable; set an absolute path when the Host's PATH has no bun.  |
 | `serviceUrl`        | `http://127.0.0.1:4020`                       | Base URL of `bun run serve`.                                           |
 | `timeoutMs`         | `60000`                                       | Cheap reads and checks.                                                |
@@ -345,7 +347,7 @@ gets the tools, and the change survives restart.
 
 ```
 plugin_manager({ action: "install_bundle",
-                 target: "/Users/nolarose/code/sportsdesk-ops/dsh-plugin" })
+                 target: "/path/to/sportsdesk-ops/dsh-plugin" })
 ```
 
 Read the result's `application` field: `applied` means the rows are live, `restart-required`
