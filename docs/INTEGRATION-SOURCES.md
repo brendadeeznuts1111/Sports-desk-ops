@@ -60,6 +60,18 @@ Without `CF-Access-Client-Id` / `Secret` or a service token, `fetch()` to these 
 
 Desk F402 traffic uses the **portal host** (`fantasy402.com` / configured replay base), not the CF Access desk subdomains, unless explicitly wired with tokens.
 
+### Fantasy402 hosts behind `/cloud/api/*`
+
+The same path family is served through three hostnames. `classifyHostname` in `scripts/audit_hostnames.ts` maps all three to venue `f402`; the category tells them apart.
+
+| Host                   | Used for                                                                                                                     | Code                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `fantasy402.com`       | Read polling: `getBetTicker`, `Report/getPending` and the CLI default base                                                   | `lib/f402_live_ticker.ts`, `lib/f402_live_pending.ts`, `lib/f402_incoming_bets.ts`, `scripts/f402_bet_ticker_bridge3a.ts` |
+| `www.fantasy402.com`   | Session base (`F402_BASE_URL`) and the `portalBaseUrl` default in the Manager wire helpers                                   | `lib/f402_session.ts`, `lib/fantasy402_manager_wire.ts`                                                                   |
+| `cloud.fantasy402.com` | Mutation boundary constants `F402_CANONICAL_MUTATION_URL` and `F402_CANONICAL_VIG_URL` (not called by the read-only pullers) | `lib/f402_manager.ts` (`validateMutationTargetUrl` accepts any `fantasy402.com` host)                                     |
+
+Which host each operation should use is not settled: `lib/fantasy402_manager_wire.ts` defaults its writes to `www.fantasy402.com` while `lib/f402_manager.ts` names `cloud.fantasy402.com`. No runtime host was changed.
+
 ---
 
 ## External market APIs (graph / execution — not Book KPI `basis`)
