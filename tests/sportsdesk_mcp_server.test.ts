@@ -1356,7 +1356,10 @@ describe("StreamableHTTP stateful Mcp-Session-Id & --stateless transports", () =
       "get_channel_provenance",
       "get_liability_and_polymarket_liquidity",
       "get_live_line_trading_board",
+      "get_r2_manifest_contract",
       "get_trading_desk_kpis_and_sport_tree",
+      "inspect_f402_server_timestamp",
+      "resolve_ppm_feed_endpoint",
     ]);
     for (const tool of listed.tools) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
@@ -1586,7 +1589,7 @@ describe("StreamableHTTP stateful Mcp-Session-Id & --stateless transports", () =
     expect(sdkTransport.sessionId).toBeUndefined();
 
     const tools = await sdkClient.listTools();
-    expect(tools.tools).toHaveLength(8);
+    expect(tools.tools).toHaveLength(11);
 
     // Corrupt NaN wire float frame called over MCP protocol returns structured tool error (not -32602 output validation crash)
     const nanFrame = packNshBinaryFrame({
