@@ -9,11 +9,16 @@ import {
   PPM_COEFFICIENTS_TOPIC_PREFIX,
   PPM_FEED_URL,
   PPM_HERITAGE_TOPIC,
+  PPM_PRODUCTION_FEED_HOST,
+  PPM_PRODUCTION_FEED_URL,
+  PPM_STAGING_FEED_HOST,
+  PPM_STAGING_FEED_URL,
   PpmFeedError,
   coefficientTopic,
   connectPpmFeed,
   decodeCoefficientFrame,
   decodePpmFrame,
+  resolvePpmFeedUrl,
   type PpmFrame,
   type PpmSocketLike,
 } from "../lib/ppm_socket_feed.ts";
@@ -189,7 +194,47 @@ describe("connectPpmFeed", () => {
 
   test("defaults match the measured endpoint and topic", () => {
     expect(PPM_FEED_URL).toContain("pandora.ganchrow.com/socket.io/");
+    expect(PPM_FEED_URL).toBe(PPM_PRODUCTION_FEED_URL);
+    expect(new URL(PPM_FEED_URL).hostname).toBe(PPM_PRODUCTION_FEED_HOST);
     expect(PPM_HERITAGE_TOPIC).toBe("prematch.main.U0VWU1NWUkJSMFU9.eventData");
+  });
+
+  test("opens the production pandora host unless staging is requested", () => {
+    const opened: string[] = [];
+    const socket = new FakeSocket();
+    const factory = (url: string) => {
+      opened.push(url);
+      return socket;
+    };
+    connectPpmFeed({ socketFactory: factory, onFrame: () => {} });
+    expect(opened).toEqual([PPM_PRODUCTION_FEED_URL]);
+    expect(new URL(opened[0]!).hostname).toBe("pandora.ganchrow.com");
+
+    opened.length = 0;
+    connectPpmFeed({
+      staging: true,
+      socketFactory: factory,
+      onFrame: () => {},
+    });
+    expect(opened).toEqual([PPM_STAGING_FEED_URL]);
+    expect(new URL(opened[0]!).hostname).toBe("spandora.ganchrow.com");
+
+    opened.length = 0;
+    connectPpmFeed({
+      url: PPM_STAGING_FEED_URL,
+      socketFactory: factory,
+      onFrame: () => {},
+    });
+    expect(opened).toEqual([PPM_STAGING_FEED_URL]);
+
+    opened.length = 0;
+    connectPpmFeed({
+      staging: true,
+      url: PPM_PRODUCTION_FEED_URL,
+      socketFactory: factory,
+      onFrame: () => {},
+    });
+    expect(opened).toEqual([PPM_PRODUCTION_FEED_URL]);
   });
 
   test("close() closes the underlying socket", () => {
@@ -200,6 +245,38 @@ describe("connectPpmFeed", () => {
     });
     handle.close();
     expect(socket.closed).toBe(true);
+  });
+});
+
+describe("resolvePpmFeedUrl", () => {
+  test("defaults to production and keeps staging as an explicit override", () => {
+    expect(resolvePpmFeedUrl()).toBe(PPM_PRODUCTION_FEED_URL);
+    expect(resolvePpmFeedUrl({ env: {} })).toBe(PPM_PRODUCTION_FEED_URL);
+    expect(resolvePpmFeedUrl({ staging: true })).toBe(PPM_STAGING_FEED_URL);
+    expect(resolvePpmFeedUrl({ url: PPM_STAGING_FEED_URL })).toBe(
+      PPM_STAGING_FEED_URL,
+    );
+    expect(
+      resolvePpmFeedUrl({
+        staging: true,
+        url: `  ${PPM_PRODUCTION_FEED_URL}  `,
+      }),
+    ).toBe(PPM_PRODUCTION_FEED_URL);
+    expect(
+      resolvePpmFeedUrl({
+        env: { PPM_FEED_URL: PPM_STAGING_FEED_URL },
+      }),
+    ).toBe(PPM_STAGING_FEED_URL);
+    expect(
+      resolvePpmFeedUrl({
+        staging: true,
+        env: { PPM_FEED_URL: PPM_PRODUCTION_FEED_URL },
+      }),
+    ).toBe(PPM_STAGING_FEED_URL);
+    expect(PPM_STAGING_FEED_URL).toContain(
+      `${PPM_STAGING_FEED_HOST}/socket.io/`,
+    );
+    expect(PPM_STAGING_FEED_URL).not.toBe(PPM_FEED_URL);
   });
 });
 

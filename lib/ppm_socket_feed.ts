@@ -1,6 +1,7 @@
 /**
  * @file lib/ppm_socket_feed.ts
  * @description Client for the PPM push feed (`wss://pandora.ganchrow.com`).
+ * Vendor staging (`wss://spandora.ganchrow.com`) is an explicit override only.
  *
  * The protocol is socket.io over engine.io v4, and it is small enough to speak
  * without the socket.io client:
@@ -109,7 +110,17 @@ export interface PpmSocketFeedOptions {
   readonly partnerId?: string;
   readonly flavor?: string;
   readonly topics?: readonly string[];
+  /**
+   * Explicit feed URL. When omitted, {@link resolvePpmFeedUrl} uses the
+   * production host, or the vendor staging host when `staging` is true.
+   */
   readonly url?: string;
+  /**
+   * When true and `url` is omitted, connect to
+   * {@link PPM_STAGING_FEED_URL} (`spandora.ganchrow.com`). The production
+   * default is unchanged.
+   */
+  readonly staging?: boolean;
   readonly onFrame: (frame: PpmFrame) => void;
   readonly onError?: (error: Error) => void;
   readonly onReady?: () => void;
@@ -117,8 +128,49 @@ export interface PpmSocketFeedOptions {
   readonly socketFactory?: (url: string) => PpmSocketLike;
 }
 
-export const PPM_FEED_URL =
-  "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket";
+/** Production PPM Socket.IO host. Canonical client and Worker default. */
+export const PPM_PRODUCTION_FEED_HOST = "pandora.ganchrow.com";
+
+/**
+ * Vendor staging PPM Socket.IO host. Same wire shape as production; never a
+ * source of record. Select it only through an explicit override.
+ */
+export const PPM_STAGING_FEED_HOST = "spandora.ganchrow.com";
+
+const PPM_FEED_SOCKET_PATH = "/socket.io/?EIO=4&transport=websocket";
+
+export const PPM_PRODUCTION_FEED_URL = `wss://${PPM_PRODUCTION_FEED_HOST}${PPM_FEED_SOCKET_PATH}`;
+
+/** Explicit vendor-staging override; never the unattended default. */
+export const PPM_STAGING_FEED_URL = `wss://${PPM_STAGING_FEED_HOST}${PPM_FEED_SOCKET_PATH}`;
+
+/** Canonical production default, matching the live Worker `PPM_FEED_URL`. */
+export const PPM_FEED_URL = PPM_PRODUCTION_FEED_URL;
+
+export interface ResolvePpmFeedUrlOptions {
+  readonly url?: string;
+  readonly staging?: boolean;
+  /** Optional env bag; when omitted, `Bun.env.PPM_FEED_URL` is consulted. */
+  readonly env?: { readonly PPM_FEED_URL?: string | undefined };
+}
+
+/**
+ * Picks the PPM Socket.IO URL: explicit `url`, then the staging flag, then a
+ * non-empty `PPM_FEED_URL` env override, then the production default.
+ */
+export function resolvePpmFeedUrl(
+  options: ResolvePpmFeedUrlOptions = {},
+): string {
+  const explicit = options.url?.trim();
+  if (explicit) return explicit;
+  if (options.staging) return PPM_STAGING_FEED_URL;
+  const envUrl = (
+    options.env === undefined ? Bun.env.PPM_FEED_URL : options.env.PPM_FEED_URL
+  )?.trim();
+  if (envUrl) return envUrl;
+  return PPM_PRODUCTION_FEED_URL;
+}
+
 export const PPM_HERITAGE_TOPIC = "prematch.main.U0VWU1NWUkJSMFU9.eventData";
 
 /** Prefix for the per-event coefficient topic: `<prefix>.<eventId>`. */
@@ -288,7 +340,7 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
   const partnerId = options.partnerId ?? "118";
   const flavor = options.flavor ?? "prematch";
   const topics = options.topics ?? [PPM_HERITAGE_TOPIC];
-  const url = options.url ?? PPM_FEED_URL;
+  const url = resolvePpmFeedUrl(options);
   const factory =
     options.socketFactory ??
     ((target: string) => new WebSocket(target) as PpmSocketLike);
