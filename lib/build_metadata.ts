@@ -13,6 +13,8 @@
  * the keychain of the machine that signed the build.
  */
 
+import { canonicalJsonStringify } from "./canonical_json.ts";
+
 declare const __BUILD_VERSION__: string;
 declare const __BUILD_GIT_SHA__: string;
 declare const __BUILD_TIME_ISO__: string;
@@ -103,8 +105,9 @@ export class BuildMetadata {
     return `${meta.version} (git ${sha}, built ${meta.builtAt ?? "unknown"}, ${signing})`;
   }
 
+  /** Single-line JSON with keys in ASCII order, so `--version --json` is byte-stable. */
   static formatJson(meta: BuildMetadataInfo): string {
-    return JSON.stringify(meta);
+    return canonicalJsonStringify(meta);
   }
 
   /**

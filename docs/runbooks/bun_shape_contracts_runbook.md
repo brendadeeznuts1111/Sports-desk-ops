@@ -1,4 +1,4 @@
-# Bun shape contracts — the 145 shapes this repository calls
+# Bun shape contracts — the 149 shapes this repository calls
 
 The single source of truth is layered, and nothing here restates upstream text: **declarations** come from `bun-types@1.4.5` (the surface the reference site renders), **behaviour** from probes against the local `Bun 1.4.5` binary (`tests/bun_baseline.json`), **property attributes** from the pinned Bun commit `a7733435cf`. When they disagree: declarations win on names and signatures, the Bun source wins on attributes, and the measured binary wins on behaviour.
 
@@ -40,8 +40,22 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/build)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `packages/contracts/scripts/build.ts`
+- **Here:** `lib/bun_compile.ts`, `packages/contracts/scripts/build.ts`
 - **Evidence:** `test:tests/build_constants_registry.test.ts`, `test:tests/build_metadata.test.ts`, `test:tests/build_public_config_define.test.ts`, `test:tests/bun_assets_build_latency.test.ts`
+
+#### Bun.BuildConfig (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/plugins#reference))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/bun_compile.ts`
+- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_reference_symbols.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_urls.test.ts`
+
+#### Bun.BuildMetafile (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/bundler#outputs))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/bun_compile.ts`
+- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.BunFile (type, declared-only)
 
@@ -50,6 +64,20 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
 - **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_file_blob_contract.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_module_anchors.test.ts`
+
+#### Bun.BunPlugin (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/bundler/plugins#usage))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/bun_compile.ts`
+- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+
+#### Bun.CompileBuildOptions (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/compiler/executables#api-reference))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/bun_compile.ts`
+- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.embeddedFiles
 
@@ -345,8 +373,8 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/enableANSIColors)
 - **Shape:** value: `boolean` · writable true · enumerable true
-- **Here:** `lib/ansi_color.ts`
-- **Evidence:** `test:tests/ansi_color.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_eval_patterns.test.ts`, `test:tests/wagers_report.test.ts`
+- **Here:** `lib/bun_compile.ts`, `lib/ansi_color.ts`
+- **Evidence:** `test:tests/ansi_color.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_eval_patterns.test.ts`
 
 #### Bun.escapeHTML
 
@@ -498,7 +526,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable false · enumerable true
 - **Members (2):** `order`, `satisfies`
 - **Here:** `scripts/nsh_desk_cli.ts`, `bin/bun_surface.ts`
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_cli_flags.test.ts`, `test:tests/bun_config_policy.test.ts`, `test:tests/bun_semver_wildcards.test.ts`
+- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_cli_flags.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_config_policy.test.ts`
 
 #### Bun.TOML
 
@@ -1174,7 +1202,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 Non-test production imports from `bun:sqlite`, `bun:jsc`, and `bun:bundle` are inventoried alongside `MODULE "bun"` / `globalThis.Bun` (`BUN_SUBMODULE_SHAPES` in `lib/bun_shapes.ts`).
 
-- **`bun:bundle` → `feature`** (bundler macro) — here: `lib/bun_reference_probe.ts`, `packages/ui/src/runtime_flags.ts` · evidence: `test:tests/build_constants.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bundle_runtime.test.ts`, `test:tests/bundle_types.test-d.ts`
+- **`bun:bundle` → `feature`** (bundler macro) — here: `lib/bun_reference_probe.ts`, `packages/ui/src/runtime_flags.ts` · evidence: `test:tests/build_constants.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bundle_runtime.test.ts`
 - **`bun:jsc` → `estimateShallowMemoryUsageOf`** (runtime export) — here: `bin/bun_surface.ts`, `lib/f402_hierarchy_memory.ts` · evidence: `surface:bun:jsc.estimateShallowMemoryUsageOf`
 - **`bun:jsc` → `heapStats`** (runtime export) — here: `bin/bun_surface.ts`, `scripts/bench_bridge3a_workload.ts` · evidence: `surface:bun:jsc.heapStats`, `test:tests/f402_bet_ticker_delta.test.ts`
 - **`bun:sqlite` → `constants`** (runtime export) — here: `bin/bun_surface.ts`, `lib/sportsdesk_sqlite.ts` · evidence: `surface:bun:sqlite.constants`

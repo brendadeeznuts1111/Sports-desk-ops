@@ -23,6 +23,11 @@ import {
   type BuildTarget,
   type Feature,
 } from "../types/features.ts";
+import {
+  canonicalJsonStringify,
+  compareAscii,
+  sortedKeys,
+} from "./canonical_json.ts";
 
 export type { BuildTarget };
 
@@ -353,19 +358,7 @@ export class PublicDefineGuard {
 
   /** `JSON.stringify` with object keys sorted at every depth, so the same config gives the same argv. */
   static canonicalJson(value: PublicConfigValue): string {
-    const sortDeep = (v: PublicConfigValue): PublicConfigValue => {
-      if (Array.isArray(v)) return v.map(sortDeep);
-      if (v !== null && typeof v === "object") {
-        const obj = v as PublicConfigObject;
-        return Object.fromEntries(
-          Object.keys(obj)
-            .sort()
-            .map((k) => [k, sortDeep(obj[k]!)]),
-        );
-      }
-      return v;
-    };
-    return JSON.stringify(sortDeep(value));
+    return canonicalJsonStringify(value);
   }
 
   /** One `NAME.a.b: JSON` define per scalar leaf reachable through identifier-safe object keys. */
@@ -459,7 +452,7 @@ export function isDefineKey(raw: string): raw is DefineKey {
  */
 export function defineMap(values: BuildConstantValues): DefineMap {
   const out: Record<string, string> = {};
-  for (const name of Object.keys(values).sort()) {
+  for (const name of sortedKeys(values)) {
     if (!isBuildConstantName(name)) {
       throw new BuildConstantsError(
         "ERR_BUILD_CONSTANT_UNKNOWN",
@@ -483,7 +476,7 @@ export function defineMap(values: BuildConstantValues): DefineMap {
   }
   return Object.freeze(
     Object.fromEntries(
-      Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      Object.entries(out).sort(([a], [b]) => compareAscii(a, b)),
     ),
   );
 }
@@ -504,7 +497,7 @@ export function mergeDefineMaps(...maps: readonly DefineMap[]): DefineMap {
   }
   return Object.freeze(
     Object.fromEntries(
-      Object.entries(out).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      Object.entries(out).sort(([a], [b]) => compareAscii(a, b)),
     ),
   );
 }
@@ -597,18 +590,16 @@ export function dashboardBuildDefines(stamp: DashboardBuildStamp): DefineMap {
  * constant (the single-token form needs no shell quoting when passed as an argv array).
  */
 export function defineFlags(map: DefineMap): string[] {
-  return Object.keys(map)
-    .sort()
-    .map((name) => {
-      if (!isDefineKey(name)) {
-        throw new BuildConstantsError(
-          "ERR_BUILD_CONSTANT_UNKNOWN",
-          `${name} is not registered in lib/build_constants.ts`,
-        );
-      }
-      PublicDefineGuard.assertObjectDefine(name, map[name]!);
-      return `--define=${name}:${map[name]}`;
-    });
+  return sortedKeys(map).map((name) => {
+    if (!isDefineKey(name)) {
+      throw new BuildConstantsError(
+        "ERR_BUILD_CONSTANT_UNKNOWN",
+        `${name} is not registered in lib/build_constants.ts`,
+      );
+    }
+    PublicDefineGuard.assertObjectDefine(name, map[name]!);
+    return `--define=${name}:${map[name]}`;
+  });
 }
 
 export interface ParsedDefineFlag {
