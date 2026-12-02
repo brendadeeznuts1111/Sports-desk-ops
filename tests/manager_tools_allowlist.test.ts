@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   EndpointNotAllowedError,
+  MANAGER_DENIED_AJAX_ACTIONS,
   MANAGER_READ_REPORT_KINDS,
   MANAGER_TOOLS_ALLOWED_ROUTES,
   MANAGER_TOOLS_ORIGIN,
@@ -419,3 +420,274 @@ describe("getBetReport dateFilterBy", () => {
     ).toBe("getBetReport");
   });
 });
+
+/* -------------------------------------------------------------------------- */
+/* canonical-URL fast path: it must never decide differently from `new URL()` */
+/* -------------------------------------------------------------------------- */
+
+const REPORTS = `${ORIGIN}/manager-tools/reports/`;
+const SUMMARY_QUERY =
+  "agent=SYNTH_AGENT_A&from=1790000000&to=1790086399&kind=summary-report&partnerId=118";
+
+const MANAGER_DENIED_ACTIONS_LOWER = MANAGER_DENIED_AJAX_ACTIONS.map((a) =>
+  a.toLowerCase(),
+);
+
+/** Verdict from the straightforward `new URL()` reading of a GET reports URL. */
+function referenceReportsVerdict(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return "refuse: URL does not parse";
+  }
+  if (url.username !== "" || url.password !== "") return "refuse: credentials";
+  if (url.pathname.toLowerCase().includes("/api/log/")) return "refuse: log";
+  if (url.searchParams.get("action") !== null) {
+    const denied = url.searchParams.get("action")!.toLowerCase();
+    if (MANAGER_DENIED_ACTIONS_LOWER.includes(denied)) return "refuse: action";
+  }
+  if (url.origin !== ORIGIN) return "refuse: origin";
+  if (url.pathname === "/manager-tools/ajax.php") return "refuse: method";
+  if (url.pathname === "/manager-tools/reports/periods/index.php")
+    return url.searchParams.has("action") ? "refuse: action" : "report-periods";
+  if (url.pathname !== "/manager-tools/reports/") return "refuse: path";
+  if (url.searchParams.has("action")) return "refuse: action";
+  const kind = url.searchParams.get("kind");
+  if (
+    kind === null ||
+    !(MANAGER_READ_REPORT_KINDS as readonly string[]).includes(kind)
+  ) {
+    return "refuse: kind";
+  }
+  return "reports";
+}
+
+function actualReportsVerdict(raw: string): string {
+  try {
+    return allowed({ method: "GET", url: raw });
+  } catch (error) {
+    expect(error).toBeInstanceOf(EndpointNotAllowedError);
+    const reason = (error as EndpointNotAllowedError).reason;
+    if (reason === "URL does not parse") return "refuse: URL does not parse";
+    if (reason.includes("credentials")) return "refuse: credentials";
+    if (reason.includes("/api/Log/")) return "refuse: log";
+    if (reason.includes("only POST is allowed")) return "refuse: method";
+    if (reason.includes("not the Manager Tools origin"))
+      return "refuse: origin";
+    if (reason.includes("allow-list") && reason.includes("path"))
+      return "refuse: path";
+    if (
+      reason.includes("action parameter") ||
+      reason.includes("unapproved read")
+    )
+      return "refuse: action";
+    if (reason.includes("report kind")) return "refuse: kind";
+    return `refuse: other (${reason})`;
+  }
+}
+
+describe("canonical URL fast path never bypasses validation", () => {
+  const TRICKY: readonly string[] = [
+    // canonical and near-canonical shapes
+    `${REPORTS}?${SUMMARY_QUERY}`,
+    `${REPORTS}?kind=users-report`,
+    `${REPORTS}?kind=summary-report&kind=getBetLog`,
+    `${REPORTS}?kind=getBetLog&kind=summary-report`,
+    `${REPORTS}?`,
+    `${REPORTS}?&&kind=summary-report&&`,
+    `${REPORTS}?kind`,
+    `${REPORTS}?kind=`,
+    `${REPORTS}?=summary-report`,
+    `${REPORTS}?Kind=summary-report`,
+    `${REPORTS}?kind=Summary-Report`,
+    `${REPORTS}?kind=summary-report&partnerId=118&agent=`,
+    // an action parameter, plain or smuggled
+    `${REPORTS}?kind=summary-report&action=getBetReport`,
+    `${REPORTS}?action=&kind=summary-report`,
+    `${REPORTS}?kind=summary-report&action`,
+    `${REPORTS}?kind=summary-report&ac%74ion=getBetLog`,
+    `${REPORTS}?kind=summary-report&action=getBetLog`,
+    `${REPORTS}?kind=summary-report&Action=getBetLog`,
+    // fragments, encodings, separators and control characters in the query
+    `${REPORTS}?kind=summary-report#frag`,
+    `${REPORTS}?kind=summary-report#&action=getBetLog`,
+    `${REPORTS}?kind=summary%2Dreport`,
+    `${REPORTS}?kind=summary-report%00`,
+    `${REPORTS}?kind=summary+report`,
+    `${REPORTS}?kind=summary-report;action=x`,
+    `${REPORTS}?kind=summary-report\\&action=getBetLog`,
+    `${REPORTS}?kind=summary-report&agent=a b`,
+    `${REPORTS}?kind=summary-report&agent=a\tb`,
+    `${REPORTS}?kind=summary-report\n`,
+    `${REPORTS}?kind=summary-report `,
+    ` ${REPORTS}?kind=summary-report`,
+    `${REPORTS}?kind=summary-rep\nort`,
+    `${REPORTS}?kind=summary-report&agent=..`,
+    `${REPORTS}?kind=summary-report&agent=a/../b`,
+    `${REPORTS}?kind=summary-report&agent=%2e%2e%2f`,
+    `${REPORTS}?kind=summary-report&agent=é`,
+    // credentials, hosts, ports, schemes, paths that merely start like the canonical prefix
+    `https://user:pw@plive.sportswidgets.pro/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro@evil.example/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro:443/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro:8443/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://PLIVE.sportswidgets.pro/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `http://plive.sportswidgets.pro/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro.evil.example/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports//?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/../ajax.php?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/%2e%2e/ajax.php?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/..%2fajax.php?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/periods/index.php?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/\\..\\api/Log/?${SUMMARY_QUERY}`,
+    `https://plive.sportswidgets.pro/manager-tools/reports/?${SUMMARY_QUERY}@evil.example`,
+    `//plive.sportswidgets.pro/manager-tools/reports/?${SUMMARY_QUERY}`,
+    `/manager-tools/reports/?${SUMMARY_QUERY}`,
+    "",
+  ];
+
+  test("every tricky GET URL gets the verdict `new URL()` gives it", () => {
+    for (const raw of TRICKY) {
+      expect(`${raw} => ${actualReportsVerdict(raw)}`).toBe(
+        `${raw} => ${referenceReportsVerdict(raw)}`,
+      );
+    }
+  });
+
+  test("the canonical summary URL is allowed and a smuggled action or kind is refused", () => {
+    expect(allowed({ method: "GET", url: `${REPORTS}?${SUMMARY_QUERY}` })).toBe(
+      "reports",
+    );
+    expect(
+      refusal({
+        method: "GET",
+        url: `${REPORTS}?kind=summary-report&action=getBetLog`,
+      }),
+    ).toContain("getBetLog");
+    expect(
+      refusal({
+        method: "GET",
+        url: `${REPORTS}?kind=summary-report&action=getBetReport`,
+      }),
+    ).toContain("action parameter");
+    expect(
+      refusal({
+        method: "GET",
+        url: `${REPORTS}?kind=getBetLog&kind=summary-report`,
+      }),
+    ).toContain("getBetLog");
+    // Fragment and encoding tricks leave the plain-query fast path and still decide correctly.
+    expect(
+      allowed({ method: "GET", url: `${REPORTS}?kind=summary-report#x` }),
+    ).toBe("reports");
+    expect(
+      refusal({
+        method: "GET",
+        url: `${REPORTS}?kind=summary-report&ac%74ion=getBetLog`,
+      }),
+    ).toContain("getBetLog");
+  });
+
+  test("a GET with a body, other methods and the credentials/log checks still run on the canonical URLs", () => {
+    const url = `${REPORTS}?${SUMMARY_QUERY}`;
+    expect(refusal({ method: "GET", url, body: { x: 1 } })).toContain(
+      "no body",
+    );
+    expect(refusal({ method: "POST", url })).toContain("only GET");
+    expect(refusal({ method: "DELETE", url })).toContain("never used");
+    expect(refusal({ method: "PUT", url: AJAX, body: {} })).toContain(
+      "never used",
+    );
+  });
+
+  test("the canonical ajax.php URL still needs POST, action=getBetReport and a proven dateFilterBy", () => {
+    expect(
+      allowed({
+        method: "POST",
+        url: AJAX,
+        body: { action: "getBetReport", dateFilterBy: "calcTime" },
+      }),
+    ).toBe("getBetReport");
+    expect(refusal({ method: "GET", url: AJAX })).toContain("only POST");
+    expect(refusal({ method: "POST", url: AJAX })).toContain("<missing>");
+    expect(
+      refusal({ method: "POST", url: AJAX, body: { action: "getBetLog" } }),
+    ).toContain("getBetLog");
+    expect(
+      refusal({
+        method: "POST",
+        url: AJAX,
+        body: { action: "getBetReport", dateFilterBy: "betTime" },
+      }),
+    ).toContain("dateFilterBy");
+    expect(
+      refusal({
+        method: "POST",
+        url: AJAX,
+        body: { action: "getBetReport", username: "x", password: "y" },
+      }),
+    ).toContain("credential");
+    expect(refusal({ method: "POST", url: AJAX, body: "not json" })).toContain(
+      "<missing>",
+    );
+  });
+
+  test("near-canonical ajax.php URLs are not mistaken for the canonical one", () => {
+    const body = { action: "getBetReport" };
+    for (const url of [
+      `${AJAX}?action=getBetLog`,
+      `${AJAX}#frag`,
+      `${AJAX}/`,
+      `${AJAX} `,
+      `${AJAX}.bak`,
+      `${AJAX}?x=1`,
+      `https://user:pw@plive.sportswidgets.pro/manager-tools/ajax.php`,
+      `https://plive.sportswidgets.pro:444/manager-tools/ajax.php`,
+      `https://plive.sportswidgets.pro/manager-tools/../manager-tools/ajax.php/../../api/Log/x`,
+    ]) {
+      const reason = refusalOrAllowed({ method: "POST", url, body });
+      let expected: string;
+      try {
+        const parsed = new URL(url);
+        if (parsed.username !== "" || parsed.password !== "") {
+          expected = "credentials";
+        } else if (parsed.pathname.toLowerCase().includes("/api/log/")) {
+          expected = "log";
+        } else if (parsed.origin !== ORIGIN) {
+          expected = "origin";
+        } else if (parsed.pathname !== "/manager-tools/ajax.php") {
+          expected = "path";
+        } else if (parsed.searchParams.has("action")) {
+          expected = "denied-action";
+        } else {
+          expected = "allowed";
+        }
+      } catch {
+        expected = "unparseable";
+      }
+      expect(`${url} => ${reason}`).toBe(`${url} => ${expected}`);
+    }
+  });
+});
+
+function refusalOrAllowed(
+  request: Parameters<typeof assertManagerRequestAllowed>[0],
+): string {
+  try {
+    assertManagerRequestAllowed(request, PROD);
+    return "allowed";
+  } catch (error) {
+    expect(error).toBeInstanceOf(EndpointNotAllowedError);
+    const { reason } = error as EndpointNotAllowedError;
+    if (reason.includes("credentials")) return "credentials";
+    if (reason.includes("/api/Log/")) return "log";
+    if (reason.includes("origin")) return "origin";
+    if (reason.includes("path is not on the read-only allow-list"))
+      return "path";
+    if (reason === "URL does not parse") return "unparseable";
+    if (reason.includes("unapproved read")) return "denied-action";
+    return "other";
+  }
+}
