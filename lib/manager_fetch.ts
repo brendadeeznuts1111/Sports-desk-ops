@@ -6,10 +6,21 @@
  * 302-to-login surfaces instead of silently becoming 200-HTML, a
  * content-type guard before `JSON.parse` (the expired-GSID HTML trap),
  * zod parsing once at the boundary in the caller, and atomic `Bun.write`.
+ *
+ * Every request is checked against the read-only allow-list in
+ * `lib/manager_tools_allowlist.ts` BEFORE `fetch` runs; an unlisted method, host, path or
+ * ajax `action` (including every known write) throws `EndpointNotAllowedError` (issue #304).
  */
 
 import type { BunRequestInit, BunResponse } from "../types/bun-api";
 import type { RetryPolicy } from "../types/wagers";
+import { assertManagerRequestAllowed } from "./manager_tools_allowlist.ts";
+
+export {
+  EndpointNotAllowedError,
+  MANAGER_TOOLS_ALLOWED_ROUTES,
+  assertManagerRequestAllowed,
+} from "./manager_tools_allowlist.ts";
 
 export const MANAGER_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -83,6 +94,11 @@ export async function fetchManagerJson(
   cookie: string,
   init?: BunRequestInit,
 ): Promise<BunResponse> {
+  assertManagerRequestAllowed({
+    method: init?.method ?? "GET",
+    url,
+    body: init?.body ?? undefined,
+  });
   return await fetch(url, {
     ...init,
     headers: {
@@ -103,6 +119,7 @@ export async function postManagerJson(
   body: unknown,
   init?: BunRequestInit,
 ): Promise<BunResponse> {
+  assertManagerRequestAllowed({ method: "POST", url, body });
   return await fetch(url, {
     ...init,
     method: "POST",
