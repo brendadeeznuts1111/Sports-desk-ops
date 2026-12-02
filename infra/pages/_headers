@@ -1,7 +1,7 @@
 # Cloudflare Pages headers for the SportsDesk docs portal.
 #
 # This file must sit at the DEPLOY ROOT (package.json docs:stage copies
-# functions/_headers to dist/_headers). Pages only applies it when it is
+# infra/pages/_headers to dist/_headers). Pages only applies it when it is
 # served from the output root, not from the repo root.
 #
 # The portal loads one third-party asset: the pinned Scalar bundle from

@@ -6,14 +6,16 @@
  *   bun run ci:local                 every step, stop at the first failure
  *   bun run ci:local --keep-going    run every step, report all failures
  *   bun run ci:local --list          print the steps without running them
- *   bun run ci:local --install       include the `bun install --frozen-lockfile` step
+ *   bun run ci:local --install       include the dependency-install steps (`bun ci`)
  *   bun run ci:local --event schedule replay the scheduled workflow (live CDN pin included)
  */
 import path from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { parseArgs } from "node:util";
 
 import workflowYaml from "../.github/workflows/ci.yml" with { type: "yaml" };
 import { stepMatchesEvent } from "../lib/ci_event_filter.ts";
+import { isInstallStep } from "../lib/ci_install_step.ts";
 
 type Step = {
   job: string;
@@ -75,7 +77,7 @@ function loadSteps(): Step[] {
 const values = parseCli();
 const event = values.event ?? (values.scheduled ? "schedule" : "push");
 const steps = loadSteps().filter(
-  (step) => values.install || !step.run.startsWith("bun install"),
+  (step) => values.install || !isInstallStep(step.run),
 );
 const runsForEvent = (step: Step): boolean =>
   stepMatchesEvent(step.condition, event);
@@ -108,13 +110,16 @@ for (const [index, step] of steps.entries()) {
   );
   const t0 = Bun.nanoseconds();
   // GitHub's default `shell: bash` is `bash --noprofile --norc -eo pipefail`.
-  const proc = Bun.spawnSync(
+  const proc = spawnSyncBounded(
     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step.run],
     {
       cwd: ROOT,
       env: { ...Bun.env, CI: "true" },
       stdout: "inherit",
       stderr: "inherit",
+      // Full CI steps are the one known long runner; keep a real bound, not 10 min.
+      timeout: 3_600_000,
+      maxBuffer: 64 * 1024 * 1024,
     },
   );
   const seconds = ((Bun.nanoseconds() - t0) / 1e9).toFixed(1);

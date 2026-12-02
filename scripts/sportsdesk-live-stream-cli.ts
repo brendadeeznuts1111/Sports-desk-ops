@@ -20,6 +20,8 @@
  */
 import { parseArgs } from "node:util";
 
+import { decodeWsEventText } from "../src/lib/binary_type.ts";
+
 import {
   F402_BET_TICKER_LIVE_CHANNEL,
   type F402TickerDeltaEvent,
@@ -71,6 +73,7 @@ import {
   serializeDelayDodbin,
   STREAM_PROVENANCE_MASKS,
 } from "../lib/delay_dodbin_store.ts";
+import { isF402VipFlag } from "../lib/f402_vip_flag.ts";
 
 export interface LiveStreamDelayOptions {
   readonly evaluateDelays?: boolean | undefined;
@@ -282,7 +285,7 @@ async function emitSignals(
       const matchingEmissions = emissions.filter(
         (e) => e.triggerLogin.trim().toUpperCase() === login,
       );
-      const isVip = row.vip === "1" || row.vip === "Y";
+      const isVip = isF402VipFlag(row.vip);
       const hasTwin = matchingEmissions.some(
         (e) =>
           e.tier === "tier3_probe_hammer_syndicate" ||
@@ -427,6 +430,7 @@ async function runBridgeWakePoll(options: {
       ? [BRIDGE_WS_PROTOCOL]
       : [BRIDGE_WS_PROTOCOL, `bearer-${options.bridgeToken}`];
   const socket = new WebSocket(options.bridgeUrl, protocols);
+  socket.binaryType = "arraybuffer";
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error("bridge ws open timeout")),
@@ -476,7 +480,9 @@ async function runBridgeWakePoll(options: {
       void (async () => {
         let frame: unknown;
         try {
-          frame = JSON.parse(String(event.data));
+          const text = await decodeWsEventText(event.data);
+          if (text === null) return;
+          frame = JSON.parse(text);
         } catch {
           return;
         }

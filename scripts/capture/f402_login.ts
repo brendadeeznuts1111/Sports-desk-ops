@@ -12,6 +12,7 @@
  */
 
 import { resolveLoginConfig, type LoginConfig } from "./ops.ts";
+import { LEGACY_SECRETS_SERVICE, SecretsService } from "../../lib/secrets.ts";
 
 export interface F402Credentials {
   readonly agentId: string;
@@ -38,7 +39,11 @@ export class MissingF402CredentialsError extends Error {
 type Env = Record<string, string | undefined>;
 
 /** Keychain-backed credential storage, so a password need not sit in `.env`. */
-export const SECRETS_SERVICE = "sportsdesk-ops";
+/**
+ * @deprecated Legacy-only service name, kept as an export for back-compat. Reads go through
+ * `SecretsService` (canonical `com.bookdeskops.sportsdesk` first, then this one).
+ */
+export const SECRETS_SERVICE = LEGACY_SECRETS_SERVICE;
 export const SECRET_NAMES = {
   agentId: "f402-agent-id",
   password: "f402-password",
@@ -67,9 +72,7 @@ export async function loadF402PlayerCredentials(
   const read = async (name: string): Promise<string> => {
     if (secrets === null) return "";
     try {
-      return (
-        (await secrets.get({ service: SECRETS_SERVICE, name }))?.trim() ?? ""
-      );
+      return (await SecretsService.get(secrets, name))?.trim() ?? "";
     } catch {
       return "";
     }

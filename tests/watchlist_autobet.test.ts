@@ -12,6 +12,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+import { syntheticWatchlistEnv } from "./helpers/synthetic_watchlist.ts";
+
 import {
   arrayValue,
   booleanValue,
@@ -168,7 +170,10 @@ function makeSignal(overrides: Partial<WatchlistSignal> = {}): WatchlistSignal {
     sideTeam: null,
     line: 55.5,
     overUnder: "over",
-    accounts: [account("BGD101", 16_200), account("MJ103", 11_500)],
+    accounts: [
+      account("SYNTH_CUST_1", 16_200),
+      account("SYNTH_CUST_2", 11_500),
+    ],
     distinctAccounts: 2,
     riskUsd: 27_700,
     oneSidedShare: 1,
@@ -291,6 +296,7 @@ function runCli(
       "--now",
       nowIso,
     ],
+    env: syntheticWatchlistEnv(), // issue #304: configured roster
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -325,6 +331,7 @@ async function runCliAsync(
       "--now",
       nowIso,
     ],
+    env: syntheticWatchlistEnv(), // issue #304: configured roster
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -353,6 +360,7 @@ function runCliRaw(args: readonly string[]): {
 } {
   const proc = Bun.spawnSync({
     cmd: [process.execPath, CLI_PATH, ...args],
+    env: syntheticWatchlistEnv(), // issue #304: configured roster
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -417,10 +425,30 @@ function writeSignalArtifacts(
         lastUpdatedIso: observedAt,
         provenance: { f402: { source: fixtureFeed ? "fixture" : "live" } },
         pendingBets: [
-          feedRow("BGD101", "NBA_LAL_BOS_1Q_TOTAL_OVER_55.5", 16_200, "+115"),
-          feedRow("MJ103", "NBA_LAL_BOS_1Q_TOTAL_OVER_55.5", 11_500, "+115"),
-          feedRow("BGD101", "NBA_DEN_PHX_TOTAL_UNDER_223.5", 6_000, "-110"),
-          feedRow("MJ103", "NBA_DEN_PHX_TOTAL_UNDER_223.5", 6_000, "-110"),
+          feedRow(
+            "SYNTH_CUST_1",
+            "NBA_LAL_BOS_1Q_TOTAL_OVER_55.5",
+            16_200,
+            "+115",
+          ),
+          feedRow(
+            "SYNTH_CUST_2",
+            "NBA_LAL_BOS_1Q_TOTAL_OVER_55.5",
+            11_500,
+            "+115",
+          ),
+          feedRow(
+            "SYNTH_CUST_1",
+            "NBA_DEN_PHX_TOTAL_UNDER_223.5",
+            6_000,
+            "-110",
+          ),
+          feedRow(
+            "SYNTH_CUST_2",
+            "NBA_DEN_PHX_TOTAL_UNDER_223.5",
+            6_000,
+            "-110",
+          ),
         ],
       },
       null,
@@ -618,7 +646,7 @@ describe("autobet config", () => {
   test("rejects unsafe ledger paths and unknown/duplicate leagues", () => {
     const parsed = parseAutobetConfig(
       validConfigRaw({
-        ledgerPath: "/tmp/ledger.jsonl",
+        ledgerPath: "/fixtures/ledger.jsonl",
         eligibleLeagues: ["NBA", "NBA", "XFL"],
       }),
     );
@@ -1949,6 +1977,7 @@ describe("CLI help and short flags", () => {
         "-n",
         NOW_ISO,
       ],
+      env: syntheticWatchlistEnv(), // issue #304: configured roster
       stdout: "pipe",
       stderr: "pipe",
     });

@@ -6,7 +6,7 @@
  */
 
 export type RegistryModuleGroup =
-  "surfaces" | "ui" | "sla" | "ingestion" | "routes";
+  "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
 
 export type RegistryModuleToken = {
   readonly token_name: string;
@@ -24,6 +24,18 @@ export type RegistryModuleInput = {
   readonly version: string;
   readonly tokens: readonly RegistryModuleToken[];
   readonly aliases: readonly RegistryModuleAlias[];
+  /**
+   * Raw `:root` declarations for the SSOT sections that are not colour tokens
+   * (`[layout]`, `[motion]`, `[cas_states]`), already formatted as
+   * `"  --sd-layout-grid-unit: 4px;"`. Emitted verbatim so the Copy-registry
+   * block reproduces the generated `:root` byte-for-byte.
+   */
+  readonly rootOptionDeclarations: readonly string[];
+  /** `[themes.light]` overrides (`token -> palette token`) and their selector. */
+  readonly lightTheme?: {
+    readonly selector: string;
+    readonly overrides: readonly { token: string; target: string }[];
+  };
 };
 
 /**
@@ -59,7 +71,8 @@ export type GeneratedTokenGroup =
   | "ui"
   | "sla"
   | "ingestion"
-  | "routes";
+  | "routes"
+  | "palette";
 
 export interface GeneratedToken {
   /** \`--sd-*\` custom property name. */
@@ -87,6 +100,26 @@ ${tokenLines}
 /** \`:root\` aliases in emission order (legacy first, then dashboard). */
 export const TOKEN_ALIASES: readonly GeneratedAlias[] = [
 ${aliasLines}
+];
+
+/** Untyped \`:root\` declarations for [layout], [motion] and [cas_states]. */
+export const ROOT_OPTION_DECLARATIONS: readonly string[] = [
+${input.rootOptionDeclarations.map((line) => `  ${JSON.stringify(line)},`).join("\n")}
+];
+
+/** Opt-in light theme selector; the dark \`:root\` above stays the default. */
+export const LIGHT_THEME_SELECTOR = ${JSON.stringify(input.lightTheme?.selector ?? "")} as const;
+
+export interface ThemeOverride {
+  /** Token re-pointed by the theme. */
+  readonly token: string;
+  /** \`--sd-palette-*\` primitive it resolves to under the theme. */
+  readonly target: string;
+}
+
+/** \`[themes.light]\` overrides in emission order. */
+export const LIGHT_THEME_OVERRIDES: readonly ThemeOverride[] = [
+${(input.lightTheme?.overrides ?? []).map((o) => `  { token: ${JSON.stringify(o.token)}, target: ${JSON.stringify(o.target)} },`).join("\n")}
 ];
 `;
 }

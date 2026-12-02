@@ -32,6 +32,7 @@ const ENV_KEYS = [
   "AWS_SECRET_ACCESS_KEY",
   "R2_ENDPOINT",
   "R2_BUCKET",
+  "R2_BUCKET_NAME",
   "R2_REGION",
 ] as const;
 
@@ -202,6 +203,36 @@ describe("Fantasy402ApiClient", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  test("postForm raises ERR_F402_HTML_LOGIN_TRAP_200 for BOM then '<' with text/html 200", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
+      const html = new TextEncoder().encode("<html>login</html>");
+      const body = new Uint8Array(bom.length + html.length);
+      body.set(bom, 0);
+      body.set(html, bom.length);
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      const client = new Fantasy402ApiClient({
+        baseUrl: "http://127.0.0.1:4020",
+        agentId: "LEAF101",
+        agentOwner: "MASTER100",
+        jwt: "jwt_live_test_bom",
+      });
+      await expect(
+        client.postForm("/cloud/api/Manager/getBetReport", {}),
+      ).rejects.toThrow("ERR_F402_HTML_LOGIN_TRAP_200");
+      expect(JSON.stringify(client)).toContain("<UNSET>");
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
 
 describe("createR2Client", () => {
@@ -217,6 +248,25 @@ describe("createR2Client", () => {
     delete mutableEnv.AWS_ACCESS_KEY_ID;
     delete mutableEnv.AWS_SECRET_ACCESS_KEY;
     expect(() => createR2Client()).toThrow("ERR_R2_AUTH_MISSING");
+  });
+
+  test("bucket precedence: R2_BUCKET_NAME, then legacy R2_BUCKET, then the default", () => {
+    mutableEnv.R2_ACCESS_KEY_ID = "AKIA_TEST_KEY_ID_001";
+    mutableEnv.R2_SECRET_ACCESS_KEY = "SECRET_TEST_KEY_VALUE_002";
+    mutableEnv.R2_ENDPOINT = "https://example.r2.invalid";
+
+    delete mutableEnv.R2_BUCKET_NAME;
+    delete mutableEnv.R2_BUCKET;
+    expect(createR2Client().config.bucket).toBe("sportsdesk-ops-reports");
+
+    mutableEnv.R2_BUCKET = "legacy-bucket";
+    expect(createR2Client().config.bucket).toBe("legacy-bucket");
+
+    mutableEnv.R2_BUCKET_NAME = "named-bucket";
+    expect(createR2Client().config.bucket).toBe("named-bucket");
+
+    mutableEnv.R2_BUCKET_NAME = "   ";
+    expect(createR2Client().config.bucket).toBe("legacy-bucket");
   });
 
   test("returns frozen config with closure getters and sealed S3Client inspection", () => {
@@ -282,6 +332,10 @@ describe("runRuntimePreflightAudit", () => {
     errors: 0,
     totalCount: 0,
     hitRatePercent: 0,
+    cacheHitsTotal: 0,
+    classifiedRequests: 0,
+    unclassifiedRequests: 0,
+    cacheHitRatePercent: 0,
     defaultTtlSeconds: 30,
   };
 

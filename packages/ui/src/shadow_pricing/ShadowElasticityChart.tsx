@@ -16,6 +16,7 @@ import {
   spreadLabels,
   zeroAnchoredDomain,
 } from "../viz/perceptual.ts";
+import { textTone } from "../style_primitives.ts";
 
 export interface ShadowElasticityChartProps {
   readonly points: readonly ElasticityFrontierPoint[];
@@ -72,7 +73,7 @@ export function ShadowElasticityChart({
   const padB = 34;
 
   if (points.length === 0) {
-    return <div style={{ color: "var(--sd-text-muted)" }}>No curve data</div>;
+    return <div style={textTone("--sd-text-muted")}>No curve data</div>;
   }
 
   const domain = zeroAnchoredDomain(

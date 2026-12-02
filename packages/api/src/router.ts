@@ -4,9 +4,13 @@
  */
 
 import {
+  decodeSignedCursor,
+  paginateArrayWithSignedCursor,
+  parseCursorPageLimit,
   parseFiniteNumber,
   parseRepriceMode,
   parseRouterAuditMode,
+  resolveCursorSecrets,
 } from "@sportsdesk-ops/backend";
 import {
   type DashboardWsTopic,
@@ -36,25 +40,122 @@ type SimpleMethodHandlers = {
   readonly [M in HttpMethod]?: (req: Request) => Response | Promise<Response>;
 };
 
+/** Methods in the order an `Allow` header lists them. */
+const ALLOW_ORDER: readonly HttpMethod[] = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+];
+
+/**
+ * The methods a route actually serves. `HEAD` is implicit wherever `GET` is: the dispatcher
+ * answers it from the GET handler with the body stripped, so a probe gets real headers.
+ */
+function allowedMethods(
+  handlers: SimpleMethodHandlers | IdParamMethodHandlers,
+): readonly HttpMethod[] {
+  const present = new Set<HttpMethod>(Object.keys(handlers) as HttpMethod[]);
+  if (present.has("GET")) present.add("HEAD");
+  return ALLOW_ORDER.filter((method) => present.has(method));
+}
+
+/** Machine formats `/api/config/tiers` can emit, all native to the runtime. */
+const CONFIG_FORMATS = ["json", "yaml", "toml"] as const;
+type ConfigFormat = (typeof CONFIG_FORMATS)[number];
+
+/** `null` for anything not in the list; the route answers 400 and names the choices. */
+function resolveConfigFormat(raw: string | null): ConfigFormat | null {
+  const value = (raw ?? "json").trim().toLowerCase();
+  return (CONFIG_FORMATS as readonly string[]).includes(value)
+    ? (value as ConfigFormat)
+    : null;
+}
+
+/** RFC 9110 §15.5.6: a 405 must say what the resource does allow. */
+function methodNotAllowed(
+  handlers: SimpleMethodHandlers | IdParamMethodHandlers,
+): Response {
+  return Response.json(
+    { error: "Method Not Allowed" },
+    {
+      status: 405,
+      headers: { Allow: allowedMethods(handlers).join(", ") },
+    },
+  );
+}
+
+/**
+ * A HEAD response is the GET response without a body: status, `ETag`, `Content-Type` and
+ * `Content-Length` all describe the representation a GET would return.
+ */
+function headOnly(response: Response): Response {
+  if (response.status === 304) return response;
+  // Release a stream we will not read.
+  void response.body?.cancel();
+  return new Response(null, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 type IdParamMethodHandlers = {
   readonly [M in HttpMethod]?: (
     req: RouteRequestWithParams<{ readonly id: string }>,
   ) => Response | Promise<Response>;
 };
 
+/**
+ * A strong validator for the response bytes. Mirrors `etagForBytes` in `lib/http_compression.ts`
+ * (this package has no dependency on the repo root), so both adapters behave the same for
+ * `If-None-Match`.
+ */
+function etagForBytes(bytes: Uint8Array<ArrayBuffer>): string {
+  const hasher = new Bun.CryptoHasher("sha256");
+  hasher.update(bytes);
+  return `"${hasher.digest("hex").slice(0, 32)}"`;
+}
+
+/** RFC 9110 §13.1.2: a comma list, `*`, and the weak `W/` form compare weakly for a GET. */
+function ifNoneMatchMatches(header: string | null, etag: string): boolean {
+  if (header === null || header === "") return false;
+  for (const part of header.split(",")) {
+    const candidate = part.trim();
+    if (candidate === "*") return true;
+    const normalized = candidate.startsWith("W/")
+      ? candidate.slice(2).trim()
+      : candidate;
+    if (normalized === etag) return true;
+  }
+  return false;
+}
+
 function defaultEncodeResponse(
-  _req: Request,
+  req: Request,
   spec: EncodedResponseSpec,
 ): Response {
   const bytes = spec.produce();
   const body = new Uint8Array(bytes.byteLength);
   body.set(bytes);
-  return new Response(body, {
-    headers: {
-      "Content-Type": spec.contentType,
-      ...spec.headers,
-    },
+  const etag = etagForBytes(body);
+  const headers = new Headers({
+    "Content-Type": spec.contentType,
+    ...spec.headers,
   });
+  headers.set("ETag", etag);
+  if (!headers.has("Cache-Control")) {
+    // Operator payloads must revalidate; a shared cache must not store them.
+    headers.set("Cache-Control", "private, no-cache");
+  }
+  if (ifNoneMatchMatches(req.headers.get("if-none-match"), etag)) {
+    headers.delete("Content-Type");
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(body, { headers });
 }
 
 /**
@@ -83,6 +184,19 @@ async function withWagersTabPolicy(
   }
 }
 
+/** A public R2 key that may carry image provenance: relative, no traversal, PNG/WebP. */
+function isSafeImageProvenanceKey(key: string): boolean {
+  return (
+    key.length > 0 &&
+    key.length <= 512 &&
+    !key.startsWith("/") &&
+    !key.includes("\\") &&
+    !key.includes("..") &&
+    !key.includes("://") &&
+    /\.(png|webp)$/i.test(key)
+  );
+}
+
 /**
  * Create the SportsDesk dashboard HTTP + WebSocket API surface.
  *
@@ -96,6 +210,13 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
   options: { readonly clients?: Set<TWs> | undefined } = {},
 ) {
   const clients = options.clients ?? new Set<TWs>();
+  const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
+  const cursorSecrets = resolveCursorSecrets(deps.cursorSecret);
+  const cursorErrorResponse = (error: "INVALID_CURSOR" | "INVALID_LIMIT") =>
+    Response.json(
+      { ok: false, error },
+      { status: 400, headers: NO_STORE_HEADERS },
+    );
   const { websocket, buildWsStatusPayload } =
     createDashboardWebSocketHandler(clients);
   const publishTopic = (topic: DashboardWsTopic, message: string): number =>
@@ -129,10 +250,130 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
 
   const textEncoder = new TextEncoder();
 
+  /**
+   * JSON through the injected encoder, keyed by a hash of its own bytes.
+   *
+   * Using the payload hash as the cache version means every host gets the same behaviour: the
+   * adapter may compress the body, the default implementation adds an `ETag`, and a matching
+   * `If-None-Match` answers 304 with no body. Assembly happens per request either way.
+   */
+  const json = (
+    req: Request,
+    payload: unknown,
+  ): Response | Promise<Response> => {
+    const bytes = textEncoder.encode(JSON.stringify(payload));
+    return encodeResponse(req, {
+      version: `json|${etagForBytes(bytes).slice(1, -1)}`,
+      contentType: "application/json; charset=utf-8",
+      produce: () => bytes,
+      // Assembled per request: keep the cache for the versioned artifacts instead.
+      cache: false,
+    });
+  };
+
+  /**
+   * A non-JSON body through the same encoder: content-addressed validator, negotiated
+   * compression, `Cache-Control: private, no-cache`.
+   */
+  const text = (
+    req: Request,
+    body: string,
+    contentType: string,
+  ): Response | Promise<Response> => {
+    const bytes = textEncoder.encode(body);
+    return encodeResponse(req, {
+      version: `text|${etagForBytes(bytes).slice(1, -1)}`,
+      contentType,
+      produce: () => bytes,
+      cache: false,
+    });
+  };
+
+  const handleWagersRoute = async (
+    req: Request,
+    routeScope: "wagers" | "live-wagers",
+  ): Promise<Response> => {
+    const denied = await enforceAuth(req);
+    if (denied) return denied;
+    const url = new URL(req.url);
+    const rawCursor = url.searchParams.get("cursor");
+    const rawLimit = url.searchParams.get("limit");
+
+    if (rawCursor === null && rawLimit === null) {
+      return json(
+        req,
+        await withWagersTabPolicy(deps, await deps.getLiveWagersPayload()),
+      );
+    }
+
+    const scope = ["wagers", routeScope] as const;
+    if (parseCursorPageLimit(rawLimit, 50, 500) === null) {
+      return cursorErrorResponse("INVALID_LIMIT");
+    }
+    if (
+      rawCursor !== null &&
+      decodeSignedCursor(rawCursor, scope, cursorSecrets) === null
+    ) {
+      return cursorErrorResponse("INVALID_CURSOR");
+    }
+
+    const basePayload = await withWagersTabPolicy(
+      deps,
+      await deps.getLiveWagersPayload(),
+    );
+    const payloadObj =
+      typeof basePayload === "object" && basePayload !== null
+        ? (basePayload as Record<string, unknown>)
+        : {};
+    const wagers = Array.isArray(payloadObj.wagers) ? payloadObj.wagers : [];
+    const page = paginateArrayWithSignedCursor(wagers, {
+      rawLimit,
+      rawCursor,
+      scope,
+      secret: cursorSecrets,
+      defaultLimit: 50,
+      maxLimit: 500,
+    });
+    if (!page.ok) {
+      return cursorErrorResponse(page.error);
+    }
+    return json(req, {
+      ...payloadObj,
+      wagers: page.items,
+      pageInfo: page.pageInfo,
+    });
+  };
+
   const staticRoutes = {
     "/health": {
       GET: async (): Promise<Response> => {
-        return Response.json(await deps.getHealthPayload());
+        const payload = await deps.getHealthPayload();
+        const telemetry = deps.getServerTelemetry?.();
+        if (telemetry === undefined) return Response.json(payload);
+        let wsBackpressureBytes = 0;
+        for (const ws of clients) {
+          wsBackpressureBytes += ws.getBufferedAmount?.() ?? 0;
+        }
+        const rec = payload as Record<string, unknown>;
+        const existingServer =
+          typeof rec.server === "object" && rec.server !== null
+            ? (rec.server as Record<string, unknown>)
+            : null;
+        return Response.json({
+          ...payload,
+          ...(existingServer !== null
+            ? {
+                server: {
+                  ...existingServer,
+                  pendingRequests: telemetry.pendingRequests,
+                  pendingWebSockets: telemetry.pendingWebSockets,
+                  wsBackpressureBytes,
+                },
+              }
+            : {}),
+          pendingRequests: telemetry.pendingRequests,
+          pendingWebSockets: telemetry.pendingWebSockets,
+        });
       },
     },
 
@@ -235,14 +476,14 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       GET: async (req: Request): Promise<Response> => {
         const denied = await enforceAuth(req);
         if (denied) return denied;
-        return Response.json(deps.dns.getTelemetryPayload());
+        return json(req, deps.dns.getTelemetryPayload());
       },
     },
     "/api/dns/telemetry": {
       GET: async (req: Request): Promise<Response> => {
         const denied = await enforceAuth(req);
         if (denied) return denied;
-        return Response.json(deps.dns.getTelemetryPayload());
+        return json(req, deps.dns.getTelemetryPayload());
       },
     },
     "/api/dns/benchmark": {
@@ -368,12 +609,80 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
         if (denied) return denied;
         try {
           const url = new URL(req.url);
-          const limit = Number(url.searchParams.get("limit")) || 100;
-          const { generatedAtIso, payload } = await deps.rankings.getAll(limit);
+          const parsedLimit = Number(url.searchParams.get("limit"));
+          const limit =
+            Number.isFinite(parsedLimit) && parsedLimit > 0
+              ? Math.min(Math.trunc(parsedLimit), 25_000)
+              : 100;
+          const rawCursor = url.searchParams.get("cursor");
+          const rawPageSize = url.searchParams.get("pageSize");
+
+          if (rawCursor === null && rawPageSize === null) {
+            const { generatedAtIso, payload } =
+              await deps.rankings.getAll(limit);
+            return await encodeResponse(req, {
+              version: `dev-rankings|${generatedAtIso}|${limit}`,
+              contentType: "application/json; charset=utf-8",
+              produce: () => textEncoder.encode(JSON.stringify(payload)),
+            });
+          }
+
+          const scope = ["rankings", "all"] as const;
+          const pageSize = parseCursorPageLimit(rawPageSize, 50, 500);
+          if (pageSize === null) {
+            return cursorErrorResponse("INVALID_LIMIT");
+          }
+          let offset = 0;
+          if (rawCursor !== null) {
+            const decoded = decodeSignedCursor(rawCursor, scope, cursorSecrets);
+            if (decoded === null) {
+              return cursorErrorResponse("INVALID_CURSOR");
+            }
+            offset = decoded;
+          }
+
+          const fetchLimit = Math.min(
+            25_000,
+            Math.max(limit, offset + pageSize + 1),
+          );
+          const { generatedAtIso, payload } =
+            await deps.rankings.getAll(fetchLimit);
+          const payloadObj =
+            typeof payload === "object" && payload !== null
+              ? (payload as Record<string, unknown>)
+              : {};
+          const arrayKey = Array.isArray(payloadObj.topRankedPlayers)
+            ? "topRankedPlayers"
+            : Array.isArray(payloadObj.players)
+              ? "players"
+              : null;
+          const sourceRows =
+            arrayKey !== null && Array.isArray(payloadObj[arrayKey])
+              ? (payloadObj[arrayKey] as unknown[])
+              : [];
+          const page = paginateArrayWithSignedCursor(sourceRows, {
+            rawLimit: String(pageSize),
+            rawCursor,
+            scope,
+            secret: cursorSecrets,
+            defaultLimit: 50,
+            maxLimit: 500,
+          });
+          if (!page.ok) {
+            return cursorErrorResponse(page.error);
+          }
+
           return await encodeResponse(req, {
-            version: `dev-rankings|${generatedAtIso}|${limit}`,
+            version: `dev-rankings|${generatedAtIso}|${fetchLimit}|${page.pageInfo.limit}|${page.offset}`,
             contentType: "application/json; charset=utf-8",
-            produce: () => textEncoder.encode(JSON.stringify(payload)),
+            produce: () =>
+              textEncoder.encode(
+                JSON.stringify({
+                  ...payloadObj,
+                  ...(arrayKey !== null ? { [arrayKey]: page.items } : {}),
+                  pageInfo: page.pageInfo,
+                }),
+              ),
           });
         } catch (err) {
           return Response.json(
@@ -401,30 +710,53 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
     },
 
     "/api/wagers": {
-      GET: async (req: Request): Promise<Response> => {
-        const denied = await enforceAuth(req);
-        if (denied) return denied;
-        return Response.json(
-          await withWagersTabPolicy(deps, await deps.getLiveWagersPayload()),
-        );
-      },
+      GET: (req: Request): Promise<Response> =>
+        handleWagersRoute(req, "wagers"),
     },
     "/api/live-wagers": {
-      GET: async (req: Request): Promise<Response> => {
-        const denied = await enforceAuth(req);
-        if (denied) return denied;
-        return Response.json(
-          await withWagersTabPolicy(deps, await deps.getLiveWagersPayload()),
-        );
-      },
+      GET: (req: Request): Promise<Response> =>
+        handleWagersRoute(req, "live-wagers"),
     },
 
     "/api/config/tiers": {
       GET: async (req: Request): Promise<Response> => {
         const denied = await enforceAuth(req);
         if (denied) return denied;
+        const url = new URL(req.url);
+        const rawFormat = url.searchParams.get("format");
+        const format = resolveConfigFormat(rawFormat);
+        if (format === null) {
+          return Response.json(
+            {
+              error: `Unsupported format "${rawFormat ?? ""}". Use ${CONFIG_FORMATS.join(", ")}.`,
+              allowed: CONFIG_FORMATS,
+            },
+            { status: 400 },
+          );
+        }
         try {
-          return Response.json(await deps.getTiersConfig());
+          const config = await deps.getTiersConfig();
+          if (format === "json") return await json(req, config);
+          if (typeof config !== "object" || config === null) {
+            return Response.json(
+              {
+                error:
+                  "Tiers config is not an object; it cannot be emitted as TOML/YAML.",
+              },
+              { status: 500 },
+            );
+          }
+          const body =
+            format === "yaml"
+              ? Bun.YAML.stringify(config)
+              : Bun.TOML.stringify(config);
+          return await text(
+            req,
+            `${body}\n`,
+            format === "yaml"
+              ? "application/yaml; charset=utf-8"
+              : "application/toml; charset=utf-8",
+          );
         } catch (err) {
           return Response.json(
             { error: err instanceof Error ? err.message : String(err) },
@@ -452,13 +784,53 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
         const statusParam = (
           url.searchParams.get("status") ?? "all"
         ).toLowerCase();
+        const rawCursor = url.searchParams.get("cursor");
+        const rawLimit = url.searchParams.get("limit");
+
+        if (rawCursor === null && rawLimit === null) {
+          const alerts = deps.alerts.list(statusParam);
+          return Response.json({
+            alerts,
+            total: alerts.length,
+            status: statusParam,
+            timestamp: new Date().toISOString(),
+          });
+        }
+
+        const safeStatusScope = encodeURIComponent(statusParam) || "empty";
+        const scope = ["alerts", safeStatusScope] as const;
+        if (parseCursorPageLimit(rawLimit, 50, 200) === null) {
+          return cursorErrorResponse("INVALID_LIMIT");
+        }
+        if (
+          rawCursor !== null &&
+          decodeSignedCursor(rawCursor, scope, cursorSecrets) === null
+        ) {
+          return cursorErrorResponse("INVALID_CURSOR");
+        }
+
         const alerts = deps.alerts.list(statusParam);
-        return Response.json({
-          alerts,
-          total: alerts.length,
-          status: statusParam,
-          timestamp: new Date().toISOString(),
+        const page = paginateArrayWithSignedCursor(alerts, {
+          rawLimit,
+          rawCursor,
+          scope,
+          secret: cursorSecrets,
+          defaultLimit: 50,
+          maxLimit: 200,
         });
+        if (!page.ok) {
+          return cursorErrorResponse(page.error);
+        }
+        return Response.json(
+          {
+            alerts: page.items,
+            total: alerts.length,
+            status: statusParam,
+            pageInfo: page.pageInfo,
+            timestamp: new Date().toISOString(),
+          },
+          { headers: NO_STORE_HEADERS },
+        );
       },
     },
 
@@ -603,7 +975,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       GET: async (req: Request): Promise<Response> => {
         const denied = await enforceAuth(req);
         if (denied) return denied;
-        return Response.json(buildWsStatusPayload());
+        return json(req, buildWsStatusPayload(deps.getServerTelemetry?.()));
       },
     },
 
@@ -683,9 +1055,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             },
           });
         }
-        return Response.json(
-          await deps.getBetTickerPayload({ writer, wagerType }),
-        );
+        return json(req, await deps.getBetTickerPayload({ writer, wagerType }));
       },
     },
 
@@ -717,7 +1087,83 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             },
           });
         }
-        return Response.json(await deps.getR2PipelinePayload({ refresh }));
+        return json(req, await deps.getR2PipelinePayload({ refresh }));
+      },
+    },
+
+    "/api/r2/pipeline/history": {
+      GET: async (req: Request): Promise<Response> => {
+        const denied = await enforceAuth(req);
+        if (denied) return denied;
+        const url = new URL(req.url);
+        const refresh = url.searchParams.get("refresh") === "1";
+        const rawLimit = url.searchParams.get("limit");
+        const parsedLimit = rawLimit === null ? Number.NaN : Number(rawLimit);
+        const limit = Number.isFinite(parsedLimit)
+          ? Math.min(200, Math.max(1, Math.floor(parsedLimit)))
+          : undefined;
+        if (!deps.getR2PipelineHistoryPayload) {
+          return Response.json({
+            schemaVersion: 1,
+            observedAt: new Date().toISOString(),
+            source: "process-memory",
+            sampledSince: null,
+            minSampleIntervalSeconds: 0,
+            sinks: [],
+          });
+        }
+        return json(
+          req,
+          await deps.getR2PipelineHistoryPayload({
+            refresh,
+            ...(limit === undefined ? {} : { limit }),
+          }),
+        );
+      },
+    },
+
+    "/api/r2/image-provenance": {
+      GET: async (req: Request): Promise<Response> => {
+        const denied = await enforceAuth(req);
+        if (denied) return denied;
+        const url = new URL(req.url);
+        const key = (url.searchParams.get("key") ?? "").trim();
+        if (!isSafeImageProvenanceKey(key)) {
+          return Response.json(
+            {
+              error:
+                "key must be a relative R2 PNG/WebP key (no scheme, no '..', .png/.webp suffix)",
+            },
+            { status: 400 },
+          );
+        }
+        if (!deps.getR2ImageProvenancePayload) {
+          return Response.json({
+            schemaVersion: 1,
+            key,
+            publicUrl: "",
+            fetchedBytes: 0,
+            report: {
+              available: false,
+              format: null,
+              width: null,
+              height: null,
+              byteLength: 0,
+              channels: [],
+              fields: { streamId: null, genU32: null, merkleRoot: null },
+              raw: {},
+              issues: ["provenance_probe_not_configured"],
+            },
+          });
+        }
+        try {
+          return Response.json(await deps.getR2ImageProvenancePayload({ key }));
+        } catch (err) {
+          return Response.json(
+            { error: err instanceof Error ? err.message : String(err) },
+            { status: 502 },
+          );
+        }
       },
     },
 
@@ -735,7 +1181,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             reason: "Daemon probe not configured",
           });
         }
-        return Response.json(await deps.getDaemonStatusPayload());
+        return json(req, await deps.getDaemonStatusPayload());
       },
     },
 
@@ -789,6 +1235,9 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       },
     },
   } satisfies Record<string, SimpleMethodHandlers>;
+
+  const apiFallbackResponse = () =>
+    Response.json({ error: "Dashboard API route not found" }, { status: 404 });
 
   const paramRoutes = {
     "/api/alerts/:id/ack": {
@@ -874,7 +1323,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             autoExecute: false,
           });
         }
-        return Response.json(await deps.getAgentDetailPayload(agentId));
+        return json(req, await deps.getAgentDetailPayload(agentId));
       },
     },
 
@@ -882,9 +1331,13 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       GET: async (
         req: RouteRequestWithParams<{ readonly id: string }>,
       ): Promise<Response> => {
+        const agentId = decodeURIComponent(req.params.id);
+        // `/api/agents/search` is a distinct daemon route (not an agent ID lookup).
+        if (agentId.trim().toLowerCase() === "search") {
+          return apiFallbackResponse();
+        }
         const denied = await enforceAuth(req);
         if (denied) return denied;
-        const agentId = decodeURIComponent(req.params.id);
         if (!deps.getAgentDetailPayload) {
           return Response.json({
             schemaVersion: 1,
@@ -901,18 +1354,17 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             autoExecute: false,
           });
         }
-        return Response.json(await deps.getAgentDetailPayload(agentId));
+        return json(req, await deps.getAgentDetailPayload(agentId));
       },
     },
   } satisfies Record<string, IdParamMethodHandlers>;
 
-  const apiFallbackResponse = () =>
-    Response.json({ error: "Dashboard API route not found" }, { status: 404 });
-
   const routes = {
     ...staticRoutes,
     ...paramRoutes,
-    "/api/*": () => apiFallbackResponse(),
+    // A method a `Bun.serve` route does not declare (a POST to a GET route) still has to reach
+    // the dispatcher: otherwise the wildcard answers 404 and the 405/`Allow` contract is lost.
+    "/api/*": (req: Request) => fetch(req),
   };
 
   /** Dispatch a dashboard API/health `Request` completely in-memory with zero port bind. */
@@ -924,11 +1376,11 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       url.pathname
     ];
     if (exact !== undefined) {
-      const handler = exact[method];
-      if (!handler) {
-        return Response.json({ error: "Method Not Allowed" }, { status: 405 });
-      }
-      return handler(req);
+      const handler =
+        exact[method] ?? (method === "HEAD" ? exact.GET : undefined);
+      if (!handler) return methodNotAllowed(exact);
+      const response = await handler(req);
+      return method === "HEAD" ? headOnly(response) : response;
     }
 
     const alertActionMatch = /^\/api\/alerts\/([^/]+)\/(ack|retry)$/.exec(
@@ -940,39 +1392,46 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
           ? "/api/alerts/:id/ack"
           : "/api/alerts/:id/retry";
       const handlers = paramRoutes[routeKey] as IdParamMethodHandlers;
-      const handler = handlers[method];
-      if (!handler) {
-        return Response.json({ error: "Method Not Allowed" }, { status: 405 });
-      }
+      const handler =
+        handlers[method] ?? (method === "HEAD" ? handlers.GET : undefined);
+      if (!handler) return methodNotAllowed(handlers);
       const id = decodeURIComponent(alertActionMatch[1]);
       const reqWithParams = Object.assign(req, {
         params: { id },
       }) as RouteRequestWithParams<{ readonly id: string }>;
-      return handler(reqWithParams);
+      const response = await handler(reqWithParams);
+      return method === "HEAD" ? headOnly(response) : response;
     }
 
     const agentDetailMatch = /^\/api\/agents?\/([^/]+)$/.exec(url.pathname);
     if (agentDetailMatch?.[1]) {
-      const routeKey = url.pathname.startsWith("/api/agents/")
-        ? "/api/agents/:id"
-        : "/api/agent/:id";
-      const handlers = paramRoutes[routeKey] as IdParamMethodHandlers;
-      const handler = handlers[method];
-      if (!handler) {
-        return Response.json({ error: "Method Not Allowed" }, { status: 405 });
-      }
       const id = decodeURIComponent(agentDetailMatch[1]);
-      const reqWithParams = Object.assign(req, {
-        params: { id },
-      }) as RouteRequestWithParams<{ readonly id: string }>;
-      return handler(reqWithParams);
+      const isPluralSearch =
+        url.pathname.startsWith("/api/agents/") &&
+        id.trim().toLowerCase() === "search";
+      if (!isPluralSearch) {
+        const routeKey = url.pathname.startsWith("/api/agents/")
+          ? "/api/agents/:id"
+          : "/api/agent/:id";
+        const handlers = paramRoutes[routeKey] as IdParamMethodHandlers;
+        const handler =
+          handlers[method] ?? (method === "HEAD" ? handlers.GET : undefined);
+        if (!handler) return methodNotAllowed(handlers);
+        const reqWithParams = Object.assign(req, {
+          params: { id },
+        }) as RouteRequestWithParams<{ readonly id: string }>;
+        const response = await handler(reqWithParams);
+        return method === "HEAD" ? headOnly(response) : response;
+      }
     }
 
     if (url.pathname.startsWith("/api/")) {
-      return apiFallbackResponse();
+      const response = apiFallbackResponse();
+      return method === "HEAD" ? headOnly(response) : response;
     }
 
-    return new Response("Not Found", { status: 404 });
+    const notFound = new Response("Not Found", { status: 404 });
+    return method === "HEAD" ? headOnly(notFound) : notFound;
   };
 
   return {

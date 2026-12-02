@@ -9,8 +9,12 @@
  * come from the pinned Bun commit. This module quotes no upstream text — it points at
  * the sources so there is only ever one copy to drift.
  *
- * The table is hand-maintained; `analyzeBunShapes` is pure and the coverage test feeds
- * it the real repository. Adding a `Bun.*` call without an entry here fails that test.
+ * The table itself is generated: `scripts/bun_shapes_catalog.ts` derives membership
+ * from the tracked-source usage scan, `kind`/`heading` from the declarations, and
+ * takes subsystem + evidence from `lib/bun_shapes_overlay.ts`. `analyzeBunShapes`
+ * is pure and the coverage test feeds it the real repository, so adding a `Bun.*`
+ * call makes the generated file stale until it is regenerated and the overlay gains
+ * a row.
  */
 
 import * as ts from "typescript";
@@ -18,9 +22,9 @@ import { listSourceFiles } from "./source_files.ts";
 
 /** The exact upstream artifacts this table is written against. */
 export const BUN_SHAPE_PINS = {
-  bunVersion: "1.4.4",
-  bunCommit: "38afee6c84fcf48c0edb2466aa4b27d287a59c30",
-  typesVersion: "1.4.4",
+  bunVersion: "1.4.5",
+  bunCommit: "a7733435cf40429e3b35c36072769df2052b80f1",
+  typesVersion: "1.4.5",
 } as const;
 
 export const SHAPE_SUBSYSTEMS = [
@@ -74,7 +78,7 @@ export interface BunShape {
 
 /**
  * Shapes the binary exposes that `bun-types` does not declare. Empty today: `bun-types@1.4.4`
- * declares all 86 shapes in `BUN_SHAPES` (including `CSRF`, `isStandaloneExecutable`, and
+ * declares every shape in `BUN_SHAPES` (including `CSRF`, `isStandaloneExecutable`, and
  * `sliceAnsi`). An entry here must name the source anchor that justifies it, or
  * `analyzeBunShapes` reports `runtime-only-without-source`; once `bun-types` adds a
  * declaration, `analyzeBunShapes` reports `stale-runtime-only` so stale claims cannot linger.
@@ -97,38 +101,128 @@ export interface BunSubmoduleSymbol {
  * Built-in `bun:*` submodule symbols imported by non-test source files (`bun:sqlite`,
  * `bun:jsc`, `bun:bundle`). Tracked alongside `BUN_SHAPES` so no `bun:*` surface goes dark.
  */
-export const BUN_SUBMODULE_SHAPES: readonly BunSubmoduleSymbol[] = [
+/**
+ * Derived: every `bun:*` symbol the tracked sources import, with the surface
+ * probe or test that covers it. The only hand-written part is which symbols are
+ * bundler macros rather than runtime values (`MACRO_SUBMODULE_SYMBOLS` in the
+ * generator).
+ */
+export {
+  BUN_SUBMODULE_SHAPES,
+  BUN_WEB_GLOBAL_SHAPES,
+} from "./bun_shapes.generated.ts";
+
+export const WEB_GLOBAL_CATEGORIES = [
+  "url",
+  "binary",
+  "streams",
+  "encoding",
+  "http",
+  "workers",
+  "crypto",
+  "timing",
+  "cli",
+  "events",
+  "realms",
+] as const;
+
+export type WebGlobalCategory = (typeof WEB_GLOBAL_CATEGORIES)[number];
+
+/** Display label per unmixed Window-adjacent Web global category. */
+export const WEB_GLOBAL_SECTIONS: Readonly<Record<WebGlobalCategory, string>> =
   {
-    module: "bun:bundle",
-    name: "feature",
-    kind: "macro",
-    evidence: ["test:tests/wager_tiers_toml.test.ts"],
-  },
-  {
-    module: "bun:jsc",
-    name: "estimateShallowMemoryUsageOf",
-    kind: "value",
-    evidence: ["surface:bun:jsc.estimateShallowMemoryUsageOf"],
-  },
-  {
-    module: "bun:jsc",
-    name: "heapStats",
-    kind: "value",
-    evidence: ["surface:bun:jsc.heapStats"],
-  },
-  {
-    module: "bun:sqlite",
-    name: "Database",
-    kind: "value",
-    evidence: ["surface:bun:sqlite.Database"],
-  },
-  {
-    module: "bun:sqlite",
-    name: "constants",
-    kind: "value",
-    evidence: ["surface:bun:sqlite.constants"],
-  },
-];
+    url: "URL",
+    binary: "Binary & Files",
+    streams: "Web Streams",
+    encoding: "Encoding",
+    http: "HTTP & Fetch",
+    workers: "Workers & IPC",
+    crypto: "WebCrypto",
+    timing: "Timers & Performance",
+    cli: "Console & CLI",
+    events: "Events",
+    realms: "Realms & Errors",
+  };
+
+/** Browser DOM globals that must stay absent (`undefined`) in Bun server/CLI runtimes. */
+export const ABSENT_DOM_GLOBALS = ["window", "document"] as const;
+
+/**
+ * Window-adjacent Web API globals Bun exposes directly on `globalThis` (no DOM,
+ * no `window` object required). Tracked alongside `BUN_SHAPES` and `BUN_SUBMODULE_SHAPES`
+ * so static helper methods and runtime availability cannot drift silently across upgrades.
+ */
+export interface BunWebGlobalShape {
+  readonly name: string;
+  readonly category: WebGlobalCategory;
+  /** Concise operational topic label (e.g. `"WHATWG URL"`, `"Cancellation"`, `"WebCrypto"`). */
+  readonly topic: string;
+  /** Runtime `typeof globalThis[name]` measured on the pinned Bun binary. */
+  readonly expectedTypeof: "function" | "object";
+  /** `declared-only` when no tracked production source currently references this global. */
+  readonly status?: "declared-only";
+  /** Desk-relevant invariant or 1.4.4 caveat. */
+  readonly note?: string;
+}
+
+/** Exact set of Window-adjacent Web globals tracked by the AST scanner. */
+export const TRACKED_WEB_GLOBAL_NAMES: ReadonlySet<string> = new Set([
+  "URL",
+  "URLPattern",
+  "URLSearchParams",
+  "Blob",
+  "File",
+  "CompressionStream",
+  "DecompressionStream",
+  "ReadableStream",
+  "ReadableStreamDefaultReader",
+  "WritableStream",
+  "TransformStream",
+  "TextDecoderStream",
+  "TextEncoder",
+  "TextDecoder",
+  "atob",
+  "btoa",
+  "fetch",
+  "HTMLRewriter",
+  "Request",
+  "Response",
+  "Headers",
+  "AbortController",
+  "AbortSignal",
+  "FormData",
+  "WebSocket",
+  "Worker",
+  "MessagePort",
+  "MessageChannel",
+  "BroadcastChannel",
+  "postMessage",
+  "self",
+  "structuredClone",
+  "crypto",
+  "SubtleCrypto",
+  "CryptoKey",
+  "performance",
+  "Temporal",
+  "console",
+  "navigator",
+  "setTimeout",
+  "clearTimeout",
+  "setInterval",
+  "clearInterval",
+  "queueMicrotask",
+  "alert",
+  "confirm",
+  "prompt",
+  "Event",
+  "EventTarget",
+  "CustomEvent",
+  "MessageEvent",
+  "ErrorEvent",
+  "CloseEvent",
+  "ShadowRealm",
+  "reportError",
+]);
 
 /**
  * Shapes whose members depend on the caller, so they are not snapshotted: the
@@ -139,6 +233,16 @@ export const VOLATILE_SHAPES: ReadonlySet<string> = new Set([
   "argv",
   "stdin",
   "stdout",
+]);
+
+/**
+ * Shapes whose prototype surface comes from the host platform rather than the
+ * Bun pin (`WebView` is the host WebKit build), so comparing it against a
+ * snapshot generated on another platform would report false drift. Their static
+ * surface stays ratcheted under `shapes`.
+ */
+export const PROTOTYPE_SNAPSHOT_EXCLUDED: ReadonlySet<string> = new Set([
+  "WebView",
 ]);
 
 /** Properties every function inherits that say nothing about the API surface. */
@@ -190,708 +294,42 @@ export function surfaceMembers(value: unknown): string[] {
   return [...names].sort();
 }
 
-export const BUN_SHAPES: readonly BunShape[] = [
-  // process & filesystem
-  {
-    name: "FileSink",
-    kind: "type",
-    subsystem: "process",
-    heading: "Bun.FileSink (type)",
-    evidence: ["probe:proc.terminal", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "Terminal",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.Terminal",
-    evidence: ["surface:Terminal", "probe:proc.terminal"],
-  },
-  {
-    name: "argv",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.argv",
-    evidence: ["probe:proc.shell"],
-  },
-  {
-    name: "$",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.$",
-    evidence: ["test:tests/bun_shapes_coverage.test.ts"],
-  },
-  {
-    name: "file",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.file",
-    evidence: ["surface:file"],
-  },
-  {
-    name: "fileURLToPath",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.fileURLToPath",
-    evidence: ["probe:proc.paths"],
-  },
-  {
-    name: "pathToFileURL",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.pathToFileURL",
-    evidence: ["test:tests/bun_url_native_utils.test.ts"],
-  },
-  {
-    name: "gc",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.gc",
-    evidence: ["probe:proc.spawn"],
-  },
-  {
-    name: "main",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.main",
-    evidence: ["probe:proc.shell"],
-  },
-  {
-    name: "nanoseconds",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.nanoseconds",
-    evidence: ["probe:proc.timing"],
-  },
-  {
-    name: "openInEditor",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.openInEditor",
-    evidence: ["probe:proc.paths"],
-  },
-  {
-    name: "resolveSync",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.resolveSync",
-    evidence: ["probe:proc.paths"],
-  },
-  {
-    name: "sleep",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.sleep",
-    evidence: ["surface:sleep", "probe:proc.timing"],
-  },
-  {
-    name: "sleepSync",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.sleepSync",
-    evidence: ["probe:proc.timing"],
-  },
-  {
-    name: "spawn",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.spawn",
-    evidence: ["surface:spawn"],
-  },
-  {
-    name: "spawnSync",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.spawnSync",
-    evidence: ["probe:proc.spawn"],
-  },
-  {
-    name: "build",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.build",
-    evidence: ["test:tests/bun_bundler_plugin_contract.test.ts"],
-  },
-  {
-    name: "stdin",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.stdin",
-    evidence: ["probe:proc.stdio"],
-  },
-  {
-    name: "stdout",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.stdout",
-    evidence: ["probe:proc.stdio"],
-  },
-  {
-    name: "which",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.which",
-    evidence: ["surface:which", "probe:proc.paths"],
-  },
-  {
-    name: "write",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.write",
-    evidence: ["surface:write"],
-  },
-  // text & terminal
-  {
-    name: "color",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.color",
-    evidence: ["probe:text.ansi"],
-  },
-  {
-    name: "enableANSIColors",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.enableANSIColors",
-    evidence: ["probe:text.ansi"],
-  },
-  {
-    name: "escapeHTML",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.escapeHTML",
-    evidence: ["probe:text.ansi"],
-  },
-  {
-    name: "inspect",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.inspect",
-    evidence: ["surface:inspect.table", "probe:text.inspect"],
-  },
-  {
-    name: "markdown",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.markdown",
-    evidence: ["surface:markdown"],
-  },
-  {
-    name: "stringWidth",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.stringWidth",
-    evidence: ["probe:text.width"],
-  },
-  {
-    name: "wrapAnsi",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.wrapAnsi",
-    evidence: ["probe:text.width"],
-  },
-  // data formats & parsing
-  {
-    name: "indexOfLine",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.indexOfLine",
-    evidence: [
-      "test:tests/bun_index_of_line.test.ts",
-      "test:tests/jsonl_stream_replay.test.ts",
-      "test:tests/f402_bet_ticker_jsonl.test.ts",
-    ],
-  },
-  {
-    name: "Cookie",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.Cookie",
-    evidence: ["probe:data.cookies"],
-  },
-  {
-    name: "CookieMap",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.CookieMap",
-    evidence: ["surface:CookieMap", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "Glob",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.Glob",
-    evidence: ["probe:data.glob"],
-  },
-  {
-    name: "JSON5",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.JSON5",
-    evidence: ["surface:JSON5", "probe:data.parse"],
-  },
-  {
-    name: "JSONC",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.JSONC",
-    evidence: ["probe:data.json"],
-  },
-  {
-    name: "JSONL",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.JSONL",
-    evidence: [
-      "surface:JSONL.parse",
-      "surface:JSONL.parseChunk",
-      "test:tests/bun_capabilities.test.ts",
-      "probe:data.parse",
-    ],
-  },
-  {
-    name: "TOML",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.TOML",
-    evidence: ["surface:TOML", "probe:data.parse"],
-  },
-  {
-    name: "XML",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.XML",
-    evidence: [
-      "surface:XML",
-      "probe:data.parse",
-      "test:tests/bun_xml_contract.test.ts",
-    ],
-  },
-  {
-    name: "YAML",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.YAML",
-    evidence: ["surface:YAML", "probe:data.parse"],
-  },
-  {
-    name: "deepEquals",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.deepEquals",
-    evidence: ["probe:data.compare"],
-  },
-  {
-    name: "semver",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.semver",
-    evidence: ["surface:semver.satisfies", "probe:data.semver"],
-  },
-  // data formats & parsing
-  {
-    name: "Import",
-    kind: "type",
-    subsystem: "data",
-    heading: "Bun.Import (type)",
-    evidence: [
-      "test:tests/bun_shapes_types.test-d.ts",
-      "test:tests/nsh_desk_contract.test.ts",
-    ],
-  },
-  {
-    name: "ImportKind",
-    kind: "type",
-    subsystem: "data",
-    heading: "Bun.ImportKind (type)",
-    evidence: [
-      "test:tests/bun_shapes_types.test-d.ts",
-      "test:tests/nsh_desk_contract.test.ts",
-    ],
-  },
-  {
-    name: "Transpiler",
-    kind: "value",
-    subsystem: "data",
-    heading: "Bun.Transpiler",
-    evidence: ["surface:Transpiler", "test:tests/nsh_desk_contract.test.ts"],
-  },
-  // storage & scheduling
-  {
-    name: "CSRF",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.CSRF",
-    evidence: ["surface:CSRF"],
-  },
-  {
-    name: "isStandaloneExecutable",
-    kind: "value",
-    subsystem: "process",
-    heading: "Bun.isStandaloneExecutable",
-    evidence: ["surface:isStandaloneExecutable"],
-  },
-  {
-    name: "sliceAnsi",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.sliceAnsi",
-    evidence: ["surface:sliceAnsi"],
-  },
-  {
-    name: "stripANSI",
-    kind: "value",
-    subsystem: "text",
-    heading: "Bun.stripANSI",
-    evidence: ["surface:stripANSI", "test:tests/nsh_desk_contract.test.ts"],
-  },
-  {
-    name: "Archive",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.Archive",
-    evidence: ["surface:Archive", "probe:storage.archive"],
-  },
-  {
-    name: "CronController",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.CronController (type)",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "RedisClient",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.RedisClient",
-    evidence: ["surface:RedisClient", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "S3Client",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.S3Client",
-    evidence: ["surface:S3Client"],
-  },
-  {
-    name: "s3",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.s3",
-    evidence: ["surface:s3", "test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3File",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3File (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3FilePresignOptions",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3FilePresignOptions (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3ListObjectsOptions",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3ListObjectsOptions (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3ListObjectsResponse",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3ListObjectsResponse (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3Options",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3Options (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "S3Stats",
-    kind: "type",
-    subsystem: "storage",
-    heading: "Bun.S3Stats (type)",
-    evidence: ["test:tests/bun_s3client_contract.test.ts"],
-  },
-  {
-    name: "SQL",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.SQL",
-    evidence: ["surface:SQL", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "sql",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.sql",
-    evidence: ["surface:sql", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "cron",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.cron",
-    evidence: ["surface:cron", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "secrets",
-    kind: "value",
-    subsystem: "storage",
-    heading: "Bun.secrets",
-    evidence: ["surface:secrets.get", "test:tests/bun_capabilities.test.ts"],
-  },
-  // crypto & binary
-  {
-    name: "ArrayBufferSink",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.ArrayBufferSink",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "CryptoHasher",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.CryptoHasher",
-    evidence: ["probe:crypto.hash"],
-  },
-  {
-    name: "concatArrayBuffers",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.concatArrayBuffers",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "readableStreamToArrayBuffer",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.readableStreamToArrayBuffer",
-    evidence: [
-      "surface:readableStreamToArrayBuffer",
-      "test:tests/jsonl_stream_replay.test.ts",
-    ],
-  },
-  {
-    name: "allocUnsafe",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.allocUnsafe",
-    evidence: ["surface:allocUnsafe", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "gunzipSync",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.gunzipSync",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "gzipSync",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.gzipSync",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "hash",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.hash",
-    evidence: ["probe:crypto.hash"],
-  },
-  {
-    name: "password",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.password",
-    evidence: ["surface:password", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "Password",
-    kind: "type",
-    subsystem: "crypto",
-    heading: "Bun.Password (type)",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "randomUUIDv7",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.randomUUIDv7",
-    evidence: ["probe:crypto.hash"],
-  },
-  {
-    name: "zstdCompress",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.zstdCompress",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "zstdCompressSync",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.zstdCompressSync",
-    evidence: ["probe:crypto.compress"],
-  },
-  {
-    name: "zstdDecompressSync",
-    kind: "value",
-    subsystem: "crypto",
-    heading: "Bun.zstdDecompressSync",
-    evidence: ["probe:crypto.compress"],
-  },
-  // network
-  {
-    name: "BunRequest",
-    kind: "type",
-    subsystem: "network",
-    heading: "Bun.BunRequest (type)",
-    evidence: ["test:tests/bun_request_contract.test.ts"],
-  },
-  {
-    name: "FetchProxyOption",
-    kind: "type",
-    subsystem: "network",
-    heading: "Bun.FetchProxyOption (type)",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "FetchSessionInit",
-    kind: "type",
-    subsystem: "network",
-    heading: "Bun.FetchSessionInit (type)",
-    evidence: ["test:tests/fetch_session_contract.test.ts"],
-  },
-  {
-    name: "FetchSession",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.FetchSession",
-    evidence: ["surface:FetchSession", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "Serve",
-    kind: "type",
-    subsystem: "network",
-    heading: "Bun.Serve (type)",
-    evidence: ["test:tests/live_bets_typed_server.test.ts"],
-  },
-  {
-    name: "Server",
-    kind: "type",
-    subsystem: "network",
-    heading: "Bun.Server (type)",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "connect",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.connect",
-    evidence: ["surface:connect", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "dns",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.dns",
-    evidence: ["surface:dns.lookup"],
-  },
-  {
-    name: "fetch",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.fetch",
-    evidence: ["surface:fetch", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "listen",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.listen",
-    evidence: ["surface:listen", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "serve",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.serve",
-    evidence: ["surface:serve", "test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "udpSocket",
-    kind: "value",
-    subsystem: "network",
-    heading: "Bun.udpSocket",
-    evidence: ["surface:udpSocket", "test:tests/bun_capabilities.test.ts"],
-  },
-  // image & webview
-  {
-    name: "Image",
-    kind: "value",
-    subsystem: "image",
-    heading: "Bun.Image",
-    evidence: [
-      "surface:Image",
-      "test:tests/bun_capabilities.test.ts",
-      "probe:image.metadata",
-    ],
-  },
-  {
-    name: "WebView",
-    kind: "value",
-    subsystem: "image",
-    heading: "Bun.WebView",
-    evidence: ["surface:WebView"],
-  },
-  // runtime metadata & environment
-  {
-    name: "Env",
-    kind: "type",
-    subsystem: "meta",
-    heading: "Bun.Env (type)",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-  {
-    name: "env",
-    kind: "value",
-    subsystem: "meta",
-    heading: "Bun.env",
-    evidence: ["probe:proc.shell"],
-  },
-  {
-    name: "revision",
-    kind: "value",
-    subsystem: "meta",
-    heading: "Bun.revision",
-    evidence: ["probe:proc.meta"],
-  },
-  {
-    name: "version",
-    kind: "value",
-    subsystem: "meta",
-    heading: "Bun.version",
-    evidence: ["probe:proc.meta"],
-  },
-  {
-    name: "version_with_sha",
-    kind: "value",
-    subsystem: "meta",
-    heading: "Bun.version_with_sha",
-    evidence: ["test:tests/bun_capabilities.test.ts"],
-  },
-];
+/**
+ * Instance/prototype member surface for constructors (`value.prototype`), minus
+ * object/function internals. Returns `[]` for plain callables or objects.
+ */
+export function surfacePrototypeMembers(value: unknown): string[] {
+  if (typeof value !== "function") return [];
+  const proto = (value as { prototype?: unknown }).prototype;
+  if (typeof proto !== "object" || proto === null) return [];
+  return surfaceMembers(proto);
+}
+
+/**
+ * Combined static + `prototype.*` member surface for a Window-adjacent Web global,
+ * so constructors like `URLSearchParams`, `Headers`, and `Blob` are drift-checked
+ * on both static helpers and instance methods.
+ */
+export function webGlobalSurfaceMembers(value: unknown): string[] {
+  if (
+    value === globalThis ||
+    (typeof value !== "object" && typeof value !== "function") ||
+    value === null
+  ) {
+    return [];
+  }
+  const statics = surfaceMembers(value);
+  const protos = surfacePrototypeMembers(value).map((m) => `prototype.${m}`);
+  return [...statics, ...protos];
+}
+
+/**
+ * Derived, not hand-written: membership from the tracked-source usage scan,
+ * `kind`/`heading` from bun-types declarations, subsystem and evidence from
+ * `lib/bun_shapes_overlay.ts`. Regenerate with
+ * `bun scripts/bun_shapes_catalog.ts --write`.
+ */
+export { BUN_SHAPES } from "./bun_shapes.generated.ts";
 
 /** `#### Title` lines, in file order. */
 export function catalogHeadings(markdown: string): string[] {
@@ -908,6 +346,8 @@ export interface ShapeUsage {
   readonly elementAccess: string[];
   /** Built-in `bun:*` submodule symbol (`"bun:sqlite/Database"`) → files that import it. */
   readonly submodules?: ReadonlyMap<string, Set<string>>;
+  /** Tracked Window-adjacent Web global (`"URL"`, `"AbortSignal"`, …) → files that reference it. */
+  readonly webGlobals?: ReadonlyMap<string, Set<string>>;
 }
 
 const SCANNED_EXTENSIONS = ["ts", "tsx", "mts", "mjs", "js"] as const;
@@ -1007,15 +447,75 @@ function leftmostIdentifier(entity: ts.EntityName): string {
   return cur.text;
 }
 
+function isBareWebGlobalReference(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (parent === undefined) return false;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node) {
+    return false;
+  }
+  if (ts.isQualifiedName(parent) && parent.right === node) {
+    return false;
+  }
+  if (
+    (ts.isPropertyAssignment(parent) ||
+      ts.isShorthandPropertyAssignment(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isMethodSignature(parent) ||
+      ts.isGetAccessorDeclaration(parent) ||
+      ts.isSetAccessorDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isClassExpression(parent) ||
+      ts.isInterfaceDeclaration(parent) ||
+      ts.isTypeAliasDeclaration(parent) ||
+      ts.isEnumDeclaration(parent) ||
+      ts.isEnumMember(parent) ||
+      ts.isBindingElement(parent) ||
+      ts.isImportClause(parent) ||
+      ts.isNamespaceImport(parent) ||
+      ts.isImportSpecifier(parent) ||
+      ts.isExportSpecifier(parent) ||
+      ts.isJsxAttribute(parent) ||
+      ts.isTypeParameterDeclaration(parent)) &&
+    parent.name === node
+  ) {
+    return false;
+  }
+  if (
+    (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) &&
+    parent.propertyName === node
+  ) {
+    return false;
+  }
+  if (
+    (ts.isLabeledStatement(parent) ||
+      ts.isBreakStatement(parent) ||
+      ts.isContinueStatement(parent)) &&
+    parent.label === node
+  ) {
+    return false;
+  }
+  if (ts.isShorthandPropertyAssignment(parent)) {
+    return true;
+  }
+  return true;
+}
+
 /**
  * Parse a single TypeScript/JavaScript source file and return per-shape hit counts,
- * `bun:*` built-in submodule symbol hits, and any dynamic element accesses (`Bun[...]`
- * or `bunNs[...]`).
+ * `bun:*` built-in submodule symbol hits, tracked Window-adjacent Web global hits,
+ * and any dynamic element accesses (`Bun[...]` or `bunNs[...]`).
  *
  * Tracks both `globalThis.Bun` (`Bun.<name>`, `globalThis.Bun.<name>`, `const { x } = Bun`)
  * and the `"bun"` module surface (`import { x, type T } from "bun"`, `import * as bunNs from "bun"`,
  * `export { x } from "bun"`, `import("bun").<Member>`), plus built-in `bun:*` submodules
- * (`bun:sqlite`, `bun:jsc`, `bun:bundle`, `bun:ffi`, excluding `bun:test`).
+ * (`bun:sqlite`, `bun:jsc`, `bun:bundle`, `bun:ffi`, excluding `bun:test`) and
+ * `TRACKED_WEB_GLOBAL_NAMES` (`globalThis.<Name>` or unshadowed bare identifiers).
  * Comments and string literals are ignored by construction.
  */
 export function scanBunShapeSource(
@@ -1024,10 +524,12 @@ export function scanBunShapeSource(
 ): {
   readonly hits: Map<string, number>;
   readonly submodules: Map<string, number>;
+  readonly webGlobals: Map<string, number>;
   readonly elementAccess: string[];
 } {
   const hits = new Map<string, number>();
   const submodules = new Map<string, number>();
+  const webGlobals = new Map<string, number>();
   const elementAccess: string[] = [];
   const bump = (name: string): void => {
     if (name === "default" || name === "__esModule") return;
@@ -1040,17 +542,21 @@ export function scanBunShapeSource(
     const key = `${mod}/${name}`;
     submodules.set(key, (submodules.get(key) ?? 0) + 1);
   };
+  const bumpWebGlobal = (name: string): void => {
+    webGlobals.set(name, (webGlobals.get(name) ?? 0) + 1);
+  };
 
   const sf = ts.createSourceFile(
     file,
     text,
     ts.ScriptTarget.Latest,
-    false,
+    true,
     scriptKindForFile(file),
   );
 
   const bunNamespaces = new Set<string>(["Bun"]);
   const submoduleNamespaces = new Map<string, string>();
+  const shadowedWebGlobals = new Set<string>();
 
   for (const stmt of sf.statements) {
     if (
@@ -1059,6 +565,25 @@ export function scanBunShapeSource(
     ) {
       const spec = stmt.moduleSpecifier.text;
       const clause = stmt.importClause;
+      if (clause) {
+        if (clause.name && TRACKED_WEB_GLOBAL_NAMES.has(clause.name.text)) {
+          shadowedWebGlobals.add(clause.name.text);
+        }
+        if (clause.namedBindings) {
+          if (
+            ts.isNamespaceImport(clause.namedBindings) &&
+            TRACKED_WEB_GLOBAL_NAMES.has(clause.namedBindings.name.text)
+          ) {
+            shadowedWebGlobals.add(clause.namedBindings.name.text);
+          } else if (ts.isNamedImports(clause.namedBindings)) {
+            for (const el of clause.namedBindings.elements) {
+              if (TRACKED_WEB_GLOBAL_NAMES.has(el.name.text)) {
+                shadowedWebGlobals.add(el.name.text);
+              }
+            }
+          }
+        }
+      }
       if (spec === "bun" && clause) {
         if (clause.name) bunNamespaces.add(clause.name.text);
         const bindings = clause.namedBindings;
@@ -1082,6 +607,27 @@ export function scanBunShapeSource(
               bumpSubmodule(spec, (el.propertyName ?? el.name).text);
             }
           }
+        }
+      }
+    } else if (
+      ts.isFunctionDeclaration(stmt) &&
+      stmt.name &&
+      TRACKED_WEB_GLOBAL_NAMES.has(stmt.name.text)
+    ) {
+      shadowedWebGlobals.add(stmt.name.text);
+    } else if (
+      ts.isClassDeclaration(stmt) &&
+      stmt.name &&
+      TRACKED_WEB_GLOBAL_NAMES.has(stmt.name.text)
+    ) {
+      shadowedWebGlobals.add(stmt.name.text);
+    } else if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (
+          ts.isIdentifier(decl.name) &&
+          TRACKED_WEB_GLOBAL_NAMES.has(decl.name.text)
+        ) {
+          shadowedWebGlobals.add(decl.name.text);
         }
       }
     } else if (
@@ -1114,6 +660,12 @@ export function scanBunShapeSource(
     if (ts.isPropertyAccessExpression(node)) {
       if (isBunNamespaceExpression(node.expression, bunNamespaces)) {
         bump(node.name.text);
+      } else if (
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "globalThis" &&
+        TRACKED_WEB_GLOBAL_NAMES.has(node.name.text)
+      ) {
+        bumpWebGlobal(node.name.text);
       } else if (ts.isIdentifier(node.expression)) {
         const submod = submoduleNamespaces.get(node.expression.text);
         if (submod !== undefined) bumpSubmodule(submod, node.name.text);
@@ -1179,23 +731,31 @@ export function scanBunShapeSource(
       } else if (spec.startsWith("bun:") && spec !== "bun:test") {
         bumpSubmodule(spec, member);
       }
+    } else if (
+      ts.isIdentifier(node) &&
+      TRACKED_WEB_GLOBAL_NAMES.has(node.text) &&
+      !shadowedWebGlobals.has(node.text) &&
+      isBareWebGlobalReference(node)
+    ) {
+      bumpWebGlobal(node.text);
     }
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  return { hits, submodules, elementAccess };
+  return { hits, submodules, webGlobals, elementAccess };
 }
 
 /**
  * Parse each source and collect `Bun.<name>` / `import { <name> } from "bun"` value and
- * type positions plus `bun:*` built-in submodule imports. Comments and string literals
- * are ignored by construction.
+ * type positions, `bun:*` built-in submodule imports, and tracked Window-adjacent Web
+ * global references. Comments and string literals are ignored by construction.
  */
 export function collectBunShapeUsage(
   sources: ReadonlyMap<string, string>,
 ): ShapeUsage {
   const used = new Map<string, Set<string>>();
   const submodules = new Map<string, Set<string>>();
+  const webGlobals = new Map<string, Set<string>>();
   const elementAccess: string[] = [];
   for (const [file, text] of sources) {
     const scanned = scanBunShapeSource(file, text);
@@ -1209,9 +769,14 @@ export function collectBunShapeUsage(
       set.add(file);
       submodules.set(subKey, set);
     }
+    for (const globalName of scanned.webGlobals.keys()) {
+      const set = webGlobals.get(globalName) ?? new Set<string>();
+      set.add(file);
+      webGlobals.set(globalName, set);
+    }
     elementAccess.push(...scanned.elementAccess);
   }
-  return { used, submodules, elementAccess };
+  return { used, submodules, webGlobals, elementAccess };
 }
 
 export type ShapeRule =
@@ -1233,7 +798,12 @@ export type ShapeRule =
   | "element-access"
   | "unknown-submodule-symbol"
   | "unused-submodule-symbol"
-  | "submodule-evidence-unresolved";
+  | "submodule-evidence-unresolved"
+  | "web-global-missing"
+  | "web-global-typeof-mismatch"
+  | "web-global-member-drift"
+  | "web-global-member-unbaselined"
+  | "dom-global-present";
 
 export interface ShapeProblem {
   readonly rule: ShapeRule;
@@ -1268,14 +838,28 @@ export interface ShapeWorld {
   readonly runtimeOnly?: ReadonlyMap<string, string>;
   /** Optional `BUN_SUBMODULE_SHAPES` check when `usage.submodules` is populated. */
   readonly submoduleShapes?: readonly BunSubmoduleSymbol[];
+  /** Optional Window-adjacent Web global catalogue check. */
+  readonly webGlobalShapes?: readonly BunWebGlobalShape[];
+  /** Measured `typeof globalThis[name]` per tracked Web global. */
+  readonly webGlobalRuntimeTypeof?: ReadonlyMap<string, string>;
+  /** Measured static/own member surface per tracked Web global. */
+  readonly webGlobalMembers?: ReadonlyMap<string, readonly string[]>;
+  /** Baselined member surface per Web global from tests/bun_shape_members.json. */
+  readonly webGlobalMemberBaseline?: ReadonlyMap<string, readonly string[]>;
+  /** Measured `typeof globalThis[name]` for `ABSENT_DOM_GLOBALS` (`window`, `document`). */
+  readonly absentDomRuntimeTypeof?: ReadonlyMap<string, string>;
 }
 
 const TYPE_DECLARATION =
   /(?:^|\s)(?:interface|class|type|namespace)\s+([A-Za-z_$][\w$]*)/gm;
+/** `export import SpawnOptions = Spawn;` is a type-only alias, not a runtime value. */
+const TYPE_ALIAS = /(?:^|\s)export\s+import\s+([A-Za-z_$][\w$]*)\s*=/gm;
 
 function typeDeclarations(source: string): Set<string> {
   const names = new Set<string>();
   for (const match of source.matchAll(TYPE_DECLARATION))
+    names.add(match[1] as string);
+  for (const match of source.matchAll(TYPE_ALIAS))
     names.add(match[1] as string);
   return names;
 }
@@ -1484,6 +1068,65 @@ export function analyzeBunShapes(world: ShapeWorld): ShapeProblem[] {
             detail: `${key} -> ${ref}`,
           });
         }
+      }
+    }
+  }
+
+  if (world.webGlobalShapes !== undefined) {
+    for (const web of world.webGlobalShapes) {
+      const actualTypeof = world.webGlobalRuntimeTypeof?.get(web.name);
+      if (actualTypeof === "undefined" || actualTypeof === undefined) {
+        problems.push({
+          rule: "web-global-missing",
+          detail: web.name,
+        });
+      } else if (actualTypeof !== web.expectedTypeof) {
+        problems.push({
+          rule: "web-global-typeof-mismatch",
+          detail: `${web.name}: expected ${web.expectedTypeof}, got ${actualTypeof}`,
+        });
+      }
+
+      if (
+        world.webGlobalMembers !== undefined &&
+        world.webGlobalMemberBaseline !== undefined
+      ) {
+        const baselineMembers = world.webGlobalMemberBaseline.get(web.name);
+        const now = world.webGlobalMembers.get(web.name);
+        if (baselineMembers !== undefined) {
+          if (now === undefined) {
+            problems.push({
+              rule: "web-global-member-drift",
+              detail: `${web.name}: no member surface in the binary now`,
+            });
+          } else {
+            const added = now.filter((m) => !baselineMembers.includes(m));
+            const removed = baselineMembers.filter((m) => !now.includes(m));
+            if (added.length > 0 || removed.length > 0) {
+              problems.push({
+                rule: "web-global-member-drift",
+                detail: `${web.name}: added [${added.join(", ")}] removed [${removed.join(", ")}]`,
+              });
+            }
+          }
+        } else if (now !== undefined && now.length > 0) {
+          problems.push({
+            rule: "web-global-member-unbaselined",
+            detail: web.name,
+          });
+        }
+      }
+    }
+  }
+
+  if (world.absentDomRuntimeTypeof !== undefined) {
+    for (const domName of ABSENT_DOM_GLOBALS) {
+      const actual = world.absentDomRuntimeTypeof.get(domName) ?? "undefined";
+      if (actual !== "undefined") {
+        problems.push({
+          rule: "dom-global-present",
+          detail: `${domName}: expected undefined, got ${actual}`,
+        });
       }
     }
   }

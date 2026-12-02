@@ -9,14 +9,18 @@
  * (`ajax.php`) and forbids listing the GSLive host as an API server.
  */
 
-import {
-  GSLIVE_MANAGER_ORIGIN,
-  GSLIVE_PARTNER_ID,
-} from "./gslive_manager_watchlist.ts";
+import { GSLIVE_MANAGER_ORIGIN } from "./gslive_manager_watchlist.ts";
 import {
   buildGsLiveBetHistorySidecarUrl,
   buildGsLiveUsersReportDeepLink,
 } from "./gslive_manager_deeplink_sidecar.ts";
+
+/**
+ * The partner id these published docs describe ("Partner 118" throughout the text). It is a
+ * documentation value only: request paths resolve the partner id from an explicit option or
+ * `GSLIVE_PARTNER_ID` (`lib/manager_tools_config.ts`), never from this constant (issue #304).
+ */
+export const GSLIVE_DOCUMENTED_PARTNER_ID = 118 as const;
 
 /** Illustrative fixed window/tick — real links roll with the desk day. */
 const EXAMPLE_REPORT = buildGsLiveUsersReportDeepLink({
@@ -51,7 +55,7 @@ export const GSLIVE_OPENAPI_EXTENSION = {
     kind: "operator-deep-links-not-wire-operations",
     origin: GSLIVE_MANAGER_ORIGIN,
     managerPath: "/manager-tools/",
-    partnerId: Number(GSLIVE_PARTNER_ID),
+    partnerId: GSLIVE_DOCUMENTED_PARTNER_ID,
     cli: "./bin/dx gslive <LOGIN>",
     contractDoc: "docs/gs-manager-contracts.md",
     surfaces: [

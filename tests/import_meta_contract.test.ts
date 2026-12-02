@@ -95,7 +95,7 @@ describe("import.meta contract", () => {
     expect(import.meta.resolve("bun:test")).toBe("bun:test");
 
     // A bare specifier goes through node_modules and resolves to a file URL.
-    expect(import.meta.resolve("oxlint").startsWith("file:")).toBe(true);
+    expect(import.meta.resolve("zod").startsWith("file:")).toBe(true);
 
     // The parent argument is a *module* path or URL: `./x` anchors at its dirname. Passing a
     // directory as a plain path therefore resolves one level up (it is read as a file name);
@@ -130,9 +130,17 @@ describe("import.meta contract", () => {
   });
 
   test("source files do not use Node's __dirname or __filename", async () => {
+    // Files whose sole purpose is cataloging or probing Bun's global/module-scoped
+    // inventory (including Node's `__dirname` / `__filename` symbols) are allowed.
+    const allowedInventoryFiles = new Set([
+      "tests/import_meta_contract.test.ts",
+      "lib/bun_globals_contract.ts",
+      "scripts/diff-bun-globals.ts",
+      "tests/bun_globals_contract.test.ts",
+    ]);
     const offenders: string[] = [];
     for (const path of trackedSourceFiles()) {
-      if (path === "tests/import_meta_contract.test.ts") continue;
+      if (allowedInventoryFiles.has(path)) continue;
       const text = await Bun.file(join(ROOT, path)).text();
       if (NODE_PATH_GLOBALS.test(text)) offenders.push(path);
     }

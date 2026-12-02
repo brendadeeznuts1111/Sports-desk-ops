@@ -23,5 +23,66 @@ if an alias targets an unknown token, shadows a canonical token, is defined twic
 `legacy_token_name` is missing/mismatched here.
 
 The drawer's **Copy registry** action rebuilds the served `:root` from the generated registry
-(41 canonical tokens + 25 aliases at v1.4.0); a test compares it to `tokens.generated.css`, so the
-copied block and the page cannot diverge.
+(127 canonical tokens incl. 86 palette primitives + 45 aliases + font/z-index scales at v1.8.0,
+plus the 72 light-theme overrides); a test compares it to `tokens.generated.css`, so the copied
+block and the page cannot diverge.
+
+## Light theme (opt-in)
+
+Dark is the default and is untouched by the light theme: `[themes.light]` only emits a separate
+`:root[data-theme="light"]` block (`color-scheme: light` + `--sd-token: var(--sd-palette-…)`), with
+no `prefers-color-scheme` switch. Set `data-theme="light"` on `<html>` to opt in; no component
+changes are needed because components read semantic tokens.
+
+The dashboard header's theme toggle (`sd.panel.theme-toggle`, `packages/ui/src/panels/ThemeToggle.tsx`)
+does that for operators. `sd.primitive.theme-preference` (`packages/ui/src/theme.ts`) persists the
+choice in `localStorage["sd-theme"]` (`"dark"` | `"light"`) and `src/dashboard/index.tsx` applies it
+before first paint. With nothing stored (or an invalid value, or storage that is missing or throws)
+the DOM is left alone, so the dark default renders exactly as before
+(`tests/theme_toggle.test.tsx`).
+
+- Values must be `--sd-palette-*` primitives (the palette stays the only tier holding hex).
+- `gen:tokens` fails (`ERR_TOKEN_THEME_*`) on an unknown theme or token, a non-palette value, an
+  override of an alias whose target is not a palette token (that alias follows its target
+  instead), or an incomplete theme: every canonical non-palette token, every CAS colour and every
+  palette-backed alias must be overridden.
+- `tests/tokens_light_theme.test.ts` holds the light values to the same WCAG and ΔE00 gates as dark
+  (`tests/verify_tokens.test.ts`), checks the CSS block matches `LIGHT_THEME_OVERRIDES`, and pins
+  the dark layer to PR #548 (`tests/fixtures/tokens_dark_layer_pr548.json`): no existing dark
+  declaration may change.
+
+## Dashboard-only primitives and scales
+
+There is no hand-written token layer: every custom property the dashboard reads comes from
+`src/dashboard/tokens.generated.css` (`tests/dashboard_ui_token_layers.test.ts` enforces zero raw
+hex in dashboard CSS and `packages/ui/src` TS/TSX, and that every `var()` resolves to a generated
+token).
+
+- `[palette]` → `--sd-palette-<family>-<step>` (Tailwind-named) and `--sd-palette-ink-<L*×100>`
+  for custom dark navies. A palette hex may not duplicate a `[surfaces]`/`[ui]` hex (use the
+  semantic token instead) or another palette entry; `gen:tokens` fails otherwise.
+- `[typography]` → `--sd-font-sans` / `--sd-font-mono`: system stacks only (no `url()`), so the
+  dashboard makes zero web-font requests and has no font-swap layout shift.
+- `[z_index]` → `--sd-z-<layer>` (integers 0..1000).
+- Desk roles (`--sd-surface-backdrop`, `--sd-border-subtle`, `--sd-scrollbar-*`, `--sd-risk-*`, …)
+  are `[aliases.dashboard]` entries pointing at semantic or palette tokens. Prefer semantic tokens;
+  reach for a palette primitive only when no semantic role fits.
+- Inline style objects in `packages/ui` compose `packages/ui/src/style_primitives.ts`
+  (`token()`, `tint()` = `color-mix()` of a token, `hairline()`, `SURFACES`, `TONES`, and the
+  `textTone()` / `flexRow()` / `flexColumn()` layout bags), never raw `rgba()`.
+  `dashboard_styles.ts` is built on them (`tests/dashboard_styles_registry.test.ts`: dark parity
+  with #548, zero raw colours, no duplicate bags). `packages/ui` as a whole holds **zero**
+  `rgb()/rgba()/hsl()` literals (TS, TSX and CSS; `tests/ui_rgba_zero.test.ts`); CSS uses the
+  same `color-mix(in srgb, var(--sd-…) p%, transparent)` that `tint()` emits, and
+  `tests/fixtures/ui_rgba_tint_map.json` pins each migrated rgb to its token's dark value.
+
+## Cross-repo registry manifest
+
+`registry.json` (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
+document-proxy and scratch-ui: CSS-prefix ownership (`--sd-` enforced, `--dp-` reserved),
+semantic token roles, zero-collision component IDs (`<owner>.<kind>.<name>`), per-component
+reuse/regenerate disposition and hydration boundary, the light theme state and selector
+(colour roles must be covered), forbidden prefixes (`--sdo-`, `--bdo-`) and the publishing path
+(`@sportsdesk-ops/tokens` + `@sportsdesk-ops/ui`). Consumers keep no
+copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registry` validates it
+(`tests/design_registry.test.ts`).

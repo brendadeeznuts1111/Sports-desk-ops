@@ -21,6 +21,7 @@ import {
   openSourceLocationUrl,
 } from "../src/lib/source_location_url.ts";
 import {
+  fitAnsiCols,
   htmlAnchorLink,
   osc8Link,
   renderWrappedLinkCell,
@@ -59,6 +60,18 @@ describe("terminal_links (OSC-8, wrapAnsi, stringWidth, escapeHTML)", () => {
     expect(Bun.stripANSI(wrapped).replace(/\n/g, " ")).toContain("wrapAnsi");
   });
 
+  test("fitAnsiCols clips and pads to exact visible columns", () => {
+    const red = "\u001b[31mhello world\u001b[0m";
+    const clipped = fitAnsiCols(red, 5);
+    expect(Bun.stripANSI(clipped)).toBe("hell…");
+    expect(Bun.stringWidth(clipped)).toBe(5);
+    expect(fitAnsiCols("ok", 5)).toBe("ok   ");
+    expect(fitAnsiCols(red, 0)).toBe("");
+    expect(fitAnsiCols(red, 1)).toBe("…");
+    const linked = osc8Link(new URL("https://example.com/x"), "label");
+    expect(Bun.stringWidth(fitAnsiCols(linked, 3))).toBe(3);
+  });
+
   test("htmlAnchorLink escapes href query & label XSS payloads via Bun.escapeHTML", () => {
     const url = new URL('https://example.com/?a=1&b="bad"<tag>');
     const html = htmlAnchorLink(url, `View <script> & "logs"`);
@@ -73,14 +86,14 @@ describe("source_location_url (pathToFileURL, fileURLToPath, openInEditor)", () 
   test("blocks forbidden local snapshot extensions with ERR_OPS_LOCAL_JSON_FORBIDDEN", () => {
     for (const ext of ["json", "jsonl", "sqlite", "dodbin"]) {
       expect(() =>
-        createSourceLocationUrl(`/tmp/sportsdesk/data.${ext}`, 10, 2),
+        createSourceLocationUrl(`/fixtures/sportsdesk/data.${ext}`, 10, 2),
       ).toThrow("ERR_OPS_LOCAL_JSON_FORBIDDEN");
     }
   });
 
   test("round-trips source path + line/column metadata cleanly to Bun.openInEditor", () => {
     const locUrl = createSourceLocationUrl(
-      "/Users/nolarose/code/sportsdesk-ops/src/lib/terminal links.ts",
+      "/srv/checkout/src/lib/terminal links.ts",
       42,
       7,
     );
@@ -96,9 +109,7 @@ describe("source_location_url (pathToFileURL, fileURLToPath, openInEditor)", () 
       capturedOpts = opts;
     });
 
-    expect(capturedPath).toBe(
-      "/Users/nolarose/code/sportsdesk-ops/src/lib/terminal links.ts",
-    );
+    expect(capturedPath).toBe("/srv/checkout/src/lib/terminal links.ts");
     expect(capturedOpts).toEqual({ line: 42, column: 7 });
   });
 

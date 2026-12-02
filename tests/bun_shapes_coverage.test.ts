@@ -1,20 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { dirname, join, resolve } from "node:path";
 import {
+  ABSENT_DOM_GLOBALS,
   BUN_SHAPES,
   BUN_SUBMODULE_SHAPES,
+  BUN_WEB_GLOBAL_SHAPES,
+  PROTOTYPE_SNAPSHOT_EXCLUDED,
   VOLATILE_SHAPES,
   analyzeBunShapes,
   catalogHeadings,
   collectBunShapeUsage,
   listBunShapeScannedFiles,
   surfaceMembers,
+  surfacePrototypeMembers,
+  webGlobalSurfaceMembers,
 } from "../lib/bun_shapes.ts";
 import { declarationDrift } from "../bin/bun_types.ts";
 import {
   SHAPE_CATALOG_PATH,
   renderBunShapeContractsCatalog,
 } from "../scripts/bun_shape_contracts.ts";
+import { formattedCatalogSource } from "../scripts/bun_shapes_catalog.ts";
 
 const root = resolve(import.meta.dir, "..");
 
@@ -64,6 +70,12 @@ describe("Bun shape coverage", () => {
     const catalog = await Bun.file(join(root, SHAPE_CATALOG_PATH)).text();
     const rendered = await renderBunShapeContractsCatalog(root);
     expect(catalog).toBe(rendered.markdown);
+    // The shape table is derived too: a new `Bun.*` call or a bun-types bump
+    // must show up as a regenerated file, not as a hand-typed row.
+    const derivedShapes = await formattedCatalogSource(root);
+    expect(
+      await Bun.file(join(root, "lib/bun_shapes.generated.ts")).text(),
+    ).toBe(derivedShapes);
     const headings = catalogHeadings(catalog);
 
     const baseline = (await Bun.file(
@@ -119,13 +131,37 @@ describe("Bun shape coverage", () => {
     }
     const memberFile = (await Bun.file(
       join(root, "tests/bun_shape_members.json"),
-    ).json()) as { shapes: Record<string, string[]> };
+    ).json()) as {
+      shapes: Record<string, string[]>;
+      webGlobals?: Record<string, string[]>;
+    };
     const memberBaseline = new Map(Object.entries(memberFile.shapes));
+
+    const g = globalThis as Record<string, unknown>;
+    const webGlobalRuntimeTypeof = new Map<string, string>();
+    const webGlobalMembers = new Map<string, readonly string[]>();
+    for (const web of BUN_WEB_GLOBAL_SHAPES) {
+      const value = g[web.name];
+      webGlobalRuntimeTypeof.set(web.name, typeof value);
+      const list = webGlobalSurfaceMembers(value);
+      if (list.length > 0) webGlobalMembers.set(web.name, list);
+    }
+    const webGlobalMemberBaseline = new Map(
+      Object.entries(memberFile.webGlobals ?? {}),
+    );
+    const absentDomRuntimeTypeof = new Map<string, string>(
+      ABSENT_DOM_GLOBALS.map((dom) => [dom, typeof g[dom]]),
+    );
 
     const problems = analyzeBunShapes({
       usage,
       shapes: BUN_SHAPES,
       submoduleShapes: BUN_SUBMODULE_SHAPES,
+      webGlobalShapes: BUN_WEB_GLOBAL_SHAPES,
+      webGlobalRuntimeTypeof,
+      webGlobalMembers,
+      webGlobalMemberBaseline,
+      absentDomRuntimeTypeof,
       members,
       memberBaseline,
       headings,
@@ -161,5 +197,73 @@ describe("Bun shape coverage", () => {
       join(await bunTypesDir(), "package.json"),
     ).json();
     expect(String(typesPkg.version)).toBe(String(BUN_SHAPE_PINS.typesVersion));
+  });
+
+  test("Bun.* prototype members match the snapshot", async () => {
+    const snapshot = (await Bun.file(
+      join(root, "tests/bun_shape_members.json"),
+    ).json()) as { prototypes?: Record<string, string[]> };
+    const expected = snapshot.prototypes ?? {};
+    const actual: Record<string, string[]> = {};
+    for (const shape of BUN_SHAPES) {
+      if (shape.kind !== "value" || VOLATILE_SHAPES.has(shape.name)) continue;
+      if (PROTOTYPE_SNAPSHOT_EXCLUDED.has(shape.name)) continue;
+      const value = (Bun as unknown as Record<string, unknown>)[shape.name];
+      const members = surfacePrototypeMembers(value);
+      if (members.length > 0) actual[shape.name] = members;
+    }
+    const drift: string[] = [];
+    const names = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+    for (const name of [...names].sort()) {
+      const before = expected[name];
+      const now = actual[name];
+      if (before === undefined) drift.push(`NEW ${name}`);
+      else if (now === undefined) drift.push(`MISSING ${name}`);
+      else {
+        const added = now.filter((m) => !before.includes(m));
+        const removed = before.filter((m) => !now.includes(m));
+        if (added.length > 0 || removed.length > 0) {
+          drift.push(
+            `DIFF ${name}: added [${added.join(", ")}] removed [${removed.join(", ")}]`,
+          );
+        }
+      }
+    }
+    expect(drift).toEqual([]);
+  });
+
+  test("Window-adjacent Web globals satisfy desk runtime contracts on this binary", () => {
+    const g = globalThis as Record<string, unknown>;
+    for (const dom of ABSENT_DOM_GLOBALS) {
+      expect(typeof g[dom]).toBe("undefined");
+    }
+
+    expect(URL.canParse("file:///fixtures/desk.sqlite")).toBe(true);
+    const parsed = URL.parse("file:///fixtures/desk.sqlite");
+    expect(parsed?.protocol).toBe("file:");
+    expect(parsed?.pathname).toBe("/fixtures/desk.sqlite");
+    parsed?.searchParams.set("mode", "ro");
+    expect(Bun.file(parsed!).name).toBe("/fixtures/desk.sqlite");
+    expect(Bun.file("s3://bucket/key").name).toBe("bucket/key");
+    expect(() => Bun.file(new URL("s3://bucket/key"))).toThrow(
+      /ERR_INVALID_URL_SCHEME|file:/,
+    );
+
+    const encoded = new TextEncoder().encode("desk");
+    expect(new TextDecoder().decode(encoded)).toBe("desk");
+    expect(atob(btoa("f402"))).toBe("f402");
+    expect(structuredClone({ a: [1, 2] })).toEqual({ a: [1, 2] });
+    expect(AbortSignal.timeout(50)).toBeInstanceOf(AbortSignal);
+
+    const target = new EventTarget();
+    let seen = "";
+    target.addEventListener("ping", (ev) => {
+      seen = (ev as CustomEvent<string>).detail;
+    });
+    target.dispatchEvent(new CustomEvent("ping", { detail: "ok" }));
+    expect(seen).toBe("ok");
+
+    const realm = new ShadowRealm();
+    expect(realm.evaluate("2 + 2")).toBe(4);
   });
 });

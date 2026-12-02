@@ -1,67 +1,173 @@
 import type React from "react";
 import { wagerBadge } from "@sportsdesk-ops/contracts/wager-tokens";
+import {
+  hairline,
+  surface,
+  TONES,
+  type Tone,
+  tint,
+  toggleChip,
+  token,
+  toneChip,
+} from "./style_primitives.ts";
+
+/*
+ * Dashboard style bags, composed from ./style_primitives.ts (registry:
+ * `sd.style.dashboard-styles`). Colours are `var(--sd-*)` tokens or `tint()`s of
+ * them only; bags that were byte-identical are defined once and shared below.
+ */
+
+/** Translucent fill strength per tone for status badges (ok/muted are softer). */
+const TONE_FILL_PCT: Record<Tone, number> = {
+  danger: 20,
+  elevated: 20,
+  watch: 20,
+  warn: 20,
+  ok: 15,
+  accent: 20,
+  muted: 10,
+};
+
+/** Sharp-bettor tier label → badge tone. */
+function sharpTierTone(tier: string): Tone {
+  if (tier.includes("TIER_1") || tier.includes("ELITE")) return "danger";
+  if (tier.includes("TIER_2") || tier.includes("STEAM")) return "warn";
+  if (tier.includes("TIER_3") || tier.includes("DISCIPLINED")) return "watch";
+  if (tier.includes("RECREATIONAL")) return "ok";
+  return "muted";
+}
+
+/** Correlation tier → text tone. */
+const CORRELATION_TONE: Record<string, Tone> = {
+  CRITICAL: "danger",
+  HIGH: "elevated",
+  MODERATE: "watch",
+};
+
+const TABLE_PANEL = {
+  ...surface("panel"),
+  padding: "16px",
+  overflow: "hidden",
+  minWidth: 0,
+};
+const WRAP_ROW_10 = {
+  display: "flex",
+  flexWrap: "wrap" as const,
+  alignItems: "center",
+  gap: "10px",
+};
+const SUBTLE_CAPTION = { fontSize: "11px", color: "var(--sd-text-subtle)" };
+const INLINE_ROW_8 = { display: "flex", alignItems: "center", gap: "8px" };
 
 export const styles = {
   container: {
-    fontFamily:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    backgroundColor: "#070b14",
-    color: "#f1f5f9",
+    fontFamily: "var(--sd-font-sans)",
+    backgroundColor: "var(--sd-surface-bg)",
+    color: "var(--sd-text-primary)",
     minHeight: "100vh",
     display: "flex",
     flexDirection: "column" as const,
   },
   header: {
-    padding: "14px 24px",
-    backgroundColor: "#0d1527",
-    borderBottom: "1px solid #1e293b",
+    position: "sticky" as const,
+    top: 0,
+    zIndex: 40,
+    padding: "0.75rem 1.5rem",
+    backgroundColor: tint("--sd-palette-ink-436", 92),
+    backgroundImage: `radial-gradient(${tint("--sd-state-accent", 8)} 1px, transparent 1px)`,
+    backgroundSize: "16px 16px",
+    backdropFilter: "blur(12px)",
+    WebkitBackdropFilter: "blur(12px)",
+    borderBottom: "1px solid var(--sd-border-subtle)",
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "10px",
+  },
+  headerTopRow: {
     display: "flex",
     flexWrap: "wrap" as const,
     gap: "12px",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  headerLeft: {
-    display: "flex",
-    flexWrap: "wrap" as const,
+  brandLockup: {
+    display: "inline-flex",
     alignItems: "center",
     gap: "10px",
+    color: "inherit",
+    textDecoration: "none",
+    borderRadius: 8,
   },
+  brandLogo: {
+    display: "block",
+    width: 36,
+    height: 36,
+    borderRadius: 6,
+    border: `1px solid ${tint("--sd-palette-white", 8)}`,
+    boxShadow: `0 0 12px ${tint("--sd-palette-cyan-glow", 12)}`,
+    flex: "0 0 auto",
+  },
+  brandText: {
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "2px",
+    minWidth: 0,
+  },
+  brandSubtitle: {
+    fontSize: "11px",
+    fontWeight: 600,
+    letterSpacing: "0.04em",
+    textTransform: "uppercase" as const,
+    color: "var(--sd-text-muted)",
+  },
+  primaryNav: {
+    display: "flex",
+    alignItems: "center",
+    gap: "4px",
+    maxWidth: "100%",
+    overflowX: "auto" as const,
+  },
+  headerLeft: WRAP_ROW_10,
   title: {
     margin: 0,
     fontSize: "20px",
     fontWeight: 700,
-    color: "#f1f5f9",
+    color: "var(--sd-text-primary)",
+    whiteSpace: "nowrap" as const,
   },
   badge: (active: boolean) => ({
     padding: "4px 10px",
     borderRadius: "12px",
     fontSize: "12px",
     fontWeight: 600,
-    backgroundColor: active
-      ? "rgba(34, 197, 94, 0.15)"
-      : "rgba(239, 68, 68, 0.15)",
-    color: active ? "#4ade80" : "#f87171",
-    border: `1px solid ${active ? "rgba(34, 197, 94, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+    ...toneChip(active ? "ok" : "danger", 15, 30),
   }),
   tabNav: {
     display: "flex",
-    flexWrap: "wrap" as const,
+    flexWrap: "nowrap" as const,
+    overflowX: "auto" as const,
     gap: "6px",
+    paddingBottom: "2px",
   },
   tabBtn: (active: boolean) => ({
     display: "inline-flex",
     alignItems: "center",
     gap: "6px",
-    padding: "7px 12px",
+    padding: "5px 10px",
     borderRadius: "6px",
     fontSize: "12px",
     fontWeight: 600,
     whiteSpace: "nowrap" as const,
+    flexShrink: 0,
     cursor: "pointer",
-    backgroundColor: active ? "#38bdf8" : "#1e293b",
-    color: active ? "#0f172a" : "#94a3b8",
-    border: "none",
+    backgroundColor: active
+      ? tint("--sd-state-accent", 16)
+      : tint("--sd-surface-chip", 85),
+    color: active ? "var(--sd-state-accent)" : "var(--sd-text-muted)",
+    border: active
+      ? `1px solid ${tint("--sd-state-accent", 50)}`
+      : "1px solid var(--sd-border-subtle)",
+    boxShadow: active ? `0 0 12px ${tint("--sd-state-accent", 12)}` : "none",
     transition: "all 0.15s ease",
   }),
   keyShortcutBadge: {
@@ -69,10 +175,9 @@ export const styles = {
     padding: "1px 5px",
     borderRadius: "4px",
     fontSize: "10px",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    fontFamily: "var(--sd-font-mono)",
     fontWeight: 600,
-    backgroundColor: "rgba(15, 23, 42, 0.22)",
+    backgroundColor: tint("--sd-surface-chip", 22),
     opacity: 0.85,
   },
   quickJumpRibbon: {
@@ -82,10 +187,10 @@ export const styles = {
     justifyContent: "space-between",
     gap: "8px 14px",
     padding: "8px 20px",
-    backgroundColor: "#0b1120",
-    borderBottom: "1px solid #1e293b",
+    backgroundColor: "var(--sd-surface-card)",
+    borderBottom: "1px solid var(--sd-border-subtle)",
     fontSize: "11px",
-    color: "#cbd5e1",
+    color: "var(--sd-text-secondary)",
   },
   quickJumpGroup: {
     display: "flex",
@@ -95,7 +200,7 @@ export const styles = {
   },
   quickJumpLabel: {
     fontWeight: 700,
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
     textTransform: "uppercase" as const,
     letterSpacing: "0.04em",
   },
@@ -116,14 +221,18 @@ export const styles = {
     fontSize: "11px",
     fontWeight: 600,
     cursor: "pointer",
-    ...(active ? { boxShadow: `0 0 0 1px ${tone.color}55` } : {}),
+    ...(active
+      ? {
+          boxShadow: `0 0 0 1px color-mix(in srgb, ${tone.color} 33.33%, transparent)`,
+        }
+      : {}),
   }),
   quickJumpAge: {
-    color: "#64748b",
+    color: "var(--sd-text-subtle)",
     fontWeight: 400,
   },
   quickJumpAgeStale: {
-    color: "#fbbf24",
+    color: "var(--sd-risk-watch)",
     fontWeight: 600,
   },
   quickJumpMeta: {
@@ -131,13 +240,13 @@ export const styles = {
     flexWrap: "wrap" as const,
     alignItems: "center",
     gap: "8px 12px",
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
   },
   quickJumpLink: {
     background: "none",
     border: "none",
     padding: 0,
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
     fontWeight: 600,
     fontSize: "11px",
     cursor: "pointer",
@@ -145,16 +254,16 @@ export const styles = {
   quickJumpCopy: {
     padding: "3px 9px",
     borderRadius: "999px",
-    border: "1px solid rgba(148, 163, 184, 0.35)",
-    backgroundColor: "rgba(148, 163, 184, 0.12)",
-    color: "#cbd5e1",
+    border: `1px solid ${tint("--sd-text-muted", 35)}`,
+    backgroundColor: tint("--sd-text-muted", 12),
+    color: "var(--sd-text-secondary)",
     fontSize: "11px",
     fontWeight: 600,
     cursor: "pointer",
   },
   main: {
     flex: 1,
-    padding: "24px",
+    padding: "16px 24px 24px",
     maxWidth: "1600px",
     margin: "0 auto",
     width: "100%",
@@ -167,14 +276,17 @@ export const styles = {
     marginBottom: "20px",
   },
   kpiCard: {
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "8px",
+    backgroundColor: "var(--sd-surface-card)",
+    border: "1px solid var(--sd-border-subtle)",
+    borderRadius: "10px",
     padding: "16px",
+    boxShadow: `0 2px 10px ${tint("--sd-palette-slate-950", 28)}`,
+    transition:
+      "border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease",
   },
   kpiLabel: {
     fontSize: "12px",
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
     textTransform: "uppercase" as const,
     fontWeight: 600,
     marginBottom: "4px",
@@ -182,13 +294,10 @@ export const styles = {
   kpiVal: {
     fontSize: "22px",
     fontWeight: 700,
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
     marginBottom: "4px",
   },
-  kpiSub: {
-    fontSize: "11px",
-    color: "#64748b",
-  },
+  kpiSub: SUBTLE_CAPTION,
   filterBar: {
     display: "flex",
     flexWrap: "wrap" as const,
@@ -199,12 +308,13 @@ export const styles = {
   searchInput: {
     flex: "1 1 300px",
     padding: "10px 14px",
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
-    color: "#f1f5f9",
+    backgroundColor: "var(--sd-surface-card)",
+    border: "1px solid var(--sd-border-subtle)",
+    borderRadius: "8px",
+    color: "var(--sd-text-primary)",
     fontSize: "13px",
     outline: "none",
+    transition: "border-color 0.15s ease, box-shadow 0.15s ease",
   },
   filterPills: {
     display: "flex",
@@ -216,27 +326,18 @@ export const styles = {
     fontSize: "12px",
     fontWeight: 600,
     cursor: "pointer",
-    backgroundColor: active ? "rgba(56, 189, 248, 0.2)" : "#0d1527",
-    color: active ? "#38bdf8" : "#94a3b8",
-    border: `1px solid ${active ? "#38bdf8" : "#1e293b"}`,
+    ...toggleChip(active),
   }),
   showcaseGrid: {
     display: "grid",
     gridTemplateColumns: "3fr 2fr",
     gap: "24px",
   },
-  tablePanel: {
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "8px",
-    padding: "16px",
-    overflow: "hidden",
-    minWidth: 0,
-  },
+  tablePanel: TABLE_PANEL,
   panelTitle: {
     margin: "0 0 16px 0",
     fontSize: "16px",
-    color: "#f8fafc",
+    color: "var(--sd-text-hover)",
   },
   tableContainer: {
     overflowX: "auto" as const,
@@ -247,18 +348,18 @@ export const styles = {
     fontSize: "12px",
   },
   thRow: {
-    borderBottom: "2px solid #1e293b",
+    borderBottom: "2px solid var(--sd-border-subtle)",
     textAlign: "left" as const,
   },
   th: {
     padding: "10px 12px",
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
     fontWeight: 600,
   },
   tr: (selected: boolean) => ({
-    borderBottom: "1px solid #1e293b",
+    borderBottom: "1px solid var(--sd-border-subtle)",
     cursor: "pointer",
-    backgroundColor: selected ? "rgba(56, 189, 248, 0.08)" : "transparent",
+    backgroundColor: selected ? tint("--sd-state-accent", 8) : "transparent",
     transition: "background 0.15s ease",
   }),
   td: {
@@ -271,85 +372,48 @@ export const styles = {
     gap: "6px",
   },
   custLink: {
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
     textDecoration: "none",
     fontWeight: 600,
   },
-  custAgent: {
-    fontSize: "11px",
-    color: "#64748b",
-  },
-  custSub: {
-    fontSize: "11px",
-    color: "#64748b",
-  },
+  custAgent: SUBTLE_CAPTION,
+  custSub: SUBTLE_CAPTION,
   subBadge: {
     fontSize: "10px",
     padding: "1px 5px",
     borderRadius: "4px",
-    backgroundColor: "rgba(239, 68, 68, 0.2)",
-    color: "#f87171",
+    ...toneChip("danger", 20),
   },
   tierBadge: (tier: string) => {
-    let color = "#94a3b8";
-    let bg = "rgba(148, 163, 184, 0.1)";
-    if (tier.includes("TIER_1") || tier.includes("ELITE")) {
-      color = "#f87171";
-      bg = "rgba(239, 68, 68, 0.2)";
-    } else if (tier.includes("TIER_2") || tier.includes("STEAM")) {
-      color = "#f59e0b";
-      bg = "rgba(245, 158, 11, 0.2)";
-    } else if (tier.includes("TIER_3") || tier.includes("DISCIPLINED")) {
-      color = "#fbbf24";
-      bg = "rgba(251, 191, 36, 0.2)";
-    } else if (tier.includes("RECREATIONAL")) {
-      color = "#4ade80";
-      bg = "rgba(34, 197, 94, 0.15)";
-    }
+    const tone = sharpTierTone(tier);
     return {
       display: "inline-block",
       padding: "2px 8px",
       borderRadius: "4px",
       fontSize: "11px",
       fontWeight: 600,
-      backgroundColor: bg,
-      color,
+      ...toneChip(tone, TONE_FILL_PCT[tone]),
     };
   },
-  corrBadge: (tier: string) => {
-    let color = "#94a3b8";
-    if (tier === "CRITICAL") color = "#f87171";
-    if (tier === "HIGH") color = "#fb923c";
-    if (tier === "MODERATE") color = "#fbbf24";
-    return {
-      color,
-      fontWeight: 600,
-      fontSize: "11px",
-    };
-  },
-  actionBadge: (act: string) => ({
-    display: "inline-block",
-    padding: "2px 6px",
-    borderRadius: "4px",
-    fontSize: "10px",
+  corrBadge: (tier: string) => ({
+    color: token(TONES[CORRELATION_TONE[tier] ?? "muted"].fg),
     fontWeight: 600,
-    backgroundColor:
-      act === "ALERT_OPERATOR"
-        ? "rgba(239, 68, 68, 0.2)"
-        : act === "MONITOR"
-          ? "rgba(251, 191, 36, 0.2)"
-          : "rgba(34, 197, 94, 0.15)",
-    color:
-      act === "ALERT_OPERATOR"
-        ? "#f87171"
-        : act === "MONITOR"
-          ? "#fbbf24"
-          : "#4ade80",
+    fontSize: "11px",
   }),
+  actionBadge: (act: string) => {
+    const tone: Tone =
+      act === "ALERT_OPERATOR" ? "danger" : act === "MONITOR" ? "watch" : "ok";
+    return {
+      display: "inline-block",
+      padding: "2px 6px",
+      borderRadius: "4px",
+      fontSize: "10px",
+      fontWeight: 600,
+      ...toneChip(tone, TONE_FILL_PCT[tone]),
+    };
+  },
   inspectorPanel: {
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "8px",
+    ...surface("panel"),
     padding: "20px",
     position: "sticky" as const,
     top: "20px",
@@ -364,29 +428,23 @@ export const styles = {
     alignItems: "flex-start",
     gap: "10px",
     marginBottom: "16px",
-    borderBottom: "1px solid #1e293b",
+    borderBottom: "1px solid var(--sd-border-subtle)",
     paddingBottom: "12px",
   },
   inspectorTitle: {
     margin: "0 0 4px 0",
     fontSize: "22px",
-    color: "#f8fafc",
+    color: "var(--sd-text-hover)",
   },
   inspectorSub: {
     fontSize: "12px",
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
   },
-  radarCard: {
-    backgroundColor: "#070b14",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
-    padding: "14px",
-    marginBottom: "16px",
-  },
+  radarCard: { ...surface("inset"), padding: "14px", marginBottom: "16px" },
   cardHeader: {
     margin: "0 0 10px 0",
     fontSize: "13px",
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
     fontWeight: 600,
   },
   radarRow: {
@@ -399,7 +457,7 @@ export const styles = {
   progressBarBg: {
     width: "140px",
     height: "6px",
-    backgroundColor: "#1e293b",
+    backgroundColor: "var(--sd-border-subtle)",
     borderRadius: "3px",
     overflow: "hidden",
   },
@@ -415,16 +473,14 @@ export const styles = {
     marginBottom: "16px",
   },
   detailCard: {
-    backgroundColor: "#070b14",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
+    ...surface("inset"),
     padding: "12px",
     fontSize: "12px",
     lineHeight: "1.6",
   },
   directiveCard: {
-    backgroundColor: "rgba(239, 68, 68, 0.05)",
-    border: "1px solid rgba(239, 68, 68, 0.3)",
+    backgroundColor: tint("--sd-palette-red-500", 5),
+    border: `1px solid ${tint("--sd-palette-red-500", 30)}`,
     borderRadius: "6px",
     padding: "12px",
     fontSize: "12px",
@@ -435,15 +491,9 @@ export const styles = {
     justifyContent: "space-between",
     alignItems: "center",
     padding: "4px 0",
-    borderBottom: "1px dashed rgba(239, 68, 68, 0.15)",
+    borderBottom: `1px dashed ${tint("--sd-palette-red-500", 15)}`,
   },
-  forensicCard: {
-    backgroundColor: "#070b14",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
-    padding: "12px",
-    fontSize: "12px",
-  },
+  forensicCard: { ...surface("inset"), padding: "12px", fontSize: "12px" },
   forensicRow: {
     display: "flex",
     alignItems: "center",
@@ -451,40 +501,36 @@ export const styles = {
     marginBottom: "6px",
   },
   forensicResult: {
+    ...surface("well"),
     marginTop: "8px",
     padding: "8px",
-    backgroundColor: "#0d1527",
-    borderRadius: "4px",
     fontSize: "11px",
-    color: "#38bdf8",
-    border: "1px solid #1e293b",
+    color: "var(--sd-state-accent)",
   },
   actionBtnSmall: {
     padding: "4px 8px",
     borderRadius: "4px",
-    backgroundColor: "#38bdf8",
-    color: "#0f172a",
+    backgroundColor: "var(--sd-state-accent)",
+    color: "var(--sd-text-on-accent)",
     fontSize: "11px",
     fontWeight: 600,
     border: "none",
     cursor: "pointer",
   },
   dnsBar: {
+    ...surface("field"),
     display: "flex",
     flexWrap: "wrap" as const,
     gap: "16px",
     padding: "10px 16px",
-    backgroundColor: "#0d1527",
-    borderRadius: "6px",
-    border: "1px solid #1e293b",
     fontSize: "12px",
-    color: "#cbd5e1",
+    color: "var(--sd-text-secondary)",
     alignItems: "center",
     marginBottom: "16px",
   },
   dnsLabel: {
     fontWeight: 600,
-    color: "#38bdf8",
+    color: "var(--sd-state-accent)",
   },
   toolsBar: {
     display: "flex",
@@ -493,11 +539,7 @@ export const styles = {
     alignItems: "center",
     marginBottom: "20px",
   },
-  toolItem: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-  },
+  toolItem: INLINE_ROW_8,
   viewToggleGroup: {
     marginLeft: "auto",
     display: "flex",
@@ -506,8 +548,8 @@ export const styles = {
   actionBtn: {
     padding: "8px 14px",
     borderRadius: "6px",
-    backgroundColor: "#38bdf8",
-    color: "#0f172a",
+    backgroundColor: "var(--sd-state-accent)",
+    color: "var(--sd-text-on-accent)",
     fontSize: "12px",
     fontWeight: 600,
     border: "none",
@@ -519,42 +561,35 @@ export const styles = {
     fontSize: "12px",
     fontWeight: 600,
     cursor: "pointer",
-    backgroundColor: active ? "#38bdf8" : "#1e293b",
-    color: active ? "#0f172a" : "#94a3b8",
+    backgroundColor: active
+      ? "var(--sd-state-accent)"
+      : "var(--sd-border-subtle)",
+    color: active ? "var(--sd-text-on-accent)" : "var(--sd-text-muted)",
     border: "none",
   }),
   input: {
+    ...surface("field"),
     padding: "8px 12px",
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
-    color: "#f1f5f9",
+    color: "var(--sd-text-primary)",
     fontSize: "12px",
     outline: "none",
   },
   toolResult: {
+    ...surface("well"),
     fontSize: "12px",
-    color: "#38bdf8",
-    backgroundColor: "#0d1527",
+    color: "var(--sd-state-accent)",
     padding: "6px 10px",
-    borderRadius: "4px",
-    border: "1px solid #1e293b",
   },
   renderedHtml: {
-    backgroundColor: "#0d1527",
+    ...surface("panel"),
     padding: "20px 24px",
-    borderRadius: "8px",
-    border: "1px solid #1e293b",
     lineHeight: 1.6,
     overflowX: "auto" as const,
   },
   rawMarkdown: {
-    backgroundColor: "#0d1527",
+    ...surface("panel"),
     padding: "24px",
-    borderRadius: "8px",
-    border: "1px solid #1e293b",
-    fontFamily:
-      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    fontFamily: "var(--sd-font-mono)",
     fontSize: "13px",
     overflowX: "auto" as const,
     whiteSpace: "pre-wrap" as const,
@@ -562,40 +597,117 @@ export const styles = {
   loading: {
     padding: "48px",
     textAlign: "center" as const,
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
   },
   footer: {
-    padding: "16px 24px",
-    borderTop: "1px solid #1e293b",
-    backgroundColor: "#0d1527",
+    padding: "14px 24px",
+    borderTop: "1px solid var(--sd-border-subtle)",
+    backgroundColor: "var(--sd-surface-card)",
     fontSize: "12px",
-    color: "#64748b",
+    color: "var(--sd-text-muted)",
     display: "flex",
+    flexWrap: "wrap" as const,
     justifyContent: "space-between",
     alignItems: "center",
+    gap: "12px 20px",
+  },
+  footerGroup: {
+    display: "flex",
+    flexWrap: "wrap" as const,
+    alignItems: "center",
+    gap: "8px 10px",
+  },
+  footerMetaPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    padding: "3px 9px",
+    borderRadius: "6px",
+    border: "1px solid var(--sd-border-subtle)",
+    backgroundColor: "var(--sd-surface-chip)",
+    color: "var(--sd-text-secondary)",
+    fontSize: "11px",
+    fontFamily: "var(--sd-font-mono)",
+    whiteSpace: "nowrap" as const,
+  },
+  footerSafetyPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    padding: "3px 9px",
+    borderRadius: "999px",
+    border: `1px solid ${tint("--sd-state-warn", 35)}`,
+    backgroundColor: tint("--sd-state-warn", 10),
+    color: "var(--sd-risk-watch)",
+    fontSize: "11px",
+    fontWeight: 600,
+    whiteSpace: "nowrap" as const,
+  },
+  footerLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "3px 8px",
+    borderRadius: "6px",
+    border: "1px solid var(--sd-border-subtle)",
+    backgroundColor: tint("--sd-surface-chip", 85),
+    color: "var(--sd-accent-link)",
+    fontSize: "11px",
+    fontWeight: 600,
+    textDecoration: "none",
+    whiteSpace: "nowrap" as const,
+  },
+  telemetryPill: (
+    color: string,
+    borderColor = tint("--sd-border-emphasis", 80),
+    bgColor = tint("--sd-surface-chip", 85),
+  ) => ({
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    padding: "3px 8px",
+    borderRadius: "999px",
+    border: `1px solid ${borderColor}`,
+    backgroundColor: bgColor,
+    color,
+    fontSize: "11px",
+    fontWeight: 600,
+    lineHeight: "1.3",
+    whiteSpace: "nowrap" as const,
+  }),
+  telemetryLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "3px 8px",
+    borderRadius: "6px",
+    border: `1px solid ${tint("--sd-state-accent", 25)}`,
+    backgroundColor: tint("--sd-state-accent", 8),
+    color: "var(--sd-state-accent)",
+    fontSize: "11px",
+    fontWeight: 600,
+    lineHeight: "1.3",
+    textDecoration: "none",
+    whiteSpace: "nowrap" as const,
   },
   terminalContainer: {
-    backgroundColor: "#060913",
-    border: "1px solid #1e293b",
+    backgroundColor: "var(--sd-palette-ink-254)",
+    border: "1px solid var(--sd-border-subtle)",
     borderRadius: "10px",
     display: "flex",
     flexDirection: "column" as const,
-    boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5)",
+    boxShadow: `0 10px 25px -5px ${tint("--sd-palette-black", 50)}`,
     overflow: "hidden",
   },
   terminalBar: {
     padding: "10px 16px",
-    backgroundColor: "#0d1527",
-    borderBottom: "1px solid #1e293b",
+    backgroundColor: token("--sd-surface-backdrop"),
+    borderBottom: hairline("--sd-border-subtle"),
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  terminalWindowButtons: {
-    display: "flex",
-    gap: "8px",
-    alignItems: "center",
-  },
+  terminalWindowButtons: INLINE_ROW_8,
   terminalDot: (color: string) => ({
     width: "10px",
     height: "10px",
@@ -605,9 +717,8 @@ export const styles = {
   }),
   terminalTitle: {
     fontSize: "12px",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-    color: "#94a3b8",
+    fontFamily: "var(--sd-font-mono)",
+    color: "var(--sd-text-muted)",
     fontWeight: 600,
     marginLeft: "6px",
   },
@@ -616,75 +727,87 @@ export const styles = {
     flexWrap: "wrap" as const,
     gap: "6px",
     padding: "8px 16px",
-    backgroundColor: "#090e1c",
-    borderBottom: "1px solid #1e293b",
+    backgroundColor: "var(--sd-palette-ink-412)",
+    borderBottom: "1px solid var(--sd-border-subtle)",
   },
   terminalChip: {
     padding: "3px 8px",
     borderRadius: "4px",
     fontSize: "11px",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-    backgroundColor: "rgba(56, 189, 248, 0.1)",
-    border: "1px solid rgba(56, 189, 248, 0.25)",
-    color: "#38bdf8",
+    fontFamily: "var(--sd-font-mono)",
+    backgroundColor: tint("--sd-state-accent", 10),
+    border: `1px solid ${tint("--sd-state-accent", 25)}`,
+    color: "var(--sd-state-accent)",
     cursor: "pointer",
   },
   terminalBody: {
-    padding: "16px",
-    minHeight: "480px",
-    maxHeight: "600px",
+    padding: "14px 16px",
+    minHeight: "500px",
+    maxHeight: "640px",
     overflowY: "auto" as const,
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-    fontSize: "12px",
-    lineHeight: "1.5",
-    color: "#f8fafc",
-    whiteSpace: "pre-wrap" as const,
-    wordBreak: "break-word" as const,
-    backgroundColor: "#060913",
+    overflowX: "hidden" as const,
+    fontFamily: "var(--sd-font-mono)",
+    fontSize: "12.5px",
+    lineHeight: "1.35",
+    fontVariantLigatures: "none" as const,
+    fontFeatureSettings: '"tnum" 1',
+    color: "var(--sd-text-hover)",
+    backgroundColor: "var(--sd-palette-ink-254)",
   },
   terminalEntry: {
-    marginBottom: "16px",
+    marginBottom: "14px",
+    borderRadius: "8px",
+    border: `1px solid ${tint("--sd-border-subtle", 85)}`,
+    backgroundColor: tint("--sd-palette-ink-412", 70),
+    overflow: "hidden",
   },
   terminalPromptLine: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: "6px",
-    color: "#4ade80",
+    padding: "6px 12px",
+    backgroundColor: tint("--sd-surface-chip", 90),
+    borderBottom: `1px solid ${tint("--sd-border-subtle", 80)}`,
+    marginBottom: 0,
+    gap: "8px",
+    flexWrap: "wrap" as const,
+    color: "var(--sd-state-ok)",
     fontWeight: 600,
   },
   terminalMeta: {
-    color: "#64748b",
+    color: "var(--sd-text-muted)",
     fontSize: "10px",
   },
   terminalOutput: {
-    paddingLeft: "8px",
-    borderLeft: "2px solid rgba(56, 189, 248, 0.2)",
+    padding: "10px 12px",
+    overflowX: "auto" as const,
+    whiteSpace: "pre" as const,
+    wordBreak: "normal" as const,
+    lineHeight: "1.28",
+    tabSize: 2,
+    fontVariantLigatures: "none" as const,
+    fontFeatureSettings: '"tnum" 1',
   },
   terminalInputBar: {
     display: "flex",
     alignItems: "center",
     padding: "10px 16px",
-    backgroundColor: "#0d1527",
-    borderTop: "1px solid #1e293b",
+    backgroundColor: token("--sd-surface-backdrop"),
+    borderTop: hairline("--sd-border-subtle"),
     gap: "10px",
   },
   terminalPromptSymbol: {
-    color: "#4ade80",
+    color: "var(--sd-state-ok)",
     fontWeight: 700,
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    fontFamily: "var(--sd-font-mono)",
   },
   terminalInput: {
     flex: 1,
     backgroundColor: "transparent",
     border: "none",
     outline: "none",
-    color: "#f8fafc",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-text-hover)",
+    fontFamily: "var(--sd-font-mono)",
     fontSize: "13px",
   },
   terminalKeyLegend: {
@@ -692,28 +815,21 @@ export const styles = {
     flexWrap: "wrap" as const,
     gap: "14px",
     padding: "6px 16px",
-    backgroundColor: "#070c18",
-    borderTop: "1px solid #1e293b",
+    backgroundColor: "var(--sd-palette-ink-338)",
+    borderTop: "1px solid var(--sd-border-subtle)",
     fontSize: "11px",
-    color: "#64748b",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-text-subtle)",
+    fontFamily: "var(--sd-font-mono)",
   },
-  terminalHeaderRight: {
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    flexWrap: "wrap" as const,
-  },
+  terminalHeaderRight: WRAP_ROW_10,
   terminalStat: {
     fontSize: "10px",
-    color: "#94a3b8",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-text-muted)",
+    fontFamily: "var(--sd-font-mono)",
     whiteSpace: "nowrap" as const,
   },
   terminalStatAlert: {
-    color: "#f87171",
+    color: "var(--sd-risk-exposure)",
     fontWeight: 700,
   },
   terminalFilterBar: {
@@ -721,36 +837,33 @@ export const styles = {
     alignItems: "center",
     gap: "8px",
     padding: "6px 12px",
-    backgroundColor: "#080d1a",
-    borderBottom: "1px solid #1e293b",
+    backgroundColor: "var(--sd-palette-ink-374)",
+    borderBottom: "1px solid var(--sd-border-subtle)",
   },
   terminalFilterInput: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
+    backgroundColor: "var(--sd-surface-backdrop)",
+    border: "1px solid var(--sd-border-subtle)",
     borderRadius: "5px",
     padding: "4px 8px",
-    color: "#f8fafc",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-text-hover)",
+    fontFamily: "var(--sd-font-mono)",
     fontSize: "11px",
     outline: "none",
   },
   terminalFilterCount: {
     fontSize: "10px",
-    color: "#64748b",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-text-subtle)",
+    fontFamily: "var(--sd-font-mono)",
     whiteSpace: "nowrap" as const,
   },
   terminalEmpty: {
     padding: "18px 12px",
-    color: "#94a3b8",
+    color: "var(--sd-text-muted)",
     fontSize: "12px",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-    border: "1px dashed #1e293b",
+    fontFamily: "var(--sd-font-mono)",
+    border: "1px dashed var(--sd-border-subtle)",
     borderRadius: "6px",
     display: "flex",
     alignItems: "center",
@@ -766,10 +879,10 @@ export const styles = {
     left: "16px",
     right: "16px",
     marginBottom: "6px",
-    backgroundColor: "#0b1424",
-    border: "1px solid #1e293b",
+    backgroundColor: "var(--sd-palette-ink-631)",
+    border: "1px solid var(--sd-border-subtle)",
     borderRadius: "8px",
-    boxShadow: "0 -12px 28px -12px rgba(0, 0, 0, 0.8)",
+    boxShadow: `0 -12px 28px -12px ${tint("--sd-palette-black", 80)}`,
     overflow: "hidden",
     zIndex: 20,
   },
@@ -781,53 +894,49 @@ export const styles = {
     padding: "5px 10px",
     border: "none",
     textAlign: "left" as const,
-    backgroundColor: active ? "rgba(56, 189, 248, 0.14)" : "transparent",
+    backgroundColor: active ? tint("--sd-state-accent", 14) : "transparent",
     cursor: "pointer",
   }),
   terminalPaletteUsage: {
-    color: "#38bdf8",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-state-accent)",
+    fontFamily: "var(--sd-font-mono)",
     fontSize: "12px",
     fontWeight: 600,
     whiteSpace: "nowrap" as const,
   },
   terminalPaletteDesc: {
     flex: 1,
-    color: "#64748b",
+    color: "var(--sd-text-subtle)",
     fontSize: "11px",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap" as const,
   },
   terminalPaletteGroup: {
-    color: "#475569",
+    color: "var(--sd-palette-slate-600)",
     fontSize: "9px",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    fontFamily: "var(--sd-font-mono)",
     letterSpacing: "0.04em",
     whiteSpace: "nowrap" as const,
   },
   kbd: {
     padding: "1px 5px",
     borderRadius: "3px",
-    backgroundColor: "#1e293b",
-    border: "1px solid #334155",
-    color: "#38bdf8",
+    backgroundColor: "var(--sd-border-subtle)",
+    border: "1px solid var(--sd-border-emphasis)",
+    color: "var(--sd-state-accent)",
     fontSize: "10px",
     fontWeight: 600,
   },
   searchBox: {
+    ...surface("field"),
     display: "flex",
     alignItems: "center",
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "6px",
     padding: "0 10px",
     flex: "1 1 320px",
   },
   searchIcon: {
-    color: "#64748b",
+    color: "var(--sd-text-subtle)",
     marginRight: "6px",
     fontSize: "14px",
   },
@@ -842,19 +951,10 @@ export const styles = {
     fontSize: "11px",
     fontWeight: 600,
     cursor: "pointer",
-    backgroundColor: active ? "rgba(56, 189, 248, 0.2)" : "#0d1527",
-    color: active ? "#38bdf8" : "#94a3b8",
-    border: `1px solid ${active ? "#38bdf8" : "#1e293b"}`,
+    ...toggleChip(active),
     transition: "all 0.15s ease",
   }),
-  tableCard: {
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "8px",
-    padding: "16px",
-    overflow: "hidden",
-    minWidth: 0,
-  },
+  tableCard: TABLE_PANEL,
   tableHeader: {
     display: "flex",
     justifyContent: "space-between",
@@ -865,7 +965,7 @@ export const styles = {
     margin: 0,
     fontSize: "15px",
     fontWeight: 700,
-    color: "#f8fafc",
+    color: "var(--sd-text-hover)",
   },
   tableScroll: {
     overflowX: "auto" as const,
@@ -873,9 +973,8 @@ export const styles = {
   },
   custLogin: {
     fontWeight: 700,
-    color: "#38bdf8",
-    fontFamily:
-      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    color: "var(--sd-state-accent)",
+    fontFamily: "var(--sd-font-mono)",
   },
   wagerBadge: (
     tier: string,
@@ -899,15 +998,15 @@ export const styles = {
   },
   wagerRow: (selected: boolean) => ({
     cursor: "pointer",
-    backgroundColor: selected ? "rgba(56, 189, 248, 0.08)" : "transparent",
-    borderLeft: selected ? "3px solid #38bdf8" : "3px solid transparent",
+    backgroundColor: selected ? tint("--sd-state-accent", 8) : "transparent",
+    borderLeft: selected
+      ? "3px solid var(--sd-state-accent)"
+      : "3px solid transparent",
     transition: "background-color 0.15s ease",
   }),
   wagerInspectorCard: {
+    ...surface("panel"),
     marginTop: "20px",
-    backgroundColor: "#0d1527",
-    border: "1px solid #1e293b",
-    borderRadius: "8px",
     padding: "20px",
   },
 };

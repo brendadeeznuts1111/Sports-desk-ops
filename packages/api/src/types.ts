@@ -10,7 +10,9 @@ import type {
   Daemon4020Status,
   MarketFilter,
   PeriodFilter,
+  R2ImageProvenanceApiResponse,
   R2PipelineApiResponse,
+  R2PipelineHistoryApiResponse,
   RegimeFilter,
   RouterAuditMode,
   ShadowRepriceMode,
@@ -69,6 +71,8 @@ export interface EncodedResponseSpec {
   readonly contentType: string;
   readonly produce: () => Uint8Array<ArrayBuffer>;
   readonly headers?: Record<string, string> | undefined;
+  /** `false` when the payload is assembled per request and must not occupy the body cache. */
+  readonly cache?: boolean | undefined;
 }
 
 export interface ShadowPricingQueryParams {
@@ -88,6 +92,17 @@ export interface ShadowPricingQueryParams {
   readonly routerAuditMode?: RouterAuditMode | undefined;
 }
 
+/** Live load counters straight off the `Bun.serve` server object. */
+export interface DashboardServerTelemetry {
+  readonly pendingRequests: number;
+  readonly pendingWebSockets: number;
+  /**
+   * `server.subscriberCount(topic)` per dashboard topic. uWS's own table, so it can disagree with
+   * the client-derived distribution when a socket is subscribed but not tracked.
+   */
+  readonly subscriberCounts?: Readonly<Record<string, number>> | undefined;
+}
+
 export interface DashboardApiDeps {
   readonly enforceAuth?:
     ((req: Request) => Promise<Response | null>) | undefined;
@@ -103,6 +118,16 @@ export interface DashboardApiDeps {
       ) => Response | Promise<Response>)
     | undefined;
   readonly getHealthPayload: () => Promise<object> | object;
+  /**
+   * Secret(s) used to HMAC-sign and verify opaque cursor pagination tokens.
+   * When an array is provided, index 0 signs new cursors and all entries verify (key rotation).
+   */
+  readonly cursorSecret?: string | readonly string[] | undefined;
+  /**
+   * Live `Bun.serve` counters. Optional: a host without the `Server` reference (or the in-memory
+   * test harness) omits them rather than reporting a fabricated zero.
+   */
+  readonly getServerTelemetry?: (() => DashboardServerTelemetry) | undefined;
   readonly loadDashboardMarkdown: () => Promise<{
     readonly stamp: string;
     readonly markdown: string;
@@ -182,6 +207,28 @@ export interface DashboardApiDeps {
     | ((options?: {
         readonly refresh?: boolean | undefined;
       }) => Promise<R2PipelineApiResponse> | R2PipelineApiResponse)
+    | undefined;
+  /**
+   * Process-local freshness samples for the R2 sinks. Optional so hermetic API
+   * tests need no service; when absent the route reports an empty series
+   * (`source: "process-memory"`, no samples) instead of inventing points.
+   */
+  readonly getR2PipelineHistoryPayload?:
+    | ((options?: {
+        readonly refresh?: boolean | undefined;
+        readonly limit?: number | undefined;
+      }) =>
+        Promise<R2PipelineHistoryApiResponse> | R2PipelineHistoryApiResponse)
+    | undefined;
+  /**
+   * Header-only `sportsdesk:*` provenance for one public R2 PNG/WebP key.
+   * Optional: when absent the route reports an explicit "not configured" issue.
+   */
+  readonly getR2ImageProvenancePayload?:
+    | ((options: {
+        readonly key: string;
+      }) =>
+        Promise<R2ImageProvenanceApiResponse> | R2ImageProvenanceApiResponse)
     | undefined;
   readonly getDaemonStatusPayload?:
     (() => Promise<Daemon4020Status> | Daemon4020Status) | undefined;

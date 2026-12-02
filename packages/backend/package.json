@@ -12,14 +12,15 @@
     "./wagers": "./src/wagers.ts",
     "./customers": "./src/customers.ts",
     "./markdown": "./src/markdown.ts",
-    "./health": "./src/health.ts"
+    "./health": "./src/health.ts",
+    "./signed-cursor": "./src/signed_cursor.ts"
   },
   "files": [
     "src"
   ],
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",
-    "lint": "bun x --cwd ../.. oxlint -c .oxlintrc.json --deny-warnings packages/backend/src",
+    "lint": "bun run --cwd ../.. lint:canary -- packages/backend/src",
     "test": "bun test --no-script --cwd ../.. tests/dashboard_backend_workspace.test.ts tests/workspace_packs.test.ts"
   },
   "dependencies": {

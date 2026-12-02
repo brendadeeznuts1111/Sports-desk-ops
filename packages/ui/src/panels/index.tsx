@@ -17,6 +17,12 @@ export {
   type BuildMatrixDrawerProps,
 } from "./BuildMatrixDrawer.tsx";
 export {
+  BunAssetsTabPanel,
+  type BunAssetsPayload,
+  type BunAssetsTabPanelProps,
+  type BunImageAssetRow,
+} from "./BunAssetsTabPanel.tsx";
+export {
   buildRegistryRootCss,
   HOUDINI_TOKENS,
   TOKEN_ALIAS_SPECS,
@@ -29,6 +35,7 @@ export {
   CustomersTabPanel,
   type CustomersTabPanelProps,
 } from "./CustomersTabPanel.tsx";
+export { ThemeToggle, type ThemeToggleProps } from "./ThemeToggle.tsx";
 export {
   WireContractChip,
   type WireContractChipProps,
@@ -44,6 +51,8 @@ export {
 export {
   RankingsTabPanel,
   type RankingsTabPanelProps,
+  type SeparatedTierClassification,
+  splitTierAndClassification,
 } from "./RankingsTabPanel.tsx";
 export {
   ShiftHandoffModal,

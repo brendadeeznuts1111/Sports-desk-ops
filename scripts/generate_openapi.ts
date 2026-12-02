@@ -43,6 +43,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   existsSync,
   readFileSync,
@@ -2056,7 +2057,7 @@ function blobLiveBetsSurfaceSpecs(): readonly SurfaceOperationSpec[] {
       tag: TAG_DAEMON,
       summary: "Presigned download URL for one blob",
       description:
-        "Bearer-auth GET redirects (302) to a presigned S3/R2 GET URL (services/blob_and_live_bets_server.ts). The key is validated before presigning; unknown keys are not probed, and a presign failure is 502. With `?download=1` the handler returns the object body directly via `new Response(S3File)` (200). Surface: surface.blob-live-bets (tier B).",
+        "Bearer-auth GET redirects (302) to a presigned S3/R2 GET URL (services/blob_and_live_bets_server.ts). The key is validated before presigning; unknown keys are not probed, and a presign failure is 502. With `?download=1` the handler returns the object body directly via `new Response(S3File)` (200). With `?attributes=1` it reads a bounded 64 KiB prefix (`headerBytes`) and returns the stored image's Bun.Image attributes as JSON (200), or 422 when the bytes are not decodable; a presigned URL is never emitted in that branch. Surface: surface.blob-live-bets (tier B).",
       requiredCapture:
         "HTTP capture of a presigned redirect (route is handler-verified only; no response was captured).",
       parameters: [
@@ -2068,14 +2069,42 @@ function blobLiveBetsSurfaceSpecs(): readonly SurfaceOperationSpec[] {
           schema: { type: "string", enum: ["1"] },
           description: "Stream the object body (200) instead of redirecting.",
         },
+        {
+          name: "attributes",
+          in: "query",
+          required: false,
+          schema: { type: "string", enum: ["1"] },
+          description:
+            "Return Bun.Image width, height, format, bytes and backend as JSON (200) instead of redirecting.",
+        },
       ],
       responses: {
         "200": {
-          description: "Object body streamed from S3File.",
+          description:
+            "Object body streamed from S3File, or the image attribute diagnostic when `attributes=1`.",
           headers: daemonHeaders(),
           content: {
             "application/octet-stream": {
               schema: { type: "string", format: "binary" },
+            },
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  type: { type: "string" },
+                  visibility: { type: "string" },
+                  source: { type: "string" },
+                  format: { type: "string" },
+                  width: { type: "integer" },
+                  height: { type: "integer" },
+                  aspectRatio: { type: "number" },
+                  bytes: { type: "integer" },
+                  backend: { type: "string" },
+                  placeholderBytes: { type: "integer" },
+                  headerBytes: { type: "integer" },
+                  probeBytes: { type: "integer" },
+                },
+              },
             },
           },
         },
@@ -2087,6 +2116,9 @@ function blobLiveBetsSurfaceSpecs(): readonly SurfaceOperationSpec[] {
           error: { type: "object" },
         }),
         ...authResponses,
+        "422": jsonSurfaceResponse("Stored blob is not a decodable image.", {
+          error: { type: "object" },
+        }),
         "502": jsonSurfaceResponse("Presign failed.", {
           error: { type: "object" },
         }),
@@ -2099,7 +2131,7 @@ function blobLiveBetsSurfaceSpecs(): readonly SurfaceOperationSpec[] {
       tag: TAG_DAEMON,
       summary: "Bounded image upload, transcoded to WebP",
       description:
-        'Bearer-auth PUT accepts image/jpeg|png|webp|avif|heic up to maxUploadBytes (default 5 MiB), rejects oversized bodies with 413 from both Content-Length and a streaming cap, decodes with Bun.Image under maxPixels (413), resizes inside 1280x1280 and encodes deterministic WebP (Bun.Image.backend = "bun"), then stores it. Response carries bytesWritten, bytes, width and height. Surface: surface.blob-live-bets (tier D).',
+        'Bearer-auth PUT accepts image/jpeg|png|webp|avif|heic up to maxUploadBytes (default 5 MiB), rejects oversized bodies with 413 from both Content-Length and a streaming cap, decodes with Bun.Image under maxPixels (413), resizes inside 1280x1280 and encodes deterministic WebP (Bun.Image.backend = "bun"), then stores it. Response carries bytesWritten, bytes, width, height, the ThumbHash placeholder and an `asset` block (format, width, height, bytes, aspectRatio, backend); headers `x-sd-image-width|height|format|bytes|backend` mirror it. Surface: surface.blob-live-bets (tier D).',
       requiredCapture:
         "HTTP capture of a successful upload (route is handler-verified only; no response was captured).",
       parameters: [keyParameter],
@@ -2116,6 +2148,18 @@ function blobLiveBetsSurfaceSpecs(): readonly SurfaceOperationSpec[] {
           bytes: { type: "integer" },
           width: { type: "integer" },
           height: { type: "integer" },
+          placeholder: { type: "string" },
+          asset: {
+            type: "object",
+            properties: {
+              format: { type: "string" },
+              width: { type: "integer" },
+              height: { type: "integer" },
+              bytes: { type: "integer" },
+              aspectRatio: { type: "number" },
+              backend: { type: "string" },
+            },
+          },
         }),
         "400": jsonSurfaceResponse("Invalid blob key.", {
           error: { type: "object" },
@@ -2903,6 +2947,61 @@ function surfaceOperationSpecs(
               },
             },
             generatedAt: { type: "string", format: "date-time" },
+          },
+        ),
+      },
+    },
+    {
+      path: "/api/xml-odds/soa",
+      httpMethod: "GET",
+      surfaceId: "surface.daemon-dashboard",
+      tag: TAG_DAEMON,
+      summary:
+        "Canonical XML odds SoA snapshot from public R2 (GET /api/xml-odds/soa)",
+      description:
+        'Reads the published XML-ingest snapshot from public R2 (R2_PUBLIC_BASE, the same credential-free path /api/kpis probes): `manifests/xml-ingest/latest` names a content-addressed `chunks/<sha256>.bin` `sportsdeskXmlFeed` document whose `event` rows carry `@id`, the packed `@subSportCode6` / `@wagerTypeCode3` / `@periodCode4` / `@marketKindCode2` taxonomy codes, and a tri-state line: known rows carry `@lineHundredths` (decimal hundredths) while a row whose unit cannot be deduced carries `@lineUnknown="1"` and no value. The root `@lineUnknownCount` and the manifest `line_unknown_count` are cross-checked against the flagged rows; an old chunk without those fields reads as all-known. Reads are capped (1 MiB manifest, 32 MiB chunk) by declared `content-length` and the bytes actually read. The route returns parallel arrays (with `lineUnknown` / `lineUnknownCount`) plus the watermark cursor, publish time and `basis: r2-xml-ingest`. The read is cached in the daemon: a 30 s TTL window, a conditional `If-None-Match` on the manifest (a 304 skips the chunk GET), single-flight sharing while a refresh is in flight, and the last good snapshot served for up to 5 minutes with `stale: true` when a refresh fails; `cached` and `stale` report which path answered. A missing manifest or chunk, an oversized body, a malformed chunk, a count mismatch, or a manifest/chunk disagreement is HTTP 502 with the measured reason in `error`, never an empty 200. Public by the table\'s `aggregate` classification: event ids and packed codes, no account. Surface: surface.daemon-dashboard (tier D).',
+      requiredCapture:
+        "HTTP capture of GET /api/xml-odds/soa (handler-verified only; a published chunk response and the missing-artifact 502 are both uncaptured).",
+      responses: {
+        "200": jsonSurfaceResponse(
+          "Parallel SoA columns parsed from the canonical published chunk.",
+          {
+            success: { type: "boolean" },
+            rowCount: { type: "integer" },
+            eventId32: { type: "array", items: { type: "integer" } },
+            comboKey15: { type: "array", items: { type: "integer" } },
+            lineHundredths: {
+              type: "array",
+              items: { type: "integer" },
+            },
+            lineUnknown: {
+              type: "array",
+              items: { type: "boolean" },
+            },
+            lineUnknownCount: { type: "integer" },
+            watermarkCursor: { type: "string" },
+            generatedAt: { type: "string", format: "date-time" },
+            basis: { type: "string" },
+            cached: {
+              type: "boolean",
+              description:
+                "True when the daemon answered from its TTL window or a manifest 304 rather than reading R2.",
+            },
+            stale: {
+              type: "boolean",
+              description:
+                "True when a refresh failed and the last good snapshot is being served inside the stale-if-error window.",
+            },
+          },
+        ),
+        "502": jsonSurfaceResponse(
+          "The canonical snapshot is unavailable; `error` states the measured reason (missing manifest/chunk, oversized body, malformed chunk, count mismatch, or manifest/chunk disagreement).",
+          {
+            success: { type: "boolean" },
+            status: { type: "string" },
+            error: { type: "string" },
+            cached: { type: "boolean" },
+            stale: { type: "boolean" },
           },
         ),
       },
@@ -4962,7 +5061,7 @@ function selfGate(
  * `--out` temp path as it does for docs/openapi.json.
  */
 function formatWithRepoFormatter(outputPath: string): void {
-  const result = Bun.spawnSync({
+  const result = spawnSyncBounded({
     cmd: [process.execPath, "fmt", outputPath],
     cwd: SCRIPT_ROOT,
     stdout: "pipe",

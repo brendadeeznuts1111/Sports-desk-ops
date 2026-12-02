@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, utimesSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -92,6 +92,27 @@ describe("IP masking (PII boundary)", () => {
     expect(ipPrefixKeyOf("2607:fb90:1234:5678::1")).toBe(
       "v6:2607:fb90:1234:5678",
     );
+  });
+
+  test("IPv6 /64 masking expands :: and normalizes groups before cutting", () => {
+    expect(maskIp("2001:db8::1")).toBe("2001:db8:***:***");
+    expect(maskIp("2001:0DB8:0:0::2")).toBe("2001:db8:***:***");
+    expect(maskIp("2001:db8:0:0:ffff::1")).toBe("2001:db8:***:***");
+    expect(maskIp("2001:db8:1::1")).toBe("2001:db8:***:***");
+    expect(maskIp("::1")).toBe("0:0:***:***");
+    expect(maskIp("::ffff:192.0.2.4")).toBe("0:0:***:***");
+    expect(maskIp("[2001:db8::1]")).toBe("2001:db8:***:***");
+    expect(maskIp("fe80::1%eth0")).toBe("fe80:0:***:***");
+
+    const samePrefix = "v6:2001:db8:0:0";
+    expect(ipPrefixKeyOf("2001:db8::1")).toBe(samePrefix);
+    expect(ipPrefixKeyOf("2001:0DB8:0:0::2")).toBe(samePrefix);
+    expect(ipPrefixKeyOf("2001:db8:0:0:ffff::1")).toBe(samePrefix);
+    expect(ipPrefixKeyOf("2001:db8:1::1")).toBe("v6:2001:db8:1:0");
+    expect(ipPrefixKeyOf("::1")).toBe("v6:0:0:0:0");
+    expect(ipPrefixKeyOf("::ffff:192.0.2.4")).toBe("v6:0:0:0:0");
+    expect(ipPrefixKeyOf("not-an-ip")).toBeNull();
+    expect(ipPrefixKeyOf("2001:db8::1::2")).toBeNull();
   });
 
   test("classifyIp is reused for bot-ring and relay classification", () => {
@@ -338,9 +359,11 @@ describe("source discovery and provenance", () => {
     const weblogs = perception.sources.find(
       (source) => source.id === "gslive_weblogs",
     );
-    expect(weblogs?.state).toBe("session_expired");
+    // The fixture root has no refresh journal, so the cause is unknown - not "401".
+    expect(weblogs?.state).toBe("missing");
     expect(weblogs?.exists).toBe(false);
-    expect(weblogs?.reason).toContain("session expiry");
+    expect(weblogs?.reason).toContain("no refresh journal");
+    expect(weblogs?.note).not.toContain("401");
     const customerBook = perception.sources.find(
       (source) => source.id === "customer_book",
     );
@@ -399,23 +422,157 @@ describe("source discovery and provenance", () => {
       expect(source.exists).toBe(false);
       expect(source.records).toBeNull();
       expect(source.reason).not.toBeNull();
-      // The GSLive WebLog artifact is the one source with a state-specific absence reason.
-      if (source.id === "gslive_weblogs") {
-        expect(source.state).toBe("session_expired");
-      } else {
-        expect(source.state).toBe("missing");
-      }
+      // Absence alone is not evidence of an expired session: every source is `missing`.
+      expect(source.state).toBe("missing");
     }
-    // The GSLive WebLog artifact is state-specific even when every artifact is absent.
-    expect(
-      perception.sources.find((source) => source.id === "gslive_weblogs")
-        ?.state,
-    ).toBe("session_expired");
+    const missingBlogs = perception.sources.find(
+      (source) => source.id === "gslive_weblogs",
+    );
+    expect(missingBlogs?.state).toBe("missing");
+    expect(missingBlogs?.note).not.toContain("401");
     expect(perception.sources).toHaveLength(11);
+  });
+
+  test("a journal recording an auth failure drives session_expired with the measured status", async () => {
+    const root = track(makeRoot());
+    writeAt(
+      root,
+      "Scratch/gslive-weblogs/refresh-journal.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        source: "gslive_weblogs",
+        command: "bun run gslive:weblogs:refresh",
+        attemptedAt: "2026-11-23T02:44:16.000Z",
+        outcome: "auth_failed",
+        httpStatus: 401,
+        error: "getBetReport returned HTTP 401 (text/html); login page",
+        account: "BGD101",
+        artifactWritten: false,
+        window: {
+          fromIso: "2026-11-22T02:44:16.000Z",
+          toIso: "2026-11-23T02:44:16.000Z",
+        },
+      }),
+    );
+    const perception = await loadFraudPerception({
+      root,
+      now: new Date(FIXED_NOW_ISO),
+    });
+    const weblogs = perception.sources.find(
+      (source) => source.id === "gslive_weblogs",
+    );
+    expect(weblogs?.state).toBe("session_expired");
+    expect(weblogs?.reason).toContain("HTTP 401");
+    expect(weblogs?.reason).toContain("2026-11-23T02:44:16.000Z");
+  });
+
+  test("a journal recording a non-auth failure never claims 401", async () => {
+    const root = track(makeRoot());
+    writeAt(
+      root,
+      "Scratch/gslive-weblogs/refresh-journal.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        source: "gslive_weblogs",
+        command: "bun run gslive:weblogs:refresh",
+        attemptedAt: "2026-11-23T02:44:16.000Z",
+        outcome: "fetch_failed",
+        httpStatus: 502,
+        error: "getBetReport returned HTTP 502 from the gateway",
+        account: "BGD101",
+        artifactWritten: false,
+        window: {
+          fromIso: "2026-11-22T02:44:16.000Z",
+          toIso: "2026-11-23T02:44:16.000Z",
+        },
+      }),
+    );
+    const perception = await loadFraudPerception({
+      root,
+      now: new Date(FIXED_NOW_ISO),
+    });
+    const weblogs = perception.sources.find(
+      (source) => source.id === "gslive_weblogs",
+    );
+    expect(weblogs?.state).toBe("missing");
+    expect(weblogs?.reason).toContain("fetch_failed");
+    expect(weblogs?.reason).toContain("HTTP 502");
+    expect(weblogs?.note).not.toContain("401");
+  });
+
+  test("a journal that measured an artifact explains its absence as removal", async () => {
+    const root = track(makeRoot());
+    writeAt(
+      root,
+      "Scratch/gslive-weblogs/refresh-journal.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        source: "gslive_weblogs",
+        command: "bun run gslive:weblogs:refresh",
+        attemptedAt: "2026-11-20T01:29:48.598Z",
+        outcome: "measured",
+        httpStatus: null,
+        error: null,
+        account: null,
+        artifactWritten: true,
+        window: {
+          fromIso: "2026-11-19T01:29:48.598Z",
+          toIso: "2026-11-20T01:29:48.598Z",
+        },
+      }),
+    );
+    const perception = await loadFraudPerception({
+      root,
+      now: new Date(FIXED_NOW_ISO),
+    });
+    const weblogs = perception.sources.find(
+      (source) => source.id === "gslive_weblogs",
+    );
+    expect(weblogs?.state).toBe("missing");
+    expect(weblogs?.reason).toContain("measured pass");
+    expect(weblogs?.note).toContain("removed after the pass");
+  });
+
+  test("a non-auth journal reason is not rewritten into a 401 claim", async () => {
+    const root = track(makeRoot());
+    writeAt(
+      root,
+      "Scratch/gslive-weblogs/refresh-journal.json",
+      JSON.stringify({
+        schemaVersion: 1,
+        source: "gslive_weblogs",
+        command: "bun run gslive:weblogs:refresh",
+        attemptedAt: "2026-11-23T02:44:16.000Z",
+        outcome: "no_session",
+        httpStatus: null,
+        error: "no manager session was resolvable",
+        account: null,
+        artifactWritten: false,
+        window: {
+          fromIso: "2026-11-22T02:44:16.000Z",
+          toIso: "2026-11-23T02:44:16.000Z",
+        },
+      }),
+    );
+    const perception = await loadFraudPerception({
+      root,
+      now: new Date(FIXED_NOW_ISO),
+    });
+    const weblogs = perception.sources.find(
+      (source) => source.id === "gslive_weblogs",
+    );
+    expect(weblogs?.state).toBe("missing");
+    expect(weblogs?.reason).toContain("no_session");
+    expect(weblogs?.note).not.toContain("401");
   });
 
   test("staleness is measured against the pinned clock", async () => {
     const root = track(buildFixtureRoot());
+    // File mtimes are the real wall clock at fixture-build time, so pin the corpus mtime to the
+    // fixture's own date. Otherwise the pinned `later` clock falls behind real time and the
+    // corpus is "fresh" (negative age) once the real date passes it.
+    const pinned = new Date(FIXED_NOW_ISO);
+    utimesSync(join(root, CORPUS_PRIMARY_REL), pinned, pinned);
     const later = new Date("2026-12-01T00:00:00.000Z");
     const perception = await loadFraudPerception({ root, now: later });
     const staleIds = perception.sources

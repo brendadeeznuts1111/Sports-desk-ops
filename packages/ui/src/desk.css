@@ -1,30 +1,220 @@
+/* ── Secondary Workspace Toolbar & Interactive Focus/Hover Polish ── */
+.sd-header-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.sd-ops-toolbar {
+  padding: 8px 24px;
+  background-color: var(--sd-surface-card);
+  border-bottom: 1px solid var(--sd-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sd-tab-nav {
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sd-tab-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.sd-page-btn:not(:disabled):hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 50%,
+    transparent
+  ) !important;
+  color: var(--sd-state-accent) !important;
+}
+
+/* One focus ring for every interactive desk control. */
+.sd-page-btn:focus-visible,
+.sd-quick-jump-ribbon button:focus-visible,
+.sd-quick-jump-ribbon a:focus-visible,
+.sd-tab-btn:focus-visible,
+.sd-filter-pill:focus-visible,
+.sd-kpi-card:focus-visible,
+.sd-telemetry-btn:focus-visible,
+.sd-telemetry-link:focus-visible,
+.sd-footer-link:focus-visible {
+  outline: 2px solid var(--sd-focus-ring);
+  outline-offset: 2px;
+}
+
+.sd-ops-telemetry-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.sd-tab-btn:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 40%,
+    transparent
+  ) !important;
+  color: var(--sd-text-hover) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-border-subtle) 90%,
+    transparent
+  ) !important;
+}
+
+.sd-tab-btn[aria-pressed="true"]:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 70%,
+    transparent
+  ) !important;
+  color: var(--sd-state-accent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 22%,
+    transparent
+  ) !important;
+}
+
+button.sd-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px
+    color-mix(in srgb, var(--sd-palette-slate-950) 45%, transparent) !important;
+}
+
+.sd-filter-pill:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 45%,
+    transparent
+  ) !important;
+  color: var(--sd-text-hover) !important;
+}
+
+.sd-search-input:focus {
+  border-color: var(--sd-state-accent) !important;
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--sd-state-accent) 18%, transparent);
+}
+
+.sd-telemetry-btn,
+.sd-telemetry-link,
+.sd-footer-link {
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.sd-telemetry-btn:hover {
+  filter: brightness(1.12);
+}
+
+.sd-telemetry-link:hover,
+.sd-footer-link:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 55%,
+    transparent
+  ) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 16%,
+    transparent
+  ) !important;
+  color: var(--sd-accent-soft) !important;
+}
+
+/* ── Thin dark scrollbars (one rule set; containers pick the track colour) ── */
+.sd-terminal-body,
+.sd-terminal-output,
+.profiles-wrap,
+.detail-panel {
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sd-scrollbar-thumb) var(--sd-scrollbar-track-current);
+}
+
+.sd-terminal-body,
+.sd-terminal-output {
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track-terminal);
+}
+
+.sd-terminal-body::-webkit-scrollbar,
+.sd-terminal-output::-webkit-scrollbar,
+.profiles-wrap::-webkit-scrollbar,
+.detail-panel::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.sd-terminal-body::-webkit-scrollbar-track,
+.sd-terminal-output::-webkit-scrollbar-track,
+.profiles-wrap::-webkit-scrollbar-track,
+.detail-panel::-webkit-scrollbar-track {
+  background: var(--sd-scrollbar-track-current);
+}
+
+.sd-terminal-body::-webkit-scrollbar-thumb,
+.sd-terminal-output::-webkit-scrollbar-thumb,
+.profiles-wrap::-webkit-scrollbar-thumb,
+.detail-panel::-webkit-scrollbar-thumb {
+  background: var(--sd-scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.sd-terminal-body::-webkit-scrollbar-thumb:hover,
+.sd-terminal-output::-webkit-scrollbar-thumb:hover,
+.profiles-wrap::-webkit-scrollbar-thumb:hover,
+.detail-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--sd-scrollbar-thumb-hover);
+}
+
+.sd-terminal-output a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.sd-terminal-output a:hover {
+  color: var(--sd-accent-link-hover) !important;
+  background-color: color-mix(in srgb, var(--sd-state-accent) 12%, transparent);
+}
+
 /* ── Framed table: enables sticky header + frozen directive column ── */
 .profiles-wrap {
   max-height: min(62vh, 720px);
   overflow: auto;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--sd-border-subtle);
   border-radius: 8px;
-  background-color: var(--surface-panel);
+  background-color: var(--sd-surface-backdrop);
 
   thead th {
     position: sticky;
     top: 0;
-    z-index: var(--z-sticky-header);
-    background: #0f172a;
-    box-shadow: 0 1px 0 var(--border-strong);
+    z-index: var(--sd-z-sticky-header);
+    background: var(--sd-surface-table-header);
+    box-shadow: 0 1px 0 var(--sd-border-emphasis);
     user-select: none;
 
     &.sortable {
       cursor: pointer;
       transition: color 0.15s ease;
       &:hover {
-        color: var(--accent-primary);
+        color: var(--sd-state-accent);
       }
     }
     .sort-arrow {
       font-size: 0.7em;
       margin-inline-start: 4px;
-      color: var(--accent-primary);
+      color: var(--sd-state-accent);
     }
   }
 
@@ -32,32 +222,84 @@
   td.directive,
   th.directive {
     position: sticky;
-    right: 0;
-    z-index: var(--z-frozen-col);
-    background: var(--surface-overlay);
-    box-shadow: -2px 0 0 var(--border-default);
+    right: -1px;
+    z-index: var(--sd-z-frozen-col);
+    background: var(--sd-surface-card);
+    background-clip: padding-box;
+    box-shadow:
+      -6px 0 14px
+        color-mix(in srgb, var(--sd-palette-slate-950) 55%, transparent),
+      -1px 0 0 var(--sd-border-subtle);
   }
   thead th.directive {
-    z-index: calc(var(--z-frozen-col) + 1);
+    z-index: calc(var(--sd-z-frozen-col) + 1);
+    background: var(--sd-surface-table-header);
+  }
+  tbody tr:hover td.directive {
+    background: var(--sd-surface-row-hover);
   }
 }
 
 /* ── Sticky detail inspector ── */
 .detail-panel {
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+  top: 80px;
+  max-height: calc(100vh - 96px);
   overflow-y: auto;
-  z-index: var(--z-inspector);
+  z-index: var(--sd-z-inspector);
+}
+
+@media (max-width: 1080px) {
+  .sd-showcase-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .detail-panel {
+    position: static;
+    max-height: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .sd-ops-toolbar {
+    padding: 8px 16px;
+  }
+
+  .sd-quick-jump-ribbon {
+    padding: 6px 16px !important;
+  }
+
+  .sd-primary-nav {
+    order: 3;
+    flex-basis: 100%;
+    width: 100%;
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 560px) {
+  .sd-detail-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .sd-top-header h1 {
+    font-size: 16px !important;
+  }
+
+  .sd-header-status {
+    display: none !important;
+  }
 }
 
 /* ── Semantic color grammar (desk-profit: green = desk retained, red = desk exposure) ── */
 .hold-pos {
-  color: var(--risk-retained);
+  color: var(--sd-risk-retained);
   font-weight: 600;
 }
 .hold-neg {
-  color: var(--risk-exposure);
+  color: var(--sd-risk-exposure);
   font-weight: 600;
 }
 
@@ -74,26 +316,26 @@
   line-height: 1.4;
 
   &.tier-1 {
-    color: var(--color-red);
+    color: var(--sd-risk-exposure);
   } /* 🚨 elite originator */
   &.tier-2 {
-    color: var(--color-amber);
+    color: var(--sd-risk-watch);
   } /* ⚡ steam syndicate */
   &.tier-3,
   &.tier-4 {
-    color: var(--accent-primary);
+    color: var(--sd-state-accent);
   }
   &.tier-5 {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   } /* ✅ recreational */
   &.action-alert {
-    color: var(--risk-exposure);
+    color: var(--sd-risk-exposure);
   }
   &.action-monitor {
-    color: var(--risk-watch);
+    color: var(--sd-risk-watch);
   }
   &.action-accept {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   }
 }
 
@@ -114,11 +356,13 @@
   0%,
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.6);
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--sd-risk-exposure) 60%, transparent);
   }
   50% {
     transform: scale(1.08);
-    box-shadow: 0 0 0 4px rgba(248, 113, 113, 0);
+    box-shadow: 0 0 0 4px
+      color-mix(in srgb, var(--sd-risk-exposure) 0%, transparent);
   }
 }
 

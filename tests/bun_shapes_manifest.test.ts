@@ -2,12 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   BUN_SHAPES,
   BUN_SUBMODULE_SHAPES,
+  BUN_WEB_GLOBAL_SHAPES,
   RUNTIME_ONLY_SHAPES,
   SHAPE_SECTIONS,
   SHAPE_SUBSYSTEMS,
+  WEB_GLOBAL_CATEGORIES,
   analyzeBunShapes,
   catalogHeadings,
   collectBunShapeUsage,
+  scanBunShapeSource,
   type BunShape,
   type ShapeWorld,
 } from "../lib/bun_shapes.ts";
@@ -66,39 +69,45 @@ const rules = (problems: ReturnType<typeof analyzeBunShapes>) =>
   problems.map((p) => p.rule);
 
 describe("manifest", () => {
-  test("partition is 95 shapes across the eight subsystems", () => {
-    expect(BUN_SHAPES.length).toBe(95);
+  test("every shape sits in one of the eight subsystems", () => {
+    // Counts are derived, never pinned: the catalogue grows with usage, so a
+    // hardcoded total is a test that fails on unrelated work.
     const counts = Object.fromEntries(SHAPE_SUBSYSTEMS.map((s) => [s, 0]));
-    for (const s of BUN_SHAPES)
+    for (const s of BUN_SHAPES) {
+      expect(SHAPE_SUBSYSTEMS).toContain(s.subsystem);
       counts[s.subsystem] = (counts[s.subsystem] ?? 0) + 1;
-    expect(counts).toEqual({
-      process: 22,
-      text: 9,
-      data: 15,
-      storage: 15,
-      crypto: 15,
-      network: 12,
-      image: 2,
-      meta: 5,
-    });
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    expect(total).toBe(BUN_SHAPES.length);
+    for (const subsystem of SHAPE_SUBSYSTEMS) {
+      expect(counts[subsystem]).toBeGreaterThan(0);
+    }
   });
 
-  test("78 runtime values and 17 type-only declarations", () => {
-    expect(BUN_SHAPES.filter((s) => s.kind === "value").length).toBe(78);
-    expect(
-      BUN_SHAPES.filter((s) => s.kind === "type")
-        .map((s) => s.name)
-        .sort(),
-    ).toEqual([
+  test("value and type partitions cover every shape; the type list is explicit", () => {
+    // The *names* are the contract (they are the declared type surface we track);
+    // the counts are derived so adding a used shape cannot fail this test.
+    const types = BUN_SHAPES.filter((s) => s.kind === "type");
+    const values = BUN_SHAPES.filter((s) => s.kind === "value");
+    expect(values.length + types.length).toBe(BUN_SHAPES.length);
+    expect(types.map((s) => s.name).sort()).toEqual([
+      "BinaryType",
+      "BinaryTypeList",
+      "BunFile",
       "BunRequest",
+      "ColorInput",
       "CronController",
+      "CryptoHashInterface",
       "Env",
+      "EventSource",
       "FetchProxyOption",
       "FetchSessionInit",
       "FileSink",
       "Import",
       "ImportKind",
+      "MatchedRoute",
       "Password",
+      "ResourceUsage",
       "S3File",
       "S3FilePresignOptions",
       "S3ListObjectsOptions",
@@ -107,6 +116,15 @@ describe("manifest", () => {
       "S3Stats",
       "Serve",
       "Server",
+      "ServerWebSocket",
+      "SocketHandler",
+      "SpawnOptions",
+      "Subprocess",
+      "TerminalOptions",
+      "WebSocket",
+      "WebSocketOptions",
+      "Worker",
+      "udp",
     ]);
   });
 
@@ -528,6 +546,92 @@ describe("analyzeBunShapes", () => {
     );
     expect(problems).toEqual([
       { rule: "element-access", detail: 'a.ts: Bun["file"]' },
+    ]);
+  });
+});
+
+describe("Window-adjacent Web global shapes", () => {
+  test("every Web global shape sits in a known category and carries a topic", () => {
+    expect(BUN_WEB_GLOBAL_SHAPES.length).toBeGreaterThan(0);
+    for (const entry of BUN_WEB_GLOBAL_SHAPES) {
+      expect(WEB_GLOBAL_CATEGORIES).toContain(entry.category);
+      expect(entry.topic.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  test("scanBunShapeSource tracks bare and globalThis Web globals while ignoring properties and shadows", () => {
+    const src = `
+      import { URL } from "node:url";
+      function fetch() { return 1; }
+      const obj = { Headers: 1, abort: () => {} };
+      const x = obj.Headers;
+      const u = new URL("file:///tmp/a");
+      const r = fetch();
+      const s = AbortSignal.timeout(100);
+      const t = new globalThis.TextEncoder();
+      const c = structuredClone({ ok: true });
+      // Comment mentioning ShadowRealm and prompt
+      const str = "BroadcastChannel";
+    `;
+    const scanned = scanBunShapeSource("sample.ts", src);
+    expect([...scanned.webGlobals.keys()].sort()).toEqual([
+      "AbortSignal",
+      "TextEncoder",
+      "structuredClone",
+    ]);
+    expect(scanned.webGlobals.has("URL")).toBe(false);
+    expect(scanned.webGlobals.has("fetch")).toBe(false);
+    expect(scanned.webGlobals.has("Headers")).toBe(false);
+    expect(scanned.webGlobals.has("ShadowRealm")).toBe(false);
+    expect(scanned.webGlobals.has("BroadcastChannel")).toBe(false);
+  });
+
+  test("analyzeBunShapes reports missing, typeof-mismatch, member-drift, unbaselined, and dom-global-present", () => {
+    const webGlobalShapes = [
+      {
+        name: "URL",
+        category: "url" as const,
+        topic: "WHATWG URL",
+        expectedTypeof: "function" as const,
+      },
+      {
+        name: "crypto",
+        category: "crypto" as const,
+        topic: "WebCrypto",
+        expectedTypeof: "object" as const,
+      },
+      {
+        name: "ShadowRealm",
+        category: "realms" as const,
+        topic: "Isolated realms",
+        expectedTypeof: "function" as const,
+      },
+    ];
+    const problems = analyzeBunShapes(
+      world({
+        webGlobalShapes,
+        webGlobalRuntimeTypeof: new Map([
+          ["URL", "function"],
+          ["crypto", "function"],
+          ["ShadowRealm", "undefined"],
+        ]),
+        webGlobalMembers: new Map([
+          ["URL", ["canParse", "parse", "extra"]],
+          ["crypto", ["randomUUID"]],
+        ]),
+        webGlobalMemberBaseline: new Map([["URL", ["canParse", "parse"]]]),
+        absentDomRuntimeTypeof: new Map([
+          ["window", "object"],
+          ["document", "undefined"],
+        ]),
+      }),
+    );
+    expect(rules(problems).sort()).toEqual([
+      "dom-global-present",
+      "web-global-member-drift",
+      "web-global-member-unbaselined",
+      "web-global-missing",
+      "web-global-typeof-mismatch",
     ]);
   });
 });

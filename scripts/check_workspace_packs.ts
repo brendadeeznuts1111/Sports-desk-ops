@@ -7,6 +7,7 @@
  */
 
 import { existsSync, readdirSync } from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { inspectWorkspaces } from "../lib/pm_policy.ts";
@@ -79,7 +80,7 @@ export function isPackedFileAllowed(
   const includes: string[] = [];
   const excludes: string[] = [];
   for (const raw of filesAllowlist) {
-    const negated = raw.startsWith("!");
+    const negated = raw.startsWith("!") && !raw.startsWith("!(");
     const entry = (negated ? raw.slice(1) : raw)
       .replace(/^\.\//, "")
       .replace(/\/+$/, "");
@@ -88,7 +89,7 @@ export function isPackedFileAllowed(
   }
 
   const matches = (entry: string): boolean => {
-    if (/[*?[\]{}]/.test(entry)) return new Bun.Glob(entry).match(file);
+    if (/[*?[\]{}()!]/.test(entry)) return new Bun.Glob(entry).match(file);
     return file === entry || file.startsWith(`${entry}/`);
   };
 
@@ -213,7 +214,7 @@ export async function checkWorkspacePacks(
       if (val !== undefined) packEnv[key] = val;
     }
 
-    const packProc = Bun.spawnSync(
+    const packProc = spawnSyncBounded(
       [process.execPath, "--no-env-file", "pm", "pack", "--dry-run"],
       {
         cwd: absDir,

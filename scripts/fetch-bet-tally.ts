@@ -35,6 +35,8 @@ import {
 import { z } from "zod";
 import { argv, env, write } from "bun";
 
+import { assertManagerRequestAllowed } from "../lib/manager_tools_allowlist.ts";
+
 export const AJAX_URL =
   "https://plive.sportswidgets.pro/manager-tools/ajax.php";
 
@@ -76,12 +78,14 @@ export const GSLIVE_NUMERIC_STATE_MAP: Readonly<Record<number, string>> = {
   8: "half lose",
 };
 
-/** `dateFilterBy` values the endpoint accepts. `logTime` is the desk's report-link default. */
-export const BET_REPORT_DATE_FILTERS = [
-  "calcTime",
-  "betTime",
-  "logTime",
-] as const;
+/**
+ * `dateFilterBy` values the `getBetReport` body accepts, proven by live captures:
+ * `calcTime` filters by grade time, `logTime` filters by bet (placement) time.
+ *
+ * `betTime` is NOT a body value. It only appears as the SPA hash-route parameter on
+ * `#/events/bet-history` links, so it is rejected here rather than sent to the endpoint.
+ */
+export const BET_REPORT_DATE_FILTERS = ["calcTime", "logTime"] as const;
 
 export type DateFilterBy = (typeof BET_REPORT_DATE_FILTERS)[number];
 
@@ -185,17 +189,28 @@ export function buildBetReportPayload(opts: {
   };
 }
 
-/** Normalise the `--date-filter-by` flag; unknown values default to desk-live `betTime`. */
+/** Date basis used when the caller supplies none: bet (placement) time. */
+export const DEFAULT_CLI_DATE_FILTER: DateFilterBy = "logTime";
+
+/** True when `value` is a proven `getBetReport` `dateFilterBy` token. */
+export function isDateFilterBy(value: unknown): value is DateFilterBy {
+  return (
+    typeof value === "string" &&
+    (BET_REPORT_DATE_FILTERS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Normalise the `--date-filter-by` flag. Absent or empty input selects `logTime` (bet time);
+ * any other value that is not `calcTime` or `logTime` throws, so an unproven token such as
+ * `betTime` can never reach the request body.
+ */
 export function parseDateFilterBy(value: string | undefined): DateFilterBy {
-  for (const filter of BET_REPORT_DATE_FILTERS) {
-    if (value === filter) return filter;
-  }
-  if (value !== undefined && value !== "") {
-    console.warn(
-      `bet-report: unknown --date-filter-by ${JSON.stringify(value)}; using betTime`,
-    );
-  }
-  return "betTime";
+  if (value === undefined || value === "") return DEFAULT_CLI_DATE_FILTER;
+  if (isDateFilterBy(value)) return value;
+  throw new Error(
+    `bet-report: unknown --date-filter-by ${JSON.stringify(value)}; expected ${BET_REPORT_DATE_FILTERS.join(" | ")}`,
+  );
 }
 
 /**
@@ -411,7 +426,10 @@ async function postBetReport(opts: {
   };
   if (opts.sessionGate !== "") headers["x-gs-session"] = opts.sessionGate;
 
-  const response = await opts.fetchImpl(opts.url ?? AJAX_URL, {
+  const url = opts.url ?? AJAX_URL;
+  // Read-only allow-list before the request leaves the process: only action "getBetReport".
+  assertManagerRequestAllowed({ method: "POST", url, body: opts.payload });
+  const response = await opts.fetchImpl(url, {
     method: "POST",
     headers,
     body: JSON.stringify(opts.payload),
@@ -511,13 +529,7 @@ export const betReportRequestSchema = z
     fromTime: z.number().int().optional(),
     toTime: z.number().int().optional(),
     group: z.null().optional(),
-    dateFilterBy: z
-      .union([
-        z.literal("calcTime"),
-        z.literal("betTime"),
-        z.literal("logTime"),
-      ])
-      .optional(),
+    dateFilterBy: z.enum(BET_REPORT_DATE_FILTERS).optional(),
   })
   .passthrough();
 
@@ -581,6 +593,13 @@ export interface BootstrapSessionOptions {
 export async function bootstrapGanchrowSession(
   opts: BootstrapSessionOptions,
 ): Promise<string> {
+  // Session probe only; a credential body would be refused by the allow-list.
+  const probeBody = { checkSession: true } as const;
+  assertManagerRequestAllowed({
+    method: "POST",
+    url: SIGNIN_URL,
+    body: probeBody,
+  });
   const response = await (opts.fetchImpl ?? fetch)(SIGNIN_URL, {
     method: "POST",
     headers: {
@@ -590,7 +609,7 @@ export async function bootstrapGanchrowSession(
       referer: "https://plive.sportswidgets.pro/manager-tools/",
       "user-agent": USER_AGENT,
     },
-    body: JSON.stringify({ checkSession: true }),
+    body: JSON.stringify(probeBody),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
   });
   const contentType = response.headers.get("content-type") ?? "";

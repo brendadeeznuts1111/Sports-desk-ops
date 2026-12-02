@@ -17,6 +17,13 @@ import { z } from "zod";
 import type { BunRequest } from "bun";
 
 import { imageErrorCode } from "../lib/image_errors.ts";
+import { readImageHeaderMetadata } from "../lib/image_header.ts";
+import { MIME_TYPE_BY_FORMAT } from "../lib/screenshot_encode.ts";
+import {
+  BunImageAssetDiagnostic,
+  inspectBunImageAsset,
+} from "../lib/inspect_diagnostics.ts";
+import type { InspectVisibility } from "../lib/inspect_redactor.ts";
 import {
   isS3Error,
   R2S3Client,
@@ -28,6 +35,14 @@ import {
   WS_BACKPRESSURE_OPTIONS,
   type WsFrameSocket,
 } from "../lib/ws_backpressure.ts";
+import { decodeBinaryFrameText } from "../src/lib/binary_type.ts";
+import {
+  MAX_UDP_DATAGRAM_BYTES,
+  UDP_TELEMETRY_OVERHEAD_BYTES,
+  type UdpTelemetryKind,
+  type UdpTelemetryPublisher,
+  type UdpTelemetryPublisherStats,
+} from "../src/lib/udp_telemetry.ts";
 
 export interface BlobStat {
   readonly size: number;
@@ -127,6 +142,13 @@ export interface BlobLiveBetsOptions {
   readonly presignTtlSec?: number;
   /** Injectable clock (seconds) for ticket tests. */
   readonly nowSec?: () => number;
+  /** Visibility tier applied by `GET ?attributes=1` and the PUT attribute block. Default RISK_MANAGER. */
+  readonly diagnosticVisibility?: InspectVisibility;
+  /** Optional non-blocking UDP telemetry sink mirrored on every live-bets publish. */
+  readonly udpTelemetry?: Pick<
+    UdpTelemetryPublisher,
+    "enqueue" | "flush" | "getStats"
+  >;
 }
 
 export interface SocketData {
@@ -140,13 +162,7 @@ const MAX_WS_MESSAGE_BYTES = 16 * 1024;
 const TICKET_TTL_SEC = 60;
 const MAX_ACTIVE_TICKETS = 4096;
 const PRESIGN_TTL_SEC = 3600;
-const IMAGE_CONTENT_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/avif",
-  "image/heic",
-]);
+const IMAGE_CONTENT_TYPES = new Set<string>(Object.values(MIME_TYPE_BY_FORMAT));
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/;
 
@@ -169,6 +185,45 @@ class ImageRejectedError extends Error {
     super(code, options);
     this.name = "ImageRejectedError";
   }
+}
+
+/** Prefix budget for the attribute probe; WebP needs 32 bytes, so this is generous. */
+export const HEADER_PROBE_BYTES = 64 * 1024;
+
+/**
+ * Reads at most `limit` bytes from a response body and cancels the rest, so `?attributes=1` does
+ * not stream a whole object just to read its dimensions.
+ */
+export async function readResponsePrefix(
+  response: Response,
+  limit: number,
+): Promise<Uint8Array> {
+  const body = response.body;
+  if (body === null) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value === undefined || value.byteLength === 0) continue;
+      const take =
+        value.byteLength > limit - total
+          ? value.subarray(0, limit - total)
+          : value;
+      chunks.push(take);
+      total += take.byteLength;
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // The stream may already be closed; there is nothing left to release.
+    }
+    reader.releaseLock();
+  }
+  return Bun.concatArrayBuffers(chunks, total, true);
 }
 
 function jsonError(status: number, code: string, message: string): Response {
@@ -409,6 +464,36 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
   const pendingTickets = new Map<string, number>();
   const maxActiveTickets = options.maxActiveTickets ?? MAX_ACTIVE_TICKETS;
   const maxWsSubscriptions = options.maxWsSubscriptions ?? 32;
+  const maxUdpPayloadBytes =
+    MAX_UDP_DATAGRAM_BYTES - UDP_TELEMETRY_OVERHEAD_BYTES;
+  const emitUdpTelemetry = (channel: string, serializedEvent: string): void => {
+    const sink = options.udpTelemetry;
+    if (sink === undefined) return;
+    try {
+      const kind: UdpTelemetryKind = /alert/i.test(channel)
+        ? "alert"
+        : /pending|volume/i.test(channel)
+          ? "volume_ping"
+          : "tick";
+      const prefix = `${channel}:`;
+      const budget = Math.max(
+        0,
+        maxUdpPayloadBytes - Buffer.byteLength(prefix),
+      );
+      let body = serializedEvent;
+      if (Buffer.byteLength(body) > budget) {
+        // Bound to safe MTU ceiling (ASCII slice conservative bound) so UDP never blocks WS publish.
+        body = body.slice(0, budget);
+        while (Buffer.byteLength(body) > budget && body.length > 0) {
+          body = body.slice(0, body.length - 1);
+        }
+      }
+      sink.enqueue({ kind, payload: `${prefix}${body}` });
+      sink.flush();
+    } catch {
+      // Telemetry is loss-tolerant and must never block WebSocket or HTTP publishing.
+    }
+  };
   /** uWebSockets is the only subscription store: Bun's `ServerWebSocket#subscriptions`. */
   const subscriptionsOf = (socket: {
     readonly subscriptions: readonly string[];
@@ -421,12 +506,19 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
     hostname: options.hostname ?? "127.0.0.1",
     routes: {
       "/health": {
-        GET: () =>
-          Response.json({
+        GET: () => {
+          const healthPayload: Record<string, unknown> = {
             status: "ok",
             bunRevision: Bun.revision,
             uptimeNs: Bun.nanoseconds(),
-          }),
+          };
+          if (options.udpTelemetry !== undefined) {
+            const udpStats: UdpTelemetryPublisherStats =
+              options.udpTelemetry.getStats();
+            healthPayload.udpTelemetry = udpStats;
+          }
+          return Response.json(healthPayload);
+        },
       },
       "/api/v1/ws-tickets": {
         POST: (request: Request) => {
@@ -464,7 +556,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
           }
           let body: unknown;
           try {
-            body = JSON.parse(new TextDecoder().decode(raw));
+            body = JSON.parse(decodeBinaryFrameText(raw));
           } catch {
             return jsonError(400, "invalid_json", "Body is not JSON");
           }
@@ -482,17 +574,19 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
             return jsonError(400, "invalid_channel", "Invalid channel");
           }
           let published: number;
+          let serialized: string;
           try {
-            published = server.publish(
-              parsed.data.channel,
-              JSON.stringify(parsed.data.event),
-            );
+            serialized = JSON.stringify(parsed.data.event);
+            published = server.publish(parsed.data.channel, serialized);
           } catch {
             return jsonError(
               422,
               "publish_failed",
               "Event is not serializable",
             );
+          }
+          if (published !== -1) {
+            emitUdpTelemetry(parsed.data.channel, serialized);
           }
           const subscribers = server.subscriberCount(parsed.data.channel);
           if (published === -1) {
@@ -521,6 +615,70 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
           const key = request.params.key;
           if (!validKey(key)) {
             return jsonError(400, "invalid_key", "Invalid blob key");
+          }
+          if (new URL(request.url).searchParams.get("attributes") === "1") {
+            const visibility = options.diagnosticVisibility ?? "RISK_MANAGER";
+            try {
+              if (!(await options.blobs.exists(key))) {
+                return jsonError(404, "not_found", "Blob not found");
+              }
+              const stat = await options.blobs.stat(key);
+              if (stat.size > maxUploadBytes) {
+                return jsonError(
+                  413,
+                  "asset_too_large",
+                  `Stored asset exceeds ${maxUploadBytes} bytes`,
+                );
+              }
+              const stored = await options.blobs.getResponse(key);
+              const prefix = await readResponsePrefix(
+                stored,
+                HEADER_PROBE_BYTES,
+              );
+              const header = await readImageHeaderMetadata(prefix);
+              let asset: BunImageAssetDiagnostic;
+              if (header.ok) {
+                asset = new BunImageAssetDiagnostic({
+                  source: `blobs/${key}.webp`,
+                  width: header.attributes.width,
+                  height: header.attributes.height,
+                  format: header.attributes.format,
+                  bytes: stat.size,
+                  backend: Bun.Image.backend,
+                  visibility,
+                });
+              } else if (header.code === "ERR_IMAGE_HEADER_TRUNCATED") {
+                // Only formats that need pixels-adjacent headers (JPEG with deep EXIF) fall back.
+                const full = await options.blobs.getResponse(key);
+                const bytes = new Uint8Array(await full.arrayBuffer());
+                try {
+                  asset = await inspectBunImageAsset(bytes, {
+                    displaySource: `blobs/${key}.webp`,
+                    bytes: bytes.byteLength,
+                    visibility,
+                  });
+                } catch (error) {
+                  return jsonError(
+                    422,
+                    imageErrorCode(error) ?? "ERR_IMAGE_DECODE_FAILED",
+                    "Stored blob is not a decodable image",
+                  );
+                }
+              } else {
+                return jsonError(
+                  422,
+                  header.code,
+                  "Stored blob is not a decodable image",
+                );
+              }
+              return Response.json({
+                ...asset.toJSON(),
+                headerBytes: prefix.byteLength,
+                probeBytes: HEADER_PROBE_BYTES,
+              });
+            } catch (error) {
+              return storeFailure(error, "read_failed");
+            }
           }
           if (new URL(request.url).searchParams.get("download") === "1") {
             try {
@@ -585,14 +743,38 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
               options.blobs.putImage === undefined
                 ? await options.blobs.put(key, transcoded.bytes, "image/webp")
                 : await options.blobs.putImage(key, transcoded.pipeline);
-            return Response.json({
-              key: `blobs/${key}.webp`,
-              bytesWritten,
-              bytes: transcoded.bytes.byteLength,
-              width: transcoded.width,
-              height: transcoded.height,
-              placeholder: transcoded.placeholder,
-            });
+            return Response.json(
+              {
+                key: `blobs/${key}.webp`,
+                bytesWritten,
+                bytes: transcoded.bytes.byteLength,
+                width: transcoded.width,
+                height: transcoded.height,
+                placeholder: transcoded.placeholder,
+                asset: {
+                  format: "webp",
+                  width: transcoded.width,
+                  height: transcoded.height,
+                  bytes: transcoded.bytes.byteLength,
+                  aspectRatio:
+                    transcoded.height === 0
+                      ? 0
+                      : Number(
+                          (transcoded.width / transcoded.height).toFixed(4),
+                        ),
+                  backend: Bun.Image.backend,
+                },
+              },
+              {
+                headers: {
+                  "x-sd-image-width": String(transcoded.width),
+                  "x-sd-image-height": String(transcoded.height),
+                  "x-sd-image-format": "webp",
+                  "x-sd-image-bytes": String(transcoded.bytes.byteLength),
+                  "x-sd-image-backend": Bun.Image.backend,
+                },
+              },
+            );
           } catch (error) {
             return storeFailure(error, "store_failed");
           }
@@ -655,7 +837,16 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       ...WS_BACKPRESSURE_OPTIONS,
       open(ws) {
         // Bun auto-corks open/message; this stays synchronous on purpose.
+        ws.binaryType = "uint8array";
         ws.subscribe("live-bets");
+      },
+      error(error, ws) {
+        console.error("[live-bets] websocket handler failed:", error);
+        try {
+          ws.close(1011);
+        } catch {
+          // The socket may already be closed.
+        }
       },
       message(ws, message) {
         const size =
@@ -668,9 +859,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
         }
         let parsed: unknown;
         try {
-          parsed = JSON.parse(
-            typeof message === "string" ? message : message.toString("utf8"),
-          );
+          parsed = JSON.parse(decodeBinaryFrameText(message));
         } catch {
           sendFrame(ws, { type: "ERROR", code: "invalid_json" });
           return;
@@ -747,7 +936,12 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       if (!CHANNEL_PATTERN.test(channel)) {
         throw new Error("invalid channel");
       }
-      return server.publish(channel, JSON.stringify(event));
+      const serialized = JSON.stringify(event);
+      const published = server.publish(channel, serialized);
+      if (published !== -1) {
+        emitUdpTelemetry(channel, serialized);
+      }
+      return published;
     },
   };
 }

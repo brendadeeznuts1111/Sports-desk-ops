@@ -6,6 +6,10 @@ import {
   buildExecutionPlan,
   resolveKalshiLiveReady,
 } from "../lib/execution_planner.ts";
+import { useSyntheticWatchlist } from "./helpers/synthetic_watchlist.ts";
+
+// Issue #304: the plan reads the configured watchlist roster; use the synthetic source.
+useSyntheticWatchlist();
 
 const REPO = join(import.meta.dir, "..");
 const NOW = new Date("2026-11-11T12:00:00.000Z");

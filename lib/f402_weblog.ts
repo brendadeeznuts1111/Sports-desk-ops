@@ -1,5 +1,7 @@
 /** F402 WebLog + Mode 6 overlap bridge: streaming corpus profiling, IP clusters, sessions, gates. */
+import type { WeblogAccountCoverage } from "./f402_weblog_capture.ts";
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { mergeUint8JsonlChunks } from "./jsonl_stream_replay.ts";
 
 export const WEBLOG_KIND = "f402-weblog";
@@ -193,7 +195,7 @@ export function classifyIp(ip: string): string {
 }
 
 export function parseAccessMs(value: string): number {
-  return Date.parse(`${value.trim().replace(" ", "T")}Z`);
+  return parseF402ServerTimestampMs(value);
 }
 
 /** Bytes handed to one `Bun.JSONL.parseChunk` call; bounds one window, never the corpus. */
@@ -614,6 +616,7 @@ export async function readBetsWindow(
 }
 
 export interface WebLogRollup {
+  readonly coverage?: WeblogAccountCoverage;
   readonly schemaVersion: 1;
   readonly kind: typeof WEBLOG_KIND;
   readonly window: { readonly fromMs: number; readonly toMs: number };

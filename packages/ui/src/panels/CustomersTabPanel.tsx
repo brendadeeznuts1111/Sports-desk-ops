@@ -1,7 +1,8 @@
-import type React from "react";
+import React, { useEffect, useState } from "react";
 import { DASHBOARD_FRESHNESS } from "../config/dashboard.ts";
 import { styles } from "../dashboard_styles.ts";
 import {
+  type CustomerCohortKpiCard,
   type CustomerCohortKpiTone,
   deriveCustomerCohortKpiCards,
   formatProvenanceBadge,
@@ -12,10 +13,23 @@ import type { ReverseDnsForensicsView } from "../../../../lib/reverse_dns_forens
 import { ReverseDnsForensicsCard } from "./ReverseDnsForensicsCard.tsx";
 import { SharpnessDecomposition } from "../viz/SharpnessDecomposition.tsx";
 import type {
+  Billy666BranchCounts,
+  Billy666BranchFilter,
+  CustomerAccountScope,
+  CustomerRatingApiPayload,
   CustomersApiResponse,
+  CustomerScopeCounts,
   CustomerSortKey,
   ShowcaseCustomer,
 } from "../types.ts";
+import {
+  flexRow,
+  plainLink,
+  textSize,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface CustomersTabPanelProps {
   readonly bannerDismissed: boolean;
@@ -36,7 +50,21 @@ export interface CustomersTabPanelProps {
   };
   readonly onCustomerSort: (key: CustomerSortKey) => void;
   readonly selectedCustomer: ShowcaseCustomer | null;
+  readonly inspectedCustomer?: ShowcaseCustomer | null | undefined;
   readonly onSelectCustomer: (cust: ShowcaseCustomer) => void;
+  readonly selectedCustomerRating?: CustomerRatingApiPayload | null | undefined;
+  readonly selectedCustomerRatingLoading?: boolean | undefined;
+  readonly customerScope?: CustomerAccountScope | undefined;
+  readonly onCustomerScopeChange?:
+    ((scope: CustomerAccountScope) => void) | undefined;
+  readonly scopeCounts?: CustomerScopeCounts | null | undefined;
+  readonly formulaKpiCards?:
+    readonly CustomerCohortKpiCard[] | null | undefined;
+  readonly masterBranchFilter?: Billy666BranchFilter | undefined;
+  readonly onMasterBranchFilterChange?:
+    ((branch: Billy666BranchFilter) => void) | undefined;
+  readonly masterBranchCounts?: Billy666BranchCounts | null | undefined;
+  readonly rankingsLoading?: boolean | undefined;
   /** Account id the operator tried to inspect but the curated cohort lacks. */
   readonly customerLookupNotice?: string | null | undefined;
   readonly onClearCustomerLookupNotice?: (() => void) | undefined;
@@ -146,12 +174,42 @@ const RADAR_AXES: readonly RadarAxisSpec[] = [
 ];
 
 const KPI_TONE_ACCENT: Record<CustomerCohortKpiTone, string> = {
-  sky: "#38bdf8",
-  red: "#f87171",
-  amber: "#fbbf24",
-  slate: "#94a3b8",
-  emerald: "#34d399",
-  violet: "#a78bfa",
+  sky: "var(--sd-state-accent)",
+  red: "var(--sd-palette-red-400)",
+  amber: "var(--sd-palette-amber-400)",
+  slate: "var(--sd-text-muted)",
+  emerald: "var(--sd-palette-emerald-400)",
+  violet: "var(--sd-palette-violet-400)",
+};
+
+const CAPS_FIELD_LABEL: React.CSSProperties = {
+  fontSize: "11px",
+  color: "var(--sd-palette-slate-500)",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  fontWeight: 600,
+  marginRight: "4px",
+};
+
+const SMALL_ACTION_BTN: React.CSSProperties = {
+  ...styles.actionBtn,
+  padding: "4px 8px",
+  fontSize: "11px",
+  cursor: "pointer",
+};
+
+const INSET_CARD: React.CSSProperties = {
+  padding: "8px",
+  borderRadius: "6px",
+  backgroundColor: "var(--sd-palette-ink-481)",
+  border: "1px solid var(--sd-palette-slate-800)",
+};
+
+const CAPS_CAPTION: React.CSSProperties = {
+  fontSize: "10px",
+  color: "var(--sd-text-muted)",
+  textTransform: "uppercase",
+  marginBottom: "4px",
 };
 
 export function CustomersTabPanel({
@@ -170,7 +228,18 @@ export function CustomersTabPanel({
   customerSort,
   onCustomerSort,
   selectedCustomer,
+  inspectedCustomer = null,
   onSelectCustomer,
+  selectedCustomerRating = null,
+  selectedCustomerRatingLoading = false,
+  customerScope = "ALL_REAL",
+  onCustomerScopeChange,
+  scopeCounts = null,
+  formulaKpiCards = null,
+  masterBranchFilter = "ALL",
+  onMasterBranchFilterChange,
+  masterBranchCounts = null,
+  rankingsLoading = false,
   customerLookupNotice = null,
   onClearCustomerLookupNotice,
   copiedCliId,
@@ -187,15 +256,31 @@ export function CustomersTabPanel({
   matrixProfileOverlay = null,
   onOpenTerminalRadar,
 }: CustomersTabPanelProps): React.ReactElement {
-  const showOpenRisk =
-    matrixMode && sortedCustomers.some((c) => (c.openRiskUsd ?? 0) > 0);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(100);
+  useEffect(() => {
+    setPage(0);
+  }, [
+    searchQuery,
+    filterTier,
+    customerScope,
+    masterBranchFilter,
+    customerSort.key,
+    customerSort.dir,
+    sortedCustomers.length,
+    pageSize,
+  ]);
+  const showOpenRisk = sortedCustomers.some((c) => (c.openRiskUsd ?? 0) > 0);
+  const inspected = inspectedCustomer ?? selectedCustomer;
   const effectiveStatus: "pending" | "ready" | "unavailable" =
     cohortsStatus ?? (cohortsReport !== null ? "ready" : "pending");
-  const kpiCards = deriveCustomerCohortKpiCards({
+  const legacyKpiCards = deriveCustomerCohortKpiCards({
     report: cohortsReport,
     status: effectiveStatus,
     error: cohortsError,
   });
+  const kpiCards = formulaKpiCards ?? legacyKpiCards;
+  const usingFormulaCards = formulaKpiCards !== null;
   const isUnknown = (cust: ShowcaseCustomer, field: string): boolean =>
     cust.unknown?.includes(field) ?? false;
   const provenanceBadge = formatProvenanceBadge(
@@ -219,10 +304,10 @@ export function CustomersTabPanel({
             marginBottom: "16px",
             padding: "10px 14px",
             borderRadius: "8px",
-            background: "rgba(245, 158, 11, 0.1)",
-            border: "1px solid rgba(245, 158, 11, 0.2)",
+            background: tint("--sd-state-warn", 10),
+            border: `1px solid ${tint("--sd-state-warn", 20)}`,
             fontSize: "12px",
-            color: "#fbbf24",
+            color: "var(--sd-palette-amber-400)",
             display: "flex",
             alignItems: "flex-start",
             justifyContent: "space-between",
@@ -251,7 +336,7 @@ export function CustomersTabPanel({
             style={{
               background: "none",
               border: "none",
-              color: "#fbbf24",
+              color: "var(--sd-palette-amber-400)",
               fontSize: "16px",
               cursor: "pointer",
               padding: "0 4px",
@@ -271,57 +356,101 @@ export function CustomersTabPanel({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexWrap: "wrap",
+          gap: "8px 12px",
           marginBottom: "8px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "6px 8px",
+            minWidth: 0,
+          }}
+        >
           <span
             style={{
               fontSize: "11px",
-              color: "#64748b",
+              color: "var(--sd-palette-slate-500)",
               textTransform: "uppercase",
               letterSpacing: "0.05em",
               fontWeight: 600,
             }}
           >
-            Corpora & Surveillance Cohorts
+            {usingFormulaCards
+              ? "Formula Surveillance Cohorts (CLV · Key-Number · Hook · Syndicate · BILLY666 Tree)"
+              : "Corpora & Surveillance Cohorts"}
           </span>
+          {usingFormulaCards ? (
+            <span
+              data-customers-formula-badge="true"
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                padding: "2px 8px",
+                borderRadius: "999px",
+                color: "var(--sd-palette-emerald-400)",
+                backgroundColor: tint("--sd-palette-emerald-500", 14),
+                border: `1px solid ${tint("--sd-sla-fresh", 40)}`,
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+              title="All 6 cohort cards are derived live from DOD6 CLV formulas, 30d JSONL point-buy regexes, multi-seat/conduit grouping, and BILLY666 hierarchy."
+            >
+              ƒ COMPUTED LIVE
+            </span>
+          ) : null}
           <span
             title={provenanceBadge.detail}
             style={{
               fontSize: "10px",
               fontWeight: 700,
-              padding: "2px 7px",
+              padding: "2px 8px",
               borderRadius: "999px",
               color: provenanceBadge.fg,
               backgroundColor: provenanceBadge.bg,
               border: `1px solid ${provenanceBadge.border}`,
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             {provenanceBadge.badgeText}
           </span>
-          {cohortsReport?.provenance.sourcePath ? (
-            <span style={{ fontSize: "10px", color: "#64748b" }}>
+          {!usingFormulaCards && cohortsReport?.provenance.sourcePath ? (
+            <span style={textTone("--sd-palette-slate-500", "10px")}>
               {cohortsReport.provenance.sourcePath}
             </span>
           ) : null}
         </div>
         <button
           type="button"
+          className="sd-filter-pill"
           style={{
-            background: "none",
-            border: "none",
-            color: "#38bdf8",
+            background: tint("--sd-state-accent", 8),
+            border: `1px solid ${tint("--sd-state-accent", 28)}`,
+            borderRadius: "6px",
+            color: "var(--sd-state-accent)",
             fontSize: "11px",
+            fontWeight: 600,
             cursor: "pointer",
-            display: "flex",
+            display: "inline-flex",
             alignItems: "center",
             gap: "4px",
-            padding: "2px 6px",
+            padding: "4px 10px",
+            whiteSpace: "nowrap",
+            flexShrink: 0,
           }}
           onClick={onToggleKpis}
         >
-          {kpisCollapsed ? "Show Corpora ▼" : "Hide Corpora ▲"}
+          {usingFormulaCards
+            ? kpisCollapsed
+              ? "Show Formulas ▼"
+              : "Hide Formulas ▲"
+            : kpisCollapsed
+              ? "Show Corpora ▼"
+              : "Hide Corpora ▲"}
         </button>
       </div>
 
@@ -331,9 +460,9 @@ export function CustomersTabPanel({
           {kpiCards.map((card) => {
             const accent =
               card.status === "unavailable"
-                ? "#f87171"
+                ? "var(--sd-palette-red-400)"
                 : card.status === "pending"
-                  ? "#64748b"
+                  ? "var(--sd-palette-slate-500)"
                   : KPI_TONE_ACCENT[card.tone];
             const isInteractive =
               card.status === "ready" && card.filterTier !== null;
@@ -341,39 +470,37 @@ export function CustomersTabPanel({
               isInteractive &&
               card.filterTier !== "ALL" &&
               filterTier === card.filterTier;
+            const { border: _ignoredBorder, ...kpiCardBase } = styles.kpiCard;
+            const sideBorder = `1px solid ${isActiveFilter ? accent : "var(--sd-palette-slate-800)"}`;
             const cardStyle: React.CSSProperties = {
-              ...styles.kpiCard,
+              ...kpiCardBase,
+              borderTop: sideBorder,
+              borderRight: sideBorder,
+              borderBottom: sideBorder,
               borderLeft: `3px solid ${accent}`,
-              borderColor: isActiveFilter ? accent : "#1e293b",
               textAlign: "left",
               width: "100%",
               cursor: isInteractive ? "pointer" : "default",
             };
             const content = (
               <>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
+                <div style={flexRow("8px", { center: true, between: true })}>
                   <span style={styles.kpiLabel}>{card.label}</span>
                   {card.sharePct !== null &&
-                    card.id !== "unique-surveillance" && (
+                    card.id !== "unique-surveillance" &&
+                    card.id !== "billy666-universe" && (
                       <span
                         style={{
                           fontSize: "10px",
                           fontWeight: 700,
                           color: accent,
-                          backgroundColor: "rgba(15, 23, 42, 0.85)",
-                          border: "1px solid #1e293b",
+                          backgroundColor: tint("--sd-surface-chip", 85),
+                          border: "1px solid var(--sd-palette-slate-800)",
                           borderRadius: "999px",
                           padding: "1px 6px",
                           whiteSpace: "nowrap",
                         }}
-                        title={`${card.sharePct}% of Unique Surveillance (${card.count?.toLocaleString() ?? "?"})`}
+                        title={`${card.sharePct}% of ${usingFormulaCards ? "Active Universe" : "Unique Surveillance"} (${card.count?.toLocaleString() ?? "?"})`}
                       >
                         {card.sharePct}%
                       </span>
@@ -384,10 +511,10 @@ export function CustomersTabPanel({
                     ...styles.kpiVal,
                     color:
                       card.status === "ready"
-                        ? "#f1f5f9"
+                        ? "var(--sd-text-primary)"
                         : card.status === "unavailable"
-                          ? "#fca5a5"
-                          : "#94a3b8",
+                          ? "var(--sd-palette-red-300)"
+                          : "var(--sd-text-muted)",
                   }}
                 >
                   {card.value}
@@ -399,6 +526,7 @@ export function CustomersTabPanel({
               <button
                 key={card.id}
                 type="button"
+                className="sd-kpi-card"
                 style={cardStyle}
                 onClick={() => {
                   if (card.filterTier) {
@@ -414,7 +542,7 @@ export function CustomersTabPanel({
                 {content}
               </button>
             ) : (
-              <div key={card.id} style={cardStyle}>
+              <div key={card.id} className="sd-kpi-card" style={cardStyle}>
                 {content}
               </div>
             );
@@ -425,14 +553,16 @@ export function CustomersTabPanel({
       {/* Filter and Search Bar */}
       <div style={styles.filterBar}>
         <input
+          className="sd-search-input"
           style={styles.searchInput}
           placeholder="🔍 Search by Customer ID, Name, Agent or Sport..."
           value={searchQuery}
           onChange={(e) => onSearchQueryChange(e.target.value)}
         />
-        <div style={styles.filterPills}>
+        <div style={{ ...styles.filterPills, flexWrap: "wrap" }}>
           <button
             type="button"
+            className="sd-filter-pill"
             style={styles.pill(filterTier === "ALL")}
             onClick={() => onFilterTierChange("ALL")}
           >
@@ -440,6 +570,7 @@ export function CustomersTabPanel({
           </button>
           <button
             type="button"
+            className="sd-filter-pill"
             style={styles.pill(filterTier === "ELITE")}
             onClick={() => onFilterTierChange("ELITE")}
           >
@@ -447,6 +578,59 @@ export function CustomersTabPanel({
           </button>
           <button
             type="button"
+            className="sd-filter-pill"
+            style={styles.pill(filterTier === "POSITIVE_CLV")}
+            onClick={() => onFilterTierChange("POSITIVE_CLV")}
+          >
+            📈 +CLV Sharps
+          </button>
+          {usingFormulaCards ? (
+            <>
+              <button
+                type="button"
+                className="sd-filter-pill"
+                data-customer-filter="POWERED_POS_CLV"
+                style={styles.pill(filterTier === "POWERED_POS_CLV")}
+                onClick={() => onFilterTierChange("POWERED_POS_CLV")}
+                title="clvLegs ≥ 5 and measured CLV > 0 bps"
+              >
+                ⚡ Powered +CLV
+              </button>
+              <button
+                type="button"
+                className="sd-filter-pill"
+                data-customer-filter="PROFITABLE_CLV"
+                style={styles.pill(filterTier === "PROFITABLE_CLV")}
+                onClick={() => onFilterTierChange("PROFITABLE_CLV")}
+                title="Measured CLV > 0 bps and lifetime player net > $0"
+              >
+                💰 Profitable +CLV
+              </button>
+              <button
+                type="button"
+                className="sd-filter-pill"
+                data-customer-filter="KEY_NUMBER_BUYER"
+                style={styles.pill(filterTier === "KEY_NUMBER_BUYER")}
+                onClick={() => onFilterTierChange("KEY_NUMBER_BUYER")}
+                title="30d Football spread point-buys on key numbers (3/7/10/14/21) ≥ 3"
+              >
+                🎯 Key-Num Buyers
+              </button>
+              <button
+                type="button"
+                className="sd-filter-pill"
+                data-customer-filter="HOOK_OR_SYNDICATE"
+                style={styles.pill(filterTier === "HOOK_OR_SYNDICATE")}
+                onClick={() => onFilterTierChange("HOOK_OR_SYNDICATE")}
+                title="½-pt hook buyers (≥ 5 & ≥ 5%), proxy conduits, or multi-seat accounts"
+              >
+                🪝 Hook/Syndicates
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="sd-filter-pill"
             style={styles.pill(filterTier === "SYNDICATE")}
             onClick={() => onFilterTierChange("SYNDICATE")}
           >
@@ -454,6 +638,7 @@ export function CustomersTabPanel({
           </button>
           <button
             type="button"
+            className="sd-filter-pill"
             style={styles.pill(filterTier === "STEAM")}
             onClick={() => onFilterTierChange("STEAM")}
           >
@@ -461,11 +646,50 @@ export function CustomersTabPanel({
           </button>
           <button
             type="button"
+            className="sd-filter-pill"
             style={styles.pill(filterTier === "RECREATIONAL")}
             onClick={() => onFilterTierChange("RECREATIONAL")}
           >
             ✅ High-Hold Whales
           </button>
+          {(() => {
+            const clvValues = sortedCustomers
+              .map((c) => c.clvBps)
+              .filter(
+                (v): v is number => typeof v === "number" && Number.isFinite(v),
+              );
+            const avgClv =
+              clvValues.length > 0
+                ? Math.round(
+                    (clvValues.reduce((a, b) => a + b, 0) / clvValues.length) *
+                      10,
+                  ) / 10
+                : null;
+            return (
+              <span
+                data-customers-avg-clv="true"
+                style={{
+                  ...styles.pill(false),
+                  cursor: "default",
+                  color:
+                    avgClv === null
+                      ? "var(--sd-text-muted)"
+                      : avgClv > 0
+                        ? "var(--sd-state-ok)"
+                        : avgClv < 0
+                          ? "var(--sd-palette-red-400)"
+                          : "var(--sd-palette-slate-200)",
+                  border: `1px solid ${tint("--sd-state-accent", 25)}`,
+                }}
+                title="Mean measured book/backtest CLV (bps) across visible cohort rows"
+              >
+                Avg CLV:{" "}
+                {avgClv === null
+                  ? "—"
+                  : `${avgClv > 0 ? "+" : ""}${avgClv.toFixed(1)} bps (n=${clvValues.length})`}
+              </span>
+            );
+          })()}
           {matrixMode ? (
             <>
               {(
@@ -486,6 +710,148 @@ export function CustomersTabPanel({
         </div>
       </div>
 
+      {scopeCounts && onCustomerScopeChange ? (
+        <div
+          data-customers-scope-strip="true"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "6px",
+            margin: "0 0 12px",
+          }}
+        >
+          <span style={CAPS_FIELD_LABEL}>Universe:</span>
+          {(
+            [
+              {
+                id: "ALL_REAL",
+                label: `🌐 All Real (${scopeCounts.allReal.toLocaleString()})`,
+                title:
+                  "Real profiled, backtest, 30d active, and live-open accounts",
+              },
+              {
+                id: "ACTIVE_7D",
+                label: `📅 7d Active (${scopeCounts.active7d.toLocaleString()})`,
+                title:
+                  "Accounts with wagers in the last 7 days or live open exposure",
+              },
+              {
+                id: "LIVE_OPEN",
+                label: `⚡ Live Open (${scopeCounts.liveOpen.toLocaleString()})`,
+                title:
+                  "Accounts with pending tickets on tonight's live capture",
+              },
+              {
+                id: "WITH_CLV",
+                label: `📈 Measured CLV (${scopeCounts.withClv.toLocaleString()})`,
+                title:
+                  "Accounts with measured closing-line value (book, backtest, or DOD6 spine)",
+              },
+              {
+                id: "CURATED",
+                label: `📋 Curated (${scopeCounts.curated.toLocaleString()})`,
+                title:
+                  "Live customer profiles, harvested profiles, and backtest leaderboard",
+              },
+              ...(scopeCounts.synthetic > 0
+                ? [
+                    {
+                      id: "ALL_WITH_SYNTHETIC" as const,
+                      label: `🧪 + Synthetic (${scopeCounts.synthetic.toLocaleString()})`,
+                      title:
+                        "Include synthetic fixture demo accounts (SYNTH_*)",
+                    },
+                  ]
+                : []),
+            ] as const
+          ).map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              className="sd-filter-pill"
+              data-customer-scope={pill.id}
+              style={styles.pill(customerScope === pill.id)}
+              onClick={() => onCustomerScopeChange(pill.id)}
+              title={pill.title}
+            >
+              {pill.label}
+            </button>
+          ))}
+          {rankingsLoading ? (
+            <span
+              data-customers-rankings-loading="true"
+              style={{
+                fontSize: "11px",
+                color: "var(--sd-state-accent)",
+                marginLeft: "4px",
+              }}
+            >
+              ⏳ Hydrating 30d active accounts…
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {masterBranchCounts && onMasterBranchFilterChange ? (
+        <div
+          data-customers-billy666-tree="true"
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "6px",
+            margin: "-4px 0 12px",
+          }}
+        >
+          <span style={CAPS_FIELD_LABEL}>BILLY666 Tree:</span>
+          {(
+            [
+              {
+                id: "ALL",
+                label: `🌳 All (${masterBranchCounts.all.toLocaleString()})`,
+              },
+              {
+                id: "NOLAWOLF",
+                label: `NOLAWOLF (${masterBranchCounts.NOLAWOLF.toLocaleString()})`,
+              },
+              {
+                id: "BILLY667",
+                label: `BILLY667 (${masterBranchCounts.BILLY667.toLocaleString()})`,
+              },
+              {
+                id: "RTEST5",
+                label: `RTEST5 (${masterBranchCounts.RTEST5.toLocaleString()})`,
+              },
+              {
+                id: "SAINTS2009",
+                label: `SAINTS2009 (${masterBranchCounts.SAINTS2009.toLocaleString()})`,
+              },
+              ...(masterBranchCounts.OTHER > 0
+                ? [
+                    {
+                      id: "OTHER" as const,
+                      label: `Other Sub-Trees (${masterBranchCounts.OTHER.toLocaleString()})`,
+                    },
+                  ]
+                : []),
+            ] as const
+          ).map((branch) => (
+            <button
+              key={branch.id}
+              type="button"
+              className="sd-filter-pill"
+              data-billy666-branch={branch.id}
+              style={styles.pill(masterBranchFilter === branch.id)}
+              onClick={() => onMasterBranchFilterChange(branch.id)}
+              title={`Filter Customers by BILLY666 tree branch ${branch.id}`}
+            >
+              {branch.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {matrixMode && matrixProfileOverlay ? (
         <div
           data-customers-matrix="overlay"
@@ -493,15 +859,16 @@ export function CustomersTabPanel({
             margin: "0 12px 10px",
             padding: "10px 12px",
             borderRadius: "8px",
-            border: "1px solid rgba(56, 189, 248, 0.35)",
-            background:
-              "linear-gradient(90deg, rgba(56, 189, 248, 0.1), rgba(168, 85, 247, 0.08))",
+            border: `1px solid ${tint("--sd-state-accent", 35)}`,
+            background: `linear-gradient(90deg, ${tint("--sd-state-accent", 10)}, ${tint("--sd-palette-purple-500", 8)})`,
             fontSize: "12px",
-            color: "#cbd5e1",
+            color: "var(--sd-text-secondary)",
           }}
         >
-          <strong style={{ color: "#7dd3fc" }}>Matrix overlay</strong> merges{" "}
-          <b>{matrixProfileOverlay.cohort}</b> cohort rows,{" "}
+          <strong style={textTone("--sd-palette-sky-300")}>
+            Matrix overlay
+          </strong>{" "}
+          merges <b>{matrixProfileOverlay.cohort}</b> cohort rows,{" "}
           <b>{matrixProfileOverlay.ranked}</b> ranked players, and{" "}
           <b>{matrixProfileOverlay.liveOpen}</b> live-open customers (
           {matrixProfileOverlay.liveWagersDistinct} on the wager tape). Tiers
@@ -516,7 +883,7 @@ export function CustomersTabPanel({
           style={{
             margin: "0 12px 8px",
             fontSize: "11px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
           }}
         >
           {profilesProvenance}
@@ -531,9 +898,9 @@ export function CustomersTabPanel({
           style={{
             margin: "0 12px 10px",
             padding: "10px 14px",
-            border: "1px solid rgba(245, 158, 11, 0.45)",
-            backgroundColor: "rgba(245, 158, 11, 0.10)",
-            color: "#fcd34d",
+            border: `1px solid ${tint("--sd-state-warn", 45)}`,
+            backgroundColor: tint("--sd-state-warn", 10),
+            color: "var(--sd-palette-amber-300)",
             fontSize: "12px",
           }}
         >
@@ -576,7 +943,7 @@ export function CustomersTabPanel({
               style={{
                 ...styles.tablePanel,
                 textAlign: "center",
-                color: "#94a3b8",
+                color: "var(--sd-text-muted)",
                 fontSize: "13px",
               }}
             >
@@ -584,7 +951,7 @@ export function CustomersTabPanel({
                 style={{
                   margin: "0 0 8px",
                   fontSize: "16px",
-                  color: "#f8fafc",
+                  color: "var(--sd-palette-slate-50)",
                 }}
               >
                 No live profile source yet
@@ -594,8 +961,20 @@ export function CustomersTabPanel({
           );
         }
         const cohortSummary = summarizeDisplayedCustomers(sortedCustomers);
+        const totalPages = Math.max(
+          1,
+          Math.ceil(sortedCustomers.length / pageSize),
+        );
+        const safePage = Math.min(page, totalPages - 1);
+        const pagedCustomers = sortedCustomers.slice(
+          safePage * pageSize,
+          (safePage + 1) * pageSize,
+        );
         const hasActiveFilter =
-          searchQuery.trim() !== "" || filterTier !== "ALL";
+          searchQuery.trim() !== "" ||
+          filterTier !== "ALL" ||
+          (scopeCounts !== null && customerScope !== "ALL_REAL") ||
+          (masterBranchCounts !== null && masterBranchFilter !== "ALL");
         const selectedIndex = selectedCustomer
           ? sortedCustomers.findIndex((c) => c.id === selectedCustomer.id)
           : -1;
@@ -605,6 +984,12 @@ export function CustomersTabPanel({
         const resetFilters = () => {
           onSearchQueryChange("");
           onFilterTierChange("ALL");
+          if (onCustomerScopeChange && customerScope !== "ALL_REAL") {
+            onCustomerScopeChange("ALL_REAL");
+          }
+          if (onMasterBranchFilterChange && masterBranchFilter !== "ALL") {
+            onMasterBranchFilterChange("ALL");
+          }
         };
         const stepCustomer = (delta: -1 | 1) => {
           if (sortedCustomers.length === 0) return;
@@ -619,11 +1004,13 @@ export function CustomersTabPanel({
           if (next) {
             onSelectCustomer(next);
             onClearForensicResult();
+            const targetPage = Math.floor(nextIdx / pageSize);
+            if (targetPage !== safePage) setPage(targetPage);
           }
         };
 
         return (
-          <div style={styles.showcaseGrid}>
+          <div className="sd-showcase-grid" style={styles.showcaseGrid}>
             {/* Left Column: Customers Table */}
             <div style={styles.tablePanel}>
               <div
@@ -636,23 +1023,22 @@ export function CustomersTabPanel({
                   marginBottom: "10px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <h3 style={{ margin: 0, fontSize: "16px", color: "#f8fafc" }}>
+                <div style={flexRow("10px", { wrap: true, center: true })}>
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "16px",
+                      color: "var(--sd-palette-slate-50)",
+                    }}
+                  >
                     Profiled Bettors ({sortedCustomers.length})
                   </h3>
                   <span
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
-                      color: "#7dd3fc",
+                      backgroundColor: tint("--sd-state-accent", 12),
+                      color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
                     }}
@@ -663,24 +1049,22 @@ export function CustomersTabPanel({
                     style={{
                       padding: "2px 7px",
                       borderRadius: "4px",
-                      backgroundColor: "rgba(239, 68, 68, 0.14)",
-                      color: "#fca5a5",
+                      backgroundColor: tint("--sd-palette-red-500", 14),
+                      color: "var(--sd-palette-red-300)",
                       fontSize: "11px",
                       fontWeight: 600,
                     }}
                   >
                     {cohortSummary.alertCount} Alerts
                   </span>
-                  <span style={{ fontSize: "11px", color: "#94a3b8" }}>
+                  <span style={textTone("--sd-text-muted", "11px")}>
                     Σ VaR ({cohortSummary.varRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalVarUsd.toLocaleString()}</b> · Σ
                     Caps ({cohortSummary.capRows}/{sortedCustomers.length}
                     ): <b>${cohortSummary.totalCapUsd.toLocaleString()}</b>
                   </span>
                 </div>
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
-                >
+                <div style={flexRow("8px", { center: true })}>
                   {hasActiveFilter && (
                     <button
                       type="button"
@@ -688,9 +1072,9 @@ export function CustomersTabPanel({
                       style={{
                         padding: "2px 8px",
                         borderRadius: "4px",
-                        backgroundColor: "rgba(245, 158, 11, 0.14)",
-                        border: "1px solid rgba(251, 191, 36, 0.35)",
-                        color: "#fbbf24",
+                        backgroundColor: tint("--sd-state-warn", 14),
+                        border: `1px solid ${tint("--sd-risk-watch", 35)}`,
+                        color: "var(--sd-palette-amber-400)",
                         fontSize: "11px",
                         fontWeight: 600,
                         cursor: "pointer",
@@ -699,11 +1083,106 @@ export function CustomersTabPanel({
                       ✕ Reset filters
                     </button>
                   )}
-                  <span style={{ fontSize: "11px", color: "#64748b" }}>
+                  <span style={textTone("--sd-palette-slate-500", "11px")}>
                     Click header to sort · Pinned Directive
                   </span>
                 </div>
               </div>
+              {sortedCustomers.length > pageSize ? (
+                <div
+                  data-customers-pagination="true"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    marginBottom: "8px",
+                    padding: "6px 10px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--sd-palette-slate-800)",
+                    backgroundColor: tint("--sd-surface-chip", 72),
+                    fontSize: "11px",
+                    color: "var(--sd-text-muted)",
+                  }}
+                >
+                  <span>
+                    Showing {(safePage * pageSize + 1).toLocaleString()}–
+                    {Math.min(
+                      (safePage + 1) * pageSize,
+                      sortedCustomers.length,
+                    ).toLocaleString()}{" "}
+                    of {sortedCustomers.length.toLocaleString()}
+                  </span>
+                  <div style={flexRow("6px", { center: true })}>
+                    <label style={textTone("--sd-palette-slate-500")}>
+                      Rows:{" "}
+                      <select
+                        value={pageSize}
+                        onChange={(e) =>
+                          setPageSize(Number(e.target.value) || 100)
+                        }
+                        style={{
+                          backgroundColor: "var(--sd-palette-slate-900)",
+                          color: "var(--sd-palette-slate-200)",
+                          border: "1px solid var(--sd-palette-slate-700)",
+                          borderRadius: "4px",
+                          padding: "2px 6px",
+                          fontSize: "11px",
+                        }}
+                      >
+                        <option value={50}>50</option>
+                        <option value={100}>100</option>
+                        <option value={250}>250</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="sd-page-btn"
+                      disabled={safePage === 0}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "4px",
+                        border: "1px solid var(--sd-palette-slate-700)",
+                        backgroundColor: "var(--sd-palette-slate-800)",
+                        color:
+                          safePage === 0
+                            ? "var(--sd-palette-slate-600)"
+                            : "var(--sd-palette-slate-200)",
+                        cursor: safePage === 0 ? "default" : "pointer",
+                      }}
+                    >
+                      ← Prev
+                    </button>
+                    <span>
+                      Page {safePage + 1} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="sd-page-btn"
+                      disabled={safePage >= totalPages - 1}
+                      onClick={() =>
+                        setPage((p) => Math.min(totalPages - 1, p + 1))
+                      }
+                      style={{
+                        padding: "2px 8px",
+                        borderRadius: "4px",
+                        border: "1px solid var(--sd-palette-slate-700)",
+                        backgroundColor: "var(--sd-palette-slate-800)",
+                        color:
+                          safePage >= totalPages - 1
+                            ? "var(--sd-palette-slate-600)"
+                            : "var(--sd-palette-slate-200)",
+                        cursor:
+                          safePage >= totalPages - 1 ? "default" : "pointer",
+                      }}
+                    >
+                      Next →
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               <div className="profiles-wrap">
                 <table style={styles.table}>
                   <thead>
@@ -730,6 +1209,21 @@ export function CustomersTabPanel({
                         Unified Sharpness
                         <span className="sort-arrow">
                           {customerSort.key === "score"
+                            ? customerSort.dir === 1
+                              ? "▲"
+                              : "▼"
+                            : ""}
+                        </span>
+                      </th>
+                      <th
+                        className="sortable"
+                        style={styles.th}
+                        onClick={() => onCustomerSort("clvBps")}
+                        title="Sort by measured CLV in basis points"
+                      >
+                        CLV (bps)
+                        <span className="sort-arrow">
+                          {customerSort.key === "clvBps"
                             ? customerSort.dir === 1
                               ? "▲"
                               : "▼"
@@ -788,7 +1282,7 @@ export function CustomersTabPanel({
                     </tr>
                   </thead>
                   <tbody>
-                    {sortedCustomers.map((cust) => {
+                    {pagedCustomers.map((cust) => {
                       const isSelected = selectedCustomer?.id === cust.id;
                       const tierClass = cust.tier.includes("TIER_1")
                         ? "tier-1"
@@ -835,11 +1329,7 @@ export function CustomersTabPanel({
                                 href={`https://fantasy402.com/manager.html?customer=${cust.id}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                style={{
-                                  color: "#94a3b8",
-                                  textDecoration: "none",
-                                  fontSize: "11px",
-                                }}
+                                style={plainLink("--sd-text-muted", "11px")}
                                 onClick={(e) => e.stopPropagation()}
                                 title="Open in Fantasy402 Manager Portal"
                               >
@@ -849,8 +1339,11 @@ export function CustomersTabPanel({
                                 <span
                                   style={{
                                     ...styles.subBadge,
-                                    backgroundColor: "rgba(56, 189, 248, 0.14)",
-                                    color: "#7dd3fc",
+                                    backgroundColor: tint(
+                                      "--sd-state-accent",
+                                      14,
+                                    ),
+                                    color: "var(--sd-palette-sky-300)",
                                   }}
                                   title={`Row source: ${cust.source}`}
                                 >
@@ -862,15 +1355,57 @@ export function CustomersTabPanel({
                                   Seat #{cust.subAccountIndex}
                                 </span>
                               )}
+                              {cust.isKeyNumberBuyer ? (
+                                <span
+                                  style={{
+                                    ...styles.subBadge,
+                                    backgroundColor: tint(
+                                      "--sd-risk-watch",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-amber-400)",
+                                  }}
+                                  title="Football spread key-number point buyer (3/7/10/14/21)"
+                                >
+                                  Key# ×{cust.keyNumberBuys30d ?? 0}
+                                </span>
+                              ) : null}
+                              {cust.isHalfPointHookBuyer ? (
+                                <span
+                                  style={{
+                                    ...styles.subBadge,
+                                    backgroundColor: tint(
+                                      "--sd-palette-violet-400",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-violet-300)",
+                                  }}
+                                  title={`Half-point hook buyer (${cust.halfPointBuyRatePct ?? 0}% of 30d wagers)`}
+                                >
+                                  ½pt ×{cust.halfPointBuys30d ?? 0}
+                                </span>
+                              ) : null}
+                              {cust.isMultiSeatCluster ? (
+                                <span
+                                  style={{
+                                    ...styles.subBadge,
+                                    backgroundColor: tint(
+                                      "--sd-risk-exposure",
+                                      16,
+                                    ),
+                                    color: "var(--sd-palette-red-300)",
+                                  }}
+                                  title="Multiple CustomerID seats under one Login"
+                                >
+                                  {cust.seatCount} seats
+                                </span>
+                              ) : null}
                             </div>
                             <div style={styles.custAgent}>
                               Agent:{" "}
                               <a
                                 href={getLocalAgentHref(cust.agentId)}
-                                style={{
-                                  color: "#38bdf8",
-                                  textDecoration: "none",
-                                }}
+                                style={plainLink("--sd-state-accent")}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (
@@ -883,11 +1418,29 @@ export function CustomersTabPanel({
                                     onSelectAgent(cust.agentId);
                                   }
                                 }}
-                                title="Open SportsDesk Agent Inspector"
+                                title={UI_COPY.agentInspectorLinkTitle}
                               >
                                 {cust.agentId} ↗
                               </a>
                             </div>
+                            {cust.handle30dUsd !== undefined ||
+                            cust.lastWagerAt ? (
+                              <div style={styles.custSub}>
+                                {[
+                                  cust.handle30dUsd !== undefined
+                                    ? `30d: $${Math.round(cust.handle30dUsd).toLocaleString()}`
+                                    : null,
+                                  cust.totalWagers !== undefined
+                                    ? `${cust.totalWagers}w`
+                                    : null,
+                                  cust.lastWagerAt
+                                    ? `Last: ${cust.lastWagerAt.slice(0, 10)}`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            ) : null}
                           </td>
                           <td style={styles.td}>
                             <span className={`chip ${tierClass}`}>
@@ -905,11 +1458,42 @@ export function CustomersTabPanel({
                               <div
                                 style={{
                                   fontSize: "10px",
-                                  color: "#94a3b8",
+                                  color: "var(--sd-text-muted)",
                                   marginTop: "2px",
                                 }}
                               >
                                 {cust.tierLabel}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td style={styles.td}>
+                            {typeof cust.clvBps === "number" &&
+                            Number.isFinite(cust.clvBps) ? (
+                              <span
+                                style={{
+                                  fontWeight: 700,
+                                  color:
+                                    cust.clvBps > 0
+                                      ? "var(--sd-state-ok)"
+                                      : cust.clvBps < 0
+                                        ? "var(--sd-palette-red-400)"
+                                        : "var(--sd-text-secondary)",
+                                }}
+                              >
+                                {cust.clvBps > 0
+                                  ? `+${cust.clvBps}`
+                                  : `${cust.clvBps}`}{" "}
+                                bps
+                              </span>
+                            ) : (
+                              <span style={textTone("--sd-palette-slate-500")}>
+                                —
+                              </span>
+                            )}
+                            {typeof cust.clvLegs === "number" &&
+                            cust.clvLegs > 0 ? (
+                              <div style={styles.custSub}>
+                                {cust.clvLegs} matched legs
                               </div>
                             ) : null}
                           </td>
@@ -943,7 +1527,9 @@ export function CustomersTabPanel({
                           ) : null}
                           <td style={styles.td}>
                             {isUnknown(cust, "correlation") ? (
-                              <span style={{ color: "#64748b" }}>—</span>
+                              <span style={textTone("--sd-palette-slate-500")}>
+                                —
+                              </span>
                             ) : (
                               <span
                                 style={styles.corrBadge(cust.correlatedRisk)}
@@ -962,7 +1548,7 @@ export function CustomersTabPanel({
                               className={
                                 cust.holdPct < 0 ? "hold-neg" : "hold-pos"
                               }
-                              style={{ fontSize: "11px" }}
+                              style={textSize("11px")}
                             >
                               {isUnknown(cust, "holdPct")
                                 ? "Hold: —"
@@ -985,11 +1571,11 @@ export function CustomersTabPanel({
                     {sortedCustomers.length === 0 && (
                       <tr>
                         <td
-                          colSpan={7}
+                          colSpan={showOpenRisk ? 9 : 8}
                           style={{
                             padding: "24px 16px",
                             textAlign: "center",
-                            color: "#94a3b8",
+                            color: "var(--sd-text-muted)",
                             fontSize: "12px",
                           }}
                         >
@@ -1002,9 +1588,9 @@ export function CustomersTabPanel({
                                 marginLeft: "8px",
                                 padding: "3px 10px",
                                 borderRadius: "4px",
-                                backgroundColor: "rgba(56, 189, 248, 0.16)",
-                                border: "1px solid rgba(56, 189, 248, 0.4)",
-                                color: "#7dd3fc",
+                                backgroundColor: tint("--sd-state-accent", 16),
+                                border: `1px solid ${tint("--sd-state-accent", 40)}`,
+                                color: "var(--sd-palette-sky-300)",
                                 fontSize: "11px",
                                 fontWeight: 600,
                                 cursor: "pointer",
@@ -1023,27 +1609,19 @@ export function CustomersTabPanel({
 
             {/* Right Column: Deep-Dive Inspector */}
             <div className="detail-panel" style={styles.inspectorPanel}>
-              {selectedCustomer ? (
+              {inspected ? (
                 <div>
                   <div style={styles.inspectorHeader}>
                     <div>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                        }}
-                      >
-                        <h2 style={styles.inspectorTitle}>
-                          {selectedCustomer.id}
-                        </h2>
+                      <div style={flexRow("8px", { center: true })}>
+                        <h2 style={styles.inspectorTitle}>{inspected.id}</h2>
                         {selectedIndex >= 0 && (
                           <span
                             style={{
                               padding: "1px 7px",
                               borderRadius: "999px",
-                              backgroundColor: "#1e293b",
-                              color: "#94a3b8",
+                              backgroundColor: "var(--sd-palette-slate-800)",
+                              color: "var(--sd-text-muted)",
                               fontSize: "11px",
                               fontWeight: 600,
                               whiteSpace: "nowrap",
@@ -1054,10 +1632,33 @@ export function CustomersTabPanel({
                         )}
                       </div>
                       <div style={styles.inspectorSub}>
-                        {selectedCustomer.name} · Agent:{" "}
-                        <b>{selectedCustomer.agentId}</b> (Master:{" "}
-                        <b>{selectedCustomer.masterAgent}</b>)
+                        {inspected.name} · Agent: <b>{inspected.agentId}</b>{" "}
+                        (Master: <b>{inspected.masterAgent}</b>)
                       </div>
+                      {inspected.handle30dUsd !== undefined ||
+                      inspected.totalWagers !== undefined ||
+                      inspected.openRiskUsd !== undefined ||
+                      inspected.lastWagerAt ? (
+                        <div style={{ ...styles.custSub, marginTop: "3px" }}>
+                          {[
+                            inspected.handle30dUsd !== undefined
+                              ? `30d Handle: $${Math.round(inspected.handle30dUsd).toLocaleString()}`
+                              : null,
+                            inspected.totalWagers !== undefined
+                              ? `Wagers: ${inspected.totalWagers.toLocaleString()}`
+                              : null,
+                            inspected.openRiskUsd !== undefined &&
+                            inspected.openRiskUsd > 0
+                              ? `Open: $${Math.round(inspected.openRiskUsd).toLocaleString()}`
+                              : null,
+                            inspected.lastWagerAt
+                              ? `Last Wager: ${inspected.lastWagerAt.slice(0, 10)}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      ) : null}
                     </div>
                     <div
                       style={{
@@ -1076,9 +1677,11 @@ export function CustomersTabPanel({
                         style={{
                           padding: "4px 7px",
                           borderRadius: "4px",
-                          backgroundColor: "#1e293b",
-                          color: canStepPrev ? "#e2e8f0" : "#475569",
-                          border: "1px solid #334155",
+                          backgroundColor: "var(--sd-palette-slate-800)",
+                          color: canStepPrev
+                            ? "var(--sd-palette-slate-200)"
+                            : "var(--sd-palette-slate-600)",
+                          border: "1px solid var(--sd-palette-slate-700)",
                           fontSize: "11px",
                           cursor: canStepPrev ? "pointer" : "default",
                         }}
@@ -1093,9 +1696,11 @@ export function CustomersTabPanel({
                         style={{
                           padding: "4px 7px",
                           borderRadius: "4px",
-                          backgroundColor: "#1e293b",
-                          color: canStepNext ? "#e2e8f0" : "#475569",
-                          border: "1px solid #334155",
+                          backgroundColor: "var(--sd-palette-slate-800)",
+                          color: canStepNext
+                            ? "var(--sd-palette-slate-200)"
+                            : "var(--sd-palette-slate-600)",
+                          border: "1px solid var(--sd-palette-slate-700)",
                           fontSize: "11px",
                           cursor: canStepNext ? "pointer" : "default",
                         }}
@@ -1105,15 +1710,8 @@ export function CustomersTabPanel({
                       </button>
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
-                        onClick={() =>
-                          onOpenTerminalProfile(selectedCustomer.id)
-                        }
+                        style={SMALL_ACTION_BTN}
+                        onClick={() => onOpenTerminalProfile(inspected.id)}
                         title="Inspect this customer in Bun.Terminal emulator"
                       >
                         💻 Terminal
@@ -1121,15 +1719,8 @@ export function CustomersTabPanel({
                       {onOpenTerminalRadar ? (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
-                          onClick={() =>
-                            onOpenTerminalRadar(selectedCustomer.id)
-                          }
+                          style={SMALL_ACTION_BTN}
+                          onClick={() => onOpenTerminalRadar(inspected.id)}
                           title="Run profile &lt;id&gt; --radar in Bun.Terminal"
                         >
                           📊 Radar
@@ -1138,15 +1729,8 @@ export function CustomersTabPanel({
                       {onViewCustomerWagers && (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
-                          onClick={() =>
-                            onViewCustomerWagers(selectedCustomer.id)
-                          }
+                          style={SMALL_ACTION_BTN}
+                          onClick={() => onViewCustomerWagers(inspected.id)}
                           title="Filter Live Wagers tape to this customer"
                         >
                           ⚡ Wager Tape
@@ -1154,21 +1738,16 @@ export function CustomersTabPanel({
                       )}
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
-                        onClick={() => onCopyCli(selectedCustomer.id)}
+                        style={SMALL_ACTION_BTN}
+                        onClick={() => onCopyCli(inspected.id)}
                         title="Copy terminal CLI command to clipboard"
                       >
-                        {copiedCliId === selectedCustomer.id
+                        {copiedCliId === inspected.id
                           ? "✓ Copied CLI"
                           : "📋 Copy CLI"}
                       </button>
                       <a
-                        href={`https://fantasy402.com/manager.html?customer=${selectedCustomer.id}`}
+                        href={`https://fantasy402.com/manager.html?customer=${inspected.id}`}
                         target="_blank"
                         rel="noreferrer"
                         style={{
@@ -1176,27 +1755,27 @@ export function CustomersTabPanel({
                           padding: "4px 8px",
                           fontSize: "11px",
                           textDecoration: "none",
-                          color: "#0f172a",
+                          color: "var(--sd-palette-slate-900)",
                         }}
                         title="Requires active Fantasy402 manager session in your browser"
                       >
                         Portal ↗
                       </a>
-                      <span style={styles.tierBadge(selectedCustomer.tier)}>
-                        {selectedCustomer.tierLabel ?? selectedCustomer.tier}{" "}
-                        (Score: {selectedCustomer.score.toFixed(1)}/10.0)
+                      <span style={styles.tierBadge(inspected.tier)}>
+                        {inspected.tierLabel ?? inspected.tier} (Score:{" "}
+                        {inspected.score.toFixed(1)}/10.0)
                       </span>
-                      {selectedCustomer.source ? (
+                      {inspected.source ? (
                         <span
                           style={{
                             fontSize: "10px",
                             padding: "2px 6px",
                             borderRadius: "4px",
-                            backgroundColor: "rgba(148, 163, 184, 0.15)",
-                            color: "#94a3b8",
+                            backgroundColor: tint("--sd-text-muted", 15),
+                            color: "var(--sd-text-muted)",
                           }}
                         >
-                          source: {selectedCustomer.source}
+                          source: {inspected.source}
                         </span>
                       ) : null}
                     </div>
@@ -1208,18 +1787,18 @@ export function CustomersTabPanel({
                       🎯 Decomposed Sharpness Radars
                     </h4>
                     <SharpnessDecomposition
-                      score={selectedCustomer.score}
+                      score={inspected.score}
                       components={RADAR_AXES.map((axis) => ({
                         key: axis.valueKey,
                         label: axis.label,
-                        value: selectedCustomer[axis.valueKey],
+                        value: inspected[axis.valueKey],
                         cap: axis.max,
                       }))}
                     />
                   </div>
 
                   {/* Sizing & Portfolio Risk */}
-                  <div style={styles.detailGrid}>
+                  <div className="sd-detail-grid" style={styles.detailGrid}>
                     <div style={styles.detailCard}>
                       <h4 style={styles.cardHeader}>
                         💰 Stake Sizing & Variance
@@ -1227,25 +1806,23 @@ export function CustomersTabPanel({
                       <div>
                         Strategy:{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "sizing")
+                          {isUnknown(inspected, "sizing")
                             ? "—"
-                            : selectedCustomer.sizingStrategy}
+                            : inspected.sizingStrategy}
                         </b>
                       </div>
                       <div>
                         Gini Inequality:{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "gini")
-                            ? "—"
-                            : selectedCustomer.gini}
+                          {isUnknown(inspected, "gini") ? "—" : inspected.gini}
                         </b>
                       </div>
                       <div>
                         Mean Stake:{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "meanStake")
+                          {isUnknown(inspected, "meanStake")
                             ? "—"
-                            : `$${selectedCustomer.meanStake.toLocaleString()}`}
+                            : `$${inspected.meanStake.toLocaleString()}`}
                         </b>
                       </div>
                       <div>
@@ -1253,19 +1830,18 @@ export function CustomersTabPanel({
                         <b
                           style={{
                             color:
-                              !isUnknown(selectedCustomer, "var95") &&
-                              !isUnknown(selectedCustomer, "limit") &&
-                              selectedCustomer.recommendedLimitUsd > 0 &&
-                              selectedCustomer.var95Usd >
-                                selectedCustomer.recommendedLimitUsd
-                                ? "#f87171"
-                                : "#7dd3fc",
+                              !isUnknown(inspected, "var95") &&
+                              !isUnknown(inspected, "limit") &&
+                              inspected.recommendedLimitUsd > 0 &&
+                              inspected.var95Usd > inspected.recommendedLimitUsd
+                                ? "var(--sd-palette-red-400)"
+                                : "var(--sd-palette-sky-300)",
                           }}
                         >
-                          {!isUnknown(selectedCustomer, "var95") &&
-                          !isUnknown(selectedCustomer, "limit") &&
-                          selectedCustomer.recommendedLimitUsd > 0
-                            ? `${Math.round((selectedCustomer.var95Usd / selectedCustomer.recommendedLimitUsd) * 100)}%`
+                          {!isUnknown(inspected, "var95") &&
+                          !isUnknown(inspected, "limit") &&
+                          inspected.recommendedLimitUsd > 0
+                            ? `${Math.round((inspected.var95Usd / inspected.recommendedLimitUsd) * 100)}%`
                             : "n/a"}
                         </b>
                       </div>
@@ -1277,42 +1853,42 @@ export function CustomersTabPanel({
                       <div>
                         7d 95% VaR:{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "var95")
+                          {isUnknown(inspected, "var95")
                             ? "—"
-                            : `$${selectedCustomer.var95Usd.toLocaleString()}`}
+                            : `$${inspected.var95Usd.toLocaleString()}`}
                         </b>
                       </div>
                       <div>
                         Expected Shortfall (CVaR):{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "var95")
+                          {isUnknown(inspected, "var95")
                             ? "—"
-                            : `$${selectedCustomer.cvar95Usd.toLocaleString()}`}
+                            : `$${inspected.cvar95Usd.toLocaleString()}`}
                         </b>
                       </div>
                       <div>
                         Lifetime Hold:{" "}
                         <b
                           style={{
-                            color: isUnknown(selectedCustomer, "holdPct")
-                              ? "#94a3b8"
-                              : selectedCustomer.holdPct < 0
-                                ? "#f87171"
-                                : "#4ade80",
+                            color: isUnknown(inspected, "holdPct")
+                              ? "var(--sd-text-muted)"
+                              : inspected.holdPct < 0
+                                ? "var(--sd-palette-red-400)"
+                                : "var(--sd-state-ok)",
                           }}
                         >
-                          {isUnknown(selectedCustomer, "holdPct")
+                          {isUnknown(inspected, "holdPct")
                             ? "—"
-                            : `${selectedCustomer.holdPct}%`}
+                            : `${inspected.holdPct}%`}
                         </b>
                       </div>
                       <div>
                         Projected LTV:{" "}
                         <b>
-                          {isUnknown(selectedCustomer, "ltv")
+                          {isUnknown(inspected, "ltv")
                             ? "—"
-                            : `$${Math.abs(selectedCustomer.ltvUsd).toLocaleString()}${
-                                selectedCustomer.ltvUsd < 0
+                            : `$${Math.abs(inspected.ltvUsd).toLocaleString()}${
+                                inspected.ltvUsd < 0
                                   ? " (Loss to Desk)"
                                   : " (Desk Hold)"
                               }`}
@@ -1321,40 +1897,186 @@ export function CustomersTabPanel({
                     </div>
                   </div>
 
+                  {selectedCustomerRatingLoading || selectedCustomerRating ? (
+                    <div
+                      data-customer-clv-rating-card="true"
+                      style={{
+                        ...styles.detailCard,
+                        marginBottom: "12px",
+                        border: `1px solid ${tint("--sd-state-accent", 28)}`,
+                      }}
+                    >
+                      <h4 style={styles.cardHeader}>
+                        📐 CLV, Bayesian Skill &amp; Kelly Rating
+                        (/api/customer/rating)
+                      </h4>
+                      {selectedCustomerRatingLoading &&
+                      !selectedCustomerRating ? (
+                        <div style={textTone("--sd-text-muted", "12px")}>
+                          Evaluating CLV &amp; Bayesian skill rating…
+                        </div>
+                      ) : selectedCustomerRating ? (
+                        <div
+                          style={{
+                            ...styles.detailGrid,
+                            gridTemplateColumns:
+                              "repeat(auto-fit, minmax(220px, 1fr))",
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          <div>
+                            <div>
+                              Rating Score:{" "}
+                              <b>
+                                {selectedCustomerRating.score.toFixed(1)}/10 ·{" "}
+                                {selectedCustomerRating.tier}
+                              </b>{" "}
+                              ({selectedCustomerRating.recommendedAction})
+                            </div>
+                            <div>
+                              Measured CLV:{" "}
+                              <b
+                                style={{
+                                  color:
+                                    typeof selectedCustomerRating.clvBps ===
+                                    "number"
+                                      ? selectedCustomerRating.clvBps > 0
+                                        ? "var(--sd-state-ok)"
+                                        : selectedCustomerRating.clvBps < 0
+                                          ? "var(--sd-palette-red-400)"
+                                          : "var(--sd-palette-slate-200)"
+                                      : "var(--sd-text-muted)",
+                                }}
+                              >
+                                {typeof selectedCustomerRating.clvBps ===
+                                "number"
+                                  ? `${selectedCustomerRating.clvBps > 0 ? "+" : ""}${selectedCustomerRating.clvBps} bps`
+                                  : "—"}
+                              </b>{" "}
+                              <span style={styles.subBadge}>
+                                source:{" "}
+                                {selectedCustomerRating.clvSource ?? "none"}
+                              </span>
+                            </div>
+                            <div>
+                              CLV Edge Component:{" "}
+                              <b>
+                                {selectedCustomerRating.componentScores.clvEdgeScore.toFixed(
+                                  1,
+                                )}
+                                /10
+                              </b>
+                            </div>
+                          </div>
+                          <div>
+                            <div>
+                              CLV Significance:{" "}
+                              <b>
+                                {selectedCustomerRating.clvSignificance
+                                  ? `${selectedCustomerRating.clvSignificance.meanClvPercent > 0 ? "+" : ""}${selectedCustomerRating.clvSignificance.meanClvPercent.toFixed(1)}% (${
+                                      selectedCustomerRating.clvSignificance
+                                        .sampleCount === 1
+                                        ? "n=1 (book aggregate)"
+                                        : `n=${selectedCustomerRating.clvSignificance.sampleCount} · p=${selectedCustomerRating.clvSignificance.pValue.toFixed(3)} · ${
+                                            selectedCustomerRating
+                                              .clvSignificance.isSignificant95
+                                              ? "Sig 95%"
+                                              : "Not Sig"
+                                          }`
+                                    })`
+                                  : "No CLV samples"}
+                              </b>
+                            </div>
+                            {selectedCustomerRating.bayesianSkill ? (
+                              <div>
+                                Bayesian Win Rate:{" "}
+                                <b>
+                                  {(
+                                    selectedCustomerRating.bayesianSkill
+                                      .posteriorMeanWinRate * 100
+                                  ).toFixed(1)}
+                                  %
+                                </b>{" "}
+                                [
+                                {(
+                                  selectedCustomerRating.bayesianSkill
+                                    .credibleInterval95[0] * 100
+                                ).toFixed(0)}
+                                %–
+                                {(
+                                  selectedCustomerRating.bayesianSkill
+                                    .credibleInterval95[1] * 100
+                                ).toFixed(0)}
+                                %] ·{" "}
+                                {selectedCustomerRating.bayesianSkill.status}
+                              </div>
+                            ) : null}
+                            {selectedCustomerRating.kellyMetrics ? (
+                              <div>
+                                Kelly Sizing:{" "}
+                                <b>
+                                  ½Kelly{" "}
+                                  {(
+                                    selectedCustomerRating.kellyMetrics
+                                      .halfKellyFraction * 100
+                                  ).toFixed(2)}
+                                  % vs Obs{" "}
+                                  {(
+                                    selectedCustomerRating.kellyMetrics
+                                      .observedUnitFraction * 100
+                                  ).toFixed(2)}
+                                  %
+                                </b>{" "}
+                                <span
+                                  style={{
+                                    ...styles.subBadge,
+                                    color: selectedCustomerRating.kellyMetrics
+                                      .isKellyDisciplined
+                                      ? "var(--sd-state-ok)"
+                                      : "var(--sd-palette-amber-400)",
+                                  }}
+                                >
+                                  {selectedCustomerRating.kellyMetrics
+                                    .isKellyDisciplined
+                                    ? "Disciplined"
+                                    : "Review"}
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   {/* Correlated Parlay & Timing */}
-                  <div style={styles.detailGrid}>
+                  <div className="sd-detail-grid" style={styles.detailGrid}>
                     <div style={styles.detailCard}>
                       <h4 style={styles.cardHeader}>🔗 Correlated Parlays</h4>
                       <div>
                         Risk Tier:{" "}
                         <span
-                          style={styles.corrBadge(
-                            selectedCustomer.correlatedRisk,
-                          )}
+                          style={styles.corrBadge(inspected.correlatedRisk)}
                         >
-                          {selectedCustomer.correlatedRisk}
+                          {inspected.correlatedRisk}
                         </span>
                       </div>
                       <div>
                         Exploit Rate:{" "}
                         <b>
-                          {(
-                            selectedCustomer.correlatedExploitRate * 100
-                          ).toFixed(0)}
-                          %
+                          {(inspected.correlatedExploitRate * 100).toFixed(0)}%
                         </b>
                       </div>
                     </div>
                     <div style={styles.detailCard}>
                       <h4 style={styles.cardHeader}>⏱️ Timing Fingerprint</h4>
                       <div>
-                        Archetype: <b>{selectedCustomer.timingArchetype}</b>
+                        Archetype: <b>{inspected.timingArchetype}</b>
                       </div>
                       <div>
                         Downline Syndicate:{" "}
                         <b>
-                          {(selectedCustomer.syndicateProb * 100).toFixed(0)}%
-                          Prob
+                          {(inspected.syndicateProb * 100).toFixed(0)}% Prob
                         </b>
                       </div>
                     </div>
@@ -1367,44 +2089,44 @@ export function CustomersTabPanel({
                     </h4>
                     <div style={styles.directiveRow}>
                       <span>Action:</span>
-                      <span style={styles.actionBadge(selectedCustomer.action)}>
-                        {selectedCustomer.action}
+                      <span style={styles.actionBadge(inspected.action)}>
+                        {inspected.action}
                       </span>
                     </div>
                     <div style={styles.directiveRow}>
                       <span>Max Stake Ceiling:</span>
                       <b>
-                        {isUnknown(selectedCustomer, "limit")
+                        {isUnknown(inspected, "limit")
                           ? "—"
-                          : `$${selectedCustomer.recommendedLimitUsd.toLocaleString()}`}
+                          : `$${inspected.recommendedLimitUsd.toLocaleString()}`}
                       </b>
                     </div>
                     <div style={styles.directiveRow}>
                       <span>In-Play Submission Delay:</span>
                       <b>
-                        {isUnknown(selectedCustomer, "delay")
+                        {isUnknown(inspected, "delay")
                           ? "—"
-                          : `${selectedCustomer.inPlayDelaySec} seconds`}
+                          : `${inspected.inPlayDelaySec} seconds`}
                       </b>
                     </div>
                     <div style={styles.directiveRow}>
                       <span>Line Shading:</span>
-                      <b>{selectedCustomer.lineShadeCents}¢ against action</b>
+                      <b>{inspected.lineShadeCents}¢ against action</b>
                     </div>
                     <div style={styles.directiveRow}>
                       <span>Shadow Copy Multiplier:</span>
-                      <b>{selectedCustomer.shadowCopyMultiplier.toFixed(2)}x</b>
+                      <b>{inspected.shadowCopyMultiplier.toFixed(2)}x</b>
                     </div>
                   </div>
 
                   {/* Cross-Endpoint Portal & Figure-Date Reconciliation Card */}
-                  {selectedCustomer.portalReconciliation && (
+                  {inspected.portalReconciliation && (
                     <div
                       style={{
                         ...styles.detailCard,
                         marginBottom: "14px",
-                        border: "1px solid rgba(56, 189, 248, 0.35)",
-                        backgroundColor: "rgba(15, 23, 42, 0.78)",
+                        border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                        backgroundColor: tint("--sd-surface-chip", 78),
                       }}
                     >
                       <div
@@ -1426,24 +2148,23 @@ export function CustomersTabPanel({
                             borderRadius: "999px",
                             fontSize: "10px",
                             fontWeight: 700,
-                            backgroundColor: selectedCustomer
-                              .portalReconciliation.creditEquationBalanced
-                              ? "rgba(34, 197, 94, 0.16)"
-                              : "rgba(239, 68, 68, 0.18)",
-                            color: selectedCustomer.portalReconciliation
+                            backgroundColor: inspected.portalReconciliation
                               .creditEquationBalanced
-                              ? "#4ade80"
-                              : "#f87171",
+                              ? tint("--sd-palette-green-500", 16)
+                              : tint("--sd-palette-red-500", 18),
+                            color: inspected.portalReconciliation
+                              .creditEquationBalanced
+                              ? "var(--sd-state-ok)"
+                              : "var(--sd-palette-red-400)",
                             border: `1px solid ${
-                              selectedCustomer.portalReconciliation
+                              inspected.portalReconciliation
                                 .creditEquationBalanced
-                                ? "rgba(74, 222, 128, 0.4)"
-                                : "rgba(248, 113, 113, 0.45)"
+                                ? tint("--sd-state-ok", 40)
+                                : tint("--sd-risk-exposure", 45)
                             }`,
                           }}
                         >
-                          {selectedCustomer.portalReconciliation
-                            .creditEquationBalanced
+                          {inspected.portalReconciliation.creditEquationBalanced
                             ? "✓ CREDIT & CARRYOVER BALANCED (0¢ DELTA)"
                             : "⚠️ LEDGER DELTA"}
                         </span>
@@ -1457,29 +2178,15 @@ export function CustomersTabPanel({
                           marginBottom: "8px",
                         }}
                       >
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "#091020",
-                            border: "1px solid #1e293b",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getInfoPlayer Credit-Line Identity
                           </div>
                           <div>
                             Credit Limit:{" "}
                             <b>
                               $
-                              {selectedCustomer.portalReconciliation.creditLimitUsd.toLocaleString()}
+                              {inspected.portalReconciliation.creditLimitUsd.toLocaleString()}
                             </b>
                           </div>
                           <div>
@@ -1487,111 +2194,84 @@ export function CustomersTabPanel({
                             <b
                               style={{
                                 color:
-                                  selectedCustomer.portalReconciliation
+                                  inspected.portalReconciliation
                                     .currentBalanceUsd < 0
-                                    ? "#f87171"
-                                    : "#4ade80",
+                                    ? "var(--sd-palette-red-400)"
+                                    : "var(--sd-state-ok)",
                               }}
                             >
-                              {selectedCustomer.portalReconciliation
+                              {inspected.portalReconciliation
                                 .currentBalanceUsd < 0
-                                ? `-$${Math.abs(selectedCustomer.portalReconciliation.currentBalanceUsd).toLocaleString()}`
-                                : `+$${selectedCustomer.portalReconciliation.currentBalanceUsd.toLocaleString()}`}
+                                ? `-$${Math.abs(inspected.portalReconciliation.currentBalanceUsd).toLocaleString()}`
+                                : `+$${inspected.portalReconciliation.currentBalanceUsd.toLocaleString()}`}
                             </b>
                           </div>
                           <div>
                             Pending Exposure:{" "}
-                            <b style={{ color: "#fbbf24" }}>
+                            <b style={textTone("--sd-palette-amber-400")}>
                               $
-                              {selectedCustomer.portalReconciliation.pendingWagerBalanceUsd.toLocaleString()}
+                              {inspected.portalReconciliation.pendingWagerBalanceUsd.toLocaleString()}
                             </b>{" "}
-                            (
-                            {
-                              selectedCustomer.portalReconciliation
-                                .pendingWagerCount
-                            }{" "}
+                            ({inspected.portalReconciliation.pendingWagerCount}{" "}
                             open)
                           </div>
                           <div>
                             Available Balance:{" "}
-                            <b style={{ color: "#38bdf8" }}>
+                            <b style={textTone("--sd-state-accent")}>
                               $
-                              {selectedCustomer.portalReconciliation.availableBalanceUsd.toLocaleString()}
+                              {inspected.portalReconciliation.availableBalanceUsd.toLocaleString()}
                             </b>
                           </div>
                         </div>
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "#091020",
-                            border: "1px solid #1e293b",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "#94a3b8",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getPerformancePlayer ↔ CarryOver Split
                           </div>
                           <div>
                             Carryover Prefix:{" "}
-                            <b style={{ color: "#f87171" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
-                              {selectedCustomer.portalReconciliation.carryOverUsd.toLocaleString()}
+                              {inspected.portalReconciliation.carryOverUsd.toLocaleString()}
                             </b>{" "}
-                            <span
-                              style={{ fontSize: "10px", color: "#4ade80" }}
-                            >
+                            <span style={textTone("--sd-state-ok", "10px")}>
                               (
-                              {selectedCustomer.portalReconciliation
+                              {inspected.portalReconciliation
                                 .carryOverParityMatched
                                 ? "PreviousBalance × 100 ✓"
                                 : "Mismatch"}
                               )
                             </span>
                           </div>
-                          <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+                          <div style={textTone("--sd-text-muted", "11px")}>
                             Window:{" "}
-                            {
-                              selectedCustomer.portalReconciliation
-                                .carryOverWindow
-                            }
+                            {inspected.portalReconciliation.carryOverWindow}
                           </div>
                           <div>
                             Post-Carryover Net:{" "}
                             <b
                               style={{
                                 color:
-                                  selectedCustomer.portalReconciliation
+                                  inspected.portalReconciliation
                                     .postCarryOverNetUsd < 0
-                                    ? "#4ade80"
-                                    : "#f87171",
+                                    ? "var(--sd-state-ok)"
+                                    : "var(--sd-palette-red-400)",
                               }}
                             >
-                              {selectedCustomer.portalReconciliation
+                              {inspected.portalReconciliation
                                 .postCarryOverNetUsd < 0
-                                ? `-$${Math.abs(selectedCustomer.portalReconciliation.postCarryOverNetUsd).toLocaleString()}`
-                                : `+$${selectedCustomer.portalReconciliation.postCarryOverNetUsd.toLocaleString()}`}
+                                ? `-$${Math.abs(inspected.portalReconciliation.postCarryOverNetUsd).toLocaleString()}`
+                                : `+$${inspected.portalReconciliation.postCarryOverNetUsd.toLocaleString()}`}
                             </b>
                           </div>
                           <div>
                             31d Customer Net:{" "}
-                            <b style={{ color: "#f87171" }}>
+                            <b style={textTone("--sd-palette-red-400")}>
                               +$
-                              {selectedCustomer.portalReconciliation.net31dUsd.toLocaleString()}
+                              {inspected.portalReconciliation.net31dUsd.toLocaleString()}
                             </b>{" "}
-                            ({selectedCustomer.portalReconciliation.winDays31d}W
-                            -{selectedCustomer.portalReconciliation.lossDays31d}
-                            L ·{" "}
-                            {
-                              selectedCustomer.portalReconciliation
-                                .activeDays31d
-                            }{" "}
+                            ({inspected.portalReconciliation.winDays31d}W-
+                            {inspected.portalReconciliation.lossDays31d}L ·{" "}
+                            {inspected.portalReconciliation.activeDays31d}{" "}
                             figureDates)
                           </div>
                         </div>
@@ -1602,7 +2282,7 @@ export function CustomersTabPanel({
                           flexWrap: "wrap",
                           gap: "6px",
                           fontSize: "11px",
-                          color: "#cbd5e1",
+                          color: "var(--sd-text-secondary)",
                           marginBottom: "6px",
                         }}
                       >
@@ -1610,7 +2290,7 @@ export function CustomersTabPanel({
                           Wager Limit:{" "}
                           <b>
                             $
-                            {selectedCustomer.portalReconciliation.wagerLimitUsd.toLocaleString()}
+                            {inspected.portalReconciliation.wagerLimitUsd.toLocaleString()}
                           </b>
                         </span>
                         <span>·</span>
@@ -1618,7 +2298,7 @@ export function CustomersTabPanel({
                           Settle Figure:{" "}
                           <b>
                             $
-                            {selectedCustomer.portalReconciliation.settleFigureUsd.toLocaleString()}
+                            {inspected.portalReconciliation.settleFigureUsd.toLocaleString()}
                           </b>
                         </span>
                         <span>·</span>
@@ -1626,7 +2306,7 @@ export function CustomersTabPanel({
                           WiseLineWeight:{" "}
                           <b>
                             {
-                              selectedCustomer.portalReconciliation
+                              inspected.portalReconciliation
                                 .wiseLineMovementWeight
                             }
                           </b>
@@ -1636,7 +2316,7 @@ export function CustomersTabPanel({
                           Delay:{" "}
                           <b>
                             {
-                              selectedCustomer.portalReconciliation
+                              inspected.portalReconciliation
                                 .confirmationDelaySec
                             }
                             s
@@ -1646,28 +2326,19 @@ export function CustomersTabPanel({
                         <span>
                           Inet:{" "}
                           <code>
-                            {selectedCustomer.portalReconciliation.inetTarget}
+                            {inspected.portalReconciliation.inetTarget}
                           </code>
                         </span>
                         <span>·</span>
                         <span>
                           Parlay:{" "}
                           <b>
-                            {
-                              selectedCustomer.portalReconciliation
-                                .assignedParlayName
-                            }
+                            {inspected.portalReconciliation.assignedParlayName}
                           </b>
                         </span>
                       </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: "5px",
-                        }}
-                      >
-                        {selectedCustomer.portalReconciliation.postureFlags.map(
+                      <div style={flexRow("5px", { wrap: true })}>
+                        {inspected.portalReconciliation.postureFlags.map(
                           (flag) => (
                             <span
                               key={flag}
@@ -1676,20 +2347,20 @@ export function CustomersTabPanel({
                                 borderRadius: "4px",
                                 fontSize: "10px",
                                 fontWeight: 700,
-                                fontFamily: "monospace",
+                                fontFamily: "var(--sd-font-mono)",
                                 backgroundColor:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
-                                    ? "rgba(239, 68, 68, 0.16)"
+                                    ? tint("--sd-palette-red-500", 16)
                                     : flag === "BETTING_ALERTS_DISABLED"
-                                      ? "rgba(245, 158, 11, 0.16)"
-                                      : "rgba(56, 189, 248, 0.12)",
+                                      ? tint("--sd-state-warn", 16)
+                                      : tint("--sd-state-accent", 12),
                                 color:
                                   flag === "LINE_MOVER_WEIGHT_ACTIVE"
-                                    ? "#fca5a5"
+                                    ? "var(--sd-palette-red-300)"
                                     : flag === "BETTING_ALERTS_DISABLED"
-                                      ? "#fbbf24"
-                                      : "#7dd3fc",
-                                border: "1px solid rgba(148, 163, 184, 0.25)",
+                                      ? "var(--sd-palette-amber-400)"
+                                      : "var(--sd-palette-sky-300)",
+                                border: `1px solid ${tint("--sd-text-muted", 25)}`,
                               }}
                             >
                               {flag}
@@ -1707,13 +2378,11 @@ export function CustomersTabPanel({
                     </h4>
                     <div style={styles.forensicRow}>
                       <span>Observed Login IP:</span>
-                      <code>{selectedCustomer.ipAddress}</code>
+                      <code>{inspected.ipAddress}</code>
                       <button
                         type="button"
                         style={styles.actionBtnSmall}
-                        onClick={() =>
-                          onRunReverseLookup(selectedCustomer.ipAddress)
-                        }
+                        onClick={() => onRunReverseLookup(inspected.ipAddress)}
                       >
                         🔍 Run Reverse DNS
                       </button>

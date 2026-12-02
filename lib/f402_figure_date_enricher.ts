@@ -18,6 +18,7 @@ import {
   classifyPortalPeriod,
   type PortalPeriodCode,
 } from "./portal_period_taxonomy.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
 import type { BunInspectOptions } from "./cli_inspect.ts";
 import {
@@ -518,12 +519,51 @@ export function computeExecutionLatency(
   placedAtIso: string,
   gameTimeIso: string,
 ): number {
-  const placedMs = new Date(placedAtIso.replace(" ", "T")).getTime();
-  const gameMs = new Date(gameTimeIso.replace(" ", "T")).getTime();
+  const placedMs = parseF402ServerTimestampMs(placedAtIso);
+  const gameMs = parseF402ServerTimestampMs(gameTimeIso);
   if (isNaN(placedMs) || isNaN(gameMs)) {
     return 0;
   }
   return Math.round((gameMs - placedMs) / 1000);
+}
+
+export type FigureDateMoneyField =
+  "AmountWagered" | "ToWinAmount" | "AmountWon" | "AmountLost";
+
+export class FigureDateAmountError extends Error {
+  override readonly name = "FigureDateAmountError";
+  readonly code = "ERR_F402_FIGURE_DATE_AMOUNT";
+  constructor(
+    readonly field: FigureDateMoneyField,
+    readonly wagerNumber: unknown,
+  ) {
+    super(
+      `getWagersByFigureDate row (WagerNumber ${String(wagerNumber)}) has no finite ${field}`,
+    );
+  }
+}
+
+/**
+ * Settlement money comes from the figure-date row only, read as cents. The ticker's
+ * `AmountWagered`/`ToWinAmount` are never a fallback: their wire unit (whole dollars per Bridge 3a,
+ * cents per document-proxy) is unresolved until a vault-filled live capture pins it, and mixing
+ * them into figure-date cents would be off by 100x either way. An explicit `0` is kept. A stake or
+ * to-win that is missing or non-finite throws; a missing won/lost is an ungraded leg and reads 0.
+ */
+function figureCentsField(
+  figure: FigureDateWager,
+  field: FigureDateMoneyField,
+  required: boolean,
+): number {
+  const raw: unknown = figure[field];
+  if (raw === undefined || raw === null || raw === "") {
+    if (required) throw new FigureDateAmountError(field, figure.WagerNumber);
+    return 0;
+  }
+  const value = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(value))
+    throw new FigureDateAmountError(field, figure.WagerNumber);
+  return value;
 }
 
 /**
@@ -564,8 +604,8 @@ export function enrichWagerRecord(
     figure.AdjTotalPoints,
   );
 
-  const amountWon = Number(figure.AmountWon || 0);
-  const amountLost = Number(figure.AmountLost || 0);
+  const amountWon = figureCentsField(figure, "AmountWon", false);
+  const amountLost = figureCentsField(figure, "AmountLost", false);
   const netPnl = amountWon - amountLost;
 
   const buyPoints =
@@ -601,11 +641,11 @@ export function enrichWagerRecord(
   const price = safeAmericanOdds(rawOdds);
 
   const amountWageredCents = parseAsCents(
-    Number(figure.AmountWagered || ticker.AmountWagered || 0),
+    figureCentsField(figure, "AmountWagered", true),
     true,
   );
   const toWinCents = parseAsCents(
-    Number(figure.ToWinAmount || ticker.ToWinAmount || 0),
+    figureCentsField(figure, "ToWinAmount", true),
     true,
   );
   const amountWonCents = parseAsCents(amountWon, true);

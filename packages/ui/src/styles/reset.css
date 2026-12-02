@@ -12,15 +12,29 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--surface-page);
-  color: var(--text-primary);
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu,
-    Cantarell, "Helvetica Neue", sans-serif;
+  background-color: var(--sd-surface-bg);
+  color: var(--sd-text-primary);
+  font-family: var(--sd-font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 table {
   border-spacing: 0;
+}
+
+/* Honour reduced-motion: neutralises the live-alert pulse, hover lifts and transitions. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-delay: -1ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

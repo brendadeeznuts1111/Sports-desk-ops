@@ -16,6 +16,7 @@ export const BUN_RUNTIME_PIN_CODES = {
   mismatch: "E_BUN_RUNTIME_PIN_MISMATCH",
   unreadable: "E_BUN_RUNTIME_PIN_UNREADABLE",
   workspaceDrift: "E_BUN_RUNTIME_PIN_WORKSPACE_DRIFT",
+  oracleDrift: "E_BUN_RUNTIME_PIN_ORACLE_DRIFT",
 } as const;
 
 export type BunRuntimePinCode =
@@ -71,6 +72,39 @@ function readTextIfExists(path: string): string | undefined {
   return readFileSync(path, "utf8");
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * A dependency range as a pinned version, resolving the workspace catalog first.
+ *
+ * `devDependencies["@types/bun"]` may be `catalog:` (the value the root catalog holds) or
+ * `catalog:<name>` (a named catalog). Reading the literal and calling it absent would drop that
+ * source from the pin check entirely, so a catalog bump alone would move the type definitions away
+ * from the runtime with nothing failing — the state 2026-11-18 introduced. An unresolvable catalog
+ * reference stays `undefined`, which is what a missing entry already means here.
+ */
+function resolveCatalogPin(
+  packageName: string,
+  range: unknown,
+  manifest: Record<string, unknown>,
+): string | undefined {
+  if (typeof range !== "string") return undefined;
+  if (!range.startsWith("catalog:")) return normalizeBunVersion(range);
+  const catalogName = range.slice("catalog:".length) || "default";
+  const table =
+    catalogName === "default"
+      ? manifest.catalog
+      : isRecord(manifest.catalogs)
+        ? manifest.catalogs[catalogName]
+        : undefined;
+  if (!isRecord(table)) return undefined;
+  return normalizeBunVersion(
+    typeof table[packageName] === "string" ? table[packageName] : undefined,
+  );
+}
+
 export function readBunRuntimePinSources(root: string): BunRuntimePinSources {
   const bunVersionFile = normalizeBunVersion(
     readTextIfExists(join(root, ".bun-version"))?.split(/\r?\n/, 1)[0],
@@ -112,11 +146,8 @@ export function readBunRuntimePinSources(root: string): BunRuntimePinSources {
         : undefined,
     );
     const devDeps = record.devDependencies;
-    if (typeof devDeps === "object" && devDeps !== null) {
-      typesBun = normalizeBunVersion(
-        (devDeps as Record<string, unknown>)["@types/bun"] as
-          string | undefined,
-      );
+    if (isRecord(devDeps)) {
+      typesBun = resolveCatalogPin("@types/bun", devDeps["@types/bun"], record);
     }
   }
 
@@ -222,6 +253,50 @@ export function assertWorkspaceBunPins(
     );
   }
   return pins;
+}
+
+export const ORACLE_MANIFEST_PIN_PATH =
+  "verification/manager-boot-oracle/pinned/manifest.json";
+
+export function assertOracleManifestBunPin(root: string, pin: string): string {
+  const rel = ORACLE_MANIFEST_PIN_PATH;
+  const text = readTextIfExists(join(root, rel));
+  if (text === undefined) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} is missing (expected runtime.bunVersion=${pin})`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.unreadable,
+      `${rel} is not valid JSON: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  const runtime = isRecord(parsed) ? parsed.runtime : undefined;
+  const bunVersion = isRecord(runtime)
+    ? normalizeBunVersion(
+        typeof runtime.bunVersion === "string" ? runtime.bunVersion : undefined,
+      )
+    : undefined;
+  if (bunVersion === undefined) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} is missing runtime.bunVersion (expected ${pin})`,
+    );
+  }
+  if (bunVersion !== pin) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} pins runtime.bunVersion=${bunVersion}, but derived Bun pin is ${pin}`,
+    );
+  }
+  return bunVersion;
 }
 
 export interface BunPinMention {

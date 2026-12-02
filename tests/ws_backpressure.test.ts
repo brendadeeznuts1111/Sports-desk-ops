@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
   sendFrameOrClose,
@@ -81,6 +81,9 @@ describe("bridge hub handler", () => {
         subscriptions: [],
         subscribe: () => {},
         unsubscribe: () => {},
+        send: () => -1,
+        pause: () => {},
+        resume: () => {},
       },
       JSON.stringify({ type: "PING" }),
     );
@@ -194,5 +197,25 @@ describe("stalled subscriber on a real Bun.serve", () => {
         3000,
       ),
     ).toBe(true);
+  });
+});
+
+describe("bridgeWebsocket.error", () => {
+  test("closes the socket with 1011", () => {
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    const closes: Closed[] = [];
+    bridgeWebsocket.error(new Error("boom"), {
+      subscriptions: [],
+      subscribe: () => {},
+      unsubscribe: () => {},
+      send: () => 0,
+      pause: () => {},
+      resume: () => {},
+      close: (code, reason) => {
+        closes.push({ code, reason });
+      },
+    });
+    expect(closes).toEqual([{ code: 1011, reason: undefined }]);
+    errorSpy.mockRestore();
   });
 });

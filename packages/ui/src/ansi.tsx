@@ -5,6 +5,7 @@
 
 import React from "react";
 import { rewriteBrokenDeskUrl } from "./links.ts";
+import { tint } from "./style_primitives.ts";
 
 export interface AnsiSegment {
   readonly text: string;
@@ -19,34 +20,34 @@ export interface AnsiSegment {
 }
 
 const ANSI_COLOR_MAP: Record<number, string> = {
-  30: "#64748b",
-  31: "#f87171",
-  32: "#4ade80",
-  33: "#fbbf24",
-  34: "#60a5fa",
-  35: "#c084fc",
-  36: "#38bdf8",
-  37: "#f8fafc",
-  90: "#94a3b8",
-  91: "#ef4444",
-  92: "#22c55e",
-  93: "#f59e0b",
-  94: "#3b82f6",
-  95: "#a855f7",
-  96: "#06b6d4",
-  97: "#ffffff",
+  30: "var(--sd-palette-slate-500)",
+  31: "var(--sd-palette-red-400)",
+  32: "var(--sd-state-ok)",
+  33: "var(--sd-palette-amber-400)",
+  34: "var(--sd-palette-blue-400)",
+  35: "var(--sd-palette-purple-400)",
+  36: "var(--sd-state-accent)",
+  37: "var(--sd-palette-slate-50)",
+  90: "var(--sd-text-muted)",
+  91: "var(--sd-palette-red-500)",
+  92: "var(--sd-palette-green-500)",
+  93: "var(--sd-state-warn)",
+  94: "var(--sd-palette-blue-500)",
+  95: "var(--sd-palette-purple-500)",
+  96: "var(--sd-palette-cyan-500)",
+  97: "var(--sd-palette-white)",
 };
 
 const ANSI_BG_MAP: Record<number, string> = {
-  40: "#0f172a",
-  41: "rgba(239, 68, 68, 0.2)",
-  42: "rgba(34, 197, 94, 0.2)",
-  43: "rgba(245, 158, 11, 0.2)",
-  44: "rgba(59, 130, 246, 0.2)",
-  45: "rgba(168, 85, 247, 0.2)",
-  46: "rgba(6, 182, 212, 0.2)",
-  47: "#e2e8f0",
-  100: "#1e293b",
+  40: "var(--sd-palette-slate-900)",
+  41: tint("--sd-palette-red-500", 20),
+  42: tint("--sd-palette-green-500", 20),
+  43: tint("--sd-state-warn", 20),
+  44: tint("--sd-palette-blue-500", 20),
+  45: tint("--sd-palette-purple-500", 20),
+  46: tint("--sd-palette-cyan-500", 20),
+  47: "var(--sd-palette-slate-200)",
+  100: "var(--sd-palette-slate-800)",
 };
 
 /**
@@ -72,10 +73,11 @@ export function ansi256ToCss(index: number): string | undefined {
 
 /* eslint-disable no-control-regex */
 export function parseAnsiTokens(raw: string): AnsiSegment[] {
+  const normalized = raw.replace(/\r\n/g, "\n").replace(/\r/g, "");
   const segments: AnsiSegment[] = [];
   // eslint-disable-next-line no-control-regex -- ANSI and OSC 8 sequences require control characters
   const tokenRegex =
-    /\x1b]8;[a-zA-Z0-9;=]*;([^\x1b\x07]*)(?:\x1b\\|\x07)|\x1b\[([0-9;]*)m/g;
+    /\x1b]8;[^\x1b\x07;]*;([^\x1b\x07]*)(?:\x1b\\|\x07)|\x1b\[([0-9;]*)m|\x1b\[[0-9;?]*[A-Za-ln-z]|\x1b\][^\x1b\x07]*(?:\x1b\\|\x07)/g;
 
   let lastIndex = 0;
   let currentColor: string | undefined;
@@ -91,7 +93,9 @@ export function parseAnsiTokens(raw: string): AnsiSegment[] {
     if (text.length === 0) return;
     segments.push({
       text,
-      color: currentLinkUrl ? (currentColor ?? "#38bdf8") : currentColor,
+      color: currentLinkUrl
+        ? (currentColor ?? "var(--sd-state-accent)")
+        : currentColor,
       bg: currentBg,
       bold: currentBold,
       dim: currentDim,
@@ -103,9 +107,9 @@ export function parseAnsiTokens(raw: string): AnsiSegment[] {
   };
 
   let match: RegExpExecArray | null;
-  while ((match = tokenRegex.exec(raw)) !== null) {
+  while ((match = tokenRegex.exec(normalized)) !== null) {
     if (match.index > lastIndex) {
-      pushText(raw.slice(lastIndex, match.index));
+      pushText(normalized.slice(lastIndex, match.index));
     }
 
     if (match[1] !== undefined) {
@@ -203,8 +207,8 @@ export function parseAnsiTokens(raw: string): AnsiSegment[] {
     lastIndex = tokenRegex.lastIndex;
   }
 
-  if (lastIndex < raw.length) {
-    pushText(raw.slice(lastIndex));
+  if (lastIndex < normalized.length) {
+    pushText(normalized.slice(lastIndex));
   }
 
   return segments;
@@ -215,7 +219,10 @@ export function renderAnsiReact(raw: string): React.ReactNode[] {
   return segments.map((seg, i) => {
     const style: React.CSSProperties = {};
     if (seg.color) style.color = seg.color;
-    if (seg.bg) style.backgroundColor = seg.bg;
+    if (seg.bg) {
+      style.backgroundColor = seg.bg;
+      style.borderRadius = "2px";
+    }
     if (seg.bold) style.fontWeight = 700;
     if (seg.dim) style.opacity = 0.75;
     if (seg.italic) style.fontStyle = "italic";
@@ -228,17 +235,25 @@ export function renderAnsiReact(raw: string): React.ReactNode[] {
     }
 
     if (seg.linkUrl) {
-      return (
-        <a
-          key={i}
-          href={rewriteBrokenDeskUrl(seg.linkUrl)}
-          target="_blank"
-          rel="noreferrer"
-          style={{ ...style, cursor: "pointer" }}
-        >
-          {seg.text}
-        </a>
-      );
+      const safeHref = rewriteBrokenDeskUrl(seg.linkUrl);
+      const isAllowedHref =
+        safeHref.startsWith("https://") ||
+        safeHref.startsWith("http://") ||
+        safeHref.startsWith("/") ||
+        safeHref.startsWith("#");
+      if (isAllowedHref) {
+        return (
+          <a
+            key={i}
+            href={safeHref}
+            target="_blank"
+            rel="noreferrer"
+            style={{ ...style, cursor: "pointer" }}
+          >
+            {seg.text}
+          </a>
+        );
+      }
     }
 
     return (

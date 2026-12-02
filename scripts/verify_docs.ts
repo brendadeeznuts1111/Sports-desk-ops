@@ -1002,7 +1002,7 @@ export function checkIndexHtml(html: string): CheckOutcome {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Check: functions/_headers                                                  */
+/* Check: infra/pages/_headers                                                */
 /* -------------------------------------------------------------------------- */
 
 const REQUIRED_HEADERS = [
@@ -1034,7 +1034,7 @@ export function checkHeaders(headers: string): CheckOutcome {
       issues.push(
         problem(
           CODES.HEADER_REQUIRED,
-          `functions/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
+          `infra/pages/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
         ),
       );
     }
@@ -1044,7 +1044,7 @@ export function checkHeaders(headers: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADER_CSP_CDN,
-        `functions/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
+        `infra/pages/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
       ),
     );
   }
@@ -1865,7 +1865,7 @@ export function checkDistParity(root: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADERS_MISSING,
-        `functions/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
+        `infra/pages/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
       ),
     );
   }

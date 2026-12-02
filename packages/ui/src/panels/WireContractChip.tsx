@@ -1,5 +1,6 @@
 import type React from "react";
 import type { WagersWireContractSummary } from "../types.ts";
+import { textTone, tint } from "../style_primitives.ts";
 
 export interface WireContractChipProps {
   readonly summary: WagersWireContractSummary | null;
@@ -55,12 +56,14 @@ export function WireContractChip({
             fontWeight: 700,
             padding: "2px 8px",
             borderRadius: "999px",
-            color: ok ? "#6ee7b7" : "#fca5a5",
+            color: ok
+              ? "var(--sd-palette-emerald-300)"
+              : "var(--sd-palette-red-300)",
             backgroundColor: ok
-              ? "rgba(16, 185, 129, 0.14)"
-              : "rgba(239, 68, 68, 0.16)",
+              ? tint("--sd-palette-emerald-500", 14)
+              : tint("--sd-palette-red-500", 16),
             border: `1px solid ${
-              ok ? "rgba(52, 211, 153, 0.4)" : "rgba(248, 113, 113, 0.45)"
+              ok ? tint("--sd-sla-fresh", 40) : tint("--sd-risk-exposure", 45)
             }`,
           }}
         >
@@ -76,16 +79,16 @@ export function WireContractChip({
             width: "min(520px, 88vw)",
             padding: "10px 12px",
             borderRadius: "8px",
-            backgroundColor: "#0b1220",
-            border: "1px solid #1e293b",
-            boxShadow: "0 12px 28px rgba(2, 6, 23, 0.55)",
+            backgroundColor: "var(--sd-palette-ink-549)",
+            border: "1px solid var(--sd-palette-slate-800)",
+            boxShadow: `0 12px 28px ${tint("--sd-palette-slate-950", 55)}`,
             fontSize: "11px",
-            color: "#cbd5e1",
+            color: "var(--sd-text-secondary)",
             lineHeight: 1.5,
           }}
         >
           {error ? (
-            <div style={{ color: "#fca5a5", fontWeight: 700 }}>
+            <div style={textTone("--sd-palette-red-300", undefined, 700)}>
               Contract unavailable: {error}
             </div>
           ) : null}
@@ -93,13 +96,15 @@ export function WireContractChip({
           {/* A stale summary is suppressed on error: only the failure is shown. */}
           {summary && error === null ? (
             <>
-              <div style={{ color: "#94a3b8" }}>
-                <b style={{ color: "#e2e8f0" }}>{summary.capture}</b>
+              <div style={textTone("--sd-text-muted")}>
+                <b style={textTone("--sd-palette-slate-200")}>
+                  {summary.capture}
+                </b>
                 {" · sha "}
                 {summary.capture_sha256.slice(0, 16)}…{" · enum_source "}
                 {summary.enum_source}
               </div>
-              <div style={{ color: "#94a3b8", marginTop: "2px" }}>
+              <div style={{ color: "var(--sd-text-muted)", marginTop: "2px" }}>
                 {summary.rows} row(s) checked · {summary.skipped_rows} sentinel
                 row(s) skipped · fields: {summary.fields_checked.join(", ")}
               </div>
@@ -109,11 +114,11 @@ export function WireContractChip({
                   {summary.violations.map((v) => (
                     <li
                       key={`${v.field}:${v.kind}`}
-                      style={{ color: "#fca5a5" }}
+                      style={textTone("--sd-palette-red-300")}
                     >
                       <b>{v.field}</b> · {v.kind} ×{v.count}
                       {v.examples.length > 0 ? (
-                        <span style={{ color: "#94a3b8" }}>
+                        <span style={textTone("--sd-text-muted")}>
                           {" "}
                           ({v.examples.join(", ")})
                         </span>
@@ -122,13 +127,23 @@ export function WireContractChip({
                   ))}
                 </ul>
               ) : (
-                <div style={{ color: "#6ee7b7", marginTop: "4px" }}>
+                <div
+                  style={{
+                    color: "var(--sd-palette-emerald-300)",
+                    marginTop: "4px",
+                  }}
+                >
                   No type or nullability violations.
                 </div>
               )}
 
               {summary.enum_source === "observed" ? (
-                <div style={{ color: "#64748b", marginTop: "6px" }}>
+                <div
+                  style={{
+                    color: "var(--sd-palette-slate-500)",
+                    marginTop: "6px",
+                  }}
+                >
                   Enum differences are not violations: the candidate set is
                   observed from the capture window, not declared by the vendor.
                 </div>

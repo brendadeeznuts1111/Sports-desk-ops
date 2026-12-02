@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { startServer } from "../services/sportsdesk_webview_server.ts";
 import { kalshiFixtureFetch } from "./fixtures/kalshi/fixture_fetch.ts";
+import { useWatchlistFromCheckoutFeed } from "./helpers/synthetic_watchlist.ts";
+
+// Issue #304: the roster is configured, not a source literal. These routes derive signals from
+// the committed feed artifact, so watch the accounts that artifact names (read at runtime).
+useWatchlistFromCheckoutFeed();
 
 /**
  * The two v3 routes, offline.

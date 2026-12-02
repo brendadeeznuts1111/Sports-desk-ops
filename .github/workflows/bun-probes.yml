@@ -1,6 +1,6 @@
 name: bun-probes
 
-# Why this exists: scripts/bun-1.4.4-probe.sh pins the package-manager behaviours
+# Why this exists: scripts/bun-probe.sh pins the package-manager behaviours
 # this repo relies on (audit scoping/fix paths, lockfile flags, prune, publish
 # recursion, release-age units). It is hermetic — every probe runs in its own temp
 # dir — but nothing ran it. A behaviour that regresses in a Bun upgrade is exactly
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - "scripts/bun-1.4.4-probe.sh"
+      - "scripts/bun-probe.sh"
       - ".github/workflows/bun-probes.yml"
       - ".bun-version"
       - "package.json"
@@ -23,7 +23,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "scripts/bun-1.4.4-probe.sh"
+      - "scripts/bun-probe.sh"
       - ".bun-version"
 
 permissions:
@@ -38,8 +38,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
       # tee would return its own status, so pipefail is required for a failing
@@ -47,10 +49,10 @@ jobs:
       - name: Probe the documented Bun package-manager behaviour
         run: |
           set -o pipefail
-          bash scripts/bun-1.4.4-probe.sh | tee bun-probe-report.txt
+          bash scripts/bun-probe.sh | tee bun-probe-report.txt
       - name: Upload probe report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bun-probe-report
           path: bun-probe-report.txt

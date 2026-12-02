@@ -16,11 +16,14 @@
 import {
   assertSecretField,
   assertSecretValue,
-  R2_SECRETS_LEGACY_SERVICE,
-  R2_SECRETS_SERVICE,
   R2_SECRET_NAMES,
   secretSetOptions,
 } from "../lib/r2_s3_client.ts";
+import {
+  CANONICAL_SECRETS_SERVICE as R2_SECRETS_SERVICE,
+  LEGACY_SECRETS_SERVICE as R2_SECRETS_LEGACY_SERVICE,
+  SecretsService,
+} from "../lib/secrets.ts";
 
 const DEFAULT_ACCOUNT_ID = "7a470541a704caaf91e71efccc78fd36";
 const DEFAULT_BUCKET = "sportsdesk-ops-reports";
@@ -53,10 +56,11 @@ async function readService(
 }
 
 async function storedValue(name: string): Promise<string | null> {
-  return (
-    (await readService(R2_SECRETS_SERVICE, name)) ??
-    (await readService(R2_SECRETS_LEGACY_SERVICE, name))
-  );
+  for (const service of SecretsService.readOrder) {
+    const value = await readService(service, name);
+    if (value !== null) return value;
+  }
+  return null;
 }
 
 function generatedToken(): string {
