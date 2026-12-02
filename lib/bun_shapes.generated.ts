@@ -42,8 +42,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/build_constants_registry.test.ts",
       "test:tests/build_metadata.test.ts",
+      "test:tests/build_public_config_define.test.ts",
       "test:tests/bun_assets_build_latency.test.ts",
-      "test:tests/bun_bundle_namespace.test.ts",
     ],
   },
   {

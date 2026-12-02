@@ -41,7 +41,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/build)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `packages/contracts/scripts/build.ts`
-- **Evidence:** `test:tests/build_constants_registry.test.ts`, `test:tests/build_metadata.test.ts`, `test:tests/bun_assets_build_latency.test.ts`, `test:tests/bun_bundle_namespace.test.ts`
+- **Evidence:** `test:tests/build_constants_registry.test.ts`, `test:tests/build_metadata.test.ts`, `test:tests/build_public_config_define.test.ts`, `test:tests/bun_assets_build_latency.test.ts`
 
 #### Bun.BunFile (type, declared-only)
 

@@ -76,10 +76,11 @@ describe("registry", () => {
   });
 
   test("every reader's `declare const` identifiers are registered with the right kind", async () => {
-    const readers: Record<string, "string" | "boolean"> = {
+    const readers: Record<string, "string" | "boolean" | "object"> = {
       "packages/ui/src/build_info.ts": "string",
       "lib/schema_runtime_flags.ts": "boolean",
       "lib/build_metadata.ts": "string",
+      "lib/build_public_config.ts": "object",
     };
     const declared = new Set<string>();
     for (const [file, kind] of Object.entries(readers)) {
