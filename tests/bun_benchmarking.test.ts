@@ -9,7 +9,6 @@ import {
   BUN_MEMORY_DIAGNOSTIC_NOTES,
   BUN_MICROBENCHMARK_PRESETS,
   captureBenchmarkTimingSample,
-  captureBunBenchmarkTelemetrySnapshot,
   captureMemoryBenchmarkSnapshot,
   computeBenchmarkStats,
   formatBenchmarkDurationNs,
