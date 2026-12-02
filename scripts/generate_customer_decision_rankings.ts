@@ -18,6 +18,10 @@
  *
  * and comparing against `inputProvenance[].sha256` in the generated JSON. A hash without a
  * retrieval path would only prove that something was hashed.
+ *
+ * Coverage (#220): a missing bot-detail file, an empty export, or `--graded-fallback` marks
+ * `sourceManifest.coverageStatus` PARTIAL. `sourceManifest.derivedAtIso` is the real run time;
+ * pass `--frozen-at <ISO>` only to record a historical freeze instant.
  */
 
 import {
@@ -25,6 +29,7 @@ import {
   renderAllCustomerDecisionRankingMarkdown,
 } from "../lib/f402_customer_decision_ranking.ts";
 import type { RankingInputProvenance } from "../lib/f402_customer_decision_ranking.ts";
+import type { RankingMissingInput } from "../lib/f402_customer_ranking_evidence_gates.ts";
 import type { GradedWagerRawRow } from "../lib/f402_ccc88412_decision_instrument.ts";
 import type { ReportPlayerAnalysisRowRaw } from "../lib/f402_report_player_analysis.ts";
 import { projectRankingsSummary } from "./project_rankings_summary.ts";
@@ -46,6 +51,8 @@ const FALLBACK_ARG = argValue("--graded-fallback");
 const FALLBACK_LEDGER_BUNDLE_PATH =
   FALLBACK_ARG ?? "scratch/f402-suspected-bots-raw-ledger-bundle.json";
 
+const FROZEN_AT = argValue("--frozen-at") ?? undefined;
+
 const OUT_JSON_PATH = "scratch/f402-customer-decision-rankings.json";
 const OUT_MD_PATH = "scratch/f402-customer-decision-rankings.md";
 
@@ -55,9 +62,52 @@ function sha256Hex(content: string): string {
   return hasher.digest("hex");
 }
 
+export class RankingInputShapeError extends Error {
+  override readonly name = "RankingInputShapeError";
+}
+
 interface GradedInput {
   readonly rows: GradedWagerRawRow[];
   readonly sources: ReadonlyArray<{ path: string; records: number }>;
+  readonly fallbackLedgerUsed: boolean;
+}
+
+export interface SuspectedBotDetailInput {
+  readonly rows: ReportPlayerAnalysisRowRaw[];
+  readonly missing: RankingMissingInput | null;
+}
+
+/**
+ * A missing bot-detail file is recorded as a missing input (coverage PARTIAL, timing evidence
+ * unavailable), never read as "zero detail rows". A file without `detailRows`/`LIST` is malformed.
+ */
+export async function loadSuspectedBotDetail(
+  path: string,
+): Promise<SuspectedBotDetailInput> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) {
+    return {
+      rows: [],
+      missing: { role: "suspectedBotDetail", path, reason: "FILE_NOT_FOUND" },
+    };
+  }
+  const raw = (await file.json()) as {
+    detailRows?: unknown;
+    LIST?: unknown;
+  } | null;
+  const rows = raw?.detailRows ?? raw?.LIST;
+  if (!Array.isArray(rows)) {
+    throw new RankingInputShapeError(
+      `${path} has neither a detailRows nor a LIST array; refusing to treat it as zero detail rows.`,
+    );
+  }
+  return {
+    rows: rows as ReportPlayerAnalysisRowRaw[],
+    missing:
+      rows.length === 0
+        ? { role: "suspectedBotDetail", path, reason: "ZERO_USABLE_ROWS" }
+        : null,
+  };
 }
 
 function dedupeGradedWagers(lists: GradedWagerRawRow[][]): GradedWagerRawRow[] {
@@ -88,6 +138,7 @@ async function loadGradedWagers(): Promise<GradedInput> {
         { path: GRADED_OCT_PATH, records: octList.length },
         { path: GRADED_TODAY_PATH, records: todayList.length },
       ],
+      fallbackLedgerUsed: false,
     };
   }
 
@@ -102,11 +153,16 @@ async function loadGradedWagers(): Promise<GradedInput> {
     rawTicketLedgerForFlagged?: GradedWagerRawRow[];
     ccc88412GradedWagers?: GradedWagerRawRow[];
   };
-  const rows =
-    bundle.rawTicketLedgerForFlagged ?? bundle.ccc88412GradedWagers ?? [];
+  const rows = bundle.rawTicketLedgerForFlagged ?? bundle.ccc88412GradedWagers;
+  if (!Array.isArray(rows)) {
+    throw new RankingInputShapeError(
+      `${FALLBACK_LEDGER_BUNDLE_PATH} has neither rawTicketLedgerForFlagged nor ccc88412GradedWagers.`,
+    );
+  }
   return {
     rows,
     sources: [{ path: FALLBACK_LEDGER_BUNDLE_PATH, records: rows.length }],
+    fallbackLedgerUsed: true,
   };
 }
 
@@ -149,23 +205,42 @@ async function main() {
     );
   }
 
-  const botDetailFile = Bun.file(BOT_DETAIL_PATH);
-  let suspectedBotDetailRows: ReportPlayerAnalysisRowRaw[] = [];
-  if (await botDetailFile.exists()) {
-    const rawDetail = (await botDetailFile.json()) as {
-      detailRows?: ReportPlayerAnalysisRowRaw[];
-      LIST?: ReportPlayerAnalysisRowRaw[];
-    };
-    suspectedBotDetailRows = rawDetail.detailRows ?? rawDetail.LIST ?? [];
+  const botDetail = await loadSuspectedBotDetail(BOT_DETAIL_PATH);
+  const suspectedBotDetailRows = botDetail.rows;
+  const missingInputs: RankingMissingInput[] = [];
+  if (botDetail.missing) {
+    missingInputs.push(botDetail.missing);
+    console.error(
+      `warning: suspected-bot detail ${botDetail.missing.reason} at ${BOT_DETAIL_PATH}; coverage is PARTIAL and detail timing evidence is unavailable.`,
+    );
   }
 
   const graded = await loadGradedWagers();
   const gradedWagerRows = graded.rows;
   if (gradedWagerRows.length === 0) {
+    for (const s of graded.sources) {
+      missingInputs.push({
+        role: graded.fallbackLedgerUsed
+          ? "gradedFallbackLedger"
+          : "gradedWagers",
+        path: s.path,
+        reason: "ZERO_USABLE_ROWS",
+      });
+    }
     console.error(
       `warning: ${graded.sources.map((s) => s.path).join(", ")} produced 0 usable graded rows; skin-hold and graded timing features will be empty.`,
     );
   }
+  if (graded.fallbackLedgerUsed) {
+    console.error(
+      "warning: graded corpus is the flagged-subset fallback ledger; coverage is PARTIAL.",
+    );
+  }
+  const coverage = {
+    missingInputs,
+    fallbackLedgerUsed: graded.fallbackLedgerUsed,
+  };
+  const derivedAt = new Date();
 
   const inputProvenance: RankingInputProvenance[] = [
     await describeInput(PLAYER_ANALYSIS_PATH, allSummaryRows.length),
@@ -182,12 +257,18 @@ async function main() {
     suspectedBotDetailRows,
     gradedWagerRows,
     inputProvenance,
+    coverage,
+    frozenTimestampIso: FROZEN_AT,
+    now: () => derivedAt,
   });
   const system2 = buildAllCustomerDecisionRankingSystem({
     allSummaryRows,
     suspectedBotDetailRows,
     gradedWagerRows,
     inputProvenance,
+    coverage,
+    frozenTimestampIso: FROZEN_AT,
+    now: () => derivedAt,
   });
 
   const json1 = `${JSON.stringify(system1, null, 2)}\n`;
@@ -228,6 +309,7 @@ async function main() {
         botFlagCohortSummary: system1.botFlagCohortSummary,
         gradedWagersLoaded: gradedWagerRows.length,
         inputProvenance: system1.inputProvenance,
+        sourceManifest: system1.sourceManifest,
         tierSummaries: system1.tierSummaries,
         ccc88412BenchmarkRow: system1.ccc88412BenchmarkRow,
         conservationOracles: system1.conservationOracles,

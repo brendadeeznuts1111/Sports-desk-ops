@@ -56,9 +56,28 @@ Base: `https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` (`R2_PUBLIC_BASE` in
 | `app.bookdeskops.com`  | CF Access app surface                         | **No** direct `fetch` in `lib/`, `scripts/`, `services/*.ts`       |
 | `ops.bookdeskops.com`  | CF Access ops surface                         | **No** direct `fetch`                                              |
 
+Other first-party `bookdeskops.com` hostnames (repo evidence only; neither is in the `classifyHostname` allow-list in `scripts/audit_hostnames.ts`):
+
+| Host                    | Role                                                                                                                      | Evidence                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `ticks.bookdeskops.com` | Cloudflare Worker `ppm-live-ticks` (Custom Domain route, `workers_dev: false`)                                            | `workers/ppm-live-ticks/wrangler.jsonc`, `workers/ppm-live-ticks/src/index.ts`       |
+| `dsh.bookdeskops.com`   | Browser origin allowed by the daemon CORS list (`SPORTSDESK_ALLOWED_ORIGINS`); no `fetch` to it from `lib/` or `scripts/` | `dsh-plugin-sidebar/README.md`, `docs/runbooks/bun_server_runtime_shapes_runbook.md` |
+
 Without `CF-Access-Client-Id` / `Secret` or a service token, `fetch()` to these hosts returns an HTML login page (often after a 302). Code expecting JSON must not call them bare — same failure class as “silent wrong JSON”.
 
 Desk F402 traffic uses the **portal host** (`fantasy402.com` / configured replay base), not the CF Access desk subdomains, unless explicitly wired with tokens.
+
+### Fantasy402 hosts behind `/cloud/api/*`
+
+The same path family is served through three hostnames. `classifyHostname` in `scripts/audit_hostnames.ts` maps all three to venue `f402`; the category tells them apart.
+
+| Host                   | Used for                                                                                                                     | Code                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `fantasy402.com`       | Read polling: `getBetTicker`, `Report/getPending` and the CLI default base                                                   | `lib/f402_live_ticker.ts`, `lib/f402_live_pending.ts`, `lib/f402_incoming_bets.ts`, `scripts/f402_bet_ticker_bridge3a.ts` |
+| `www.fantasy402.com`   | Session base (`F402_BASE_URL`) and the `portalBaseUrl` default in the Manager wire helpers                                   | `lib/f402_session.ts`, `lib/fantasy402_manager_wire.ts`                                                                   |
+| `cloud.fantasy402.com` | Mutation boundary constants `F402_CANONICAL_MUTATION_URL` and `F402_CANONICAL_VIG_URL` (not called by the read-only pullers) | `lib/f402_manager.ts` (`validateMutationTargetUrl` accepts any `fantasy402.com` host)                                     |
+
+Which host each operation should use is not settled: `lib/fantasy402_manager_wire.ts` defaults its writes to `www.fantasy402.com` while `lib/f402_manager.ts` names `cloud.fantasy402.com`. No runtime host was changed.
 
 ---
 
@@ -70,7 +89,7 @@ These power graph feeds, quotes, and paper execution — **not** `/api/kpis` `Kp
 | ---------------- | ----------------------------------------------- | --------------------------- | --------------------------------- |
 | Polymarket gamma | `https://gamma-api.polymarket.com`              | Public read for many routes | `lib/polymarket_*`, bridge router |
 | Kalshi trade API | `https://api.elections.kalshi.com/trade-api/v2` | API key + PEM in keychain   | `lib/kalshi_client.ts`, autobet   |
-| GSLive           | `live.sportswidgets.pro` (see hostname audit)   | GSID session                | GSLive rollup, weblog             |
+| GSLive           | `plive.sportswidgets.pro` (see hostname audit)  | GSID session                | GSLive rollup, weblog             |
 
 Graph dashboard static bundle intentionally **does not** embed live Kalshi/Polymarket host strings in shipped JS (fixtures only in tests).
 

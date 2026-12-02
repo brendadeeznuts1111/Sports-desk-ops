@@ -32,6 +32,7 @@ const ENV_KEYS = [
   "AWS_SECRET_ACCESS_KEY",
   "R2_ENDPOINT",
   "R2_BUCKET",
+  "R2_BUCKET_NAME",
   "R2_REGION",
 ] as const;
 
@@ -217,6 +218,25 @@ describe("createR2Client", () => {
     delete mutableEnv.AWS_ACCESS_KEY_ID;
     delete mutableEnv.AWS_SECRET_ACCESS_KEY;
     expect(() => createR2Client()).toThrow("ERR_R2_AUTH_MISSING");
+  });
+
+  test("bucket precedence: R2_BUCKET_NAME, then legacy R2_BUCKET, then the default", () => {
+    mutableEnv.R2_ACCESS_KEY_ID = "AKIA_TEST_KEY_ID_001";
+    mutableEnv.R2_SECRET_ACCESS_KEY = "SECRET_TEST_KEY_VALUE_002";
+    mutableEnv.R2_ENDPOINT = "https://example.r2.invalid";
+
+    delete mutableEnv.R2_BUCKET_NAME;
+    delete mutableEnv.R2_BUCKET;
+    expect(createR2Client().config.bucket).toBe("sportsdesk-ops-reports");
+
+    mutableEnv.R2_BUCKET = "legacy-bucket";
+    expect(createR2Client().config.bucket).toBe("legacy-bucket");
+
+    mutableEnv.R2_BUCKET_NAME = "named-bucket";
+    expect(createR2Client().config.bucket).toBe("named-bucket");
+
+    mutableEnv.R2_BUCKET_NAME = "   ";
+    expect(createR2Client().config.bucket).toBe("legacy-bucket");
   });
 
   test("returns frozen config with closure getters and sealed S3Client inspection", () => {
