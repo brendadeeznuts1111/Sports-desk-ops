@@ -96,7 +96,7 @@ import {
   resolveDashboardPrintUrl,
 } from "../lib/dev_dashboard_cli.ts";
 import indexHtml from "../src/dashboard/index.html";
-import { runBunBuild } from "./build.ts";
+import { buildConstantDefines, runBunBuild } from "./build.ts";
 import { computeDashboardDceMatrix } from "./build_dashboard.ts";
 import { runGsliveTicketVerification } from "./verify-gslive-tickets.ts";
 
@@ -852,6 +852,7 @@ export function startDashboardServer(
         entrypoints: [dashboardEntryPath],
         target: "browser",
         sourcemap: "inline",
+        define: buildConstantDefines("dev"),
       });
       if (!build.success || build.outputs.length === 0) {
         console.error("Build failed:", build.logs);
