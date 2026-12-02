@@ -1,0 +1,24 @@
+{
+  "agents": [
+    {
+      "agentCode": "SYNTH_MASTER",
+      "parentAgentCode": null
+    },
+    {
+      "agentCode": "SYNTH_AGENT_A",
+      "parentAgentCode": "SYNTH_MASTER"
+    },
+    {
+      "agentCode": "SYNTH_AGENT_B",
+      "parentAgentCode": "SYNTH_MASTER"
+    },
+    {
+      "agentCode": "SYNTH_AGENT_A1",
+      "parentAgentCode": "SYNTH_AGENT_A"
+    },
+    {
+      "agentCode": "SYNTH_AGENT_C",
+      "parentAgentCode": null
+    }
+  ]
+}
