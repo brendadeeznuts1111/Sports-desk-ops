@@ -24,17 +24,14 @@ import {
   startBotDaemon,
 } from "../services/reporting_scheduler_service.ts";
 import { runFullBettorSimulationPipeline } from "../services/simulate_bettor_churn_suite.ts";
-import {
-  syncReportsDirectory,
-  verifyR2Connection,
-  getR2ConfigInfo,
-} from "../services/sportsdesk_r2_sync.ts";
+import { getR2ConfigInfo } from "../services/sportsdesk_r2_sync.ts";
 import {
   describeAnsiTheme,
   parseAnsiMarkdownCliOptions,
   renderAnsiMarkdown,
 } from "../lib/canonical_osc8_links.ts";
 import {
+  BUN_DNS_CACHE_CAPACITY,
   benchmarkResolverLatency,
   classifyIpAddress,
   getDnsTelemetry,
@@ -70,7 +67,15 @@ import {
 } from "../design/domain-branded-types.ts";
 import { assertUniqueTokenColors } from "../lib/validation/token_validator.ts";
 import { printAnsiMarkdown } from "../lib/canonical_osc8_links.ts";
-import { padDisplay } from "../lib/cli_inspect.ts";
+import {
+  cliInspectOptions,
+  cliInspectOptionsFor,
+  inspectReport,
+  inspectTableRows,
+  padDisplay,
+  parseInspectFlags,
+  type CliInspectOptions,
+} from "../lib/cli_inspect.ts";
 import {
   executePlayerColumnMutation,
   executeVigSetupInsert,
@@ -223,12 +228,15 @@ Usage: \`bun sportsdesk_cli.ts [command|option] [parameters...]\`
 ### 9. OPERATOR SURFACES (GSLive, stale lines, screenshots):
 * **gslive** [LOGIN] [\`--date\` YYYY-MM-DD] [\`--state\` STATE] [\`--window\` 1-31] [\`--agent\` A] [\`--bet-id\` IDS] [\`--bet-group-id\` IDS] [\`--free-bet-id\` ID] [\`--kind\` KIND] [\`--group-name\` NAME] [\`--period\` P] [\`--sport\` SID] [\`--market\` IDS] [\`--json\`]: GSLive 7-param report + bet-history sidecar links
 * **profile** <0x|username> [\`--json\`]: Polymarket PnL, win rate, positions, categories, strategy
+* **profiles** [CUSTOMER_ID] [\`--sort\` score|gini|stake|ratio|id] [\`--limit\` N] [\`--min-score\` N] [\`--action\` A] [\`--tier\` T] [\`--agent\` A] [\`--asc\`] [\`--compare\` ID] [\`--timeline\`] [\`--json\`]: Customer profile matrix, or one profile's timeline/comparison (terminal engine)
 * **combo** legs|price|wallet: CFB combo legs, product-of-legs pricing, wallet combo positions
 * **bridge** coverage|value|match: cross-domain join between the customer book and Polymarket wallets
 * **stale** \`-i\` FILE [\`--window-min\` N] [\`--json\`]: Stale-line / post-move bet cohort
 * **shot** <URL> [\`--out\` PATH] [\`--f402-login\`] [\`--profile\` DIR] [\`--format\` png|jpeg|webp]: Bun.WebView screenshot (default \`scratch/shots/\`)
 * **dashboard** [\`--exec\`] [\`--theme\` dark|light|mono|accessible] [\`--columns\` N] [\`--light\`] [\`--no-color\`] [\`--no-hyperlinks\`] [\`--kitty-graphics\`] [\`--linkify-symbols\`]: Render dashboard.md with Bun.markdown.ansi (AnsiTheme) in milliseconds
 * **dns** [\`--backend\` system|c-ares|libc] [\`--json\`]: Bun native DNS cache telemetry and prefetch inspection
+* **health** [\`--port\` N] [\`--status\`] [\`--alerts\`] [\`--schedules\`] [\`--strict\`] [\`--no-drift-fail\`] [\`--watch\`] [\`--json\`]: Structured \`/health\` (\`schemaVersion: 1\`) & \`/status\` diagnostics
+* **dev** [\`--port\` N] [\`--host\` H] [\`--companion\` ORIGIN] [\`--tab\` TAB] [\`--matrix\`] [\`--open\`] [\`--print-url\`] [\`--api-only\`]: Launch Enhanced Dashboard server with canonical route URLs
 `;
   printAnsiMarkdown(helpMd);
   return;
@@ -276,7 +284,9 @@ export function printHelpOld(): void {
 `);
 }
 
-export function printDomainBrandedTypes(): void {
+export function printDomainBrandedTypes(
+  options: CliInspectOptions = cliInspectOptions(),
+): void {
   console.log(
     "================================================================================",
   );
@@ -420,22 +430,14 @@ export function printDomainBrandedTypes(): void {
     },
   ];
 
+  // One table renderer for every report: Bun measures ANSI, emoji and wide glyphs itself.
   console.log(
-    " # | Branded Type         | Primitive | Sample Constructor Output      | Domain Invariant Guarantee",
+    inspectTableRows(
+      tableRows,
+      ["Type", "Primitive", "Constructor", "Value", "Invariant"],
+      options,
+    ),
   );
-  console.log(
-    "---+----------------------+-----------+--------------------------------+-------------------------------------------------------",
-  );
-  tableRows.forEach((r, idx) => {
-    const num = String(idx + 1).padStart(2);
-    console.log(
-      `${num} | ` +
-        `${r.Type.padEnd(20)} | ` +
-        `${r.Primitive.padEnd(9)} | ` +
-        `${r.Value.padEnd(30)} | ` +
-        `${r.Invariant}`,
-    );
-  });
   console.log(
     "================================================================================\n",
   );
@@ -914,9 +916,8 @@ export async function printCustomerProfile(
   customerId: string,
   args: string[],
 ): Promise<void> {
-  const asJson =
-    args.includes("--json") ||
-    getArgValue(args, ["--format"], "table") === "json";
+  const format = getArgValue(args, ["--format"], "table");
+  const asJson = args.includes("--json") || format === "json";
   let result;
   try {
     result = await lookupCustomer(customerId);
@@ -934,6 +935,12 @@ export async function printCustomerProfile(
   }
   if (asJson) {
     console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (format === "inspect") {
+    const options = inspectOptionsOrUsageError(args);
+    if (options === null) return;
+    console.log(inspectReport(result, options));
     return;
   }
   const record = result.record;
@@ -1173,9 +1180,8 @@ export function printDownlineTree(agentId: string): void {
 }
 
 export async function printSharpAudit(args: string[]): Promise<void> {
-  const asJson =
-    args.includes("--json") ||
-    getArgValue(args, ["--format"], "table") === "json";
+  const format = getArgValue(args, ["--format"], "table");
+  const asJson = args.includes("--json") || format === "json";
   const parsedThreshold = Number.parseInt(
     getArgValue(args, ["--min-sharp", "--min-sharp-score"], "70"),
     10,
@@ -1192,6 +1198,12 @@ export async function printSharpAudit(args: string[]): Promise<void> {
   }
   if (asJson) {
     console.log(JSON.stringify(audit, null, 2));
+    return;
+  }
+  if (format === "inspect") {
+    const options = inspectOptionsOrUsageError(args);
+    if (options === null) return;
+    console.log(inspectReport(audit, options));
     return;
   }
   const divider = "=".repeat(112);
@@ -1452,11 +1464,28 @@ export async function printLeaderboard(args: string[]): Promise<void> {
   await printLosers(["-p", period, "--limit", "5", "--format", format]);
 }
 
-function getArgValue(
+/**
+ * Parse the shared inspect flags for a command, reporting a malformed one as a usage error.
+ *
+ * The top-level catch prints a stack and exits 1; a typo in a flag is an operator mistake, so it
+ * exits 2 with one line and leaves the command's own output untouched.
+ */
+function inspectOptionsOrUsageError(args: string[]): CliInspectOptions | null {
+  try {
+    return cliInspectOptionsFor(parseInspectFlags(args).flags);
+  } catch (error) {
+    console.error(
+      `[USAGE] ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 2;
+    return null;
+  }
+}
+
+function getOptionalArgValue(
   args: string[],
   flags: string[],
-  defaultValue: string,
-): string {
+): string | undefined {
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     const value = args[i + 1];
@@ -1464,7 +1493,15 @@ function getArgValue(
       return value;
     }
   }
-  return defaultValue;
+  return undefined;
+}
+
+function getArgValue(
+  args: string[],
+  flags: string[],
+  defaultValue: string,
+): string {
+  return getOptionalArgValue(args, flags) ?? defaultValue;
 }
 
 /**
@@ -1693,15 +1730,25 @@ export async function handleWireCommand(args: string[]): Promise<void> {
     const mode = getArgValue(args, ["-m", "--mode"], "B").toUpperCase() as
       "A" | "B" | "C" | "I";
     const custId = getArgValue(args, ["-c", "--customer"], "0");
-    const ip = getArgValue(args, ["--ip"], "");
+    const ip = getOptionalArgValue(args, ["--ip"]);
+    const agentId = getOptionalArgValue(args, ["--agent"]);
+    const agentOwner = getOptionalArgValue(args, ["--agent-owner"]);
+    const startDate = getOptionalArgValue(args, ["--start"]);
+    const endDate = getOptionalArgValue(args, ["--end"]);
+    const actions = getOptionalArgValue(args, ["--actions"]);
     console.log(
-      `[Wire IP Tracker] Querying getWebLog mode ${mode} (Customer: ${custId}, IP: ${ip || "ALL"})...`,
+      `[Wire IP Tracker] Querying getWebLog mode ${mode} (Customer: ${custId}, IP: ${ip ?? (mode === "C" && custId !== "0" ? custId.toLowerCase() : "ALL")})...`,
     );
     try {
       const res = await queryIpTrackerWebLog({
         mode,
         customerId: custId,
-        ip,
+        ...(ip !== undefined ? { ip } : {}),
+        ...(agentId !== undefined ? { agentId } : {}),
+        ...(agentOwner !== undefined ? { agentOwner } : {}),
+        ...(startDate !== undefined ? { startDate } : {}),
+        ...(endDate !== undefined ? { endDate } : {}),
+        ...(actions !== undefined ? { actions } : {}),
       });
       console.log(
         `[Wire IP Tracker] Mode ${res.mode} returned ${res.rowCount} row(s) at ${res.queryTimestamp}`,
@@ -1825,6 +1872,9 @@ export async function handleDashboardCli(args: string[] = []): Promise<void> {
       for (const cmdLine of commands) {
         console.log(`\x1b[36m$ ${cmdLine}\x1b[0m`);
         try {
+          // Explicit trust boundary: only the operator's --exec reaches a shell, and
+          // the source is the local dashboard.md. Never generate that file from
+          // network/model input, and never expose --exec as a service endpoint.
           const proc = Bun.spawn(["sh", "-c", cmdLine], {
             stdout: "inherit",
             stderr: "inherit",
@@ -1835,6 +1885,61 @@ export async function handleDashboardCli(args: string[] = []): Promise<void> {
         }
       }
     }
+  }
+}
+
+/**
+ * Customer profile surface: the matrix, or one profile's timeline/comparison.
+ * Delegates to the terminal engine so there is one implementation of the flags.
+ */
+export async function handleProfilesCli(args: string[] = []): Promise<void> {
+  const valueFlags = new Set([
+    "--compare",
+    "--sort",
+    "--limit",
+    "--min-score",
+    "--action",
+    "--tier",
+    "--agent",
+  ]);
+  let customerId: string | undefined;
+  let customerIndex = -1;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index] ?? "";
+    if (
+      arg.startsWith("--compare=") ||
+      arg.startsWith("--sort=") ||
+      arg.startsWith("--limit=")
+    ) {
+      continue;
+    }
+    if (valueFlags.has(arg)) {
+      index += 1;
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      customerId = arg;
+      customerIndex = index;
+      break;
+    }
+  }
+
+  const rest = args.filter((_, index) => index !== customerIndex);
+  const wantsProfileView = rest.some(
+    (arg) => arg === "--timeline" || arg.startsWith("--compare"),
+  );
+  const baseId = customerId ?? (wantsProfileView ? "GP301" : undefined);
+  const query = baseId
+    ? ["profile", baseId, ...rest].join(" ")
+    : ["profiles", ...rest].join(" ");
+
+  const { executeTerminalQuery } = await import("../lib/terminal_emulator.ts");
+  const result = await executeTerminalQuery(query);
+  process.stdout.write(
+    result.stdout.endsWith("\n") ? result.stdout : `${result.stdout}\n`,
+  );
+  if (result.exitCode !== 0) {
+    process.exitCode = result.exitCode;
   }
 }
 
@@ -1981,11 +2086,17 @@ export async function handleDnsCommand(args: string[] = []): Promise<void> {
   );
 
   console.log("\x1b[1mCache Statistics (Bun.dns.getCacheStats):\x1b[0m");
-  console.log(`  • Cache Size:       ${telemetry.size} / 256 entries`);
-  console.log(`  • Hit Rate:         ${telemetry.hitRatePercent}%`);
+  console.log(
+    `  • Cache Size:       ${telemetry.size} / ${BUN_DNS_CACHE_CAPACITY} entries`,
+  );
+  console.log(`  • Request Hit Rate: ${telemetry.hitRatePercent}%`);
+  console.log(`  • Cache Hit Rate:   ${telemetry.cacheHitRatePercent}%`);
+  console.log(`  • Unclassified Req: ${telemetry.unclassifiedRequests}`);
   console.log(`  • Hits (Completed): ${telemetry.cacheHitsCompleted}`);
   console.log(`  • Hits (Inflight):  ${telemetry.cacheHitsInflight}`);
   console.log(`  • Cache Misses:     ${telemetry.cacheMisses}`);
+  console.log(`  • Errors:           ${telemetry.errors}`);
+  console.log(`  • Cache TTL:        ${telemetry.defaultTtlSeconds}s`);
   console.log(`  • Total Invocations: ${telemetry.totalCount}\n`);
 }
 
@@ -2031,6 +2142,65 @@ export async function main(): Promise<void> {
       firstLower === "live_bets" ? "live-bets" : firstLower,
       ...rawArgs.slice(1),
     ]);
+    return;
+  }
+
+  if (firstLower === "health") {
+    const { runHealthCli } = await import("../lib/health_cli.ts");
+    process.exitCode = await runHealthCli(rawArgs.slice(1));
+    return;
+  }
+
+  if (firstLower === "dev") {
+    const {
+      devDashboardHelpText,
+      parseDevDashboardCliArgs,
+      resolveDashboardPrintUrl,
+      withResolvedListenArgs,
+    } = await import("../lib/dev_dashboard_cli.ts");
+    const devArgs = rawArgs.slice(1);
+    const parsed = parseDevDashboardCliArgs(devArgs, Bun.env, process.execArgv);
+    if (!parsed.ok) {
+      console.error(parsed.error);
+      process.exitCode = 2;
+      return;
+    }
+    if (parsed.flags.help) {
+      console.log(devDashboardHelpText());
+      return;
+    }
+    if (parsed.flags.printUrl) {
+      const resolved = resolveDashboardPrintUrl(parsed.flags);
+      if (!resolved.ok) {
+        console.error(resolved.error);
+        process.exitCode = 2;
+        return;
+      }
+      console.log(resolved.url);
+      return;
+    }
+    const child = Bun.spawn(
+      [
+        process.execPath,
+        "run",
+        resolve(import.meta.dir, "../scripts/dev_dashboard.ts"),
+        // The parent resolved the listen address from CLI flags, the runtime `--port`,
+        // BUN_PORT / PORT / NODE_PORT, and HOST. A nested `bun run` drops the parent's
+        // runtime flags (measured: the child sees only `--bun` in execArgv), so the
+        // resolved values are forwarded explicitly.
+        ...withResolvedListenArgs(
+          devArgs,
+          parsed.flags.port,
+          parsed.flags.hostname,
+        ),
+      ],
+      {
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    );
+    process.exitCode = await child.exited;
     return;
   }
 
@@ -2121,6 +2291,11 @@ export async function main(): Promise<void> {
     const { runPolymarketCombo } =
       await import("../scripts/polymarket_combo_cli.ts");
     await runPolymarketCombo(rawArgs.slice(1));
+    return;
+  }
+
+  if (cmd === "profiles") {
+    await handleProfilesCli(rawArgs.slice(1));
     return;
   }
 
@@ -2645,17 +2820,79 @@ export async function main(): Promise<void> {
 
   if (cmd === "r2") {
     const sub = rawArgs[1] || "--info";
+    const jsonFlag = rawArgs.includes("--json");
+    const includeBridges = rawArgs.includes("--include-bridges");
     if (sub === "--info" || sub === "info") {
       getR2ConfigInfo();
     } else if (sub === "--verify" || sub === "verify") {
-      await verifyR2Connection();
+      const { verifyCanonicalR2Surface } =
+        await import("../services/sportsdesk_r2_sync.ts");
+      const { mapR2ErrorExitCode } = await import("../lib/r2_manifest_cas.ts");
+      try {
+        const ok = await verifyCanonicalR2Surface({
+          json: jsonFlag,
+          includeBridges,
+        });
+        if (!ok) process.exitCode = 65;
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exitCode = mapR2ErrorExitCode(err);
+      }
     } else if (sub === "--sync" || sub === "sync") {
-      const targetDir = rawArgs[2] || "reports";
-      await syncReportsDirectory(targetDir);
+      const { syncCanonicalR2Surface } =
+        await import("../services/sportsdesk_r2_sync.ts");
+      const { mapR2ErrorExitCode } = await import("../lib/r2_manifest_cas.ts");
+      const targetDir =
+        rawArgs.slice(2).find((arg) => !arg.startsWith("-")) || "reports";
+      try {
+        await syncCanonicalR2Surface({ targetDir, json: jsonFlag });
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        process.exitCode = mapR2ErrorExitCode(err);
+      }
     } else {
       console.log(
-        "Usage: bun sportsdesk_cli.ts r2 [--info|--verify|--sync <dir>]",
+        "Usage: bun sportsdesk_cli.ts r2 [--info|--verify [--json] [--include-bridges]|--sync [dir] [--json]]",
       );
+    }
+    return;
+  }
+
+  if (cmd === "stale") {
+    if (rawArgs.includes("-i") || rawArgs.includes("--input")) {
+      const proc = Bun.spawn(
+        ["bun", "run", "scripts/stale_line_cohort_cli.ts", ...rawArgs.slice(1)],
+        {
+          cwd: repoRoot,
+          stdout: "inherit",
+          stderr: "inherit",
+          stdin: "inherit",
+        },
+      );
+      process.exitCode = await proc.exited;
+      return;
+    }
+    const { runCanonicalStaleSurface } =
+      await import("../services/sportsdesk_r2_sync.ts");
+    const { mapR2ErrorExitCode } = await import("../lib/r2_manifest_cas.ts");
+    const jsonFlag = rawArgs.includes("--json");
+    const includeBridges = rawArgs.includes("--include-bridges");
+    const windowMinArg = getArgValue(rawArgs, ["--window-min"], "");
+    const parsedWindowMin = windowMinArg ? Number(windowMinArg) : Number.NaN;
+    const slaMs =
+      Number.isFinite(parsedWindowMin) && parsedWindowMin > 0
+        ? parsedWindowMin * 60_000
+        : undefined;
+    try {
+      const ok = await runCanonicalStaleSurface({
+        json: jsonFlag,
+        includeBridges,
+        ...(slaMs === undefined ? {} : { slaMs }),
+      });
+      if (!ok) process.exitCode = 1;
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exitCode = mapR2ErrorExitCode(err);
     }
     return;
   }
@@ -2666,7 +2903,11 @@ export async function main(): Promise<void> {
     cmd === "brands" ||
     cmd === "types"
   ) {
-    printDomainBrandedTypes();
+    {
+      const options = inspectOptionsOrUsageError(rawArgs);
+      if (options === null) return;
+      printDomainBrandedTypes(options);
+    }
     return;
   }
 
@@ -2860,7 +3101,7 @@ export async function main(): Promise<void> {
     const customerId = getArgValue(rawArgs, ["-C", "--customer"], "");
     if (customerId === "") {
       console.error(
-        "usage: bun cli/sportsdesk_cli.ts -C <CUSTOMER_ID> [--json]",
+        "usage: bun cli/sportsdesk_cli.ts -C <CUSTOMER_ID> [--json] [--format table|json|inspect]",
       );
       process.exitCode = 2;
       return;

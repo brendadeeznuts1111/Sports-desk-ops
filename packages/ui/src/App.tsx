@@ -7,19 +7,30 @@ import {
   wagerChannelOf,
 } from "@sportsdesk-ops/contracts";
 import "./desk.css";
+// Bun's file loader: absolute path under `bun run`, copied-relative path under `bun build`.
+import logo from "./assets/logo.svg";
 import { ShadowPricingPanel } from "./ShadowPricingPanel.tsx";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { styles } from "./dashboard_styles.ts";
 import { newTicketIds as diffNewTicketIds } from "./live_stream.ts";
 import {
   backtestRowsToProfiles,
-  bookRowsToProfiles,
+  isSyntheticShowcaseCustomer,
+  liveOpenWagersToProfiles,
   mergeMatrixProfileOverlay,
+  mergeOpenRiskOverlay,
   mergeProfileRows,
+  profileApiPayloadToShowcase,
+  rankingsPlayersToProfiles,
+  selectProfileRows,
 } from "./profile_rows.ts";
 import {
+  deriveLiveFormulaCohortKpiCards,
   fetchRankingsSlice,
   type NormalizedRankingsResult,
+  normalizeCustomerRatingResponse,
   normalizeCustomersCohortResponse,
+  normalizeLiveBetsV2Summary,
   normalizeLiveWagersResponse,
   PENDING_WAGERS_PROVENANCE,
   unavailableProvenance,
@@ -29,6 +40,7 @@ import {
   AlertsTabPanel,
   BetTickerTabPanel,
   BuildMatrixDrawer,
+  BunAssetsTabPanel,
   CustomersTabPanel,
   LiveWagersTabPanel,
   R2PipelineTabPanel,
@@ -47,10 +59,13 @@ import {
   TERMINAL_WELCOME_HELP_STDOUT,
 } from "./terminal_catalog.ts";
 import {
-  DASHBOARD_API,
-  DASHBOARD_META,
-  dashboardApiUrl,
-} from "./config/dashboard.ts";
+  DESK_API_EXTRA_ROUTES,
+  DESK_API_ROUTES,
+  deskApiUrl,
+} from "./api_routes.ts";
+import { startDashboardWsLifecycle } from "./ws_connection_machine.ts";
+import { browserDeskRequestHeaders } from "./api_request.ts";
+import { DASHBOARD_META } from "./config/dashboard.ts";
 import { TOKENS_TOML_VERSION } from "./tokens.registry.generated.ts";
 import {
   applyShadowSliceToLocation,
@@ -88,17 +103,27 @@ import {
   type AlertFilter,
   type AlertToastState,
   type BetTickerApiResponse,
+  type Billy666BranchCounts,
+  type Billy666BranchFilter,
   type BuildMatrixRow,
+  type CustomerAccountScope,
+  type CustomerRatingApiPayload,
   type CustomersApiResponse,
+  type CustomerScopeCounts,
   type CustomerSortKey,
+  type Daemon4020Status,
+  DASHBOARD_TAB_SPECS,
   type DashboardAlertRecord,
   type DashboardData,
   type DashboardSourceProvenance,
   type DashboardTabId,
   type DnsData,
   type HealthData,
+  type LiveBetsV2SummarySnapshot,
   type LiveWager,
+  type LiveWagersClvSummary,
   type R2PipelineApiResponse,
+  type R2PipelineHistoryApiResponse,
   type RankingsFilter,
   type ShiftSummaryData,
   type ShowcaseCustomer,
@@ -112,6 +137,7 @@ import {
 } from "./types.ts";
 
 export * from "./types.ts";
+export { ErrorBoundary } from "./ErrorBoundary.tsx";
 
 /**
  * Why the profile cards are empty: no endpoint serves the per-customer card list, and two of the
@@ -126,22 +152,38 @@ export const PROFILES_UNAVAILABLE_REASON =
   `computed from nothing. The cohort is ${DEMO_CUSTOMER_COUNT} synthetic fixtures — a demo surface, not the book. ` +
   "Real-account profiles are a separate surface, blocked on the same exposure constraint as #242.";
 
-function getCsrfToken(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/(?:^|;\s*)sd_csrf=([^;]+)/);
-  return match ? decodeURIComponent(match[1] ?? "") : "";
+/** Primary header navigation: each item is a real view and an in-page anchor. */
+interface PrimaryNavItem {
+  readonly hash: string;
+  readonly label: string;
+  readonly tab: DashboardTabId;
+  readonly title: string;
 }
 
-function apiPostHeaders(): HeadersInit {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  const csrf = getCsrfToken();
-  if (csrf) {
-    headers["x-csrf-token"] = csrf;
-  }
-  return headers;
-}
+const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
+  {
+    hash: "risk-overview",
+    label: DASHBOARD_TAB_SPECS.surveillance.label,
+    tab: "surveillance",
+    title: DASHBOARD_TAB_SPECS.surveillance.description,
+  },
+  {
+    hash: "bettor-churn-simulation",
+    label: "Bettor Churn Simulation",
+    tab: "customers",
+    title: "Bettor profiles, churn hazard and sizing discipline",
+  },
+  {
+    hash: "system-logs",
+    label: "System Logs",
+    tab: "terminal",
+    title: "Operator PTY console and system output",
+  },
+];
+
+export const PRIMARY_SECTION_HASHES: readonly string[] = PRIMARY_NAV_ITEMS.map(
+  (item) => item.hash,
+);
 
 function initialDashboardUrlState(): DashboardUrlState {
   if (typeof window === "undefined") return DEFAULT_DASHBOARD_URL_STATE;
@@ -157,6 +199,61 @@ function resolveInitialUrlParam(name: string): string {
   return new URLSearchParams(window.location.search).get(name)?.trim() ?? "";
 }
 
+export function resolveLocalSpaPort(): string {
+  if (typeof window === "undefined") return "4022";
+  const port = window.location.port?.trim();
+  return port && port.length > 0 ? port : "4022";
+}
+
+export function summarizeDaemonDegradedCause(
+  daemon: Daemon4020Status | null | undefined,
+): string | null {
+  if (!daemon) return null;
+  const state = resolveDaemon4020State(daemon);
+  if (state === "online") return null;
+  const authParts: string[] = [];
+  if (daemon.auth?.f402 && daemon.auth.f402.status !== "ok") {
+    authParts.push(`F402 ${daemon.auth.f402.status}`);
+  }
+  if (daemon.auth?.gslive && daemon.auth.gslive.status !== "ok") {
+    authParts.push(`GSLive ${daemon.auth.gslive.status}`);
+  }
+  if (authParts.length > 0) {
+    return authParts.join(" · ");
+  }
+  const rawReason = daemon.reason?.trim() ?? "";
+  if (!rawReason) return null;
+  const firstClause = (rawReason.split(";")[0] ?? rawReason).trim();
+  return firstClause.length > 42
+    ? `${firstClause.slice(0, 39).trimEnd()}...`
+    : firstClause;
+}
+
+export function formatFooterTimestamp(iso: string | undefined): {
+  readonly display: string;
+  readonly title: string;
+} {
+  const trimmed = iso?.trim() ?? "";
+  if (!trimmed) {
+    return {
+      display: "—",
+      title: "No snapshot timestamp yet",
+    };
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      display: trimmed,
+      title: trimmed,
+    };
+  }
+  const display = `${parsed.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+  return {
+    display,
+    title: trimmed,
+  };
+}
+
 export function App(): React.ReactElement {
   const runtimeFlags = getDashboardRuntimeFlags();
   const buildInfo = getDashboardBuildInfo();
@@ -164,6 +261,9 @@ export function App(): React.ReactElement {
   const [activeTab, setActiveTab] = useState<DashboardTabId>(
     () => initialUrl.tab,
   );
+  // The header nav reflects the view actually on screen, never a remembered click.
+  const activePrimaryNav =
+    PRIMARY_NAV_ITEMS.find((item) => item.tab === activeTab) ?? null;
   const [showBuildMatrix, setShowBuildMatrix] = useState<boolean>(
     () => initialUrl.matrix,
   );
@@ -245,8 +345,20 @@ export function App(): React.ReactElement {
     resolveInitialUrlParam("search"),
   );
   const [filterTier, setFilterTier] = useState<string>("ALL");
+  const [customerScope, setCustomerScope] =
+    useState<CustomerAccountScope>("ALL_REAL");
+  const [masterBranchFilter, setMasterBranchFilter] =
+    useState<Billy666BranchFilter>("ALL");
   const [copiedCliId, setCopiedCliId] = useState<string | null>(null);
   const [selectedCustomer, setSelectedCustomer] =
+    useState<ShowcaseCustomer | null>(null);
+  const [selectedCustomerHydrated, setSelectedCustomerHydrated] =
+    useState<ShowcaseCustomer | null>(null);
+  const [selectedCustomerRating, setSelectedCustomerRating] =
+    useState<CustomerRatingApiPayload | null>(null);
+  const [selectedCustomerRatingLoading, setSelectedCustomerRatingLoading] =
+    useState<boolean>(false);
+  const [onDemandCustomer, setOnDemandCustomer] =
     useState<ShowcaseCustomer | null>(null);
   const [customerLookupNotice, setCustomerLookupNotice] = useState<
     string | null
@@ -259,6 +371,10 @@ export function App(): React.ReactElement {
   // Runtime Declarative Wager Tiers + Live API Hydration state
   const [tiersConfig, setTiersConfig] = useState<TierStyleConfig | null>(null);
   const [liveWagers, setLiveWagers] = useState<readonly LiveWager[]>([]);
+  const [wagersClvSummary, setWagersClvSummary] =
+    useState<LiveWagersClvSummary | null>(null);
+  const [liveBetsSnapshot, setLiveBetsSnapshot] =
+    useState<LiveBetsV2SummarySnapshot | null>(null);
   const [wagersProvenance, setWagersProvenance] =
     useState<DashboardSourceProvenance>(PENDING_WAGERS_PROVENANCE);
   const [wagersError, setWagersError] = useState<string | null>(null);
@@ -273,6 +389,11 @@ export function App(): React.ReactElement {
     useState<R2PipelineApiResponse | null>(null);
   const [r2PipelineLoading, setR2PipelineLoading] = useState<boolean>(false);
   const [r2PipelineError, setR2PipelineError] = useState<string | null>(null);
+  const [r2PipelineHistory, setR2PipelineHistory] =
+    useState<R2PipelineHistoryApiResponse | null>(null);
+  const [r2PipelineHistoryError, setR2PipelineHistoryError] = useState<
+    string | null
+  >(null);
   const [verifyingTickets, setVerifyingTickets] = useState<boolean>(false);
   const [verifyTicketsError, setVerifyTicketsError] = useState<string | null>(
     null,
@@ -378,24 +499,170 @@ export function App(): React.ReactElement {
   const [rankingsError, setRankingsError] = useState<string | null>(null);
 
   const cohortProfileRows = useMemo<readonly ShowcaseCustomer[]>(() => {
-    if (cohortsReport === null) return [];
-    return mergeProfileRows(
-      bookRowsToProfiles(cohortsReport.fixtures, "fixture"),
+    if (cohortsReport === null) {
+      return onDemandCustomer ? [onDemandCustomer] : [];
+    }
+    const base = mergeProfileRows(
+      selectProfileRows(cohortsReport),
       backtestRowsToProfiles(cohortsReport.backtestAll),
     );
-  }, [cohortsReport]);
+    return onDemandCustomer ? mergeProfileRows(base, [onDemandCustomer]) : base;
+  }, [cohortsReport, onDemandCustomer]);
 
-  const profileCustomers = useMemo<readonly ShowcaseCustomer[]>(() => {
-    if (!showBuildMatrix) return cohortProfileRows;
-    return mergeMatrixProfileOverlay(
-      cohortProfileRows,
-      rankings?.players ?? null,
+  const rankedProfileRows = useMemo<readonly ShowcaseCustomer[]>(
+    () =>
+      rankings?.players ? rankingsPlayersToProfiles(rankings.players) : [],
+    [rankings?.players],
+  );
+
+  const liveOpenProfileRows = useMemo<readonly ShowcaseCustomer[]>(
+    () => (liveWagers.length ? liveOpenWagersToProfiles(liveWagers) : []),
+    [liveWagers],
+  );
+
+  const cutoff7dYmd = useMemo(() => {
+    const endRaw = rankings?.summary.windowEnd;
+    const endYmd =
+      endRaw && /^\d{4}-\d{2}-\d{2}/.test(endRaw)
+        ? endRaw.slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
+    const ms = Date.parse(`${endYmd}T12:00:00Z`);
+    if (!Number.isFinite(ms)) return "";
+    return new Date(ms - 6 * 86_400_000).toISOString().slice(0, 10);
+  }, [rankings?.summary.windowEnd]);
+
+  const {
+    realUniverse,
+    withSyntheticUniverse,
+    syntheticCohortCount,
+    scopeCounts,
+    masterBranchCounts,
+    formulaKpiCards,
+  } = useMemo(() => {
+    const realCohort = cohortProfileRows.filter(
+      (c) => !isSyntheticShowcaseCustomer(c),
+    );
+    const synthCohort = cohortProfileRows.filter((c) =>
+      isSyntheticShowcaseCustomer(c),
+    );
+    const mergedReal = mergeOpenRiskOverlay(
+      mergeProfileRows(
+        realCohort,
+        rankedProfileRows,
+        liveOpenProfileRows,
+        onDemandCustomer && !isSyntheticShowcaseCustomer(onDemandCustomer)
+          ? [onDemandCustomer]
+          : [],
+      ),
       liveWagers,
     );
+    const mergedWithSynth = mergeOpenRiskOverlay(
+      mergeProfileRows(
+        mergedReal,
+        synthCohort,
+        onDemandCustomer ? [onDemandCustomer] : [],
+      ),
+      liveWagers,
+    );
+
+    const isActive7d = (c: ShowcaseCustomer): boolean =>
+      (c.openRiskUsd ?? 0) > 0 ||
+      c.source === "live-open" ||
+      (c.lastWagerAt !== undefined &&
+        cutoff7dYmd !== "" &&
+        c.lastWagerAt.slice(0, 10) >= cutoff7dYmd);
+
+    let active7d = 0;
+    let liveOpen = 0;
+    let withClv = 0;
+    let curated = 0;
+    let countNolawolf = 0;
+    let countBilly667 = 0;
+    let countRtest5 = 0;
+    let countSaints2009 = 0;
+    let countOtherBranch = 0;
+
+    for (const c of mergedReal) {
+      if (isActive7d(c)) active7d += 1;
+      if ((c.openRiskUsd ?? 0) > 0 || c.source === "live-open") liveOpen += 1;
+      if (typeof c.clvBps === "number" && Number.isFinite(c.clvBps)) {
+        withClv += 1;
+      }
+      if (
+        c.source === "book" ||
+        c.source === "backtest" ||
+        c.source === "fixture"
+      ) {
+        curated += 1;
+      }
+      const m = c.masterAgent.trim().toUpperCase();
+      const a = c.agentId.trim().toUpperCase();
+      if (m === "NOLAWOLF" || a === "NOLAWOLF") countNolawolf += 1;
+      else if (m === "BILLY667" || a === "BILLY667") countBilly667 += 1;
+      else if (m === "RTEST5" || a === "RTEST5") countRtest5 += 1;
+      else if (m === "SAINTS2009" || a === "SAINTS2009") countSaints2009 += 1;
+      else countOtherBranch += 1;
+    }
+
+    const counts: CustomerScopeCounts = {
+      allReal: mergedReal.length,
+      active7d,
+      liveOpen,
+      withClv,
+      curated,
+      synthetic: synthCohort.length,
+    };
+
+    const branches: Billy666BranchCounts = {
+      all: mergedReal.length,
+      NOLAWOLF: countNolawolf,
+      BILLY667: countBilly667,
+      RTEST5: countRtest5,
+      SAINTS2009: countSaints2009,
+      OTHER: countOtherBranch,
+    };
+
+    return {
+      realUniverse: mergedReal,
+      withSyntheticUniverse: mergedWithSynth,
+      syntheticCohortCount: synthCohort.length,
+      scopeCounts: counts,
+      masterBranchCounts: branches,
+      formulaKpiCards:
+        mergedReal.length > 0
+          ? deriveLiveFormulaCohortKpiCards(mergedReal)
+          : null,
+    };
   }, [
-    cohortsReport,
     cohortProfileRows,
+    rankedProfileRows,
+    liveOpenProfileRows,
+    liveWagers,
+    onDemandCustomer,
+    cutoff7dYmd,
+  ]);
+
+  const includeSyntheticForQuery =
+    customerScope === "ALL_WITH_SYNTHETIC" ||
+    searchQuery.trim().toUpperCase().includes("SYNTH") ||
+    selectedCustomer?.id.toUpperCase().startsWith("SYNTH_") === true ||
+    realUniverse.length === 0;
+
+  const profileCustomers = useMemo<readonly ShowcaseCustomer[]>(() => {
+    if (showBuildMatrix && realUniverse.length === 0) {
+      return mergeMatrixProfileOverlay(
+        cohortProfileRows,
+        rankings?.players ?? null,
+        liveWagers,
+      );
+    }
+    return includeSyntheticForQuery ? withSyntheticUniverse : realUniverse;
+  }, [
     showBuildMatrix,
+    includeSyntheticForQuery,
+    withSyntheticUniverse,
+    realUniverse,
+    cohortProfileRows,
     rankings?.players,
     liveWagers,
   ]);
@@ -421,17 +688,13 @@ export function App(): React.ReactElement {
   }, [showBuildMatrix, profileCustomers, cohortProfileRows.length, liveWagers]);
 
   const profilesProvenance =
-    profileCustomers.length === 0
+    profileCustomers.length === 0 && cohortsReport === null
       ? null
-      : showBuildMatrix && matrixProfileOverlay
-        ? `${profileCustomers.length} profiles · matrix overlay: ${matrixProfileOverlay.cohort} cohort + ${matrixProfileOverlay.ranked} ranked + ${matrixProfileOverlay.liveOpen} live-open (${matrixProfileOverlay.liveWagersDistinct} on tape) · GET /api/customers + /api/rankings/all + /api/wagers`
-        : cohortsReport === null
-          ? null
-          : `${profileCustomers.length} cohort customers · ${cohortsReport.fixtures.length} fixture rows + ${cohortsReport.backtestAll.length} backtest rows · ${cohortsReport.provenance.label} · GET /api/customers`;
+      : `${profileCustomers.length.toLocaleString()} accounts loaded (${scopeCounts.curated.toLocaleString()} curated · ${rankedProfileRows.length.toLocaleString()} 30d active · ${scopeCounts.liveOpen.toLocaleString()} live-open · ${scopeCounts.withClv.toLocaleString()} w/ CLV${syntheticCohortCount > 0 ? ` · ${syntheticCohortCount} synthetic ${includeSyntheticForQuery ? "shown" : "hidden"}` : ""})${rankingsStatus === "pending" ? " · hydrating 30d corpus…" : ""} · GET /api/customers + /api/rankings/all + /api/wagers`;
 
   const fetchTiersConfig = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.tiers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.tiers));
       if (!res.ok) return;
       const cfg = (await res.json()) as { tiers?: TierStyleConfig } | null;
       if (cfg?.tiers) {
@@ -452,7 +715,7 @@ export function App(): React.ReactElement {
 
   const fetchLiveWagers = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.wagers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.wagers));
       if (!res.ok) {
         failLiveWagers(
           `GET /api/wagers returned HTTP ${res.status} (${res.statusText || "error"})`,
@@ -467,6 +730,7 @@ export function App(): React.ReactElement {
         return;
       }
       setLiveWagers(normalized.wagers);
+      setWagersClvSummary(normalized.clvSummary ?? null);
       setWagersProvenance(normalized.provenance);
       setWireContract(normalized.wireContract);
       setSlabPolicy(normalized.slabPolicy);
@@ -524,7 +788,7 @@ export function App(): React.ReactElement {
 
   const fetchCustomersCohorts = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.customers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.customers));
       if (!res.ok) {
         setCohortsStatus("unavailable");
         setCohortsError(
@@ -551,8 +815,25 @@ export function App(): React.ReactElement {
     }
   };
 
+  const fetchLiveBetsSnapshot = async () => {
+    try {
+      const res = await trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.liveBetsV2, {
+          params: { source: "file", fallback: "sample" },
+        }),
+      );
+      if (!res.ok) return;
+      const parsed = normalizeLiveBetsV2Summary(await res.json());
+      if (parsed) {
+        setLiveBetsSnapshot(parsed);
+      }
+    } catch {
+      // Optional enrichment strip: ignore when endpoint unavailable
+    }
+  };
+
   const fetchRankings = async () => {
-    const slice = await fetchRankingsSlice(fetch);
+    const slice = await fetchRankingsSlice(fetch, 10_000);
     if (slice.ok) {
       setRankings(slice.data);
       setRankingsStatus("ready");
@@ -566,7 +847,7 @@ export function App(): React.ReactElement {
   const fetchBetTicker = async () => {
     setBetTickerLoading(true);
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.bet_ticker));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.betTicker));
       if (!res.ok) {
         setBetTickerError(
           `GET /api/bet-ticker returned HTTP ${res.status} (${res.statusText || "error"})`,
@@ -609,12 +890,32 @@ export function App(): React.ReactElement {
     }
   };
 
+  const fetchR2PipelineHistory = async (refresh = false) => {
+    try {
+      const res = await trackedFetch(
+        `/api/r2/pipeline/history?limit=60${refresh ? "&refresh=1" : ""}`,
+      );
+      if (!res.ok) {
+        setR2PipelineHistoryError(
+          `GET /api/r2/pipeline/history returned HTTP ${res.status}`,
+        );
+        return;
+      }
+      setR2PipelineHistory((await res.json()) as R2PipelineHistoryApiResponse);
+      setR2PipelineHistoryError(null);
+    } catch (err) {
+      setR2PipelineHistoryError(
+        `GET /api/r2/pipeline/history failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  };
+
   const runTicketVerification = async (dryRun = true) => {
     setVerifyingTickets(true);
     try {
       const res = await trackedFetch("/api/gslive/verify-tickets", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ dryRun }),
       });
       if (!res.ok) {
@@ -652,15 +953,18 @@ export function App(): React.ReactElement {
         };
       })
       .then((json) => {
-        if (json?.targets) {
-          debugDashboardTrace("loaded DCE build matrix", json);
-          setBuildMatrixRows(json.targets);
-          setBuildMatrixGeneratedAt(
-            typeof json.generatedAt === "string" ? json.generatedAt : null,
+        if (!Array.isArray(json?.targets)) {
+          throw new Error(
+            `GET /api/build-matrix${force ? "?refresh=1" : ""} returned malformed payload (missing targets array)`,
           );
-          setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
-          setBuildMatrixStaticDir(json.staticDir ?? null);
         }
+        debugDashboardTrace("loaded DCE build matrix", json);
+        setBuildMatrixRows(json.targets);
+        setBuildMatrixGeneratedAt(
+          typeof json.generatedAt === "string" ? json.generatedAt : null,
+        );
+        setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
+        setBuildMatrixStaticDir(json.staticDir ?? null);
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -671,12 +975,23 @@ export function App(): React.ReactElement {
   };
 
   useEffect(() => {
+    const deepLinkCustomer = resolveInitialUrlParam("customer");
+    if (deepLinkCustomer) {
+      const upper = deepLinkCustomer.toUpperCase();
+      if (!attemptedOnDemandRef.current.has(upper)) {
+        setSearchQuery(deepLinkCustomer);
+        setCustomerLookupNotice(upper);
+        fetchCustomerOnDemand(upper);
+      }
+    }
     void fetchTiersConfig();
     void fetchLiveWagers();
     void fetchCustomersCohorts();
+    void fetchLiveBetsSnapshot();
     void fetchRankings();
     void fetchBetTicker();
-    void fetchR2Pipeline();
+    // The pipeline probe records the first history sample, so read history after it.
+    void fetchR2Pipeline().then(() => fetchR2PipelineHistory());
   }, []);
 
   useEffect(() => {
@@ -713,7 +1028,7 @@ export function App(): React.ReactElement {
   const [shiftLoading, setShiftLoading] = useState(false);
 
   const fetchHealth = () => {
-    trackedFetch("/health")
+    trackedFetch(deskApiUrl(DESK_API_ROUTES.health))
       .then(async (res) => {
         const contentType = res.headers.get("content-type") ?? "";
         if (contentType !== "" && !contentType.toLowerCase().includes("json")) {
@@ -766,7 +1081,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/${deliveryId}/ack`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ operatorId: shiftOperator, notes }),
       });
       if (res.ok) {
@@ -792,7 +1107,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/${deliveryId}/retry`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ operatorId: shiftOperator }),
       });
       if (res.ok) {
@@ -819,7 +1134,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/sweep`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
       });
       if (res.ok) {
         const payload = await res.json();
@@ -848,6 +1163,17 @@ export function App(): React.ReactElement {
       fetchAlerts(alertFilter);
     }
   }, [activeTab, alertFilter]);
+
+  // While the R2 pipeline tab is open, sample freshness each minute so the
+  // process-local history has a series to plot (the server throttles samples).
+  useEffect(() => {
+    if (activeTab !== "r2") return;
+    void fetchR2PipelineHistory();
+    const interval = setInterval(() => {
+      void fetchR2PipelineHistory(true);
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [activeTab]);
 
   // Auto-dismiss toast after 4s
   useEffect(() => {
@@ -925,6 +1251,9 @@ export function App(): React.ReactElement {
       } else if (e.ctrlKey && e.key === "9") {
         e.preventDefault();
         setActiveTab("r2");
+      } else if (e.ctrlKey && e.key === "0") {
+        e.preventDefault();
+        setActiveTab("assets");
       }
     };
     window.addEventListener("keydown", handleGlobalKeyDown);
@@ -1045,10 +1374,17 @@ export function App(): React.ReactElement {
     setTerminalLoading(true);
 
     try {
+      const cols =
+        typeof window !== "undefined"
+          ? Math.max(
+              96,
+              Math.min(130, Math.floor((window.innerWidth - 110) / 7.5)),
+            )
+          : 120;
       const res = await trackedFetch("/api/terminal/exec", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command: trimmed, cols: 100, rows: 30 }),
+        headers: browserDeskRequestHeaders("POST"),
+        body: JSON.stringify({ command: trimmed, cols, rows: 30 }),
       });
 
       if (res.ok) {
@@ -1083,6 +1419,10 @@ export function App(): React.ReactElement {
                 typeof json.timestamp === "number"
                   ? json.timestamp
                   : Date.now(),
+              truncated: json.truncated === true,
+              ...(typeof json.outputBytes === "number"
+                ? { outputBytes: json.outputBytes }
+                : {}),
             },
           ]);
         }
@@ -1236,96 +1576,155 @@ export function App(): React.ReactElement {
   useEffect(() => {
     void fetchDashboard();
 
-    // Hot-reload WebSocket connection with React StrictMode-safe lifecycle
-    let isMounted = true;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-
-    ws.onopen = () => {
-      if (isMounted) {
-        setConnected(true);
-        try {
-          ws.send(
-            JSON.stringify({
-              action: "subscribe",
-              topics: [
-                "dashboard",
-                "live-bets",
-                "syndicate-alerts",
-                "tiers-updated",
-              ],
-            }),
-          );
-        } catch {
-          // signal-honesty: intentional-ignore-ws-subscribe-on-closing
-        }
-      } else {
-        ws.close();
-      }
-    };
-    ws.onclose = () => {
-      if (isMounted) setConnected(false);
-    };
-    ws.onmessage = (event) => {
-      if (!isMounted || typeof event.data !== "string") return;
-      const action = parseDashboardWsSignal(event.data);
-      switch (action.kind) {
-        case "reload":
-          void fetchDashboard();
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          void fetchCustomersCohorts();
-          void fetchRankings();
-          void fetchTiersConfig();
-          break;
-        case "dashboard-updated":
-          void fetchDashboard();
-          break;
-        case "wagers-updated":
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          break;
-        case "tiers-updated":
-          if (action.tiers) {
-            setTiersConfig(action.tiers as unknown as TierStyleConfig);
-          } else {
+    const lifecycle = startDashboardWsLifecycle({
+      url: `${protocol}//${window.location.host}/ws`,
+      subscribeTopics: [
+        "dashboard",
+        "live-bets",
+        "syndicate-alerts",
+        "tiers-updated",
+      ],
+      onConnectedChange: setConnected,
+      onTextMessage: (raw) => {
+        const action = parseDashboardWsSignal(raw);
+        switch (action.kind) {
+          case "reload":
+            void fetchDashboard();
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            void fetchCustomersCohorts();
+            void fetchRankings();
             void fetchTiersConfig();
-          }
-          break;
-        case "alerts-updated":
-          fetchAlerts();
-          fetchHealth();
-          break;
-        case "automations-updated":
-          void fetchR2Pipeline(true);
-          break;
-        case "ack":
-        case "ignore":
-          break;
-      }
-    };
+            break;
+          case "dashboard-updated":
+            void fetchDashboard();
+            break;
+          case "wagers-updated":
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            break;
+          case "tiers-updated":
+            if (action.tiers) {
+              setTiersConfig(action.tiers as unknown as TierStyleConfig);
+            } else {
+              void fetchTiersConfig();
+            }
+            break;
+          case "alerts-updated":
+            fetchAlerts();
+            fetchHealth();
+            break;
+          case "automations-updated":
+            void fetchR2Pipeline(true);
+            break;
+          case "ack":
+          case "ignore":
+            break;
+        }
+      },
+    });
 
     return () => {
-      isMounted = false;
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      } else if (ws.readyState === WebSocket.CONNECTING) {
-        // Wait for handshake to finish before closing to avoid browser
-        // "WebSocket is closed before the connection is established" warning in React StrictMode
-        ws.onopen = () => ws.close();
-      }
+      lifecycle.dispose();
     };
   }, []);
 
-  const filteredCustomers = profileCustomers.filter((cust) => {
+  const scopedCustomers = useMemo(() => {
+    const scopeMatched = (() => {
+      if (
+        customerScope === "ALL_REAL" ||
+        customerScope === "ALL_WITH_SYNTHETIC"
+      ) {
+        return profileCustomers;
+      }
+      if (customerScope === "ACTIVE_7D") {
+        return profileCustomers.filter(
+          (c) =>
+            (c.openRiskUsd ?? 0) > 0 ||
+            c.source === "live-open" ||
+            (c.lastWagerAt !== undefined &&
+              cutoff7dYmd !== "" &&
+              c.lastWagerAt.slice(0, 10) >= cutoff7dYmd),
+        );
+      }
+      if (customerScope === "LIVE_OPEN") {
+        return profileCustomers.filter(
+          (c) => (c.openRiskUsd ?? 0) > 0 || c.source === "live-open",
+        );
+      }
+      if (customerScope === "WITH_CLV") {
+        return profileCustomers.filter(
+          (c) => typeof c.clvBps === "number" && Number.isFinite(c.clvBps),
+        );
+      }
+      if (customerScope === "CURATED") {
+        return profileCustomers.filter(
+          (c) =>
+            c.source === "book" ||
+            c.source === "backtest" ||
+            c.source === "fixture",
+        );
+      }
+      return profileCustomers;
+    })();
+
+    if (masterBranchFilter === "ALL") return scopeMatched;
+    return scopeMatched.filter((c) => {
+      const m = c.masterAgent.trim().toUpperCase();
+      const a = c.agentId.trim().toUpperCase();
+      const branch =
+        m === "NOLAWOLF" || a === "NOLAWOLF"
+          ? "NOLAWOLF"
+          : m === "BILLY667" || a === "BILLY667"
+            ? "BILLY667"
+            : m === "RTEST5" || a === "RTEST5"
+              ? "RTEST5"
+              : m === "SAINTS2009" || a === "SAINTS2009"
+                ? "SAINTS2009"
+                : "OTHER";
+      return branch === masterBranchFilter;
+    });
+  }, [profileCustomers, customerScope, cutoff7dYmd, masterBranchFilter]);
+
+  const filteredCustomers = scopedCustomers.filter((cust) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      cust.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      cust.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      cust.specialization.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      cust.agentId.toLowerCase().includes(searchQuery.toLowerCase());
+      !q ||
+      cust.id.toLowerCase().includes(q) ||
+      cust.name.toLowerCase().includes(q) ||
+      cust.specialization.toLowerCase().includes(q) ||
+      cust.agentId.toLowerCase().includes(q) ||
+      cust.masterAgent.toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
     if (filterTier === "ALL") return true;
+    if (filterTier === "POSITIVE_CLV")
+      return typeof cust.clvBps === "number" && cust.clvBps > 0;
+    if (filterTier === "POWERED_POS_CLV")
+      return (
+        typeof cust.clvBps === "number" &&
+        Number.isFinite(cust.clvBps) &&
+        cust.clvBps > 0 &&
+        (cust.sharpCandidateGatePassed === true || (cust.clvLegs ?? 0) >= 5)
+      );
+    if (filterTier === "PROFITABLE_CLV")
+      return (
+        typeof cust.clvBps === "number" &&
+        Number.isFinite(cust.clvBps) &&
+        cust.clvBps > 0 &&
+        !(cust.unknown?.includes("ltv") ?? false) &&
+        cust.ltvUsd > 0
+      );
+    if (filterTier === "KEY_NUMBER_BUYER")
+      return cust.isKeyNumberBuyer === true;
+    if (filterTier === "HOOK_OR_SYNDICATE")
+      return (
+        cust.isHalfPointHookBuyer === true ||
+        cust.isProxyConduit === true ||
+        cust.isMultiSeatCluster === true ||
+        cust.syndicateRisk === "HIGH"
+      );
     if (filterTier === "ELITE")
       return (
         cust.tier === "TIER_1_ELITE_ORIGINATOR" ||
@@ -1358,6 +1757,14 @@ export function App(): React.ReactElement {
 
   const sortedCustomers = useMemo(() => {
     return [...filteredCustomers].sort((a, b) => {
+      if (customerSort.key === "clvBps") {
+        const av = a.clvBps;
+        const bv = b.clvBps;
+        const aHas = typeof av === "number" && Number.isFinite(av);
+        const bHas = typeof bv === "number" && Number.isFinite(bv);
+        if (!aHas || !bHas) return !aHas ? (!bHas ? 0 : 1) : -1;
+        return (av - bv) * customerSort.dir;
+      }
       const v =
         customerSort.key === "id"
           ? a.id.localeCompare(b.id)
@@ -1366,27 +1773,231 @@ export function App(): React.ReactElement {
     });
   }, [filteredCustomers, customerSort]);
 
+  useEffect(() => {
+    const current = selectedCustomer;
+    const cid = current?.id?.trim();
+    setSelectedCustomerHydrated(null);
+    if (!cid || !current) {
+      setSelectedCustomerRating(null);
+      setSelectedCustomerRatingLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSelectedCustomerRatingLoading(true);
+    void Promise.all([
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerProfile, {
+          params: { id: cid },
+        }),
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerRating, {
+          params: { id: cid },
+        }),
+      )
+        .then(async (res) => {
+          if (!res.ok) return null;
+          return normalizeCustomerRatingResponse(await res.json());
+        })
+        .catch(() => null),
+    ])
+      .then(([profRaw, ratingParsed]) => {
+        if (cancelled) return;
+        setSelectedCustomerRating(ratingParsed);
+        if (profRaw || ratingParsed) {
+          const hydrated = profileApiPayloadToShowcase(
+            profRaw ?? { profile: { customerId: cid } },
+            ratingParsed,
+          );
+          if (hydrated) {
+            const hydratedNoTickets =
+              hydrated.unknown?.includes("gini") === true &&
+              hydrated.meanStake === 0;
+            const tableHasSizing =
+              current.gini > 0 || current.meanStake > 0 || current.var95Usd > 0;
+            const mergeSizingFromTable = hydratedNoTickets && tableHasSizing;
+            const nextUnknown = new Set(hydrated.unknown ?? []);
+            if (mergeSizingFromTable) {
+              nextUnknown.delete("meanStake");
+              nextUnknown.delete("sizing");
+              nextUnknown.delete("gini");
+              nextUnknown.delete("var95");
+            }
+            if (
+              current.recommendedLimitUsd > 0 &&
+              hydrated.recommendedLimitUsd === 0
+            ) {
+              nextUnknown.delete("limit");
+            }
+            setSelectedCustomerHydrated({
+              ...hydrated,
+              agentId:
+                hydrated.agentId !== "—" && hydrated.agentId !== ""
+                  ? hydrated.agentId
+                  : current.agentId,
+              masterAgent:
+                hydrated.masterAgent !== "—" &&
+                hydrated.masterAgent !== "" &&
+                hydrated.masterAgent !== "UNKNOWN"
+                  ? hydrated.masterAgent
+                  : current.masterAgent,
+              tierLabel: current.tierLabel ?? hydrated.tierLabel,
+              source: current.source ?? hydrated.source,
+              clvBps: hydrated.clvBps ?? current.clvBps,
+              clvLegs: current.clvLegs ?? hydrated.clvLegs,
+              openRiskUsd: current.openRiskUsd ?? hydrated.openRiskUsd,
+              lastWagerAt: current.lastWagerAt ?? hydrated.lastWagerAt,
+              handle30dUsd: current.handle30dUsd ?? hydrated.handle30dUsd,
+              totalWagers: current.totalWagers ?? hydrated.totalWagers,
+              ...(current.keyNumberBuys30d !== undefined
+                ? { keyNumberBuys30d: current.keyNumberBuys30d }
+                : {}),
+              ...(current.halfPointBuys30d !== undefined
+                ? { halfPointBuys30d: current.halfPointBuys30d }
+                : {}),
+              ...(current.halfPointBuyRatePct !== undefined
+                ? { halfPointBuyRatePct: current.halfPointBuyRatePct }
+                : {}),
+              ...(current.seatCount !== undefined
+                ? { seatCount: current.seatCount }
+                : {}),
+              ...(current.isKeyNumberBuyer ? { isKeyNumberBuyer: true } : {}),
+              ...(current.isHalfPointHookBuyer
+                ? { isHalfPointHookBuyer: true }
+                : {}),
+              ...(current.isMultiSeatCluster
+                ? { isMultiSeatCluster: true }
+                : {}),
+              ...(current.isProxyConduit ? { isProxyConduit: true } : {}),
+              ...(current.sharpCandidateGatePassed !== undefined
+                ? {
+                    sharpCandidateGatePassed: current.sharpCandidateGatePassed,
+                  }
+                : {}),
+              recommendedLimitUsd:
+                hydrated.recommendedLimitUsd > 0
+                  ? hydrated.recommendedLimitUsd
+                  : current.recommendedLimitUsd,
+              ...(mergeSizingFromTable
+                ? {
+                    gini: current.gini,
+                    meanStake: current.meanStake,
+                    sizingStrategy: current.sizingStrategy,
+                    var95Usd: current.var95Usd,
+                    cvar95Usd: current.cvar95Usd,
+                  }
+                : {}),
+              unknown: [...nextUnknown],
+            });
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedCustomerRating(null);
+      })
+      .finally(() => {
+        if (!cancelled) setSelectedCustomerRatingLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCustomer?.id]);
+
+  const attemptedOnDemandRef = useRef<Set<string>>(new Set());
+
+  const fetchCustomerOnDemand = (upper: string) => {
+    attemptedOnDemandRef.current.add(upper);
+    setSelectedCustomerRatingLoading(true);
+    void Promise.all([
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerProfile, {
+          params: { id: upper },
+        }),
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerRating, {
+          params: { id: upper },
+        }),
+      )
+        .then(async (r) =>
+          r.ok ? normalizeCustomerRatingResponse(await r.json()) : null,
+        )
+        .catch(() => null),
+    ])
+      .then(([profRaw, ratingParsed]) => {
+        if (!profRaw && !ratingParsed) return;
+        const hydrated = profileApiPayloadToShowcase(
+          profRaw ?? { profile: { customerId: upper } },
+          ratingParsed,
+        );
+        if (hydrated) {
+          setOnDemandCustomer(hydrated);
+          setSelectedCustomer(hydrated);
+          setSelectedCustomerHydrated(hydrated);
+          setSelectedCustomerRating(ratingParsed);
+          setCustomerLookupNotice(null);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setSelectedCustomerRatingLoading(false);
+      });
+  };
+
   const handleSelectCustomerById = (customerId: string) => {
     const raw = customerId.trim();
     if (raw === "") return;
     const upper = raw.toUpperCase();
-    const found = profileCustomers.find((c) => c.id.toUpperCase() === upper);
-    setSelectedCustomer(found ?? null);
+    const foundInView = profileCustomers.find(
+      (c) => c.id.toUpperCase() === upper,
+    );
+    const foundWithSynth =
+      foundInView ??
+      withSyntheticUniverse.find((c) => c.id.toUpperCase() === upper);
+    if (!foundInView && foundWithSynth) {
+      setCustomerScope("ALL_WITH_SYNTHETIC");
+    } else if (foundInView && customerScope !== "ALL_REAL") {
+      setCustomerScope("ALL_REAL");
+    }
+    setSelectedCustomer(foundWithSynth ?? null);
     setSearchQuery(raw);
     setFilterTier("ALL");
-    setCustomerLookupNotice(found ? null : upper);
+    setCustomerLookupNotice(foundWithSynth ? null : upper);
     setActiveTab("customers");
+
+    if (!foundWithSynth) {
+      fetchCustomerOnDemand(upper);
+    }
   };
 
   useEffect(() => {
     const fromUrl = resolveInitialUrlParam("customer");
     if (!fromUrl) return;
     const upper = fromUrl.toUpperCase();
-    const found = profileCustomers.find((c) => c.id.toUpperCase() === upper);
-    setSelectedCustomer(found ?? null);
+    const found =
+      profileCustomers.find((c) => c.id.toUpperCase() === upper) ??
+      withSyntheticUniverse.find((c) => c.id.toUpperCase() === upper);
+    if (found) {
+      if (isSyntheticShowcaseCustomer(found)) {
+        setCustomerScope("ALL_WITH_SYNTHETIC");
+      }
+      setSelectedCustomer(found);
+      setCustomerLookupNotice(null);
+    } else if (
+      selectedCustomer?.id.toUpperCase() !== upper &&
+      onDemandCustomer?.id.toUpperCase() !== upper
+    ) {
+      setCustomerLookupNotice(upper);
+      if (!attemptedOnDemandRef.current.has(upper)) {
+        fetchCustomerOnDemand(upper);
+      }
+    }
     setSearchQuery(fromUrl);
-    setCustomerLookupNotice(found ? null : upper);
-  }, [profileCustomers]);
+  }, [profileCustomers, withSyntheticUniverse]);
 
   const previousTabRef = useRef(activeTab);
   useEffect(() => {
@@ -1419,6 +2030,47 @@ export function App(): React.ReactElement {
     wagerSortField,
     wagerSortDir,
   ]);
+
+  // Section hashes are routes: `#system-logs` opens the terminal view, and a tab change keeps
+  // the hash honest (a non-primary view clears our section hash instead of carrying a stale one).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const apply = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      const item = PRIMARY_NAV_ITEMS.find((entry) => entry.hash === hash);
+      if (item) setActiveTab(item.tab);
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = window.location.hash.replace(/^#/, "");
+    const target = activePrimaryNav?.hash ?? "";
+    const isPrimaryHash = PRIMARY_NAV_ITEMS.some(
+      (item) => item.hash === current,
+    );
+    if (current === target) return;
+    // Never strip a foreign fragment (text fragments, row anchors) for a non-primary tab.
+    if (target === "" && !isPrimaryHash) return;
+    const url = new URL(window.location.href);
+    url.hash = target;
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [activePrimaryNav?.hash]);
+
+  // Scroll the newly shown primary section under the sticky header.
+  useEffect(() => {
+    if (typeof window === "undefined" || activePrimaryNav === null) return;
+    document
+      .getElementById(activePrimaryNav.hash)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [activePrimaryNav?.hash]);
 
   // Customer deep links are usable outside the build matrix too: keep the
   // selected profile, or the failed lookup id, in the URL without dropping the
@@ -1478,33 +2130,69 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener("popstate", apply);
   }, [profileCustomers, liveWagers]);
 
+  const localPort = resolveLocalSpaPort();
   const daemon4020 = r2PipelineData?.daemon4020;
   const daemonState = resolveDaemon4020State(daemon4020);
   const daemonLatency = daemon4020?.latencyMs ?? 1;
+  const daemonCause = summarizeDaemonDegradedCause(daemon4020);
   const daemonPill =
     daemonState === "online"
       ? {
           color: "#4ade80",
+          border: "rgba(74, 222, 128, 0.35)",
+          bg: "rgba(34, 197, 94, 0.1)",
           label: `● API :4020 (${daemonLatency}ms)`,
-          title: `SportsDesk Daemon :4020 online (${daemonLatency}ms)`,
+          title: `SportsDesk Daemon :4020 online (${daemonLatency}ms) · Click to inspect Daemon & R2 diagnostics`,
         }
       : daemonState === "degraded"
         ? {
             color: "#fbbf24",
-            label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"} (${daemonLatency}ms)`,
-            title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""}`,
+            border: "rgba(245, 158, 11, 0.45)",
+            bg: "rgba(245, 158, 11, 0.12)",
+            label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"}${daemonCause ? ` · ${daemonCause}` : ""} (${daemonLatency}ms)`,
+            title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""} · Click to inspect Daemon & R2 diagnostics`,
           }
         : daemonState === "offline"
           ? {
               color: "#fbbf24",
-              label: "○ API :4020 Offline",
-              title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"})`,
+              border: "rgba(245, 158, 11, 0.35)",
+              bg: "rgba(245, 158, 11, 0.08)",
+              label: `○ API :4020 Offline${daemonCause ? ` · ${daemonCause}` : ""}`,
+              title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"}) · Click to inspect Daemon & R2 diagnostics`,
             }
           : {
               color: "#94a3b8",
+              border: "rgba(148, 163, 184, 0.3)",
+              bg: "rgba(15, 23, 42, 0.85)",
               label: "◌ API :4020 Probing...",
-              title: "SportsDesk Daemon :4020 probing...",
+              title:
+                "SportsDesk Daemon :4020 probing... · Click to inspect Daemon & R2 diagnostics",
             };
+  const r2StatusUi =
+    r2PipelineData?.overallStatus === "fresh"
+      ? {
+          color: "#4ade80",
+          border: "rgba(74, 222, 128, 0.35)",
+          bg: "rgba(34, 197, 94, 0.1)",
+        }
+      : r2PipelineData?.overallStatus === "stale"
+        ? {
+            color: "#fbbf24",
+            border: "rgba(245, 158, 11, 0.4)",
+            bg: "rgba(245, 158, 11, 0.1)",
+          }
+        : r2PipelineData
+          ? {
+              color: "#f87171",
+              border: "rgba(248, 113, 113, 0.4)",
+              bg: "rgba(239, 68, 68, 0.1)",
+            }
+          : {
+              color: "#94a3b8",
+              border: "rgba(148, 163, 184, 0.3)",
+              bg: "rgba(15, 23, 42, 0.85)",
+            };
+  const footerTs = formatFooterTimestamp(data?.updatedAt);
 
   const alertsStatus = healthData?.alerts?.status;
   const opStatus = healthData?.operationalStatus;
@@ -1544,69 +2232,140 @@ export function App(): React.ReactElement {
 
   return (
     <div style={styles.container}>
-      {/* Global Header */}
-      <header style={styles.header}>
-        <div style={styles.headerLeft}>
-          <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
-            <h1 style={styles.title}>⚡ SportsDesk & Fantasy402 Operations</h1>
+      {/* Global Sticky Header */}
+      <header style={styles.header} className="sd-top-header">
+        <div style={styles.headerTopRow}>
+          <a
+            href="#risk-overview"
+            style={styles.brandLockup}
+            data-brand-lockup="true"
+            aria-label="SportsDesk Ops Surveillance — Risk Overview"
+            onClick={() => setActiveTab("surveillance")}
+          >
+            <img
+              src={logo}
+              alt=""
+              aria-hidden="true"
+              width={36}
+              height={36}
+              style={styles.brandLogo}
+              data-brand-logo="true"
+            />
+            <span style={styles.brandText}>
+              <h1 style={styles.title}>
+                ⚡ SportsDesk & Fantasy402 Operations
+              </h1>
+              <span style={styles.brandSubtitle}>
+                Surveillance · telemetry · bettor risk
+              </span>
+            </span>
+          </a>
+          <nav
+            aria-label="Primary Surveillance Navigation"
+            className="sd-primary-nav"
+            style={styles.primaryNav}
+          >
+            {PRIMARY_NAV_ITEMS.map((item) => (
+              <a
+                key={item.hash}
+                href={`#${item.hash}`}
+                aria-current={
+                  activePrimaryNav?.hash === item.hash ? "page" : undefined
+                }
+                data-primary-nav={item.hash}
+                title={item.title}
+                onClick={() => setActiveTab(item.tab)}
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+          <div className="sd-header-status">
+            <span
+              style={styles.badge(connected)}
+              title={connected ? "Live Hot-Reload Connected" : "Disconnected"}
+            >
+              {connected ? "● Live" : "○ Offline"}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Secondary Workspace Telemetry Toolbar & Tab Bar */}
+      <section
+        aria-label="Workspace Telemetry and Tabs"
+        className="sd-ops-toolbar"
+      >
+        <div className="sd-ops-telemetry-row">
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "8px",
+              fontSize: "11px",
+              color: "#94a3b8",
+            }}
+          >
+            <span
+              data-local-spa-pill="true"
+              style={styles.telemetryPill(
+                "#38bdf8",
+                "rgba(56, 189, 248, 0.35)",
+                "rgba(56, 189, 248, 0.1)",
+              )}
+            >
+              ● Local :{localPort} SPA
+            </span>
+            <button
+              type="button"
+              data-daemon-status-btn="true"
+              className="sd-telemetry-btn"
+              onClick={() => setActiveTab("r2")}
+              style={{
+                ...styles.telemetryPill(
+                  daemonPill.color,
+                  daemonPill.border,
+                  daemonPill.bg,
+                ),
+                cursor: "pointer",
+              }}
+              title={daemonPill.title}
+            >
+              {daemonPill.label}
+            </button>
+            <button
+              type="button"
+              className="sd-telemetry-btn"
+              onClick={() => setActiveTab("r2")}
+              style={{
+                ...styles.telemetryPill(
+                  r2StatusUi.color,
+                  r2StatusUi.border,
+                  r2StatusUi.bg,
+                ),
+                cursor: "pointer",
+              }}
+              title="Open R2 Pipeline Monitor"
+            >
+              {r2PipelineData
+                ? `☁️ R2 ${r2PipelineData.freshCount}/${r2PipelineData.totalCount} Fresh`
+                : "☁️ R2 Probing..."}
+            </button>
             <div
               style={{
-                display: "flex",
+                display: "inline-flex",
                 alignItems: "center",
-                gap: "10px",
-                fontSize: "11px",
-                color: "#94a3b8",
+                gap: "6px",
+                flexWrap: "wrap",
               }}
             >
-              <span style={{ color: "#38bdf8", fontWeight: 600 }}>
-                ● Local :4022 SPA
-              </span>
-              <span>·</span>
-              <span
-                style={{
-                  color: daemonPill.color,
-                  fontWeight: 600,
-                }}
-                title={daemonPill.title}
-              >
-                {daemonPill.label}
-              </span>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => setActiveTab("r2")}
-                style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  color:
-                    r2PipelineData?.overallStatus === "fresh"
-                      ? "#4ade80"
-                      : r2PipelineData?.overallStatus === "stale"
-                        ? "#fbbf24"
-                        : r2PipelineData
-                          ? "#f87171"
-                          : "#94a3b8",
-                }}
-                title="Open R2 Pipeline Monitor"
-              >
-                {r2PipelineData
-                  ? `☁️ R2 ${r2PipelineData.freshCount}/${r2PipelineData.totalCount} Fresh`
-                  : "☁️ R2 Probing..."}
-              </button>
-              <span>·</span>
               <a
                 href="/live-bets"
                 target="_blank"
                 rel="noreferrer"
-                style={{
-                  color: "#38bdf8",
-                  textDecoration: "none",
-                  fontWeight: 600,
-                }}
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
               >
                 📈 Live Bets ↗
               </a>
@@ -1614,130 +2373,106 @@ export function App(): React.ReactElement {
                 href="/graph"
                 target="_blank"
                 rel="noreferrer"
-                style={{
-                  color: "#38bdf8",
-                  textDecoration: "none",
-                  fontWeight: 600,
-                }}
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
               >
                 🕸️ Graph ↗
+              </a>
+              <a
+                href="/tracker"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                📋 Tracker ↗
+              </a>
+              <a
+                href="/governance"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                🛡️ Gov ↗
               </a>
               <a
                 href="/status"
                 target="_blank"
                 rel="noreferrer"
-                style={{
-                  color: "#38bdf8",
-                  textDecoration: "none",
-                  fontWeight: 600,
-                }}
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
               >
                 🩺 Status ↗
               </a>
-              <span>·</span>
-              <span style={{ color: "#f59e0b", fontWeight: 600 }}>
-                🛡️ autoExecute: false
-              </span>
-              {clockTime && (
-                <>
-                  <span>·</span>
-                  <span
-                    style={{
-                      fontFamily:
-                        "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                      color: "#f1f5f9",
-                    }}
-                  >
-                    🕒 {clockTime}
-                  </span>
-                </>
-              )}
             </div>
-          </div>
-          <span style={styles.badge(connected)}>
-            {connected ? "● Live Hot-Reload Connected" : "○ Disconnected"}
-          </span>
-          {/* Live Alert Health Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              void fetchShiftSummary();
-              setIsShiftModalOpen(true);
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              padding: "4px 10px",
-              borderRadius: "6px",
-              fontSize: "11px",
-              fontWeight: 600,
-              cursor: "pointer",
-              border: `1px solid ${systemHealthUi.border}`,
-              background: systemHealthUi.bg,
-              color: systemHealthUi.color,
-            }}
-            title={
-              degradedReasonSummary
-                ? `Health probe: ${degradedReasonSummary} · Click to view Shift Handoff Summary`
-                : "Surveillance Alert Health (O(1) in-memory probe) · Click to view Shift Handoff Summary"
-            }
-          >
-            <span>{systemHealthUi.label}</span>
-            {healthData?.alerts && (
-              <span style={{ color: "#94a3b8", fontSize: "10px" }}>
-                (DLQ: {healthData.alerts.dead} · Backlog:{" "}
-                {healthData.alerts.backlog})
+            <span
+              style={styles.telemetryPill(
+                "#fbbf24",
+                "rgba(245, 158, 11, 0.35)",
+                "rgba(245, 158, 11, 0.1)",
+              )}
+              title="autoExecute: false invariant active — human operator confirmation required"
+            >
+              🛡️ autoExecute: false
+            </span>
+            {clockTime && (
+              <span
+                style={{
+                  ...styles.telemetryPill(
+                    "#f1f5f9",
+                    "rgba(51, 65, 85, 0.85)",
+                    "#0f172a",
+                  ),
+                  fontFamily:
+                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                }}
+              >
+                🕒 {clockTime}
               </span>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void fetchShiftSummary();
-              setIsShiftModalOpen(true);
-            }}
-            style={{
-              padding: "4px 9px",
-              borderRadius: "6px",
-              fontSize: "11px",
-              fontWeight: 600,
-              background: "#1e293b",
-              color: "#94a3b8",
-              border: "1px solid #334155",
-              cursor: "pointer",
-            }}
-            title="Operator Shift Summary Handoff"
-          >
-            📋 Shift Handoff
-          </button>
-          <button
-            type="button"
-            data-copy-view-link="true"
-            onClick={handleCopyQuickLink}
-            style={{
-              padding: "4px 9px",
-              borderRadius: "6px",
-              fontSize: "11px",
-              fontWeight: 600,
-              background: "#1e293b",
-              color: quickLinkCopyState === "failed" ? "#fca5a5" : "#4ade80",
-              border: "1px solid #334155",
-              cursor: "pointer",
-            }}
-            title="Copy this exact view — tab, filters, sort and overlay — as a shareable link"
-          >
-            {quickLinkCopyState === "copied"
-              ? "✓ View link copied"
-              : quickLinkCopyState === "failed"
-                ? "⚠ Copy failed"
-                : "⧉ Copy view"}
-          </button>
-          {!viewIsDefault && (
+          </div>
+          <div style={styles.headerLeft}>
+            {/* Live Alert Health Pill */}
             <button
               type="button"
-              data-reset-view="true"
-              onClick={handleResetView}
+              onClick={() => {
+                void fetchShiftSummary();
+                setIsShiftModalOpen(true);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "4px 10px",
+                borderRadius: "6px",
+                fontSize: "11px",
+                fontWeight: 600,
+                cursor: "pointer",
+                border: `1px solid ${systemHealthUi.border}`,
+                background: systemHealthUi.bg,
+                color: systemHealthUi.color,
+              }}
+              title={
+                degradedReasonSummary
+                  ? `Health probe: ${degradedReasonSummary} · Click to view Shift Handoff Summary`
+                  : "Surveillance Alert Health (O(1) in-memory probe) · Click to view Shift Handoff Summary"
+              }
+            >
+              <span>{systemHealthUi.label}</span>
+              {healthData?.alerts && (
+                <span style={{ color: "#94a3b8", fontSize: "10px" }}>
+                  (DLQ: {healthData.alerts.dead} · Backlog:{" "}
+                  {healthData.alerts.backlog})
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void fetchShiftSummary();
+                setIsShiftModalOpen(true);
+              }}
               style={{
                 padding: "4px 9px",
                 borderRadius: "6px",
@@ -1748,44 +2483,92 @@ export function App(): React.ReactElement {
                 border: "1px solid #334155",
                 cursor: "pointer",
               }}
-              title="Reset tab, filters, sort and overlays to defaults"
+              title="Operator Shift Summary Handoff"
             >
-              ↺ Reset view
+              📋 Shift Handoff
             </button>
-          )}
-          <button
-            type="button"
-            className="sd-pill sd-mono"
-            style={{ cursor: "pointer" }}
-            onClick={() => {
-              const next = !showBuildMatrix;
-              setShowBuildMatrix(next);
-              if (next && !buildMatrixRows && !buildMatrixLoading) {
-                fetchBuildMatrix();
-              }
-            }}
-            title="Inspect compile-time bun:bundle dead-code elimination & tokens.toml CSS Houdini registry"
-          >
-            🧬 Target: {runtimeFlags.target.toUpperCase()} (
-            {runtimeFlags.enabledFeatures.length > 0
-              ? runtimeFlags.enabledFeatures.join("+")
-              : "HMR"}
-            )
-          </button>
+            <button
+              type="button"
+              data-copy-view-link="true"
+              onClick={handleCopyQuickLink}
+              style={{
+                padding: "4px 9px",
+                borderRadius: "6px",
+                fontSize: "11px",
+                fontWeight: 600,
+                background: "#1e293b",
+                color: quickLinkCopyState === "failed" ? "#fca5a5" : "#4ade80",
+                border: "1px solid #334155",
+                cursor: "pointer",
+              }}
+              title="Copy this exact view — tab, filters, sort and overlay — as a shareable link"
+            >
+              {quickLinkCopyState === "copied"
+                ? "✓ View link copied"
+                : quickLinkCopyState === "failed"
+                  ? "⚠ Copy failed"
+                  : "⧉ Copy view"}
+            </button>
+            {!viewIsDefault && (
+              <button
+                type="button"
+                data-reset-view="true"
+                onClick={handleResetView}
+                style={{
+                  padding: "4px 9px",
+                  borderRadius: "6px",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  background: "#1e293b",
+                  color: "#94a3b8",
+                  border: "1px solid #334155",
+                  cursor: "pointer",
+                }}
+                title="Reset tab, filters, sort and overlays to defaults"
+              >
+                ↺ Reset view
+              </button>
+            )}
+            <button
+              type="button"
+              className="sd-pill sd-mono"
+              style={{ cursor: "pointer" }}
+              onClick={() => {
+                const next = !showBuildMatrix;
+                setShowBuildMatrix(next);
+                if (next && !buildMatrixRows && !buildMatrixLoading) {
+                  fetchBuildMatrix();
+                }
+              }}
+              title="Inspect compile-time bun:bundle dead-code elimination & tokens.toml CSS Houdini registry"
+            >
+              🧬 Target: {runtimeFlags.target.toUpperCase()} (
+              {runtimeFlags.enabledFeatures.length > 0
+                ? runtimeFlags.enabledFeatures.join("+")
+                : "HMR"}
+              )
+            </button>
+          </div>
         </div>
-        <div style={styles.tabNav}>
+        <div className="sd-tab-nav" style={styles.tabNav}>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "customers"}
             style={styles.tabBtn(activeTab === "customers")}
             onClick={() => setActiveTab("customers")}
             title="Inspect individual sharp originators, sizing models, and risk (Ctrl+1)"
           >
             👥 Profiles (
-            {profileCustomers.length > 0 ? profileCustomers.length : "—"})
-            <span style={styles.keyShortcutBadge}>Ctrl+1</span>
+            {profileCustomers.length > 0
+              ? profileCustomers.length.toLocaleString()
+              : "—"}
+            )<span style={styles.keyShortcutBadge}>Ctrl+1</span>
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "shadow"}
             style={styles.tabBtn(activeTab === "shadow")}
             onClick={() => setActiveTab("shadow")}
             title="Counterfactual Shadow Pricing & Slice Hold-Floor Cube (Ctrl+7)"
@@ -1795,15 +2578,23 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            data-tab-id="surveillance"
+            aria-pressed={activeTab === "surveillance"}
             style={styles.tabBtn(activeTab === "surveillance")}
             onClick={() => setActiveTab("surveillance")}
-            title="Bun.dns latency benchmarks and surveillance markdown (Ctrl+2)"
+            title={`${DASHBOARD_TAB_SPECS.surveillance.description} (${DASHBOARD_TAB_SPECS.surveillance.shortcut})`}
           >
-            📊 Telemetry
-            <span style={styles.keyShortcutBadge}>Ctrl+2</span>
+            {DASHBOARD_TAB_SPECS.surveillance.icon}{" "}
+            {DASHBOARD_TAB_SPECS.surveillance.label}
+            <span style={styles.keyShortcutBadge}>
+              {DASHBOARD_TAB_SPECS.surveillance.shortcut}
+            </span>
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "terminal"}
             style={styles.tabBtn(activeTab === "terminal")}
             onClick={() => setActiveTab("terminal")}
             title="Native Bun.Terminal PTY query engine (Ctrl+3 or Cmd+K)"
@@ -1813,6 +2604,8 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "rankings"}
             style={styles.tabBtn(activeTab === "rankings")}
             onClick={() => setActiveTab("rankings")}
             title="Rolling 30-day handle rankings & proxy conduits (Ctrl+4)"
@@ -1822,6 +2615,8 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "wagers"}
             style={{
               ...styles.tabBtn(activeTab === "wagers"),
               position: "relative",
@@ -1853,6 +2648,8 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "alerts"}
             style={{
               ...styles.tabBtn(activeTab === "alerts"),
               position: "relative",
@@ -1883,6 +2680,8 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "bet-ticker"}
             style={styles.tabBtn(activeTab === "bet-ticker")}
             onClick={() => setActiveTab("bet-ticker")}
           >
@@ -1892,6 +2691,8 @@ export function App(): React.ReactElement {
           </button>
           <button
             type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "r2"}
             style={styles.tabBtn(activeTab === "r2")}
             onClick={() => setActiveTab("r2")}
           >
@@ -1914,8 +2715,19 @@ export function App(): React.ReactElement {
             ) : null}
             <span style={styles.keyShortcutBadge}>Ctrl+9</span>
           </button>
+          <button
+            type="button"
+            className="sd-tab-btn"
+            aria-pressed={activeTab === "assets"}
+            style={styles.tabBtn(activeTab === "assets")}
+            onClick={() => setActiveTab("assets")}
+            title="Bun.Image width, height, format and backend for the served dashboard assets (Ctrl+0)"
+          >
+            🖼️ Assets
+            <span style={styles.keyShortcutBadge}>Ctrl+0</span>
+          </button>
         </div>
-      </header>
+      </section>
 
       {showBuildMatrix ? (
         <BuildMatrixDrawer
@@ -1936,13 +2748,14 @@ export function App(): React.ReactElement {
       {/* Cross-Desk Operations Command Ribbon */}
       <section
         aria-label="Operations Command Ribbon"
+        className="sd-quick-jump-ribbon"
         style={{
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: "8px 14px",
-          padding: "8px 20px",
+          gap: "6px 10px",
+          padding: "6px 24px",
           backgroundColor: "#0b1120",
           borderBottom: "1px solid #1e293b",
           fontSize: "11px",
@@ -2289,294 +3102,408 @@ export function App(): React.ReactElement {
       </section>
 
       {/* Main View Area */}
-      <main style={styles.main}>
-        {activeTab === "customers" ? (
-          <CustomersTabPanel
-            bannerDismissed={bannerDismissed}
-            onDismissBanner={() => {
-              setBannerDismissed(true);
-              try {
-                sessionStorage.setItem("portalBannerDismissed", "1");
-              } catch {}
-            }}
-            kpisCollapsed={kpisCollapsed}
-            onToggleKpis={() => {
-              const next = !kpisCollapsed;
-              setKpisCollapsed(next);
-              try {
-                localStorage.setItem("kpisCollapsed", next ? "1" : "0");
-              } catch {}
-            }}
-            cohortsReport={cohortsReport}
-            cohortsStatus={cohortsStatus}
-            cohortsError={cohortsError}
-            searchQuery={searchQuery}
-            onSearchQueryChange={(value) => {
-              setSearchQuery(value);
-              setCustomerLookupNotice(null);
-            }}
-            customerLookupNotice={customerLookupNotice}
-            onClearCustomerLookupNotice={() => {
-              setCustomerLookupNotice(null);
-            }}
-            filterTier={filterTier}
-            onFilterTierChange={setFilterTier}
-            sortedCustomers={sortedCustomers}
-            customerSort={customerSort}
-            onCustomerSort={onCustomerSort}
-            selectedCustomer={selectedCustomer}
-            onSelectCustomer={(customer) => {
-              setSelectedCustomer(customer);
-              setCustomerLookupNotice(null);
-            }}
-            copiedCliId={copiedCliId}
-            onCopyCli={(customerId) => {
-              const cmd = `bun run cli -C ${customerId}`;
-              void copyText(cmd);
-              setCopiedCliId(customerId);
-              setTimeout(() => setCopiedCliId(null), 2000);
-            }}
-            customerReverseForensics={customerForensicResult}
-            onClearForensicResult={() => setCustomerReverseForensics(null)}
-            onRunReverseLookup={(ipAddress) => {
-              void runReverseLookup(ipAddress);
-            }}
-            onOpenTerminalProfile={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId}`);
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            profilesUnavailableReason={
-              profileCustomers.length === 0 ? PROFILES_UNAVAILABLE_REASON : null
-            }
-            profilesProvenance={profilesProvenance}
-            matrixMode={showBuildMatrix}
-            matrixProfileOverlay={matrixProfileOverlay}
-            onOpenTerminalRadar={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-            onViewCustomerWagers={(customerId) => {
-              setWagerSportFilter("ALL");
-              setWagerAlertFilter("ALL");
-              setWagerTypeFilter("ALL");
-              setWagerSearch(customerId);
-              const match = liveWagers.find(
-                (w) => w.customerId.toUpperCase() === customerId.toUpperCase(),
-              );
-              if (match) {
-                setSelectedWager(match);
+      <main
+        id={activePrimaryNav?.hash}
+        data-dashboard-section={activePrimaryNav?.hash ?? undefined}
+        style={{ ...styles.main, scrollMarginTop: "96px" }}
+      >
+        <ErrorBoundary
+          resetKey={activeTab}
+          panelName={activeTab}
+          onNavigateSafe={
+            activeTab !== "surveillance"
+              ? () => setActiveTab("surveillance")
+              : undefined
+          }
+        >
+          {activeTab === "customers" ? (
+            <CustomersTabPanel
+              bannerDismissed={bannerDismissed}
+              onDismissBanner={() => {
+                setBannerDismissed(true);
+                try {
+                  sessionStorage.setItem("portalBannerDismissed", "1");
+                } catch {}
+              }}
+              kpisCollapsed={kpisCollapsed}
+              onToggleKpis={() => {
+                const next = !kpisCollapsed;
+                setKpisCollapsed(next);
+                try {
+                  localStorage.setItem("kpisCollapsed", next ? "1" : "0");
+                } catch {}
+              }}
+              cohortsReport={cohortsReport}
+              cohortsStatus={cohortsStatus}
+              cohortsError={cohortsError}
+              searchQuery={searchQuery}
+              onSearchQueryChange={(value) => {
+                setSearchQuery(value);
+                setCustomerLookupNotice(null);
+              }}
+              customerLookupNotice={customerLookupNotice}
+              onClearCustomerLookupNotice={() => {
+                setCustomerLookupNotice(null);
+              }}
+              filterTier={filterTier}
+              onFilterTierChange={setFilterTier}
+              sortedCustomers={sortedCustomers}
+              customerSort={customerSort}
+              onCustomerSort={onCustomerSort}
+              selectedCustomer={selectedCustomer}
+              inspectedCustomer={selectedCustomerHydrated ?? selectedCustomer}
+              selectedCustomerRating={selectedCustomerRating}
+              selectedCustomerRatingLoading={selectedCustomerRatingLoading}
+              customerScope={customerScope}
+              onCustomerScopeChange={setCustomerScope}
+              scopeCounts={scopeCounts}
+              formulaKpiCards={formulaKpiCards}
+              masterBranchFilter={masterBranchFilter}
+              onMasterBranchFilterChange={setMasterBranchFilter}
+              masterBranchCounts={masterBranchCounts}
+              rankingsLoading={rankingsStatus === "pending"}
+              onSelectCustomer={(customer) => {
+                setSelectedCustomer(customer);
+                setCustomerLookupNotice(null);
+              }}
+              copiedCliId={copiedCliId}
+              onCopyCli={(customerId) => {
+                const cmd = `bun run cli -C ${customerId}`;
+                void copyText(cmd);
+                setCopiedCliId(customerId);
+                setTimeout(() => setCopiedCliId(null), 2000);
+              }}
+              customerReverseForensics={customerForensicResult}
+              onClearForensicResult={() => setCustomerReverseForensics(null)}
+              onRunReverseLookup={(ipAddress) => {
+                void runReverseLookup(ipAddress);
+              }}
+              onOpenTerminalProfile={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId}`);
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              profilesUnavailableReason={
+                profileCustomers.length === 0
+                  ? PROFILES_UNAVAILABLE_REASON
+                  : null
               }
-              setActiveTab("wagers");
-            }}
-          />
-        ) : activeTab === "surveillance" ? (
-          <SurveillanceTabPanel
-            dnsData={dnsData}
-            dnsRefreshing={dnsRefreshing}
-            dnsError={dnsError}
-            onRefreshDns={() => {
-              void fetchDnsTelemetry();
-            }}
-            benchLoading={benchLoading}
-            benchResult={benchResult}
-            onRunBenchmark={() => {
-              void runBenchmark();
-            }}
-            reverseIp={reverseIp}
-            onReverseIpChange={setReverseIp}
-            reverseForensics={reverseForensics}
-            onRunReverseLookup={() => {
-              void runReverseLookup();
-            }}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            data={data}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-          />
-        ) : activeTab === "terminal" ? (
-          <TerminalTabPanel
-            terminalCategory={terminalCategory}
-            onTerminalCategoryChange={setTerminalCategory}
-            terminalHistory={terminalHistory}
-            onClearHistory={() => setTerminalHistory([])}
-            copiedTerminalIdx={copiedTerminalIdx}
-            onCopyOutput={(idx, stdout) => {
-              void copyText(stdout);
-              setCopiedTerminalIdx(idx);
-              setTimeout(() => setCopiedTerminalIdx(null), 1500);
-            }}
-            copiedCommandIdx={copiedCommandIdx}
-            onCopyCommand={(idx, command) => {
-              void copyText(command);
-              setCopiedCommandIdx(idx);
-              setTimeout(() => setCopiedCommandIdx(null), 1500);
-            }}
-            terminalLoading={terminalLoading}
-            terminalBottomRef={terminalBottomRef}
-            terminalCommand={terminalCommand}
-            onTerminalCommandChange={setTerminalCommand}
-            commandHistory={commandHistory}
-            historyIndex={historyIndex}
-            onHistoryIndexChange={setHistoryIndex}
-            onAutocomplete={handleAutocomplete}
-            onRunCommand={(cmd) => {
-              void runTerminalCommand(cmd);
-            }}
-          />
-        ) : activeTab === "rankings" ? (
-          <RankingsTabPanel
-            rankingsSearch={rankingsSearch}
-            onRankingsSearchChange={setRankingsSearch}
-            rankingsFilter={rankingsFilter}
-            onRankingsFilterChange={setRankingsFilter}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`p ${customerId} --radar`);
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onSelectCustomerById={handleSelectCustomerById}
-            rankings={rankings}
-            rankingsStatus={rankingsStatus}
-            rankingsError={rankingsError}
-          />
-        ) : activeTab === "alerts" ? (
-          <AlertsTabPanel
-            alertToast={alertToast}
-            onDismissToast={() => setAlertToast(null)}
-            onCopyDeliveryId={(deliveryId) => {
-              void copyText(deliveryId);
-              setAlertToast({
-                message: `Copied delivery UUID: ${deliveryId}`,
-                type: "info",
-              });
-            }}
-            healthData={healthData}
-            alertFilter={alertFilter}
-            onFilterChange={(filter) => {
-              setAlertFilter(filter);
-              fetchAlerts(filter);
-            }}
-            alertLoading={alertLoading}
-            onSweepAlerts={() => {
-              void handleSweepAlerts();
-            }}
-            onRefreshAlerts={() => fetchAlerts(alertFilter)}
-            onOpenShiftModal={() => {
-              void fetchShiftSummary();
-              setIsShiftModalOpen(true);
-            }}
-            alertRecords={alertRecords}
-            tiersConfig={tiersConfig}
-            onAckAlert={(deliveryId, notes) => {
-              void handleAckAlert(deliveryId, notes);
-            }}
-            onRetryAlert={(deliveryId) => {
-              void handleRetryAlert(deliveryId);
-            }}
-          />
-        ) : activeTab === "shadow" ? (
-          <ShadowPricingPanel
-            onInspectAccount={handleSelectCustomerById}
-            onRunPtyCommand={(cmd) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(cmd);
-            }}
-          />
-        ) : activeTab === "bet-ticker" ? (
-          <BetTickerTabPanel
-            data={betTickerData}
-            loading={betTickerLoading}
-            error={betTickerError}
-            onRefresh={() => {
-              void fetchBetTicker();
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onSelectCustomerById={handleSelectCustomerById}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-          />
-        ) : activeTab === "r2" ? (
-          <R2PipelineTabPanel
-            data={r2PipelineData}
-            loading={r2PipelineLoading}
-            error={r2PipelineError}
-            onRefresh={(force) => {
-              void fetchR2Pipeline(Boolean(force));
-            }}
-            onVerifyTickets={(dryRun) => {
-              void runTicketVerification(dryRun ?? true);
-            }}
-            verifyingTickets={verifyingTickets}
-            verifyTicketsError={verifyTicketsError}
-          />
-        ) : (
-          <LiveWagersTabPanel
-            wagers={liveWagers}
-            provenance={wagersProvenance}
-            wagersError={wagersError}
-            wagersLastUpdatedAt={wagersUpdatedAt}
-            newTicketIds={newTicketIds}
-            streamingConnected={connected}
-            wireContract={wireContract}
-            slabPolicy={slabPolicy}
-            onRefreshWagers={() => {
-              void fetchLiveWagers();
-            }}
-            wagerSearch={wagerSearch}
-            onWagerSearchChange={setWagerSearch}
-            wagerSportFilter={wagerSportFilter}
-            onWagerSportFilterChange={setWagerSportFilter}
-            wagerAlertFilter={wagerAlertFilter}
-            onWagerAlertFilterChange={setWagerAlertFilter}
-            wagerChannelFilter={wagerChannelFilter}
-            onWagerChannelFilterChange={setWagerChannelFilter}
-            wagerTypeFilter={wagerTypeFilter}
-            onWagerTypeFilterChange={setWagerTypeFilter}
-            wagerSortField={wagerSortField}
-            wagerSortDir={wagerSortDir}
-            onWagerSort={handleWagerSort}
-            selectedWager={selectedWager}
-            onSelectWager={(wager) => {
-              setSelectedWager(wager);
-              syncTicketInspectorToLocation(wager.ticketId);
-            }}
-            alertRecords={alertRecords}
-            copiedTicketId={copiedTicketId}
-            onCopyText={(ticketId, text) => {
-              void copyText(text);
-              setCopiedTicketId(ticketId);
-              setTimeout(() => setCopiedTicketId(null), 1500);
-            }}
-            tiersConfig={tiersConfig}
-            onSelectCustomerById={handleSelectCustomerById}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-            onRunPtyCommand={(cmd) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(cmd);
-            }}
-          />
-        )}
+              profilesProvenance={profilesProvenance}
+              matrixMode={showBuildMatrix}
+              matrixProfileOverlay={matrixProfileOverlay}
+              onOpenTerminalRadar={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+              onViewCustomerWagers={(customerId) => {
+                setWagerSportFilter("ALL");
+                setWagerAlertFilter("ALL");
+                setWagerTypeFilter("ALL");
+                setWagerSearch(customerId);
+                const match = liveWagers.find(
+                  (w) =>
+                    w.customerId.toUpperCase() === customerId.toUpperCase(),
+                );
+                if (match) {
+                  setSelectedWager(match);
+                }
+                setActiveTab("wagers");
+              }}
+            />
+          ) : activeTab === "surveillance" ? (
+            <SurveillanceTabPanel
+              dnsData={dnsData}
+              dnsRefreshing={dnsRefreshing}
+              dnsError={dnsError}
+              onRefreshDns={() => {
+                void fetchDnsTelemetry();
+              }}
+              benchLoading={benchLoading}
+              benchResult={benchResult}
+              onRunBenchmark={() => {
+                void runBenchmark();
+              }}
+              reverseIp={reverseIp}
+              onReverseIpChange={setReverseIp}
+              reverseForensics={reverseForensics}
+              onRunReverseLookup={() => {
+                void runReverseLookup();
+              }}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              data={data}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+            />
+          ) : activeTab === "terminal" ? (
+            <TerminalTabPanel
+              terminalCategory={terminalCategory}
+              onTerminalCategoryChange={setTerminalCategory}
+              terminalHistory={terminalHistory}
+              onClearHistory={() => setTerminalHistory([])}
+              copiedTerminalIdx={copiedTerminalIdx}
+              onCopyOutput={(idx, stdout) => {
+                void copyText(stdout);
+                setCopiedTerminalIdx(idx);
+                setTimeout(() => setCopiedTerminalIdx(null), 1500);
+              }}
+              copiedCommandIdx={copiedCommandIdx}
+              onCopyCommand={(idx, command) => {
+                void copyText(command);
+                setCopiedCommandIdx(idx);
+                setTimeout(() => setCopiedCommandIdx(null), 1500);
+              }}
+              terminalLoading={terminalLoading}
+              terminalBottomRef={terminalBottomRef}
+              terminalCommand={terminalCommand}
+              onTerminalCommandChange={setTerminalCommand}
+              commandHistory={commandHistory}
+              historyIndex={historyIndex}
+              onHistoryIndexChange={setHistoryIndex}
+              onAutocomplete={handleAutocomplete}
+              onRunCommand={(cmd) => {
+                void runTerminalCommand(cmd);
+              }}
+            />
+          ) : activeTab === "rankings" ? (
+            <RankingsTabPanel
+              rankingsSearch={rankingsSearch}
+              onRankingsSearchChange={setRankingsSearch}
+              rankingsFilter={rankingsFilter}
+              onRankingsFilterChange={setRankingsFilter}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`p ${customerId} --radar`);
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onSelectCustomerById={handleSelectCustomerById}
+              rankings={rankings}
+              rankingsStatus={rankingsStatus}
+              rankingsError={rankingsError}
+            />
+          ) : activeTab === "alerts" ? (
+            <AlertsTabPanel
+              alertToast={alertToast}
+              onDismissToast={() => setAlertToast(null)}
+              onCopyDeliveryId={(deliveryId) => {
+                void copyText(deliveryId);
+                setAlertToast({
+                  message: `Copied delivery UUID: ${deliveryId}`,
+                  type: "info",
+                });
+              }}
+              healthData={healthData}
+              alertFilter={alertFilter}
+              onFilterChange={(filter) => {
+                setAlertFilter(filter);
+                fetchAlerts(filter);
+              }}
+              alertLoading={alertLoading}
+              onSweepAlerts={() => {
+                void handleSweepAlerts();
+              }}
+              onRefreshAlerts={() => fetchAlerts(alertFilter)}
+              onOpenShiftModal={() => {
+                void fetchShiftSummary();
+                setIsShiftModalOpen(true);
+              }}
+              alertRecords={alertRecords}
+              tiersConfig={tiersConfig}
+              onAckAlert={(deliveryId, notes) => {
+                void handleAckAlert(deliveryId, notes);
+              }}
+              onRetryAlert={(deliveryId) => {
+                void handleRetryAlert(deliveryId);
+              }}
+            />
+          ) : activeTab === "shadow" ? (
+            <ShadowPricingPanel
+              onInspectAccount={handleSelectCustomerById}
+              onRunPtyCommand={(cmd) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(cmd);
+              }}
+            />
+          ) : activeTab === "bet-ticker" ? (
+            <BetTickerTabPanel
+              data={betTickerData}
+              loading={betTickerLoading}
+              error={betTickerError}
+              onRefresh={() => {
+                void fetchBetTicker();
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onSelectCustomerById={handleSelectCustomerById}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+            />
+          ) : activeTab === "r2" ? (
+            <R2PipelineTabPanel
+              data={r2PipelineData}
+              history={r2PipelineHistory}
+              historyError={r2PipelineHistoryError}
+              loading={r2PipelineLoading}
+              error={r2PipelineError}
+              onRefresh={(force) => {
+                void (async () => {
+                  await fetchR2Pipeline(Boolean(force));
+                  await fetchR2PipelineHistory(false);
+                })();
+              }}
+              onVerifyTickets={(dryRun) => {
+                void runTicketVerification(dryRun ?? true);
+              }}
+              verifyingTickets={verifyingTickets}
+              verifyTicketsError={verifyTicketsError}
+            />
+          ) : activeTab === "assets" ? (
+            <BunAssetsTabPanel />
+          ) : (
+            <LiveWagersTabPanel
+              wagers={liveWagers}
+              clvSummary={wagersClvSummary}
+              liveBetsSnapshot={liveBetsSnapshot}
+              provenance={wagersProvenance}
+              wagersError={wagersError}
+              wagersLastUpdatedAt={wagersUpdatedAt}
+              newTicketIds={newTicketIds}
+              streamingConnected={connected}
+              wireContract={wireContract}
+              slabPolicy={slabPolicy}
+              onRefreshWagers={() => {
+                void fetchLiveWagers();
+              }}
+              wagerSearch={wagerSearch}
+              onWagerSearchChange={setWagerSearch}
+              wagerSportFilter={wagerSportFilter}
+              onWagerSportFilterChange={setWagerSportFilter}
+              wagerAlertFilter={wagerAlertFilter}
+              onWagerAlertFilterChange={setWagerAlertFilter}
+              wagerChannelFilter={wagerChannelFilter}
+              onWagerChannelFilterChange={setWagerChannelFilter}
+              wagerTypeFilter={wagerTypeFilter}
+              onWagerTypeFilterChange={setWagerTypeFilter}
+              wagerSortField={wagerSortField}
+              wagerSortDir={wagerSortDir}
+              onWagerSort={handleWagerSort}
+              selectedWager={selectedWager}
+              onSelectWager={(wager) => {
+                setSelectedWager(wager);
+                syncTicketInspectorToLocation(wager.ticketId);
+              }}
+              alertRecords={alertRecords}
+              copiedTicketId={copiedTicketId}
+              onCopyText={(ticketId, text) => {
+                void copyText(text);
+                setCopiedTicketId(ticketId);
+                setTimeout(() => setCopiedTicketId(null), 1500);
+              }}
+              tiersConfig={tiersConfig}
+              onSelectCustomerById={handleSelectCustomerById}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+              onRunPtyCommand={(cmd) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(cmd);
+              }}
+            />
+          )}
+        </ErrorBoundary>
       </main>
 
       {/* Global Footer */}
-      <footer style={styles.footer}>
-        <span>Updated: {data?.updatedAt ?? "—"}</span>
-        <span>
-          Native Bun HTML Bundler + Bun.serve Routes + bun:bundle (
-          {runtimeFlags.target}) + tokens.toml v{TOKENS_TOML_VERSION} ·
-          dashboard.toml v{DASHBOARD_META.version}
-          {buildInfo
-            ? ` · build ${buildInfo.target}@${buildInfo.commit} · ${buildInfo.builtAt} · bun ${buildInfo.bunVersion}+${buildInfo.bunRevision.slice(0, 9)} on ${buildInfo.builtOn}`
-            : ""}{" "}
-          · autoExecute: false invariant active
-        </span>
+      <footer data-dashboard-footer="true" style={styles.footer}>
+        <div style={styles.footerGroup}>
+          <span style={styles.footerMetaPill} title={footerTs.title}>
+            Updated: {footerTs.display}
+          </span>
+          <span
+            style={styles.footerSafetyPill}
+            title="autoExecute: false invariant active — human operator confirmation required"
+          >
+            🛡️ autoExecute: false
+          </span>
+        </div>
+        <div style={styles.footerGroup}>
+          <span style={styles.footerMetaPill}>
+            bun:bundle ({runtimeFlags.target})
+          </span>
+          <span style={styles.footerMetaPill}>
+            tokens.toml v{TOKENS_TOML_VERSION}
+          </span>
+          <span style={styles.footerMetaPill}>
+            dashboard.toml v{DASHBOARD_META.version}
+          </span>
+          {buildInfo && (
+            <span
+              style={styles.footerMetaPill}
+              title={`Built ${buildInfo.builtAt} · bun ${buildInfo.bunVersion}+${buildInfo.bunRevision.slice(0, 9)} on ${buildInfo.builtOn}`}
+            >
+              build {buildInfo.target}@{buildInfo.commit} · bun{" "}
+              {buildInfo.bunVersion}
+            </span>
+          )}
+        </div>
+        <nav aria-label="Footer Quick Links" style={styles.footerGroup}>
+          <a
+            href="/health"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Health
+          </a>
+          <a
+            href="/status"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Status
+          </a>
+          <a
+            href="/tracker"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Tracker
+          </a>
+          <a
+            href="/governance"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Governance
+          </a>
+          <a
+            href="/graph"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Graph
+          </a>
+          <a
+            href="/live-bets"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Live Bets
+          </a>
+        </nav>
       </footer>
 
       {selectedAgentId !== null && (

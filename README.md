@@ -1,16 +1,39 @@
 # SportsDesk & Fantasy402 Operations Suite
 
-Production intelligence, downline risk surveillance, 10-Mode Forensic/Risk/Cross-Market/Reconciliation engine, Cloudflare R2 edge portal, Qwen3.5-4B neuron token taxonomy, and automated reporting pipeline built on the **Bun runtime (v1.4.4)** for SportsDesk and Fantasy402 books.
+Production intelligence, downline risk surveillance, 10-Mode Forensic/Risk/Cross-Market/Reconciliation engine, Cloudflare R2 edge portal, Qwen3.5-4B neuron token taxonomy, and automated reporting pipeline built on the **Bun runtime (v1.4.5)** for SportsDesk and Fantasy402 books.
 
 Repository: [bw496915-cmyk/Sports-desk-ops](https://github.com/bw496915-cmyk/Sports-desk-ops)
 
 **Engineering:** [Signal honesty ADR](docs/architecture/signal-honesty.md) — errors must name cause, missing ≠ zero, cron/CLI surfaces must match reality (see also [AGENTS.md](AGENTS.md)).
 
+## Contents
+
+- [Day-1 Operator Onboarding & 60-Second Triage Guide](#-day-1-operator-onboarding--60-second-triage-guide)
+- [Schema registry & prod dump parity](#schema-registry--prod-dump-parity)
+- [Quick Start](#quick-start)
+- [Pinned Bun compatibility tests](#pinned-bun-compatibility-tests)
+- [Runtime Architecture & Server Policies](#runtime-architecture--server-policies)
+  - [Server Port & Hostname Binding Policy](#server-port--hostname-binding-policy)
+  - [Static File Serving & Zero-Copy Policy](#static-file-serving--zero-copy-policy)
+  - [Outbound Fetch Hardening & Network Isolation](#outbound-fetch-hardening--network-isolation)
+  - [Environment Variable Precedence & Type Merging](#environment-variable-precedence--type-merging)
+  - [Security Headers & Telegram Mini App Embedding](#security-headers--telegram-mini-app-embedding)
+  - [Telegram Bot Seeding](#telegram-bot-seeding)
+- [Performance Telemetry & Micro-Benchmarks](#performance-telemetry--micro-benchmarks)
+- [Plane 3 — append-only ingestion JSONL replay](#plane-3--append-only-ingestion-jsonl-replay)
+- [Qwen3.5-4B (Layers 18–28) Token Architecture & Single Source of Truth](#qwen35-4b-layers-1828-token-architecture--single-source-of-truth)
+  - [Decoupled Discriminated Union Typing](#decoupled-discriminated-union-typing)
+- [Verification & CI Quality Gates](#verification--ci-quality-gates)
+  - [Test Suite Classification](#test-suite-classification)
+- [Project Structure](#project-structure)
+- [Documentation Runbooks](#documentation-runbooks)
+  - [Incidents](#incidents)
+
 ## 🚀 Day-1 Operator Onboarding & 60-Second Triage Guide
 
 If you are opening this repository for the first time or starting a desk shift, read the **[Operator Quickstart, Data Cleaning Pipeline & 10-Mode Action Runbook](docs/OPERATOR_QUICKSTART_AND_10_MODE_RUNBOOK.md)** and open the **[Live 6-Tab Surveillance, ROT Bet-Ticker & 10-Mode Forensic Portal (`graph.html`)](https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev/graph.html)**.
 
-Always use **`./bin/dx`** as your primary entrypoint—it configures sandbox/host `$HOME/.gitconfig`, links your dotfiles checkout (`$DX_DOTFILES_DIR`, else `~/dotfiles`; never overwriting a real file), loads Cloudflare Pages credentials, and runs its tooling through Bun (`v1.4.4`). Run `./bin/dx help` for every command and `./bin/dx scripts` for the grouped `package.json` scripts:
+Always use **`./bin/dx`** as your primary entrypoint—it configures sandbox/host `$HOME/.gitconfig`, links your dotfiles checkout (`$DX_DOTFILES_DIR`, else `~/dotfiles`; never overwriting a real file), loads Cloudflare Pages credentials, and runs its tooling through Bun (`v1.4.5`). Run `./bin/dx help` for every command and `./bin/dx scripts` for the grouped `package.json` scripts:
 
 ```bash
 # 1. Verify environment, Git config, staged dist/ assets, and live Cloudflare R2 gateway
@@ -43,6 +66,7 @@ SPORTSDESK_LIVE_INGEST=1 ./bin/dx deploy
 - `./bin/dx setup [--replace]` — reports any real file (for example `~/.zshrc`) that `dx` declined to replace with a dotfiles symlink; `--replace` moves it to `<path>.dx-backup-<epoch>` and links.
 - `./bin/dx scripts [substring]` — the `package.json` scripts grouped by prefix; a substring lists the matching commands.
 - `./bin/dx gslive <LOGIN>` — GSLive Partner 118 links for one account: the 7-parameter `#/reports/users` deep link (`bot=true`, desk-day ISO window, `text=player_<LOGIN>`) and the `#/events/bet-history` sidecar (`calcTime` / `betTime`, epoch `from`/`to`, raw `partnerUserId`).
+- `bun run wagers:review <LOGIN>` — one customer's wager review: open exposure and its single-winner scenarios, the settled record by structure (2-leg/3-leg/5-leg/free play), a reconstructed combination card (57 slots, booked vs omitted, inferred winners/losers, full-card counterfactual), and measured findings (stake escalation, reprice, free-play conversion) with the evidence gaps that remain. Joins the pending capture, ticker, graded exports, newest users report containing the login, roster and suspected-bot ledger; `--deep` adds ledger-tenure peers, platform context and corpus card-booking norms, `--json` for the agent, `--root` for fixtures. Exit codes: 0 reviewed, 2 usage, 3 the login is in no wager source.
 - `./bin/dx docs` / `./bin/dx docs gslive` — deployed docs portal URLs, or the GSLive surface section.
 - `./bin/dx stale -i <export>` — stale-line cohort over a bet-log export (CSV/JSON/JSONL); seeds on operator stale notes or graded-then-cancelled tickets, then clusters other customers on the same market and window.
 - `./bin/dx shot <url>` — Bun.WebView screenshot (webkit on macOS, chrome elsewhere); `--f402-login` captures the manager after an opt-in login. Output goes to `scratch/shots/`. `--profile <dir>` reuses a saved WebView profile and reports `signedOutMarkers` (empty = no signed-out page seen).
@@ -71,7 +95,7 @@ SPORTSDESK_LIVE_INGEST=1 ./bin/dx deploy
 git clone https://github.com/bw496915-cmyk/Sports-desk-ops.git
 cd Sports-desk-ops
 
-# Verify Bun 1.4.4, then install the locked dependencies
+# Verify Bun 1.4.5, then install the locked dependencies
 bun --version
 bun install --frozen-lockfile
 
@@ -100,17 +124,24 @@ bun run reports -- --format table
 bun run sim
 ```
 
-Repository lint uses exact-pinned Oxlint through Bun; stable Bun 1.4.4 does not
-enable native `bun lint`. Run `bun run lint:check` for a read-only gate that
-fails on warnings or errors, or `bun run lint` to apply safe fixes. CI runs lint
-alongside token regeneration, the fetch/innerHTML gates, and the full tests.
+Repository lint uses native `bun lint`, which ships on the canary (1.4.5+) but
+not on the pinned Bun 1.4.5. `bun run lint:check` is the read-only gate and
+`bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
+`bun-canary`, or `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
+`lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
+(`bun run nsh:check`; install `nsh` with `bash scripts/ci/install-nsh.sh`).
+CI's lint gate is the required `lint-native` job; `bun run verify:fast` fails
+when it cannot lint changed files (`--no-lint` is an explicit opt-out).
 
 Run `bun run format` to format the repository or `bun run format:check` for a
-read-only check. `bunfig.toml` preserves the existing 80-column, two-space,
+read-only check; `bun run format:changed` checks formatting and semantics only
+for files changed against the default branch, `bun run format:doctor` reports how
+Bun interprets the `[fmt]` config, and `bun run format:files` lists the files the
+formatter owns. `bunfig.toml` preserves the existing 80-column, two-space,
 double-quote style with semicolons. Run `bun run typecheck` for Bun's native
 strict, no-emit checker; `tsconfig.json` makes the previous inferred compiler
 defaults explicit and includes the repository's source, tests, and declarations.
-CI runs formatting and type checking before lint. Bun remains pinned to 1.4.4
+CI runs formatting and type checking before lint. Bun remains pinned to 1.4.5
 in CI and declared in `package.json` (`packageManager` and `engines`), with
 matching `@types/bun`; no Prettier or oxfmt package is required. These manifest
 fields document the required version; CI explicitly selects it. The canonical
@@ -119,7 +150,7 @@ is only a convenience pointer.
 
 ## Pinned Bun compatibility tests
 
-Tests distinguish Fetch-spec requirements from behavior observed on Bun 1.4.4.
+Tests distinguish Fetch-spec requirements from behavior observed on the 1.4.4 runtime.
 The pinned `Request` constructor retains GET/HEAD bodies and accepts spec-forbidden
 methods. It also maps mixed-case `Delete` to `GET` and uppercases custom verbs.
 These are compatibility differences, not application guarantees: use explicit
@@ -207,7 +238,7 @@ Mini App launches carry a signed `initData` payload. Server-side verification us
 
 ## Performance Telemetry & Micro-Benchmarks
 
-Empirical measurements on Bun v1.4.4 (macOS arm64, Apple Silicon). Benchmarks reflect streaming production wager corpora (`f402-bets.jsonl`, 468.8 MB / 934,246 rows) alongside lazy server handles:
+Empirical measurements on the 1.4.4 runtime (macOS arm64, Apple Silicon). Benchmarks reflect streaming production wager corpora (`f402-bets.jsonl`, 468.8 MB / 934,246 rows) alongside lazy server handles:
 
 | Operation / Workload                  | Legacy / Baseline       | Native Bun 1.4 Path        | Benchmark / Speedup                    |
 | :------------------------------------ | :---------------------- | :------------------------- | :------------------------------------- |

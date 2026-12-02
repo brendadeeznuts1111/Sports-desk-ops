@@ -17,6 +17,12 @@ import {
   Menu as DesktopMenu,
 } from "nsh/desktop";
 import type { ExposurePlotPoint } from "../desk_model";
+import {
+  xmlOddsRows,
+  xmlOddsRowsHeader,
+  type XmlOddsFeed,
+  type XmlOddsRow,
+} from "../xml_odds_view";
 import { FOCUS_RING_CLASS, SCRIM_BACKDROP_CLASS } from "./tokens";
 
 export type { DataTableColumn, DataTableSort, DockAreaLayout, DockAreaRef };
@@ -86,6 +92,77 @@ export function DeskDataTable<T = Record<string, unknown>>(
           : undefined
       }
     />
+  );
+}
+
+export interface DeskXmlOddsTableProps {
+  /** Hot-path SoA columns; `null` while no feed has been hydrated. */
+  feed: XmlOddsFeed | null;
+  /**
+   * Bumped when the same columns are refilled in place. It keys the row
+   * materialisation: `feed` can keep its identity while its rows change.
+   */
+  revision: number;
+  accessibilityLabel?: string;
+  onRowSelect?: (rowIndex: number) => void;
+}
+
+/** Table input for one column generation: its header line and bounded rows. */
+interface XmlOddsTableInput {
+  readonly header: string;
+  readonly rows: XmlOddsRow[];
+}
+
+const XML_ODDS_COLUMNS: DataTableColumn[] = [
+  { key: "eventId", title: "Event", width: 96, align: "end" },
+  { key: "comboKey", title: "Combo key", width: 96, align: "end" },
+  // Decimal spread/total line (`-3.50`), never a moneyline price. The ingest counts
+  // price-shaped `@line` values instead of scaling them; see docs/decisions/xml-line-unit.md.
+  { key: "line", title: "Line (dec.)", width: 96, align: "end" },
+];
+
+/**
+ * Renders the XML odds SoA columns as table rows.
+ *
+ * Rows are materialised from the typed arrays once per column generation and
+ * capped at `XML_ODDS_ROW_LIMIT`, so the columns stay the only retained
+ * storage — these row objects are the table's input, not a second copy.
+ */
+export function DeskXmlOddsTable(props: DeskXmlOddsTableProps): JSX.Element {
+  let memoFeed: XmlOddsFeed | null | undefined;
+  let memoRevision = -1;
+  let memoInput: XmlOddsTableInput | undefined;
+
+  // One table input per generation: `revision` is read so a refill of the same
+  // columns re-materialises the rows, and the memo keeps that cost at one pass.
+  const input = (): XmlOddsTableInput => {
+    const feed = props.feed;
+    const revision = props.revision;
+    if (
+      memoInput !== undefined &&
+      memoFeed === feed &&
+      memoRevision === revision
+    ) {
+      return memoInput;
+    }
+    memoInput = { header: xmlOddsRowsHeader(feed), rows: xmlOddsRows(feed) };
+    memoFeed = feed;
+    memoRevision = revision;
+    return memoInput;
+  };
+
+  return (
+    <View class="min-h-0 flex-1 flex flex-col">
+      <Text class="px-3 py-1 text-xs text-muted tabular-nums">
+        {input().header}
+      </Text>
+      <DeskDataTable
+        columns={XML_ODDS_COLUMNS}
+        data={input().rows}
+        accessibilityLabel={props.accessibilityLabel ?? "XML odds feed"}
+        onRowSelect={props.onRowSelect}
+      />
+    </View>
   );
 }
 

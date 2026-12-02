@@ -11,15 +11,16 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 
 const COVERAGE: Readonly<Record<string, string>> = {
-  ts: "bun fmt + oxlint + bun check + tests",
-  tsx: "bun fmt + oxlint + bun check + tests",
-  mts: "bun fmt + oxlint + bun check + tests",
-  cts: "bun fmt + oxlint + bun check + tests",
-  js: "bun fmt + oxlint + bun check + tests",
-  jsx: "bun fmt + oxlint + bun check + tests",
-  mjs: "bun fmt + oxlint + bun check + tests",
-  cjs: "bun fmt + oxlint + bun check + tests",
+  ts: "bun fmt + bun lint + bun check + tests",
+  tsx: "bun fmt + bun lint + bun check + tests",
+  mts: "bun fmt + bun lint + bun check + tests",
+  cts: "bun fmt + bun lint + bun check + tests",
+  js: "bun fmt + bun lint + bun check + tests",
+  jsx: "bun fmt + bun lint + bun check + tests",
+  mjs: "bun fmt + bun lint + bun check + tests",
+  cjs: "bun fmt + bun lint + bun check + tests",
   json: "bun fmt + schema/docs gates + JSON5.parse",
+  jsonc: "bun fmt + Bun.JSONC.parse",
   json5: "Bun.JSON5.parse",
   jsonl: "Bun.JSONL.parseChunk",
   md: "bun fmt + test:docs + verify:docs",
@@ -66,6 +67,7 @@ const EXACT_FILES: Readonly<Record<string, string>> = {
   "bin/wrangler": "bash -n",
   "packages/sportsdesk-ops/bin/dx": "bash -n",
   "packages/sportsdesk-ops/bin/wrangler": "bash -n",
+  ".githooks/pre-commit": "bash -n",
 };
 
 function trackedFiles(): string[] {
@@ -114,8 +116,9 @@ describe("language coverage", () => {
       scripts?: Record<string, string>;
     };
     const scripts = pkg.scripts ?? {};
-    expect(scripts["format:check"]).toBe("bun fmt --check");
-    expect(scripts["lint:check"]).toContain("oxlint --deny-warnings");
+    expect(scripts["format:check"]).toBe("bun fmt --no-script --check");
+    expect(scripts["lint:check"]).toContain("lint_native.ts");
+    expect(scripts["lint:check"]).toContain("--deny-warnings");
     expect(scripts["check:innerhtml"]).toBe("bun run bin/check-innerhtml.ts");
     expect(scripts["check:fetch-init"]).toBe("bun run bin/check-fetch-init.ts");
     expect(scripts["verify:docs"]).toContain("check:spec-citations");
@@ -165,8 +168,15 @@ describe("language coverage", () => {
     expect(failures).toEqual([]);
   });
 
-  test("JSON5, JSONL, XML/SVG, YAML and TOML files parse", async () => {
+  test("JSONC, JSON5, JSONL, XML/SVG, YAML and TOML files parse", async () => {
     const failures: string[] = [];
+    for (const path of filesWith("jsonc")) {
+      try {
+        Bun.JSONC.parse(await Bun.file(join(ROOT, path)).text());
+      } catch (error) {
+        failures.push(`${path}: ${String(error)}`);
+      }
+    }
     for (const path of filesWith("json5")) {
       try {
         Bun.JSON5.parse(await Bun.file(join(ROOT, path)).text());

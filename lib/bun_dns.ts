@@ -16,6 +16,9 @@ import { promises as nodeDns } from "node:dns";
 
 export type DnsResolverBackend = "c-ares" | "system" | "getaddrinfo" | "libc";
 
+/** Bun's documented DNS cache capacity; getCacheStats() exposes size but not the cap. */
+export const BUN_DNS_CACHE_CAPACITY = 256 as const;
+
 export interface HostTarget {
   readonly hostname: string;
   readonly port: number;
@@ -65,13 +68,20 @@ export interface DnsCacheTelemetry {
   readonly size: number;
   readonly errors: number;
   readonly totalCount: number;
+  /** (completed + inflight hits) / totalCount; totalCount includes every request. */
   readonly hitRatePercent: number;
+  readonly cacheHitsTotal: number;
+  /** Completed + inflight hits + misses; excludes unclassified prefetch requests. */
+  readonly classifiedRequests: number;
+  readonly unclassifiedRequests: number;
+  /** Hits / classifiedRequests; the cache-efficiency rate. */
+  readonly cacheHitRatePercent: number;
   readonly defaultTtlSeconds: number;
 }
 
 /**
  * Prefetches DNS entries across all core SportsDesk external services to warm
- * Bun's 256-entry LRU DNS cache before operational HTTP requests.
+ * Bun's DNS cache before operational HTTP requests.
  */
 export function prefetchSportsDeskEndpoints(
   hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
@@ -88,20 +98,97 @@ export function prefetchSportsDeskEndpoints(
   return count;
 }
 
+export interface NetworkWarmth {
+  /** DNS entries the prefetch pass attempted. */
+  readonly dnsPrefetched: number;
+  /** Origins the fetch pool was preconnected to. */
+  readonly preconnected: number;
+}
+
+function preconnectOrigin(origin: string): void {
+  fetch.preconnect(origin);
+}
+
+function originFor(target: HostTarget): string {
+  return target.port === 443
+    ? `https://${target.hostname}`
+    : `https://${target.hostname}:${target.port}`;
+}
+
 /**
- * Captures real-time DNS cache statistics from Bun's native networking subsystem.
+ * Warms the fetch connection pool for the core hosts: one TCP + TLS handshake per origin, which
+ * the first real `fetch` then reuses. DNS prefetch alone only resolves names; it does not open the
+ * sockets, so a cold first request still pays the handshake.
  */
-export function getDnsTelemetry(): DnsCacheTelemetry {
-  const stats = dns.getCacheStats();
+export function preconnectSportsDeskEndpoints(
+  hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
+  preconnect: (origin: string) => void = preconnectOrigin,
+): number {
+  let count = 0;
+  for (const target of hosts) {
+    try {
+      preconnect(originFor(target));
+      count++;
+    } catch {
+      // Preconnect is best-effort: a blocked port or offline host must not fail startup.
+    }
+  }
+  return count;
+}
+
+/**
+ * Warms both layers the desk's long-lived processes need: Bun's DNS cache (name resolution) and
+ * the fetch connection pool (TCP/TLS reuse). Short-lived capture scripts only need the former.
+ */
+export function warmSportsDeskNetwork(
+  hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
+  options: { readonly preconnect?: (origin: string) => void } = {},
+): NetworkWarmth {
+  return {
+    dnsPrefetched: prefetchSportsDeskEndpoints(hosts),
+    preconnected: preconnectSportsDeskEndpoints(
+      hosts,
+      options.preconnect ?? preconnectOrigin,
+    ),
+  };
+}
+
+export type DnsCacheStats = ReturnType<typeof dns.getCacheStats>;
+
+/**
+ * Resolves the configured DNS cache TTL. Bun documents 30s as the default;
+ * non-positive or invalid values fall back to it (a negative TTL is invalid).
+ */
+export function resolveDnsTtlSeconds(
+  raw: string | undefined = Bun.env.BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS,
+): number {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 30;
+  return Math.max(1, Math.floor(parsed));
+}
+
+/**
+ * Pure telemetry calculation. `totalCount` is every connection request, the
+ * documented denominator; completed and inflight cache hits both count as hits.
+ */
+export function computeDnsTelemetry(
+  stats: DnsCacheStats,
+  defaultTtlSeconds = resolveDnsTtlSeconds(),
+): DnsCacheTelemetry {
   const hits = stats.cacheHitsCompleted + stats.cacheHitsInflight;
+  const classifiedRequests = hits + stats.cacheMisses;
+  const unclassifiedRequests = Math.max(
+    0,
+    stats.totalCount - classifiedRequests,
+  );
   const hitRatePercent =
     stats.totalCount > 0
       ? Math.round((hits / stats.totalCount) * 1000) / 10
       : 0.0;
-
-  const defaultTtlSeconds =
-    Number(Bun.env.BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS) || 30;
-
+  const cacheHitRatePercent =
+    classifiedRequests > 0
+      ? Math.round((hits / classifiedRequests) * 1000) / 10
+      : 0.0;
   return {
     cacheHitsCompleted: stats.cacheHitsCompleted,
     cacheHitsInflight: stats.cacheHitsInflight,
@@ -110,8 +197,19 @@ export function getDnsTelemetry(): DnsCacheTelemetry {
     errors: stats.errors,
     totalCount: stats.totalCount,
     hitRatePercent,
+    cacheHitsTotal: hits,
+    classifiedRequests,
+    unclassifiedRequests,
+    cacheHitRatePercent,
     defaultTtlSeconds,
   };
+}
+
+/**
+ * Captures real-time DNS cache statistics from Bun's native networking subsystem.
+ */
+export function getDnsTelemetry(): DnsCacheTelemetry {
+  return computeDnsTelemetry(dns.getCacheStats());
 }
 
 export interface DnsLookupRecord {
@@ -202,13 +300,15 @@ export function formatDnsTelemetryMarkdown(): string {
     `### 🌐 Bun Native DNS Cache & Networking Telemetry\n\n` +
     `| Metric | Value | Reference / Notes |\n` +
     `|:---|:---:|:---|\n` +
-    `| **Cache Size** | \`${telemetry.size} / 256 entries\` | Max capacity: 256 concurrent entries |\n` +
-    `| **Hit Rate** | \`${telemetry.hitRatePercent}%\` | Shared across \`fetch()\`, \`Bun.connect\`, HTTP client |\n` +
+    `| **Cache Size** | \`${telemetry.size} / ${BUN_DNS_CACHE_CAPACITY} entries\` | Max capacity: ${BUN_DNS_CACHE_CAPACITY} concurrent entries |\n` +
+    `| **Request Hit Rate** | \`${telemetry.hitRatePercent}%\` | (completed + inflight hits) / totalCount (all requests) |\n` +
+    `| **Cache Hit Rate** | \`${telemetry.cacheHitRatePercent}%\` | Hits / (hits + misses), excluding unclassified prefetch requests |\n` +
+    `| **Unclassified Requests** | \`${telemetry.unclassifiedRequests}\` | totalCount minus classified hits + misses |\n` +
     `| **Cache Hits (Completed)** | \`${telemetry.cacheHitsCompleted}\` | Cached zero-latency lookups |\n` +
     `| **Cache Hits (Inflight)** | \`${telemetry.cacheHitsInflight}\` | Simultaneous connections joined into 1 lookup |\n` +
     `| **Cache Misses** | \`${telemetry.cacheMisses}\` | Network DNS queries dispatched |\n` +
     `| **Errors** | \`${telemetry.errors}\` | Connection / resolution failures |\n` +
-    `| **Cache TTL** | \`${telemetry.defaultTtlSeconds}s\` | Configurable via \`$BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS\` |\n`
+    `| **Cache TTL** | \`${telemetry.defaultTtlSeconds}s\` | Configurable via \`$BUN_CONFIG_DNS_TIME_TO_LIVE_SECONDS\`; invalid values use 30s |\n`
   );
 }
 
@@ -406,20 +506,35 @@ export async function resolveDnsRecordSet(
 export class ContinuousDnsWarmingManager {
   private timer: Timer | null = null;
   private isRunning = false;
+  private lastCycleValue: NetworkWarmth | null = null;
 
   constructor(
     private readonly hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
     private readonly intervalMs: number = 20_000,
+    private readonly options: {
+      readonly preconnect?: (origin: string) => void;
+    } = {},
   ) {}
+
+  private warmOnce(): void {
+    this.lastCycleValue = warmSportsDeskNetwork(this.hosts, {
+      preconnect: this.options.preconnect ?? preconnectOrigin,
+    });
+  }
 
   public start(): void {
     if (this.isRunning) return;
     this.isRunning = true;
     // Initial warmup
-    prefetchSportsDeskEndpoints(this.hosts);
+    this.warmOnce();
     this.timer = setInterval(() => {
-      prefetchSportsDeskEndpoints(this.hosts);
+      this.warmOnce();
     }, this.intervalMs);
+  }
+
+  /** Counts from the most recent warm cycle; null before the first cycle. */
+  public lastCycle(): NetworkWarmth | null {
+    return this.lastCycleValue;
   }
 
   public stop(): void {

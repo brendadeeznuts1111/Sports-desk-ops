@@ -18,17 +18,25 @@ import {
   createCustomerRowFinder,
   createDevLiveWagersLoader,
   createR2PipelineService,
+  type CompanionDaemonDegradedReason,
+  type CompanionDaemonHealthSnapshot,
   DashboardHealthTracker,
   DashboardMarkdownCache,
+  DEFAULT_R2_PUBLIC_BASE,
+  harvestedCustomerRow,
   isDashboardAuthRequired,
+  profileDocumentRow,
+  type Dod6CustomerLookupHit,
+  type R2DependencyStatus,
 } from "@sportsdesk-ops/backend";
 import {
   createDashboardApi,
+  DASHBOARD_WS_TOPICS,
   type EncodedResponseSpec,
 } from "@sportsdesk-ops/api";
 import type { AgentDetailApiResponse } from "@sportsdesk-ops/contracts";
 import type { BunRequest, Server, ServerWebSocket } from "bun";
-import { existsSync, type FSWatcher, watch } from "node:fs";
+import { existsSync, type FSWatcher, readFileSync, watch } from "node:fs";
 import { resolve } from "node:path";
 import {
   acknowledgeAlert,
@@ -38,15 +46,21 @@ import {
   retryAlert,
 } from "../lib/alerts.ts";
 import { containedAssetPath, isSafeAssetName } from "../lib/asset_path.ts";
+import { bunImageAssetSnapshot } from "../lib/bun_image_asset_snapshot.ts";
 import { buildAutomationsSnapshot } from "../lib/automations_status.ts";
 import {
   benchmarkResolverLatency,
   classifyIpAddress,
   getDnsTelemetry,
-  prefetchSportsDeskEndpoints,
   SPORTSDESK_CORE_HOSTS,
+  warmSportsDeskNetwork,
 } from "../lib/bun_dns.ts";
-import type { CustomerRow, TicketRow } from "../lib/customer_profile.ts";
+import type { CustomerRow } from "../lib/customer_profile.ts";
+import { peekCachedRankedPlayer } from "../lib/customer_rankings.ts";
+import {
+  createDod6V54LifetimeReader,
+  type Dod6V54LifetimeReader,
+} from "../lib/dod6_v54_lifetime_reader.ts";
 import {
   handleLogin,
   handleLogout,
@@ -55,8 +69,10 @@ import {
   requireSession,
 } from "../lib/http_auth.ts";
 import { encodedResponse } from "../lib/http_compression.ts";
+import { readImageProvenance } from "../lib/image_provenance.ts";
 import { parseShortDesc } from "../lib/live_wagers.ts";
 import { isSentinelTickerWriter } from "@sportsdesk-ops/backend";
+import { createServeFile } from "../lib/serve_file.ts";
 import { SLAB_SERVER } from "../lib/slab_config.ts";
 import {
   inventoryStaticDirectory,
@@ -72,6 +88,13 @@ import {
   resolveMcpAllowedOrigins,
 } from "../lib/sportsdesk_mcp_server.ts";
 import { executeTerminalQuery } from "../lib/terminal_emulator.ts";
+import {
+  buildDashboardLaunchUrl,
+  devDashboardHelpText,
+  openUrlInBrowser,
+  parseDevDashboardCliArgs,
+  resolveDashboardPrintUrl,
+} from "../lib/dev_dashboard_cli.ts";
 import indexHtml from "../src/dashboard/index.html";
 import { runBunBuild } from "./build.ts";
 import { computeDashboardDceMatrix } from "./build_dashboard.ts";
@@ -92,6 +115,8 @@ export interface DashboardServerOptions {
   readonly forceShadowFixture?: boolean | undefined;
   readonly apiOnly?: boolean | undefined;
   readonly mcpStateless?: boolean | undefined;
+  readonly companionOrigin?: string | undefined;
+  readonly cursorSecret?: string | readonly string[] | undefined;
 }
 
 export interface DashboardServerHandle {
@@ -264,14 +289,27 @@ export function startDashboardServer(
   options: DashboardServerOptions = {},
 ): DashboardServerHandle {
   const cwd = process.cwd();
-  const port =
-    options.port !== undefined ? options.port : Number(Bun.env.PORT) || 4022;
-  const hostname = options.hostname ?? "127.0.0.1";
+  // Boundary discipline: this function trusts its options. Environment and CLI
+  // resolution belongs to the dev entrypoint; Bun.serve applies its own documented
+  // defaults when a library caller omits these.
+  const port = options.port;
+  const hostname = options.hostname;
   const apiOnly = options.apiOnly === true;
+  const companionOrigin =
+    options.companionOrigin ??
+    Bun.env.SPORTSDESK_API_ORIGIN ??
+    DEFAULT_COMPANION_4020_ORIGIN;
 
   const dashboardMdPath = resolve(cwd, "dashboard.md");
   const dashboardEntryPath = resolve(cwd, "src/dashboard/index.tsx");
   const wagerTiersTomlPath = resolve(cwd, "config/wager_tiers.toml");
+
+  const startedAtNs = Bun.nanoseconds();
+  const bunVersionPath = resolve(cwd, ".bun-version");
+  const expectedBunVersion = existsSync(bunVersionPath)
+    ? readFileSync(bunVersionPath, "utf8").trim() || Bun.version
+    : Bun.version;
+  let lastCompanionDaemonHealth: CompanionDaemonHealthSnapshot | null = null;
 
   const clients = new Set<ServerWebSocket<undefined>>();
   const watchers: FSWatcher[] = [];
@@ -293,11 +331,58 @@ export function startDashboardServer(
   }
 
   const jsonReader = createCachedJsonReader(24);
-  const { findCustomerRow } = createCustomerRowFinder<CustomerRow>({ cwd });
+  const dodbinPath = resolve(
+    cwd,
+    "data/sportsdesk_unified_baseline_v54.dodbin",
+  );
+  let cachedDod6: {
+    readonly stamp: string;
+    readonly reader: Dod6V54LifetimeReader | null;
+  } | null = null;
+  const getDod6Reader = async (): Promise<Dod6V54LifetimeReader | null> => {
+    const st = await Bun.file(dodbinPath)
+      .stat()
+      .catch(() => null);
+    const stamp = st === null ? "missing" : `${st.mtimeMs}:${st.size}`;
+    if (cachedDod6 !== null && cachedDod6.stamp === stamp) {
+      return cachedDod6.reader;
+    }
+    if (st === null) {
+      cachedDod6 = { stamp, reader: null };
+      return null;
+    }
+    try {
+      const reader = await createDod6V54LifetimeReader(dodbinPath);
+      cachedDod6 = { stamp, reader };
+      return reader;
+    } catch {
+      cachedDod6 = { stamp, reader: null };
+      return null;
+    }
+  };
+  const lookupDod6 = async (
+    rawId: string,
+  ): Promise<Dod6CustomerLookupHit | null> => {
+    const reader = await getDod6Reader();
+    if (!reader) return null;
+    const norm = rawId.trim().toUpperCase();
+    if (!norm) return null;
+    const exact = reader.lookup(norm);
+    if (exact) return exact;
+    const canonical = norm.replace(/_\d+$/, "");
+    if (canonical && canonical !== norm) {
+      return reader.lookup(canonical);
+    }
+    return null;
+  };
+  const { findCustomerRow } = createCustomerRowFinder<CustomerRow>({
+    cwd,
+    dodLookup: lookupDod6,
+    rankedLookup: (id) => peekCachedRankedPlayer(id),
+  });
   const markdownCache = new DashboardMarkdownCache(dashboardMdPath);
   const r2PipelineService = createR2PipelineService({
-    daemon4020Origin:
-      Bun.env.SPORTSDESK_API_ORIGIN ?? DEFAULT_COMPANION_4020_ORIGIN,
+    daemon4020Origin: companionOrigin,
     getAutomationsSnapshot: () => buildAutomationsSnapshot(),
   });
   const { buildLiveWagersPayload, clearCache: clearWagersCache } =
@@ -327,11 +412,101 @@ export function startDashboardServer(
         sentinels: SLAB_SERVER.sentinels,
       }),
       loadSharpDeps: async () => {
-        const [{ parseShortDesc: parseDesc }, { KEY_NUMBER_BUYER_PROFILES }] =
-          await Promise.all([
-            import("../lib/live_wagers.ts"),
-            import("../lib/customer_profile.ts"),
-          ]);
+        const [
+          { parseShortDesc: parseDesc },
+          { KEY_NUMBER_BUYER_PROFILES },
+          backtestCached,
+          harvestedCached,
+          profilesCached,
+          localBookCached,
+          fixtureBookCached,
+          dodReader,
+        ] = await Promise.all([
+          import("../lib/live_wagers.ts"),
+          import("../lib/customer_profile.ts"),
+          jsonReader.readCachedJson<{
+            customerLeaderboard?: Array<Record<string, unknown>>;
+          }>(resolve(cwd, "docs/backtest-4wk-cfb-nba.json")),
+          jsonReader.readCachedJson<{
+            profiles?: Array<Record<string, unknown>>;
+          }>(resolve(cwd, "reports/harvested-live-profiles.json")),
+          jsonReader.readCachedJson<{
+            profiles?: Array<Record<string, unknown>>;
+          }>(resolve(cwd, "data/customer-profiles.json")),
+          jsonReader.readCachedJson<Array<Record<string, unknown>>>(
+            resolve(cwd, "enriched_customers_full.json"),
+          ),
+          jsonReader.readCachedJson<Array<Record<string, unknown>>>(
+            resolve(
+              cwd,
+              "tests/fixtures/backtest/enriched_customers_full.json",
+            ),
+          ),
+          getDod6Reader(),
+        ]);
+
+        const bookMetaMap = new Map<
+          string,
+          { readonly clvBps: number | null; readonly sharpScore: number | null }
+        >();
+        const fin = (v: unknown): number | null =>
+          typeof v === "number" && Number.isFinite(v) ? v : null;
+        const putMeta = (
+          rawId: unknown,
+          clvBps: number | null,
+          sharpScore: number | null,
+        ) => {
+          if (typeof rawId !== "string") return;
+          if (clvBps === null && sharpScore === null) return;
+          const id = rawId.trim().toUpperCase();
+          if (!id) return;
+          bookMetaMap.set(id, { clvBps, sharpScore });
+          const baseId = id.replace(/_\d+$/, "");
+          if (baseId && baseId !== id && !bookMetaMap.has(baseId)) {
+            bookMetaMap.set(baseId, { clvBps, sharpScore });
+          }
+        };
+
+        for (const row of fixtureBookCached?.value ?? []) {
+          putMeta(
+            row.customer_id ?? row.customerId,
+            fin(row.clv_bps),
+            fin(row.sharp_score),
+          );
+        }
+        for (const entry of backtestCached?.value?.customerLeaderboard ?? []) {
+          putMeta(
+            entry.customerId ?? entry.customer_id ?? entry.id,
+            fin(entry.avgClvBps ?? entry.clvBps),
+            fin(entry.sharpScore ?? entry.score),
+          );
+        }
+        for (const profile of harvestedCached?.value?.profiles ?? []) {
+          putMeta(
+            profile.id ?? profile.canonicalId,
+            fin(profile.dodClvBps),
+            fin(profile.dodSharpScore),
+          );
+        }
+        for (const profile of profilesCached?.value?.profiles ?? []) {
+          const book =
+            typeof profile.book === "object" && profile.book !== null
+              ? (profile.book as Record<string, unknown>)
+              : profile;
+          putMeta(
+            profile.customer_id ?? profile.customerId,
+            fin(book.clvBps ?? book.clv_bps),
+            fin(book.sharpScore ?? book.sharp_score),
+          );
+        }
+        for (const row of localBookCached?.value ?? []) {
+          putMeta(
+            row.customer_id ?? row.customerId,
+            fin(row.clv_bps),
+            fin(row.sharp_score),
+          );
+        }
+
         return {
           parseShortDesc: parseDesc,
           sharpCustomerIds: new Set(
@@ -339,6 +514,30 @@ export function startDashboardServer(
               k.trim().toUpperCase(),
             ),
           ),
+          customerBookLookup: (cid: string) => {
+            const norm = cid.trim().toUpperCase();
+            if (!norm) return null;
+            const base = norm.replace(/_\d+$/, "");
+            const bookHit =
+              bookMetaMap.get(norm) ??
+              (base !== norm ? bookMetaMap.get(base) : undefined);
+            if (bookHit) return bookHit;
+            if (dodReader) {
+              const dodHit =
+                dodReader.lookup(norm) ??
+                (base !== norm ? dodReader.lookup(base) : null);
+              if (
+                dodHit &&
+                (dodHit.clvBps !== null || dodHit.sharpScore !== null)
+              ) {
+                return {
+                  clvBps: dodHit.clvBps,
+                  sharpScore: dodHit.sharpScore,
+                };
+              }
+            }
+            return null;
+          },
         };
       },
     });
@@ -380,7 +579,231 @@ export function startDashboardServer(
     },
   });
 
+  async function probeCompanionDaemonHealthOnce(): Promise<CompanionDaemonHealthSnapshot> {
+    const targetUrl = new URL("/health", companionOrigin).toString();
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(
+        new Error(`Companion daemon /health timed out at ${targetUrl}`),
+      );
+    }, 2_500);
+    const startedAt = performance.now();
+    let httpStatus: number | null = null;
+    try {
+      const res = await fetch(targetUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      httpStatus = res.status;
+      const latencyMs = Math.round(performance.now() - startedAt);
+      const rawText = await res.text();
+      let parsed: unknown = null;
+      if (rawText) {
+        try {
+          parsed = JSON.parse(rawText);
+        } catch (parseErr) {
+          // signal-honesty: intentional-companion-4020-health-probe-offline
+          return {
+            online: false,
+            origin: companionOrigin,
+            httpStatus,
+            latencyMs,
+            status: "offline",
+            operationalStatus: "down",
+            dataStatus: null,
+            checks: null,
+            degradedReasons: [],
+            error: `Invalid JSON from ${targetUrl} (HTTP ${res.status}): ${
+              parseErr instanceof Error ? parseErr.message : String(parseErr)
+            }`,
+            sampledAt: new Date().toISOString(),
+          };
+        }
+      }
+      if (typeof parsed !== "object" || parsed === null) {
+        return {
+          online: false,
+          origin: companionOrigin,
+          httpStatus,
+          latencyMs,
+          status: "offline",
+          operationalStatus: "down",
+          dataStatus: null,
+          checks: null,
+          degradedReasons: [],
+          error: `Non-object response from ${targetUrl} (HTTP ${res.status})`,
+          sampledAt: new Date().toISOString(),
+        };
+      }
+      const body = parsed as Record<string, unknown>;
+      const rawReasons = Array.isArray(body.degradedReasons)
+        ? body.degradedReasons
+        : [];
+      const degradedReasons: CompanionDaemonDegradedReason[] = [];
+      for (const item of rawReasons) {
+        if (typeof item !== "object" || item === null) continue;
+        const rec = item as Record<string, unknown>;
+        const message =
+          typeof rec.message === "string" && rec.message.trim() !== ""
+            ? rec.message
+            : null;
+        if (message === null) continue;
+        degradedReasons.push({
+          message,
+          ...(typeof rec.kind === "string" ? { kind: rec.kind } : {}),
+          ...(typeof rec.severity === "string"
+            ? { severity: rec.severity }
+            : {}),
+          ...(typeof rec.action === "string" || rec.action === null
+            ? { action: rec.action }
+            : {}),
+        });
+      }
+      const rawVersion =
+        typeof body.version === "object" && body.version !== null
+          ? (body.version as Record<string, unknown>)
+          : null;
+      const rawIngress =
+        typeof body.ingress === "object" && body.ingress !== null
+          ? (body.ingress as Record<string, unknown>)
+          : null;
+      return {
+        online: true,
+        origin: companionOrigin,
+        httpStatus,
+        latencyMs,
+        status:
+          typeof body.status === "string"
+            ? body.status
+            : res.ok
+              ? "ok"
+              : "degraded",
+        operationalStatus:
+          typeof body.operationalStatus === "string"
+            ? body.operationalStatus
+            : null,
+        dataStatus:
+          typeof body.dataStatus === "string" ? body.dataStatus : null,
+        ...(typeof body.runtime === "string" ? { runtime: body.runtime } : {}),
+        ...(typeof body.uptimeSeconds === "number"
+          ? { uptimeSeconds: body.uptimeSeconds }
+          : {}),
+        ...(typeof body.nodeEnv === "string" ? { nodeEnv: body.nodeEnv } : {}),
+        ...(rawVersion !== null
+          ? {
+              version: {
+                ...(typeof rawVersion.gitSha === "string"
+                  ? { gitSha: rawVersion.gitSha }
+                  : {}),
+                ...(typeof rawVersion.buildTime === "string"
+                  ? { buildTime: rawVersion.buildTime }
+                  : {}),
+                ...(typeof rawVersion.nodeEnv === "string"
+                  ? { nodeEnv: rawVersion.nodeEnv }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(rawIngress !== null
+          ? {
+              ingress: {
+                ...(typeof rawIngress.proxied === "boolean"
+                  ? { proxied: rawIngress.proxied }
+                  : {}),
+                ...(typeof rawIngress.trustProxy === "boolean"
+                  ? { trustProxy: rawIngress.trustProxy }
+                  : {}),
+              },
+            }
+          : {}),
+        checks:
+          typeof body.checks === "object" && body.checks !== null
+            ? (body.checks as Record<string, unknown>)
+            : null,
+        degradedReasons,
+        error: null,
+        sampledAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      // signal-honesty: intentional-companion-4020-health-probe-offline
+      const latencyMs = Math.round(performance.now() - startedAt);
+      return {
+        online: false,
+        origin: companionOrigin,
+        httpStatus,
+        latencyMs,
+        status: "offline",
+        operationalStatus: "down",
+        dataStatus: null,
+        checks: null,
+        degradedReasons: [],
+        error: `Companion probe failed for ${targetUrl}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        sampledAt: new Date().toISOString(),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function probeCompanionDaemonHealth(): Promise<CompanionDaemonHealthSnapshot> {
+    const snap = await probeCompanionDaemonHealthOnce();
+    lastCompanionDaemonHealth = snap;
+    return snap;
+  }
+
+  function resolveR2HealthFromRuntime(): {
+    readonly status: R2DependencyStatus;
+    readonly lastSnapshotAgeMs: number | null;
+  } {
+    const cached = r2PipelineService.getCachedSummary();
+    if (cached !== null) {
+      const status: R2DependencyStatus = cached.hasErrorOrMissing
+        ? "error"
+        : cached.overallStatus === "fresh"
+          ? "ok"
+          : "degraded";
+      return {
+        status,
+        lastSnapshotAgeMs: cached.lastSnapshotAgeMs,
+      };
+    }
+    const pipelines =
+      lastCompanionDaemonHealth?.online &&
+      lastCompanionDaemonHealth.checks &&
+      typeof lastCompanionDaemonHealth.checks === "object" &&
+      lastCompanionDaemonHealth.checks.pipelines !== null
+        ? (lastCompanionDaemonHealth.checks.pipelines as Record<
+            string,
+            unknown
+          >)
+        : null;
+    if (pipelines !== null) {
+      const fresh = Number(pipelines.r2Fresh ?? 0);
+      const total = Number(pipelines.r2Total ?? 0);
+      const r2StaleKeys = Array.isArray(pipelines.r2StaleKeys)
+        ? pipelines.r2StaleKeys
+        : [];
+      const dataStaleKeys = Array.isArray(pipelines.dataStaleKeys)
+        ? pipelines.dataStaleKeys
+        : [];
+      const status: R2DependencyStatus =
+        total > 0 && fresh === 0
+          ? "error"
+          : fresh < total || r2StaleKeys.length > 0 || dataStaleKeys.length > 0
+            ? "degraded"
+            : "ok";
+      return { status, lastSnapshotAgeMs: null };
+    }
+    return { status: "degraded", lastSnapshotAgeMs: null };
+  }
+
   const healthTracker = new DashboardHealthTracker({
+    daemonProbeMs: 5_000,
+    expectedBunVersion,
+    startedAtNs,
     isDbConfigured: () => Boolean(Bun.env.PGUSER && Bun.env.PGPASSWORD),
     probeDb: async () => {
       const { sql } = await import("../lib/db.ts");
@@ -390,8 +813,25 @@ export function startDashboardServer(
       const { sessionCleanup } = await import("../lib/session.ts");
       return sessionCleanup();
     },
+    countActiveSessions: async () => {
+      const { sessionCountActive } = await import("../lib/session.ts");
+      return sessionCountActive();
+    },
     getAlertMetrics: () => alertDispatcher.getHealthMetrics(),
-    getPort: () => serverRef?.port ?? port,
+    getPort: () => serverRef?.port ?? port ?? 0,
+    getServerCounters: () => {
+      let wsBackpressureBytes = 0;
+      for (const ws of clients) {
+        wsBackpressureBytes += ws.getBufferedAmount?.() ?? 0;
+      }
+      return {
+        pendingRequests: serverRef?.pendingRequests ?? 0,
+        pendingWebSockets: serverRef?.pendingWebSockets ?? 0,
+        wsBackpressureBytes,
+      };
+    },
+    getR2Health: resolveR2HealthFromRuntime,
+    probeDaemon4020: probeCompanionDaemonHealth,
   });
 
   let cachedDceMatrixProbe: {
@@ -473,8 +913,22 @@ export function startDashboardServer(
           contentType: spec.contentType,
           produce: spec.produce,
           ...(spec.headers ? { headers: spec.headers } : {}),
+          ...(spec.cache === undefined ? {} : { cache: spec.cache }),
         }),
       getHealthPayload: () => healthTracker.sample(),
+      cursorSecret:
+        options.cursorSecret ??
+        (Bun.env.SPORTSDESK_CURSOR_SECRET?.trim() || undefined),
+      getServerTelemetry: () => ({
+        pendingRequests: serverRef?.pendingRequests ?? 0,
+        pendingWebSockets: serverRef?.pendingWebSockets ?? 0,
+        subscriberCounts: Object.fromEntries(
+          DASHBOARD_WS_TOPICS.map((topic) => [
+            topic,
+            serverRef?.subscriberCount(topic) ?? 0,
+          ]),
+        ),
+      }),
       loadDashboardMarkdown: () => markdownCache.load(),
       dns: {
         getTelemetryPayload: () => {
@@ -499,21 +953,32 @@ export function startDashboardServer(
       },
       customers: {
         getCohortReport: async () => {
-          const [backtestCached, fixtureCached, localBookCached] =
-            await Promise.all([
-              jsonReader.readCachedJson<{
-                customerLeaderboard?: Array<Record<string, unknown>>;
-              }>(resolve(cwd, "docs/backtest-4wk-cfb-nba.json")),
-              jsonReader.readCachedJson<Array<Record<string, unknown>>>(
-                resolve(
-                  cwd,
-                  "tests/fixtures/backtest/enriched_customers_full.json",
-                ),
+          const [
+            backtestCached,
+            fixtureCached,
+            localBookCached,
+            profilesCached,
+            harvestedCached,
+          ] = await Promise.all([
+            jsonReader.readCachedJson<{
+              customerLeaderboard?: Array<Record<string, unknown>>;
+            }>(resolve(cwd, "docs/backtest-4wk-cfb-nba.json")),
+            jsonReader.readCachedJson<Array<Record<string, unknown>>>(
+              resolve(
+                cwd,
+                "tests/fixtures/backtest/enriched_customers_full.json",
               ),
-              jsonReader.readCachedJson<Array<Record<string, unknown>>>(
-                resolve(cwd, "enriched_customers_full.json"),
-              ),
-            ]);
+            ),
+            jsonReader.readCachedJson<Array<Record<string, unknown>>>(
+              resolve(cwd, "enriched_customers_full.json"),
+            ),
+            jsonReader.readCachedJson<{
+              profiles?: Array<Record<string, unknown>>;
+            }>(resolve(cwd, "data/customer-profiles.json")),
+            jsonReader.readCachedJson<{
+              profiles?: Array<Record<string, unknown>>;
+            }>(resolve(cwd, "reports/harvested-live-profiles.json")),
+          ]);
           const backtestJson = backtestCached?.value ?? {
             customerLeaderboard: [],
           };
@@ -521,17 +986,88 @@ export function startDashboardServer(
           const {
             KEY_NUMBER_BUYER_PROFILES,
             HALF_POINT_HOOK_SYNDICATE_PROFILES,
+            isSyntheticCustomerId,
           } = await import("../lib/customer_profile.ts");
+
+          const mergedBook: Array<Record<string, unknown>> = [];
+          const seenBookIds = new Set<string>();
+          let hasRealProfilesOrHarvested = false;
+          const pushBookRow = (
+            row: Record<string, unknown> | null,
+            markReal = false,
+          ) => {
+            if (!row) return;
+            const rawId = row.customer_id ?? row.customerId;
+            if (typeof rawId !== "string") return;
+            const norm = rawId.trim().toUpperCase();
+            if (!norm || seenBookIds.has(norm)) return;
+            seenBookIds.add(norm);
+            const rawMaster =
+              typeof row.master_agent === "string"
+                ? row.master_agent
+                : typeof row.masterAgent === "string"
+                  ? row.masterAgent
+                  : "";
+            const synth =
+              isSyntheticCustomerId(norm) || isSyntheticCustomerId(rawMaster);
+            if (markReal && !synth) hasRealProfilesOrHarvested = true;
+            mergedBook.push(synth ? { ...row, synthetic: true } : row);
+          };
+
+          for (const rawProf of profilesCached?.value?.profiles ?? []) {
+            const lifted = profileDocumentRow(rawProf);
+            if (!lifted) continue;
+            const posList = Array.isArray(rawProf.positions)
+              ? rawProf.positions
+              : [];
+            const firstPos = posList[0] as Record<string, unknown> | undefined;
+            const placedAt =
+              firstPos && typeof firstPos.placed_at === "string"
+                ? firstPos.placed_at
+                : undefined;
+            pushBookRow(
+              placedAt && lifted.last_active_at === undefined
+                ? { ...lifted, last_active_at: placedAt }
+                : lifted,
+              true,
+            );
+          }
+          for (const rawHarv of harvestedCached?.value?.profiles ?? []) {
+            const lifted = harvestedCustomerRow(rawHarv);
+            if (!lifted) continue;
+            const tierStr =
+              typeof rawHarv.tier === "string" ? rawHarv.tier : undefined;
+            pushBookRow(
+              tierStr && lifted.tier === undefined
+                ? { ...lifted, tier: tierStr }
+                : lifted,
+              true,
+            );
+          }
+          for (const row of localBookCached?.value ?? []) {
+            pushBookRow(row, false);
+          }
 
           const payload = computeCustomersCohortPayload({
             backtestLeaderboard: backtestJson.customerLeaderboard ?? [],
             fixtures: fixtureJson,
-            localBookRows: localBookCached?.value,
+            localBookRows: mergedBook.length > 0 ? mergedBook : undefined,
             keyNumberBuyerIds: KEY_NUMBER_BUYER_PROFILES.keys(),
             hookSyndicateIds: HALF_POINT_HOOK_SYNDICATE_PROFILES.keys(),
+            ...(hasRealProfilesOrHarvested
+              ? {
+                  provenance: {
+                    kind: "capture" as const,
+                    label: "Live Customer Profiles + Harvested + Local Book",
+                    sourcePath:
+                      "data/customer-profiles.json + reports/harvested-live-profiles.json",
+                    observedAt: new Date().toISOString(),
+                  },
+                }
+              : {}),
           });
           return {
-            versionStamp: `dev-customers|${backtestCached?.stamp ?? "none"}|${fixtureCached?.stamp ?? "none"}|${localBookCached?.stamp ?? "none"}`,
+            versionStamp: `dev-customers|${backtestCached?.stamp ?? "none"}|${fixtureCached?.stamp ?? "none"}|${localBookCached?.stamp ?? "none"}|${profilesCached?.stamp ?? "none"}|${harvestedCached?.stamp ?? "none"}`,
             payload,
           };
         },
@@ -545,47 +1081,40 @@ export function startDashboardServer(
         getRating: async (id) => {
           const row = await findCustomerRow(id);
           if (!row) return null;
-          const [
-            { CustomerObservations },
-            {
-              rateCustomerFromObservations,
-              computeBayesianSkillProfile,
-              computeKellyMetrics,
-            },
-            { buildPortfolioRiskForensics },
-          ] = await Promise.all([
-            import("../lib/customer_profile.ts"),
-            import("../lib/customer_rating.ts"),
-            import("../lib/customer_profiling_enhanced.ts"),
-          ]);
-          const tickets = Array.isArray(row.recent_tickets)
-            ? (row.recent_tickets as unknown as readonly TicketRow[])
-            : [];
-          const riskForensics = buildPortfolioRiskForensics(row, tickets);
-          const obs = new CustomerObservations(
-            String(row.customer_id ?? id),
-            tickets.length,
-            riskForensics.lifetimeVolumeUsd,
-            riskForensics.lifetimeNetUsd,
-            [],
-            "2026-10-01",
-            "2026-11-09",
-          );
-          const baseRating = rateCustomerFromObservations(obs);
-          const bayesianSkill = computeBayesianSkillProfile([]);
-          const kellyMetrics = computeKellyMetrics(
-            -110,
-            bayesianSkill.posteriorMeanWinRate,
-            obs.nTickets > 0 ? obs.totalRiskUsd / obs.nTickets : 100,
-          );
-          return {
-            ...baseRating,
-            bayesianSkill,
-            kellyMetrics,
-          };
+          const { rateCustomerBookRow } =
+            await import("../lib/customer_rating.ts");
+          return rateCustomerBookRow(row, id);
         },
       },
-      execTerminal: (command, dims) => executeTerminalQuery(command, dims),
+      execTerminal: (command, dims) =>
+        executeTerminalQuery(command, {
+          ...dims,
+          getHealthPayload: async () =>
+            (await healthTracker.sample()) as unknown as Record<
+              string,
+              unknown
+            >,
+          getStatusPayload: async () => {
+            try {
+              const res = await fetch(`${companionOrigin}/api/status`, {
+                cache: "no-store",
+                signal: AbortSignal.timeout(2_000),
+              });
+              if (!res.ok) return null;
+              const parsed: unknown = await res.json();
+              return typeof parsed === "object" &&
+                parsed !== null &&
+                !Array.isArray(parsed)
+                ? (parsed as Record<string, unknown>)
+                : null;
+            } catch {
+              // signal-honesty: intentional-terminal-status-probe-offline
+              return null;
+            }
+          },
+          dashboardOrigin: `http://${hostname}:${serverRef?.port ?? port}`,
+          companionOrigin,
+        }),
       rankings: {
         getAll: async (limit) => {
           const { runBatchedRanking } =
@@ -608,6 +1137,37 @@ export function startDashboardServer(
       getWagersTabPolicy: () => loadWagersTabPolicyStamp(),
       getBetTickerPayload: (filters) => betTickerService.getPayload(filters),
       getR2PipelinePayload: (opts) => r2PipelineService.probeAll(opts),
+      getR2PipelineHistoryPayload: (opts) => r2PipelineService.getHistory(opts),
+      getR2ImageProvenancePayload: async ({ key }) => {
+        const r2PublicBase = (
+          Bun.env.SPORTSDESK_R2_PUBLIC_BASE?.trim() || DEFAULT_R2_PUBLIC_BASE
+        ).replace(/\/+$/, "");
+        const publicUrl = `${r2PublicBase}/${key}`;
+        const limit = 8 * 1024 * 1024;
+        const response = await fetch(publicUrl, {
+          signal: AbortSignal.timeout(8_000),
+        });
+        if (!response.ok) {
+          throw new Error(`R2 fetch HTTP ${response.status} for ${key}`);
+        }
+        const declared = Number(response.headers.get("content-length") ?? "0");
+        if (Number.isFinite(declared) && declared > limit) {
+          throw new Error(
+            `R2 object ${key} is ${declared} bytes (limit ${limit})`,
+          );
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > limit) {
+          throw new Error(`R2 object ${key} exceeded ${limit} bytes`);
+        }
+        return {
+          schemaVersion: 1 as const,
+          key,
+          publicUrl,
+          fetchedBytes: bytes.length,
+          report: await readImageProvenance(bytes),
+        };
+      },
       getDaemonStatusPayload: () => r2PipelineService.probeDaemon(),
       getAutomationsPayload: () => buildAutomationsSnapshot(),
       runGsliveTicketVerify: async (opts) => {
@@ -657,12 +1217,39 @@ export function startDashboardServer(
     { clients },
   );
 
+  const serveStaticAsset = createServeFile({
+    root: resolve(cwd, "static"),
+    cacheControl: "public, max-age=60",
+  });
+
   const uiRoutes = {
     "/": indexHtml,
     "/dashboard": indexHtml,
-    // Bun's native directory route: zero-JS static dispatch with range/ETag
-    // handling and symlink clamping; files live under repo `static/`.
-    "/static/*": { dir: resolve(cwd, "static") },
+    "/app": indexHtml,
+    "/app/*": indexHtml,
+    "/wagers": indexHtml,
+    "/bet-ticker": indexHtml,
+    "/customers": indexHtml,
+    "/surveillance": indexHtml,
+    "/shadow": indexHtml,
+    "/terminal": indexHtml,
+    "/rankings": indexHtml,
+    "/alerts": indexHtml,
+    "/r2": indexHtml,
+    // `/static/*` through the range-aware handler, not Bun's native `{ dir }` mount. The mount
+    // was chosen for its "symlink clamping", which it does not do: measured on 1.4.4, a symlink
+    // inside `static/` pointing at a file outside it was served with that file's content
+    // (`/static/escape.txt` → 200 with the outside bytes). `containedAssetPath`, which the handler
+    // uses, resolves the real path and refuses it. The same swap also replaces the directory
+    // route's weak `W/"…"` validator with a strong one, and adds `If-Range` and multi-range.
+    // `static/` is flat — no `index.html`, no subdirectories — so nothing relied on directory
+    // index or the 301 for a missing trailing slash.
+    "/static/*": (req: Request): Response | Promise<Response> => {
+      const url = new URL(req.url);
+      const stripped = url.pathname.slice("/static".length);
+      url.pathname = stripped === "" ? "/" : stripped;
+      return serveStaticAsset(req, url);
+    },
     "/index.js": {
       GET: async (req: Request): Promise<Response> => {
         const bundle = await ensureLegacyBundle();
@@ -748,9 +1335,6 @@ export function startDashboardServer(
     },
   };
 
-  const companionOrigin =
-    Bun.env.SPORTSDESK_API_ORIGIN ?? DEFAULT_COMPANION_4020_ORIGIN;
-
   async function serveStaticFileResponse(
     absPath: string,
     contentType: string,
@@ -768,42 +1352,193 @@ export function startDashboardServer(
     });
   }
 
+  async function serveLocalAgentSearch(url: URL): Promise<Response> {
+    const query = (url.searchParams.get("q") ?? "").trim().toUpperCase();
+    const limitRaw = Number(url.searchParams.get("limit") ?? 20);
+    const limit = Math.min(
+      Math.max(Number.isFinite(limitRaw) ? Math.trunc(limitRaw) : 20, 1),
+      100,
+    );
+    if (query.length < 2) {
+      return Response.json(
+        {
+          success: false,
+          error: "q must be at least 2 characters",
+          minLength: 2,
+        },
+        { status: 400 },
+      );
+    }
+
+    const treeCached = await jsonReader.readCachedJson<{
+      nodes?: Record<string, { readonly l?: number; readonly t?: string }>;
+    }>(resolve(cwd, "data/agent-tree.json"));
+    if (treeCached === null) {
+      return Response.json(
+        { error: "no agent tree; run bun run build:agent-tree" },
+        { status: 404 },
+      );
+    }
+
+    const nodes = treeCached.value.nodes ?? {};
+    const matches = Object.entries(nodes)
+      .filter(([key]) => key.includes(query))
+      .sort((a, b) => {
+        const aPrefix = a[0].startsWith(query) ? 0 : 1;
+        const bPrefix = b[0].startsWith(query) ? 0 : 1;
+        if (aPrefix !== bPrefix) return aPrefix - bPrefix;
+        if (a[0].length !== b[0].length) return a[0].length - b[0].length;
+        return a[0].localeCompare(b[0]);
+      })
+      .slice(0, limit)
+      .map(([key, node]) => ({
+        key,
+        level: typeof node.l === "number" ? node.l : null,
+        agentType: node.t ?? null,
+      }));
+
+    return Response.json(
+      { success: true, query, count: matches.length, agents: matches },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  async function buildLiveBetsSummaryFallback(url: URL): Promise<Response> {
+    const rawSource = (url.searchParams.get("source") ?? "auto").trim();
+    if (rawSource !== "auto" && rawSource !== "live" && rawSource !== "file") {
+      return Response.json(
+        { success: false, error: "source must be auto, live or file" },
+        { status: 400 },
+      );
+    }
+    const [{ resolveLiveBets }, { summarizeGames }] = await Promise.all([
+      import("../src/live_bets/resolve.ts"),
+      import("../lib/live_bets.ts"),
+    ]);
+    const v2 = await resolveLiveBets(
+      {
+        source: rawSource === "live" ? "db" : "file",
+        fallback: "sample",
+      },
+      { repoRoot: cwd },
+    );
+    const summary = summarizeGames(
+      v2.games,
+      v2.pendingCount,
+      v2.summary.dataSource,
+      v2.provenance.capturedAt ?? null,
+    );
+    return Response.json(
+      {
+        success: true,
+        games: v2.games,
+        agents: v2.agents,
+        pendingCount: summary.totalPending,
+        summary,
+        scoreboard: v2.scoreboard,
+        sports: v2.sports,
+        provenance: v2.provenance,
+        generatedAt: v2.provenance.generatedAt,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  const HOP_BY_HOP_REQUEST_HEADERS: readonly string[] = [
+    "host",
+    "connection",
+    "content-length",
+    "transfer-encoding",
+    "keep-alive",
+    "upgrade",
+    "proxy-connection",
+  ];
+
   async function proxy4020OrFallback(
     req: Request,
     url: URL,
     localFallback?: () => Promise<Response>,
+    opts?: {
+      readonly streaming?: boolean;
+      readonly connectTimeoutMs?: number;
+    },
   ): Promise<Response> {
-    if (req.method === "GET" || req.method === "HEAD") {
-      try {
-        const upstreamUrl = `${companionOrigin}${url.pathname}${url.search}`;
-        const upstream =
-          req.method === "HEAD"
-            ? await fetch(upstreamUrl, {
-                method: "HEAD",
-                signal: AbortSignal.timeout(1500),
-              })
-            : await fetch(upstreamUrl, {
-                method: "GET",
-                signal: AbortSignal.timeout(1500),
-              });
-        if (
-          upstream.status < 500 &&
-          !(upstream.status === 404 && localFallback !== undefined)
-        ) {
-          return new Response(upstream.body, {
-            status: upstream.status,
-            headers: {
-              "Content-Type":
-                upstream.headers.get("Content-Type") ??
-                "application/octet-stream",
-              "Cache-Control": "no-store",
-            },
-          });
-        }
-      } catch {
-        // signal-honesty: intentional-companion-4020-offline-fallback
-      }
+    if (isDashboardAuthRequired()) {
+      const denied = await enforceOptionalAuth(req);
+      if (denied) return denied;
     }
+
+    const method = req.method.toUpperCase();
+    const headers = new Headers(req.headers);
+    for (const hopHeader of HOP_BY_HOP_REQUEST_HEADERS) {
+      headers.delete(hopHeader);
+    }
+    headers.set("accept-encoding", "identity");
+
+    const controller = new AbortController();
+    const onReqAbort = () => {
+      controller.abort(req.signal.reason);
+    };
+    if (req.signal.aborted) {
+      controller.abort(req.signal.reason);
+    } else {
+      req.signal.addEventListener("abort", onReqAbort, { once: true });
+    }
+
+    const connectTimer = setTimeout(() => {
+      controller.abort(new Error("companion :4020 connect timeout"));
+    }, opts?.connectTimeoutMs ?? 3_000);
+
+    try {
+      const upstreamUrl = `${companionOrigin}${url.pathname}${url.search}`;
+      const upstream = await fetch(upstreamUrl, {
+        method,
+        headers,
+        body: method === "GET" || method === "HEAD" ? undefined : req.body,
+        signal: controller.signal,
+        redirect: "manual",
+      });
+      clearTimeout(connectTimer);
+
+      if (upstream.status === 404 && localFallback !== undefined) {
+        void upstream.body?.cancel();
+        req.signal.removeEventListener("abort", onReqAbort);
+        return await localFallback();
+      }
+
+      const outHeaders = new Headers(upstream.headers);
+      outHeaders.delete("content-encoding");
+      outHeaders.delete("content-length");
+      outHeaders.delete("transfer-encoding");
+      outHeaders.delete("connection");
+      const isSse = (outHeaders.get("content-type") ?? "")
+        .toLowerCase()
+        .includes("text/event-stream");
+      if (!outHeaders.has("cache-control")) {
+        outHeaders.set("Cache-Control", isSse ? "no-cache" : "no-store");
+      }
+
+      if (opts?.streaming === true || isSse) {
+        return new Response(method === "HEAD" ? null : upstream.body, {
+          status: upstream.status,
+          statusText: upstream.statusText,
+          headers: outHeaders,
+        });
+      }
+
+      const bodyBytes = method === "HEAD" ? null : await upstream.arrayBuffer();
+      req.signal.removeEventListener("abort", onReqAbort);
+      return new Response(bodyBytes, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: outHeaders,
+      });
+    } catch {
+      clearTimeout(connectTimer);
+      req.signal.removeEventListener("abort", onReqAbort);
+      // signal-honesty: intentional-companion-4020-offline-fallback
+    }
+
     if (localFallback) {
       return localFallback();
     }
@@ -825,8 +1560,70 @@ export function startDashboardServer(
           "application/json; charset=utf-8",
         ),
       ),
-    "/api/v2/live-bets": (req: Request) =>
-      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/v1/live-bets": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url), () =>
+        serveStaticFileResponse(
+          resolve(cwd, "data/live-bets.json"),
+          "application/json; charset=utf-8",
+        ),
+      ),
+    "/api/v2/live-bets": (req: Request) => {
+      const url = new URL(req.url);
+      return proxy4020OrFallback(req, url, async () => {
+        const rawSource = url.searchParams.get("source") ?? "file";
+        const rawFallback = url.searchParams.get("fallback") ?? "sample";
+        const rawPath = url.searchParams.get("path") ?? undefined;
+        const { isLiveBetsFallback, isLiveBetsSource } =
+          await import("../src/contracts/live_bets.v2.ts");
+        if (!isLiveBetsSource(rawSource)) {
+          return Response.json(
+            {
+              success: false,
+              error: `Invalid LiveBetsSource "${rawSource}"; expected db, file, fixture or none`,
+            },
+            { status: 400 },
+          );
+        }
+        if (!isLiveBetsFallback(rawFallback)) {
+          return Response.json(
+            {
+              success: false,
+              error: `Invalid LiveBetsFallback "${rawFallback}"; expected strict or sample`,
+            },
+            { status: 400 },
+          );
+        }
+        const { resolveLiveBets } = await import("../src/live_bets/resolve.ts");
+        const payload = await resolveLiveBets(
+          {
+            source: rawSource,
+            fallback: rawFallback,
+            ...(rawPath ? { path: rawPath } : {}),
+          },
+          { repoRoot: cwd },
+        );
+        return Response.json(payload, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      });
+    },
+    "/api/live-bets/summary": (req: Request) => {
+      const url = new URL(req.url);
+      return proxy4020OrFallback(req, url, () =>
+        buildLiveBetsSummaryFallback(url),
+      );
+    },
+    "/api/live-wagers": (req: Request) => {
+      const url = new URL(req.url);
+      if (
+        (req.method === "GET" || req.method === "HEAD") &&
+        url.searchParams.has("source") &&
+        !Bun.env.SPORTSDESK_LIVE_WAGERS_JSON
+      ) {
+        return proxy4020OrFallback(req, url, () => api.fetch(req));
+      }
+      return api.fetch(req);
+    },
     "/api/agent-tree": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url), () =>
         serveStaticFileResponse(
@@ -834,6 +1631,70 @@ export function startDashboardServer(
           "application/json; charset=utf-8",
         ),
       ),
+    "/api/agents/search": (req: Request) => {
+      const url = new URL(req.url);
+      return proxy4020OrFallback(req, url, () => serveLocalAgentSearch(url));
+    },
+    "/api/analysis": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/analysis/filters": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/analysis/reports": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/scoreboard": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url), () =>
+        serveStaticFileResponse(
+          resolve(cwd, "data/scoreboard.json"),
+          "application/json; charset=utf-8",
+        ),
+      ),
+    "/api/sports": (req: Request) => proxy4020OrFallback(req, new URL(req.url)),
+    "/api/sports/catalog": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/game-admin": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/game-admin/board": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url), () =>
+        serveStaticFileResponse(
+          resolve(cwd, "data/game-admin-board.json"),
+          "application/json; charset=utf-8",
+        ),
+      ),
+    "/api/contests": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url), () =>
+        serveStaticFileResponse(
+          resolve(cwd, "data/contests.json"),
+          "application/json; charset=utf-8",
+        ),
+      ),
+    "/api/bridge3c/status": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/xml-odds/soa": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/f402/get-pending": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/watchlist": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/telegram/*": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-formdata": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-xml": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-customer-profile": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-customer-performance": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-transactions": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-ajax-xml": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-fantasy402-ajax": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-toml": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
+    "/api/parse-bet-ticker": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url)),
     "/api/status": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url), async () =>
         Response.json({
@@ -850,8 +1711,12 @@ export function startDashboardServer(
           "application/json; charset=utf-8",
         ),
       ),
-    "/api/graph/stream": (req: Request) =>
+    "/api/graph/summary": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url)),
+    "/api/graph/stream": (req: Request) =>
+      proxy4020OrFallback(req, new URL(req.url), undefined, {
+        streaming: true,
+      }),
     "/api/execution/*": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url)),
     "/api/gslive/*": (req: Request) =>
@@ -859,6 +1724,28 @@ export function startDashboardServer(
     "/api/signals/*": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url)),
     "/api/logo/*": (req: Request) => proxy4020OrFallback(req, new URL(req.url)),
+    "/api/diagnostics/image-assets": async (req: Request) => {
+      const url = new URL(req.url);
+      const requested = Number(url.searchParams.get("limit") ?? "24");
+      const limit = Number.isInteger(requested)
+        ? Math.min(Math.max(requested, 1), 100)
+        : 24;
+      const source = bunImageAssetSnapshot(resolve(cwd, "docs/assets"), {
+        limit,
+        visibility: "RISK_MANAGER",
+        displayRoot: "docs/assets",
+        ttlMs: 5_000,
+      });
+      const snapshot = await source.snapshot();
+      const headers = {
+        ETag: snapshot.etag,
+        "Cache-Control": "no-cache",
+      };
+      if (req.headers.get("if-none-match") === snapshot.etag) {
+        return new Response(null, { status: 304, headers });
+      }
+      return Response.json(snapshot, { headers });
+    },
     "/combo-uniqueness.json": (req: Request) =>
       proxy4020OrFallback(req, new URL(req.url), () =>
         serveStaticFileResponse(
@@ -875,19 +1762,57 @@ export function startDashboardServer(
       ),
   };
 
+  if (!apiOnly) {
+    const collisions = findRouteKeyCollisions({
+      ui: uiRoutes,
+      api: api.routes,
+      companion: companionApiRoutes,
+    }).filter(
+      (collision) =>
+        !(
+          COMPANION_WRAPPER_ROUTES.has(collision.key) &&
+          collision.tables.length === 2 &&
+          collision.tables[0] === "api" &&
+          collision.tables[1] === "companion"
+        ),
+    );
+    if (collisions.length > 0) {
+      throw new Error(
+        `ERR_DASHBOARD_ROUTE_COLLISION: ${collisions
+          .map(
+            (collision) =>
+              `${collision.key} (${collision.tables.join(" + ")}; last table wins)`,
+          )
+          .join(", ")}`,
+      );
+    }
+  }
+
+  const serverRoutes = (apiOnly
+    ? api.routes
+    : {
+        ...uiRoutes,
+        ...api.routes,
+        ...companionApiRoutes,
+      }) as unknown as Bun.Serve.RoutesWithUpgrade<undefined, string>;
+
   const server: Server<undefined> = Bun.serve({
-    port,
-    hostname,
+    ...(port === undefined ? {} : { port }),
+    ...(hostname === undefined ? {} : { hostname }),
     development: serveDevelopment,
-    routes: apiOnly
-      ? api.routes
-      : { ...uiRoutes, ...api.routes, ...companionApiRoutes },
+    routes: serverRoutes,
     async fetch(req, srv) {
       const url = new URL(req.url);
       if (url.pathname === "/ws") {
         const upgraded = srv.upgrade(req);
         if (upgraded) return undefined;
         return new Response("WebSocket upgrade failed", { status: 400 });
+      }
+      // `Bun.serve` routes only see the methods they declare; a POST/HEAD to a JSON route would
+      // otherwise fall through to the SPA 404. Hand every API/health request the dispatcher did
+      // not already answer to the in-memory router, which owns the 405 + `Allow` contract.
+      if (url.pathname.startsWith("/api/") || url.pathname === "/health") {
+        return api.fetch(req);
       }
       if (!apiOnly) {
         const path = url.pathname;
@@ -899,12 +1824,24 @@ export function startDashboardServer(
             ),
           );
         }
-        if (path === "/status" || path === "/status/") {
+        if (path === "/live-bets/summary") {
           return proxy4020OrFallback(req, url, () =>
-            serveStaticFileResponse(
-              resolve(cwd, "static/status.html"),
-              "text/html; charset=utf-8",
-            ),
+            buildLiveBetsSummaryFallback(url),
+          );
+        }
+        if (path === "/status" || path === "/status/") {
+          return serveStaticFileResponse(
+            resolve(cwd, "static/status.html"),
+            "text/html; charset=utf-8",
+          );
+        }
+        if (path === "/status.json") {
+          return proxy4020OrFallback(req, url, async () =>
+            Response.json({
+              ok: false,
+              daemon4020Online: false,
+              note: "Daemon :4020 offline",
+            }),
           );
         }
         if (path === "/miniapp" || path === "/miniapp/") {
@@ -914,6 +1851,22 @@ export function startDashboardServer(
               "text/html; charset=utf-8",
             ),
           );
+        }
+        if (path === "/tracker") {
+          return proxy4020OrFallback(req, url);
+        }
+        if (
+          path === "/governance" ||
+          path === "/governance/" ||
+          path === "/governance.json"
+        ) {
+          return proxy4020OrFallback(req, url);
+        }
+        if (path === "/agent-graph.webp") {
+          return proxy4020OrFallback(req, url);
+        }
+        if (path === "/telegram/webhook") {
+          return proxy4020OrFallback(req, url);
         }
         if (
           path === "/graph" ||
@@ -936,7 +1889,7 @@ export function startDashboardServer(
             ),
           );
         }
-        if (path === "/graph-live-feed.json" || path === "/api/graph-feed") {
+        if (path === "/graph-live-feed.json") {
           return proxy4020OrFallback(req, url, () =>
             serveStaticFileResponse(
               resolve(cwd, "docs/graph-live-feed.json"),
@@ -964,42 +1917,6 @@ export function startDashboardServer(
               "Cache-Control": "no-store",
             },
           });
-        }
-        if (path === "/api/live-bets") {
-          return proxy4020OrFallback(req, url, () =>
-            serveStaticFileResponse(
-              resolve(cwd, "data/live-bets.json"),
-              "application/json; charset=utf-8",
-            ),
-          );
-        }
-        if (path === "/api/agent-tree") {
-          return proxy4020OrFallback(req, url, () =>
-            serveStaticFileResponse(
-              resolve(cwd, "data/agent-tree.json"),
-              "application/json; charset=utf-8",
-            ),
-          );
-        }
-        if (path === "/api/status") {
-          return proxy4020OrFallback(req, url, async () =>
-            Response.json({
-              ok: false,
-              daemon4020Online: false,
-              note: "Daemon :4020 offline",
-            }),
-          );
-        }
-        if (
-          path === "/api/v2/live-bets" ||
-          path === "/api/kpis" ||
-          path === "/api/graph/stream" ||
-          path.startsWith("/api/execution/") ||
-          path.startsWith("/api/gslive/") ||
-          path.startsWith("/api/signals/") ||
-          path.startsWith("/api/logo/")
-        ) {
-          return proxy4020OrFallback(req, url);
         }
       }
       return new Response("Not Found", { status: 404 });
@@ -1088,7 +2005,7 @@ export function startDashboardServer(
   return {
     server,
     url: server.url,
-    port: server.port ?? port,
+    port: server.port ?? port ?? 0,
     development: server.development,
     stop(closeActiveConnections = true) {
       alertDispatcher.stop();
@@ -1101,6 +2018,36 @@ export function startDashboardServer(
       server.stop(closeActiveConnections);
     },
   };
+}
+
+/**
+ * Companion routes that deliberately wrap the in-process API under the same key:
+ * the companion handler decides between the :4020 daemon and `api.fetch(req)`.
+ * Every other duplicate key is a configuration bug, so it fails startup.
+ */
+const COMPANION_WRAPPER_ROUTES: ReadonlySet<string> = new Set([
+  "/api/live-wagers",
+]);
+
+/**
+ * Route keys owned by more than one table. The server spreads `ui`, then `api`,
+ * then `companion`, so a duplicate key silently resolves to the last table; this
+ * reports them instead so `startDashboardServer` can refuse to start.
+ */
+export function findRouteKeyCollisions(
+  tables: Readonly<Record<string, Record<string, unknown>>>,
+): { key: string; tables: string[] }[] {
+  const owners = new Map<string, string[]>();
+  for (const [tableName, table] of Object.entries(tables)) {
+    for (const key of Object.keys(table)) {
+      const names = owners.get(key);
+      if (names === undefined) owners.set(key, [tableName]);
+      else names.push(tableName);
+    }
+  }
+  return [...owners.entries()]
+    .filter(([, names]) => names.length > 1)
+    .map(([key, names]) => ({ key, tables: names }));
 }
 
 if (import.meta.main) {
@@ -1116,39 +2063,78 @@ if (import.meta.main) {
     }
   }
 
-  const apiOnly = Bun.argv.includes("--api-only");
-  const noDev = Bun.argv.includes("--no-dev") || Bun.argv.includes("--prod");
-  const noHmr = Bun.argv.includes("--no-hmr");
-  const noConsole = Bun.argv.includes("--no-console");
-  const mcpStateless =
-    Bun.argv.includes("--stateless") || Bun.argv.includes("--mcp-stateless");
-  prefetchSportsDeskEndpoints();
+  const parsedArgs = parseDevDashboardCliArgs(
+    Bun.argv.slice(2),
+    Bun.env,
+    process.execArgv,
+  );
+  if (!parsedArgs.ok) {
+    console.error(parsedArgs.error);
+    console.error("Run with '--help' for usage and flags.");
+    process.exit(2);
+  }
+  const flags = parsedArgs.flags;
+  if (flags.help) {
+    console.log(devDashboardHelpText());
+    process.exit(0);
+  }
+  if (flags.printUrl) {
+    const resolved = resolveDashboardPrintUrl(flags);
+    if (!resolved.ok) {
+      console.error(resolved.error);
+      process.exit(2);
+    }
+    console.log(resolved.url);
+    process.exit(0);
+  }
+
+  warmSportsDeskNetwork();
   const handle = startDashboardServer({
-    watchFiles: !noDev,
-    apiOnly,
-    development: noDev
+    port: flags.port,
+    hostname: flags.hostname,
+    companionOrigin: flags.companionOrigin,
+    watchFiles: !flags.noDev && !flags.noWatch,
+    apiOnly: flags.apiOnly,
+    development: flags.noDev
       ? false
       : {
-          hmr: !noHmr,
-          console: !noConsole,
+          hmr: !flags.noHmr,
+          console: !flags.noConsole,
         },
-    ...(mcpStateless ? { mcpStateless: true } : {}),
+    ...(flags.mcpStateless ? { mcpStateless: true } : {}),
+  });
+
+  const launchUrl = buildDashboardLaunchUrl(handle.url, {
+    tab: flags.tab,
+    matrix: flags.matrix,
   });
 
   console.log(
-    `\n⚡ SportsDesk ${apiOnly ? "API-Only" : "Enhanced Dashboard"} Server running!`,
+    `\n⚡ SportsDesk ${flags.apiOnly ? "API-Only" : "Enhanced Dashboard"} Server running!`,
   );
-  console.log(`   ➜ Local URL:    ${handle.url.href}`);
+  console.log(`   ➜ Local URL:      ${handle.url.href}`);
+  if (launchUrl !== handle.url.href) {
+    console.log(`   ➜ Launch URL:     ${launchUrl}`);
+  }
+  console.log(`   ➜ Status Console: ${handle.url.href}status`);
+  console.log(`   ➜ Companion API:  ${flags.companionOrigin}`);
   console.log(
-    `   ➜ Dev Overlay:  ${handle.development ? `enabled (hmr: ${!noHmr}, console: ${!noConsole} · Bun v${Bun.version})` : "disabled"}`,
+    `   ➜ Dev Overlay:    ${handle.development ? `enabled (hmr: ${!flags.noHmr}, console: ${!flags.noConsole}, watch: ${!flags.noDev && !flags.noWatch} · Bun v${Bun.version})` : "disabled"}`,
   );
-  console.log(`   ➜ Health Probe: ${handle.url.href}health`);
-  console.log(`   ➜ Markdown API: ${handle.url.href}api/dashboard`);
-  console.log(`   ➜ Shadow API:   ${handle.url.href}api/shadow-pricing`);
-  console.log(`   ➜ Tiers Config: ${handle.url.href}api/config/tiers`);
-  console.log(`   ➜ DCE Matrix:   ${handle.url.href}api/build-matrix`);
-  console.log(`   ➜ DNS Cache:    ${handle.url.href}api/dns`);
+  console.log(`   ➜ Health Probe:   ${handle.url.href}health`);
+  console.log(`   ➜ Markdown API:   ${handle.url.href}api/dashboard`);
+  console.log(`   ➜ Shadow API:     ${handle.url.href}api/shadow-pricing`);
+  console.log(`   ➜ Tiers Config:   ${handle.url.href}api/config/tiers`);
+  console.log(`   ➜ DCE Matrix:     ${handle.url.href}api/build-matrix`);
+  console.log(`   ➜ DNS Cache:      ${handle.url.href}api/dns`);
   console.log(
-    `   ➜ WebSocket:    ws://${handle.url.host}/ws (Topics: dashboard, live-bets, syndicate-alerts, tiers-updated)\n`,
+    `   ➜ WebSocket:      ws://${handle.url.host}/ws (Topics: dashboard, live-bets, syndicate-alerts, tiers-updated)\n`,
   );
+
+  if (flags.open) {
+    const opened = openUrlInBrowser(launchUrl);
+    if (!opened.ok) {
+      console.warn(`   ⚠ ${opened.error}`);
+    }
+  }
 }

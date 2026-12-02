@@ -398,21 +398,47 @@ export async function declarationDrift(
     declared.length === modDeclared.length &&
     declared.every((name, idx) => name === modDeclared[idx]);
   const declaredSet = new Set(declared);
-  const declaredTypes =
+  // Abstract classes are declared surface with no runtime value. bun-types models them as
+  // class symbols, so without this they would be reported as a missing value (and the shape
+  // catalogue would call `CryptoHashInterface` a value). `declared`/`absent` stay unchanged:
+  // `dx bun --types` still notes the class has no runtime counterpart.
+  const abstractClassNames = checker
+    .getPropertiesOfType(bunType)
+    .filter((symbol) =>
+      (symbol.getDeclarations() ?? []).some(
+        (declaration) =>
+          ts.isClassDeclaration(declaration) &&
+          declaration.modifiers?.some(
+            (modifier) => modifier.kind === ts.SyntaxKind.AbstractKeyword,
+          ) === true,
+      ),
+    )
+    .map((symbol) => symbol.name)
+    .filter((name) => !name.startsWith("__"));
+  const typeExports =
     modNamespaceSymbol === undefined
       ? []
       : checker
           .getExportsOfModule(modNamespaceSymbol)
-          .filter(
-            (symbol) =>
-              !declaredSet.has(symbol.name) &&
-              (symbol.flags &
+          .filter((symbol) => {
+            if (declaredSet.has(symbol.name)) return false;
+            if (symbol.name.startsWith("__")) return false;
+            // `export import SpawnOptions = Spawn;` exports an alias symbol, whose own flags
+            // carry no Type/Namespace bit; resolve it before deciding it is a value.
+            const target =
+              (symbol.flags & ts.SymbolFlags.Alias) !== 0
+                ? checker.getAliasedSymbol(symbol)
+                : symbol;
+            return (
+              (target.flags &
                 (ts.SymbolFlags.Type | ts.SymbolFlags.Namespace)) !==
-                0 &&
-              !symbol.name.startsWith("__"),
-          )
-          .map((symbol) => symbol.name)
-          .sort();
+              0
+            );
+          })
+          .map((symbol) => symbol.name);
+  const declaredTypes = [
+    ...new Set([...typeExports, ...abstractClassNames]),
+  ].sort();
   const runtime = surfaceNames(Bun);
 
   const namespaceGaps: NamespaceGap[] = [];

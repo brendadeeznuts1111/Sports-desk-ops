@@ -20,6 +20,9 @@
  * turns the `&lt;img …&gt;` that `noHtml*` produced back into live markup. Always escape `&` first.
  */
 
+import { useColor } from "../lib/ansi_color.ts";
+import { padDisplay, wrapDisplay } from "../lib/terminal_format.ts";
+
 const IFRAME_TITLE = "Remaining tasks — SportsDesk ops";
 
 /**
@@ -113,21 +116,10 @@ if (mdOpen !== htmlOpen || mdDone !== htmlDone) {
 }
 
 const outIsTTY = process.stdout.isTTY === true;
-const forceColor = Bun.env.FORCE_COLOR;
-const forcedColor =
-  forceColor === "1" ||
-  forceColor === "true" ||
-  forceColor === "2" ||
-  forceColor === "3"
-    ? true
-    : forceColor === "0"
-      ? false
-      : undefined;
-const color =
-  forcedColor ??
-  ("NO_COLOR" in Bun.env
-    ? false
-    : wantColor || (outPath === "" && outIsTTY && Bun.enableANSIColors));
+const color = useColor({
+  isTTY: outPath === "" && outIsTTY,
+  wantColor,
+});
 const columns =
   columnsFlag !== ""
     ? Math.max(0, Number(columnsFlag))
@@ -161,7 +153,6 @@ if (outPath !== "") {
   console.error(`render: ${format} (${rendered.length} bytes)`);
 }
 
-const pad = (label: string, width: number): string =>
-  label + " ".repeat(Math.max(0, width - Bun.stringWidth(label)));
+const pad = (label: string, width: number): string => padDisplay(label, width);
 const summary = `${pad("open", 5)} ${mdOpen}   ${pad("done", 5)} ${mdDone}   (${mdOpen + mdDone} checkboxes)`;
-console.error(Bun.wrapAnsi(summary, columns || 80));
+console.error(wrapDisplay(summary, columns || 80, { hard: false }).join("\n"));

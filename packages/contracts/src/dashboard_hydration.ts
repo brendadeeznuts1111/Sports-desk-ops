@@ -49,6 +49,10 @@ export interface HydratedWagerRow {
   readonly toWinUsd: number;
   /** Real CLV in cents, or null when no closing-line comparison exists. */
   readonly clvCents: number | null;
+  /** Customer book-level CLV in basis points (distinct from ticket-level clvCents). */
+  readonly customerClvBps?: number | null;
+  /** Customer composite sharp score from profile/cohort book (0-100). */
+  readonly customerSharpScore?: number | null;
   readonly alertTier: WagerTier;
   readonly alertBadge: string;
   readonly operatorDirective: string;
@@ -99,6 +103,17 @@ export interface WagersWireContractSummary {
   readonly error?: string;
 }
 
+export interface LiveWagersClvSummary {
+  readonly ticketClvCount: number;
+  readonly meanTicketClvCents: number | null;
+  readonly bookMatchedCount: number;
+  readonly meanCustomerClvBps: number | null;
+  readonly positiveCustomerClvCount: number;
+  readonly negativeCustomerClvCount: number;
+  readonly totalPositiveClvRiskUsd: number;
+  readonly totalNegativeClvRiskUsd: number;
+}
+
 export interface LiveWagersApiResponse {
   readonly wagers: ReadonlyArray<HydratedWagerRow | Record<string, unknown>>;
   readonly totalRiskUsd: number;
@@ -118,6 +133,8 @@ export interface LiveWagersApiResponse {
   readonly wire_contract?: WagersWireContractSummary;
   /** Slab policy when the host exposes it. */
   readonly slab_policy?: SlabPolicySummary;
+  /** Aggregated ticket & customer-book CLV summary for the live wagers slice. */
+  readonly clvSummary?: LiveWagersClvSummary;
 }
 
 export interface CustomersCohortsSummary {
@@ -135,7 +152,85 @@ export interface CustomersApiResponse {
   /** Full backtest-cohort list (backtestTop is the leaderboard's first 20). */
   readonly backtestAll: ReadonlyArray<Record<string, unknown>>;
   readonly fixtures: ReadonlyArray<Record<string, unknown>>;
+  /** Real/enriched customer book rows when loaded from profile/book/harvested stores. */
+  readonly book?: ReadonlyArray<Record<string, unknown>>;
   readonly provenance: DashboardSourceProvenance;
+}
+
+export type ClvRatingSource = "ticket_prices" | "book_clv_bps" | "none";
+
+export interface CustomerRatingComponentScores {
+  readonly keyNumberScore: number;
+  readonly clvEdgeScore: number;
+  readonly steamLatencyScore: number;
+  readonly timingDisciplineScore: number;
+  readonly derivativeSharpScore: number;
+}
+
+export interface CustomerRatingClvSignificance {
+  readonly meanClvPercent: number;
+  readonly stdDevClvPercent: number;
+  readonly sampleCount: number;
+  readonly standardError: number;
+  readonly tStatistic: number;
+  readonly pValue: number;
+  readonly isSignificant95: boolean;
+  readonly isSignificant99: boolean;
+}
+
+export interface CustomerRatingBayesianSkill {
+  readonly priorAlpha: number;
+  readonly priorBeta: number;
+  readonly posteriorAlpha: number;
+  readonly posteriorBeta: number;
+  readonly posteriorMeanWinRate: number;
+  readonly variance: number;
+  readonly standardDeviation: number;
+  readonly credibleInterval95: readonly [number, number];
+  readonly status: "PRELIMINARY" | "CONVERGING" | "CONFIRMED";
+}
+
+export interface CustomerRatingKellyMetrics {
+  readonly impliedKellyFraction: number;
+  readonly halfKellyFraction: number;
+  readonly quarterKellyFraction: number;
+  readonly observedUnitFraction: number;
+  readonly kellyDivergence: number;
+  readonly isKellyDisciplined: boolean;
+  readonly growthRate: number;
+}
+
+export interface CustomerRatingApiPayload {
+  readonly customerId: string;
+  readonly score: number;
+  readonly tier: string;
+  readonly riskLevel: string;
+  readonly primaryArchetype: string;
+  readonly componentScores: CustomerRatingComponentScores;
+  readonly confidence: number;
+  readonly sampleSize: number;
+  readonly totalRiskUsd: number;
+  readonly netUsd: number;
+  readonly recommendedAction: string;
+  readonly bayesianSkill?: CustomerRatingBayesianSkill;
+  readonly clvSignificance?: CustomerRatingClvSignificance;
+  readonly kellyMetrics?: CustomerRatingKellyMetrics;
+  readonly autoExecute: false;
+  readonly summary: string;
+  /** Book-level measured CLV in basis points (null when unavailable). */
+  readonly clvBps?: number | null;
+  /** Source used to score CLV edge on this rating. */
+  readonly clvSource?: ClvRatingSource;
+  /** Distinct signature kinds emitted for recent tickets, sorted by kind. */
+  readonly signatures?: ReadonlyArray<string>;
+  /** Distinct active days represented in observed recent tickets. */
+  readonly activeDays?: number;
+}
+
+export interface CustomerRatingApiResponse {
+  readonly success: boolean;
+  readonly rating: CustomerRatingApiPayload;
+  readonly generatedAt: string;
 }
 
 export type DashboardWsEventName =
@@ -403,6 +498,16 @@ export interface BetTickerApiResponse {
 
 export type Daemon4020State = "online" | "degraded" | "offline";
 
+/** One auth source as reported by the `:4020` `/health` payload. */
+export interface Daemon4020AuthState {
+  /** Daemon-reported status, e.g. `ok`, `expired`, `error`. */
+  readonly status: string;
+  /** Credential origin (`keychain`, `session-file`, …) when reported. */
+  readonly source: string | null;
+  /** Operator remediation when the source is not ok. */
+  readonly remediation: string | null;
+}
+
 export interface Daemon4020Status {
   /** True when :4020 answered /health (2xx or SportsDesk 503 auth-down). */
   readonly online: boolean;
@@ -414,6 +519,13 @@ export interface Daemon4020Status {
   readonly latencyMs: number | null;
   readonly checkedAt: string;
   readonly reason?: string | undefined;
+  /** Auth sources parsed from /health; absent when the probe could not read them. */
+  readonly auth?:
+    | {
+        readonly f402: Daemon4020AuthState | null;
+        readonly gslive: Daemon4020AuthState | null;
+      }
+    | undefined;
 }
 
 /** Resolve unified daemon reachability state from structured status fields or legacy flags. */
@@ -455,6 +567,24 @@ export interface R2SinkDiagnostic {
   readonly suggestedCommand: string;
 }
 
+/**
+ * Publish-SLA arithmetic for one sink, derived from `ageSeconds` (never invented).
+ * `breachSeconds` is 0 while the sink is inside its SLA; `utilizationPct` is
+ * `ageSeconds / slaSeconds * 100`, so 100% is exactly at the SLA and 21000% is a
+ * long-dead publish. Both are null when the publish age is unknown.
+ */
+export interface R2SinkSlaStatus {
+  readonly breachSeconds: number | null;
+  readonly utilizationPct: number | null;
+  /**
+   * The exact moment the publish age exceeded the SLA (`Last-Modified + SLA`).
+   * Null when the sink is fresh or the publish age is unknown.
+   */
+  readonly breachStartedAt: string | null;
+  /** Seconds until the SLA is exceeded while fresh; null when breached or unknown. */
+  readonly remainingSeconds: number | null;
+}
+
 export interface R2SinkDetail {
   readonly id: string;
   readonly key: string;
@@ -476,6 +606,8 @@ export interface R2SinkDetail {
   readonly remediationCommand: string;
   readonly bridgeJobIds?: readonly string[] | undefined;
   readonly diagnostic?: R2SinkDiagnostic | undefined;
+  /** Derived publish-SLA arithmetic. Absent only on payloads built before this field existed. */
+  readonly sla?: R2SinkSlaStatus | undefined;
   readonly metrics: readonly R2SinkRollupMetric[];
 }
 
@@ -545,6 +677,81 @@ export interface R2PipelineApiResponse {
   readonly sinks: readonly R2SinkDetail[];
   readonly daemon4020: Daemon4020Status;
   readonly automations?: AutomationsSnapshot | undefined;
+}
+
+/** One recorded freshness observation for a sink. */
+export interface R2SinkHistorySample {
+  /** When the probe that produced this sample ran (ISO). */
+  readonly at: string;
+  readonly ageSeconds: number | null;
+  readonly state: R2SinkState;
+  readonly dataAgeSeconds: number | null;
+}
+
+export interface R2SinkHistory {
+  readonly id: string;
+  readonly label: string;
+  readonly slaSeconds: number;
+  /** Samples retained for this sink; `samples` is the newest tail of them. */
+  readonly sampleCount: number;
+  /** Oldest → newest. */
+  readonly samples: readonly R2SinkHistorySample[];
+}
+
+/**
+ * Freshness history for the R2 publish sinks.
+ *
+ * The samples live in the serving process's memory, so the window starts when the
+ * dashboard server started and resets on restart. `source` states that provenance
+ * so an empty series reads as "not sampled yet", never as "the sink was fine".
+ */
+export interface R2PipelineHistoryApiResponse {
+  readonly schemaVersion: 1;
+  readonly observedAt: string;
+  readonly source: "process-memory";
+  readonly sampledSince: string | null;
+  /** Minimum seconds between two samples of the same sink (state changes bypass it). */
+  readonly minSampleIntervalSeconds: number;
+  readonly sinks: readonly R2SinkHistory[];
+}
+
+/** Container channel a provenance value was read from. */
+export type ImageProvenanceChannel = "png-text" | "png-xmp" | "webp-xmp";
+
+/** The three `sportsdesk:*` provenance keys, normalized. */
+export interface ImageProvenanceFields {
+  readonly streamId: string | null;
+  /** Parsed as a uint32; null when absent or out of range. */
+  readonly genU32: number | null;
+  /** Lowercase hex without a `0x` prefix; null when absent or malformed. */
+  readonly merkleRoot: string | null;
+}
+
+/**
+ * Header-only provenance of one WebP/PNG artifact. `available` reports whether
+ * `Bun.Image` could read the container header, not whether the metadata is complete.
+ */
+export interface ImageProvenanceReport {
+  readonly available: boolean;
+  readonly format: string | null;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly byteLength: number;
+  /** Channels that actually contributed at least one `sportsdesk:*` value. */
+  readonly channels: readonly ImageProvenanceChannel[];
+  readonly fields: ImageProvenanceFields;
+  /** Raw values as carried, keyed by `sportsdesk:<name>`. */
+  readonly raw: Readonly<Record<string, string>>;
+  readonly issues: readonly string[];
+  readonly errorCode?: string | undefined;
+}
+
+export interface R2ImageProvenanceApiResponse {
+  readonly schemaVersion: 1;
+  readonly key: string;
+  readonly publicUrl: string;
+  readonly fetchedBytes: number;
+  readonly report: ImageProvenanceReport;
 }
 
 export interface AgentDetailApiResponse {

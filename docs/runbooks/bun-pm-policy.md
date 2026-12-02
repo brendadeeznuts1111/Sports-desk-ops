@@ -1,6 +1,6 @@
 # Bun package manager policy
 
-**Runtime:** Bun 1.4.4 only. **Upstream doc routing:** [bun-upstream-reference.md](../bun-upstream-reference.md) (types, JSC, oven-sh pins).
+**Runtime:** Bun 1.4.5 only. **Upstream doc routing:** [bun-upstream-reference.md](../bun-upstream-reference.md) (types, JSC, oven-sh pins).
 
 Procedural SSOT for installs, `bun.lock`, machine bunfig, and `bun-deps`. Implementation SSOT: `lib/pm_policy.ts`, `scripts/pm_doctor.ts`, tests in [Automated gates](#automated-gates).
 
@@ -22,7 +22,7 @@ Reference: [pm/cli/install](https://bun.com/docs/pm/cli/install).
 
 | Topic                 | Upstream                                                                                                                                                                                                        | This repo                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Reproducible install  | `--frozen-lockfile`, `bun ci`, or pnpm `--immutable`; **not** enabled automatically in CI                                                                                                                       | `.github/workflows/ci.yml`, README: `bun install --frozen-lockfile`; `ci:local --install`                                   |
+| Reproducible install  | `--frozen-lockfile`, `bun ci`, or pnpm `--immutable`; **not** enabled automatically in CI                                                                                                                       | `.github/workflows/ci.yml`: `bun ci --no-env-file`; README: `bun install --frozen-lockfile`; `ci:local --install`           |
 | Lock vs manifest      | Adds/removes/version bumps fail frozen and name the first drift; range-only edits, dependency group moves, workspace `version`/`bin`/`scripts`, `trustedDependencies`, and `patchedDependencies` can still pass | `pm:doctor` still flags workspace **version** and **patch** drift in `bun.lock`; run `bun-deps install` and commit the lock |
 | Validate lock only    | `bun install --frozen-lockfile --dry-run` (no `node_modules`, no root lifecycle)                                                                                                                                | Same flags when debugging CI install failures                                                                               |
 | Changing deps         | `bun add` / `remove` / `update`                                                                                                                                                                                 | Global `install.frozenLockfile = true` → `bun-deps` / `bun run deps` (`AGENTS.md`)                                          |
@@ -48,7 +48,7 @@ flowchart LR
     DEPS[bun-deps → bun --config unfrozen]
   end
   subgraph paths [Install paths]
-    CI["bun install --frozen-lockfile"]
+    CI["bun ci --no-env-file"]
     CHG[bun-deps add / install / patch]
   end
   GLOBAL --> CI
@@ -73,7 +73,7 @@ flowchart LR
 Maintainer machine config lives in **`~/dotfiles/bun/bunfig.toml`** (symlinked to the live global path). Typical shape beyond the table:
 
 - `globalStore = true` with **isolated** linker → installs symlink through `node_modules/.bun` into the shared store ([global store](https://bun.com/docs/pm/global-store)).
-- `minimumReleaseAgeExcludes` — package names (or exact versions) that **skip** the age gate; dotfiles keeps Bun/types tooling on a faster cadence than arbitrary npm packages.
+- `minimumReleaseAgeExcludes` — package names (or exact versions) that **skip** the age gate; dotfiles keeps Bun/types tooling on a faster cadence than arbitrary npm packages. Only two forms count: a bare name (every version, including future ones) or `name@<exact version>` (`esbuild@0.21.4 || 0.21.5`). `pkg@^5`, `pkg@latest` and `pkg@` are ignored **with a warning only**, so the package stays gated while the entry looks like an exemption — `pm:doctor` reports those as `release age excludes`.
 - `[install.cache] dir` — **absolute** path under `$HOME/.bun/install/cache` (unexpanded `~` in bunfig is a known footgun).
 
 Also avoid duplicating scoped registries in bunfig; Bun reads **`~/.npmrc`** for `@scope:registry` and tokens.
@@ -86,7 +86,7 @@ Also avoid duplicating scoped registries in bunfig; Bun reads **`~/.npmrc`** for
 | **Missing symlink**                  | Installs use Bun **defaults** (hoisted, no age gate) while you think policy is active                    | Ensure the live global file exists; doctor `global bunfig` + `isolated linker`                                      |
 | **`~/.bun/bunfig.toml`**             | Policy never applies                                                                                     | Not a Bun config path                                                                                               |
 | **Project overrides machine keys**   | Repo would fork install policy per clone                                                                 | Forbidden — `tests/bun_config_policy.test.ts`; also avoid `[install.cache]` in repo `bunfig.toml`                   |
-| **`frozenLockfile` + no `bun.lock`** | Bun **1.4.4**: install can exit **0** and write **no** lock                                              | This repo always commits `bun.lock`; CI and `lockfile` doctor check require it                                      |
+| **`frozenLockfile` + no `bun.lock`** | On the 1.4.4 runtime: install can exit **0** and write **no** lock                                       | This repo always commits `bun.lock`; CI and `lockfile` doctor check require it                                      |
 | **`bun --config` placement**         | Override ignored                                                                                         | Flag must precede the subcommand: `bun --config=… install`, not `bun install --config=…`                            |
 
 **`bun-deps` (dependency writes).** Shell wrapper in `~/dotfiles/shell/bin/bun-deps` runs `bun --config="$HOME/dotfiles/bun/unfrozen.bunfig.toml" …`. On **1.4.4**, a frozen global config is **not** cleared by `--no-frozen-lockfile` or `BUN_CONFIG_*` env vars — only a different config file via `--config` wins. The override file must contain **only** `frozenLockfile = false` (plus nothing else in `[install]`); `pm:doctor` fails if it sets other install keys. All other machine policy (isolated linker, release age, cache) still applies during `bun-deps` runs.
@@ -99,11 +99,11 @@ Also avoid duplicating scoped registries in bunfig; Bun reads **`~/.npmrc`** for
 | **Explicit array**                           | **Only** listed names; default list ignored                                                                                                    |
 | **`[]` (this repo)**                         | **No** dependency lifecycle scripts, including none from the default list                                                                      |
 
-Root `package.json` `{pre|post}install` / `{pre|post}prepare` still run on install unless `--ignore-scripts`. This repo pins `trustedDependencies` to `[]` and mirrors it in `bun.lock` so lockfile-only drift is visible. **Oxlint** ships platform `@oxlint/binding-*` optional packages as prebuilt tarballs (lockfile lists `os` / `cpu` / `libc`); there are no `patchedDependencies` / `overrides` on the root manifest today.
+Root `package.json` `{pre|post}install` / `{pre|post}prepare` still run on install unless `--ignore-scripts`. This repo defines **no** root or workspace lifecycle scripts, so an install runs no project code at all; `bun pm untrusted` reports 0 packages with scripts, so `[]` blocks nothing that would otherwise run. That combination is what makes `bun ci --production` on the VPS execute only resolution and linking — adding a root `postinstall` would make it run repository code on the server, which is a deliberate decision, not a convenience. This repo pins `trustedDependencies` to `[]` and mirrors it in `bun.lock` so lockfile-only drift is visible. **Oxlint** ships platform `@oxlint/binding-*` optional packages as prebuilt tarballs (lockfile lists `os` / `cpu` / `libc`); there are no `patchedDependencies` / `overrides` on the root manifest today.
 
 ### `bun.lock` shape here
 
-Measured on the committed lock (Bun 1.4.4 text format):
+Measured on the committed lock (the 1.4.4 text format):
 
 | Field                      | Value / meaning                                                                                                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -142,35 +142,36 @@ Drift lines look like `packages/foo: lock 1.0.0 vs 1.0.1` (`scripts/pm_doctor.ts
 
 Implementation: `scripts/pm_doctor.ts`. Exit **1** if any selected check has status `fail`; `warn` does not fail. `--only <substring>` filters check **names** (comma-separated); `--only lock` stays offline (skips registry `fetch` unless filter matches `registry`, `token`, or `@…`).
 
-| Check                      | Fail / warn | What it proves                                                        |
-| -------------------------- | ----------- | --------------------------------------------------------------------- |
-| `runtime pin`              | fail        | `Bun.version`, `engines.bun`, and `packageManager` agree on **1.4.4** |
-| `lifecycle scripts`        | fail        | `trustedDependencies` is exactly `[]`                                 |
-| `global bunfig`            | fail        | Live global config file exists (`globalBunfigPath`)                   |
-| `inert bunfig`             | warn        | A second `~/.bunfig.toml` path exists but is not the live file        |
-| `frozen lockfile`          | fail        | Global `install.frozenLockfile === true`                              |
-| `isolated linker`          | fail        | Global `install.linker === "isolated"`                                |
-| `release age gate`         | fail        | Global `minimumReleaseAge` is set and non-zero                        |
-| `project bunfig`           | fail        | Repo `bunfig.toml` does not set machine-owned install keys            |
-| `lockfile`                 | fail        | `bun.lock` present; none of `FOREIGN_LOCKFILES`                       |
-| `lock workspaces`          | fail        | Workspace path → **name** matches lock                                |
-| `lock versions`            | fail        | Each `packages/*` **version** matches lock                            |
-| `patches`                  | fail        | `patchedDependencies` manifest = lock and patch files exist           |
-| `nameless workspace`       | warn        | Matched `package.json` without `"name"` (Bun skips)                   |
-| `root private`             | fail        | Root `package.json` sets `"private": true` (prevents npm publish)     |
-| `workspace dirs`           | fail        | Every non-empty directory under `packages/*` has a `package.json`     |
-| `workspace graph`          | fail        | Valid `workspace:*` / `catalog:` edges, acyclic waves, lock dep sync  |
-| `self-contained packages`  | fail        | `Bun.Transpiler` scan finds zero undeclared bare imports in packages  |
-| `installed tree`           | warn        | Missing `node_modules`, or hoisted layout without `node_modules/.bun` |
-| `bun-deps command`         | fail        | `bun-deps` on `PATH`                                                  |
-| `deps override`            | fail        | `unfrozen.bunfig.toml` exists; only `frozenLockfile = false`          |
-| `@… registry` / `@… token` | warn / ok   | `.npmrc` scoped registry reachable; token env set when declared       |
+| Check                      | Fail / warn | What it proves                                                                    |
+| -------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| `runtime pin`              | fail        | `Bun.version`, `engines.bun`, and `packageManager` agree on **1.4.5**             |
+| `lifecycle scripts`        | fail        | `trustedDependencies` is exactly `[]`                                             |
+| `global bunfig`            | fail        | Live global config file exists (`globalBunfigPath`)                               |
+| `inert bunfig`             | warn        | A second `~/.bunfig.toml` path exists but is not the live file                    |
+| `frozen lockfile`          | fail        | Global `install.frozenLockfile === true`                                          |
+| `isolated linker`          | fail        | Global `install.linker === "isolated"`                                            |
+| `release age gate`         | fail        | Global `minimumReleaseAge` is set and non-zero                                    |
+| `release age excludes`     | fail        | No `minimumReleaseAgeExcludes` entry Bun would ignore (bare name or `name@x.y.z`) |
+| `project bunfig`           | fail        | Repo `bunfig.toml` does not set machine-owned install keys                        |
+| `lockfile`                 | fail        | `bun.lock` present; none of `FOREIGN_LOCKFILES`                                   |
+| `lock workspaces`          | fail        | Workspace path → **name** matches lock                                            |
+| `lock versions`            | fail        | Each `packages/*` **version** matches lock                                        |
+| `patches`                  | fail        | `patchedDependencies` manifest = lock and patch files exist                       |
+| `nameless workspace`       | warn        | Matched `package.json` without `"name"` (Bun skips)                               |
+| `root private`             | fail        | Root `package.json` sets `"private": true` (prevents npm publish)                 |
+| `workspace dirs`           | fail        | Every non-empty directory under `packages/*` has a `package.json`                 |
+| `workspace graph`          | fail        | Valid `workspace:*` / `catalog:` edges, acyclic waves, lock dep sync              |
+| `self-contained packages`  | fail        | `Bun.Transpiler` scan finds zero undeclared bare imports in packages              |
+| `installed tree`           | warn        | Missing `node_modules`, or hoisted layout without `node_modules/.bun`             |
+| `bun-deps command`         | fail        | `bun-deps` on `PATH`                                                              |
+| `deps override`            | fail        | `unfrozen.bunfig.toml` exists; only `frozenLockfile = false`                      |
+| `@… registry` / `@… token` | warn / ok   | `.npmrc` scoped registry reachable; token env set when declared                   |
 
 ### Verification layers (who catches drift)
 
 | Layer                                         | Runs when                     | Proves                                                                                                                                                |
 | --------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CI** `bun install --frozen-lockfile`        | GitHub / `ci:local --install` | Manifest dependency graph matches committed lock for **registry** adds/removes/versions; no machine bunfig assumed                                    |
+| **CI** `bun ci --no-env-file`                 | GitHub / `ci:local --install` | Manifest dependency graph matches committed lock for **registry** adds/removes/versions; no machine bunfig assumed                                    |
 | **`bun install --frozen-lockfile --dry-run`** | Manual                        | Same class of errors as CI without touching `node_modules`                                                                                            |
 | **`tests/bun_config_policy.test.ts`**         | `bun test`                    | No foreign lockfiles; no machine keys in project bunfig; `trustedDependencies: []`; lock workspace **names/versions** and **patches** match manifests |
 | **`tests/pm_policy_workspaces.test.ts`**      | `bun test`                    | `resolveWorkspaces()` matches the lock Bun writes for synthetic fixtures (glob / `!` / literal-path edge cases)                                       |
@@ -193,23 +194,23 @@ Implementation: `scripts/pm_doctor.ts`. Exit **1** if any selected check has sta
 
 Upstream frozen install can **pass** while `bun.lock` is stale. `lib/pm_policy.ts` and `pm:doctor` catch what CI frozen install does not:
 
-| Trap                                                | What happens                                                                        | Fix                                                                                                                                 |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace **rename** (`package.json` `name`)        | Bun 1.4.4 does not rewrite names in an existing lock; frozen does not compare names | `bun-deps install` if enough; else delete `bun.lock` + `node_modules` and reinstall unfrozen, then commit; verify `lock workspaces` |
-| Workspace **version** bump (`bun pm version`)       | Frozen install still applies; lock can keep the old version                         | `bun-deps install`, or `./bin/dx deps version <ver>` (bumps, refreshes lock, runs doctor on lock checks)                            |
-| **`bun patch --commit`** under frozen global config | Patch file and `package.json` update; **`bun.lock` may not**                        | `bun-deps patch --commit <dir>` (plain `bun patch --commit` skips the lock)                                                         |
+| Trap                                                | What happens                                                                    | Fix                                                                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Workspace **rename** (`package.json` `name`)        | 1.4.4 does not rewrite names in an existing lock; frozen does not compare names | `bun-deps install` if enough; else delete `bun.lock` + `node_modules` and reinstall unfrozen, then commit; verify `lock workspaces` |
+| Workspace **version** bump (`bun pm version`)       | Frozen install still applies; lock can keep the old version                     | `bun-deps install`, or `./bin/dx deps version <ver>` (bumps, refreshes lock, runs doctor on lock checks)                            |
+| **`bun patch --commit`** under frozen global config | Patch file and `package.json` update; **`bun.lock` may not**                    | `bun-deps patch --commit <dir>` (plain `bun patch --commit` skips the lock)                                                         |
 
 Catalog and workspace-scoped adds: run **`bun-deps`** (or `bun run deps` / `./bin/dx deps`) **in the package that should own the dependency** — `./bin/dx deps` deliberately does not `cd` to the repo root.
 
 ### Operator commands
 
-| Goal                          | Command                                                                                                              |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Clone / CI parity             | `bun install --frozen-lockfile` (README, `.github/workflows/ci.yml`; local full chain: `bun run ci:local --install`) |
-| Machine policy audit          | `bun run pm:doctor` or `./bin/dx deps check`                                                                         |
-| Lock drift only (offline)     | `bun run pm:doctor --only lock` (matches workspaces, versions, patches)                                              |
-| Manifest vs lock (no install) | `bun install --frozen-lockfile --dry-run`                                                                            |
-| Change dependencies           | `bun-deps add                                                                                                        | remove | update | install …`via`deps`/`dx deps`(uses`~/dotfiles/bun/unfrozen.bunfig.toml`with`frozenLockfile = false` only) |
+| Goal                          | Command                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Clone / CI parity             | `bun install --frozen-lockfile` (README) / `bun ci --no-env-file` (`.github/workflows/ci.yml`; local full chain: `bun run ci:local --install`)         |
+| Machine policy audit          | `bun run pm:doctor` or `./bin/dx deps check`                                                                                                           |
+| Lock drift only (offline)     | `bun run pm:doctor --only lock` (matches workspaces, versions, patches)                                                                                |
+| Manifest vs lock (no install) | `bun install --frozen-lockfile --dry-run`                                                                                                              |
+| Change dependencies           | `bun-deps add \| remove \| update \| install …` via `deps` / `dx deps` (uses `~/dotfiles/bun/unfrozen.bunfig.toml` with `frozenLockfile = false` only) |
 
 `pm:doctor` is read-only (no install). Registry probes for scopes declared in the user-level `~/.npmrc` are **warn**-level and skipped when `--only` filters exclude registry/token names.
 
@@ -227,7 +228,7 @@ So **`[run] noOrphans`** applies to test/runtime commands even though install po
 **A. Fresh clone**
 
 ```sh
-bun --version    # 1.4.4
+bun --version    # 1.4.5
 bun install --frozen-lockfile
 bun run pm:doctor
 bun test tests/bun_config_policy.test.ts
@@ -265,7 +266,7 @@ bun run pm:doctor --only patches,lock
 
 **E. New maintainer machine**
 
-1. Install **Bun 1.4.4** (match `.bun-version`).
+1. Install **Bun 1.4.5** (match `.bun-version`).
 2. Link **`~/dotfiles/bun/bunfig.toml`** → live global path (`$XDG_CONFIG_HOME/.bunfig.toml` when XDG is set).
 3. Put **`bun-deps`** on `PATH` (`~/dotfiles/shell/bin/bun-deps` → `~/.local/bin`).
 4. Confirm **`~/dotfiles/bun/unfrozen.bunfig.toml`** exists (only `frozenLockfile = false`).
@@ -311,6 +312,23 @@ Root manifest: `"private": true` and `"workspaces": ["packages/*"]` ([workspaces
 | `packages/sportsdesk-ops` | `sportsdesk-ops`           | Zero-spawn CLI `bin` symlink package (`bun x sportsdesk`, `bun x dx`, `bun x nsh-desk`) |
 | `packages/nsh-desk`       | `@sportsdesk-ops/nsh-desk` | Native Shell (NSH) multi-plane terminal workspace (`version` locked to `nsh.json`)      |
 | `packages/ba-example`     | `ba-example`               | Doc-style reference workspace for `bun run --filter`                                    |
+
+`ba-example` declares a single `schema` script, so it also pins what a filtered run does when a
+matched package lacks the requested script:
+
+```sh
+bun run --filter 'ba*' schema                   # runs only ba-example; output is prefixed `ba-example schema:`
+bun run --filter 'ba*' --if-present typecheck   # exit 0, nothing to run
+```
+
+`--filter` matches package **names** (and name globs) and also directory **paths**, but a path
+must carry a leading `./`: `--filter './packages/ba*'` and `--filter './packages/ba-example'`
+both run `ba-example`, while `--filter 'packages/ba*'` matches nothing — exit 1, `No workspace
+packages matched the filter`. The missing prefix is the whole difference; a bare path is neither
+a package name nor a path Bun resolves. A matched package without the script fails the whole run —
+`error: Script "typecheck" not found in package "ba-example"`, exit 1 — so add `--if-present` when
+the glob can include a package that does not declare it. Measured on the 1.4.4 runtime, 2026-11-18; the
+`./packages/…` forms re-measured 2026-11-19.
 
 **Workspace Dev Control CLI (`scripts/dx_workspaces.ts` / `./bin/dx workspaces`):**
 
@@ -399,7 +417,7 @@ Measured behaviour worth knowing before a release (2026-11-14):
 
 - `bun publish --dry-run` checks config, access and file selection but **not the token**: with a fake `_authToken` in `NPM_CONFIG_USERCONFIG` it prints `+ @sportsdesk-ops/contracts@0.1.0 (dry-run)` and exits 0. Without any token it fails with `missing authentication`. So the dry-run is a config gate; only a real publish tests the credential.
 - The name is unpublished (`bun info @sportsdesk-ops/contracts` → "does not exist"), and scope ownership cannot be checked unauthenticated: `registry.npmjs.org/-/org/sportsdesk-ops` returns 404 for a missing org _and_ for an org your token cannot see. After `bunx npm login`, run `npm org ls sportsdesk-ops` (or create it on npmjs.com).
-- Bun 1.4.4 has no `--provenance` / OIDC support in `bun publish` (checked via `--help`). Publishing with npm provenance would require `npm publish --provenance` in the workflow instead; that trades Bun's publish path for the attestation.
+- The 1.4.4 runtime has no `--provenance` / OIDC support in `bun publish` (checked via `--help`). Publishing with npm provenance would require `npm publish --provenance` in the workflow instead; that trades Bun's publish path for the attestation.
 - The workflow adds two guards: a tag/version match on `contracts-v*` (a tag that names the wrong version fails) and a dry-run before the real publish.
 
 Other workspace packages are not publishable yet: `api`, `backend` and `ui` depend on `@sportsdesk-ops/contracts` via `workspace:*`, which npm consumers cannot resolve; enabling them needs real version ranges and a publish order (contracts first).
@@ -409,9 +427,9 @@ Other workspace packages are not publishable yet: `api`, `backend` and `ui` depe
 | Step                    | Where                                                      | Notes                                                                                                                                                                                           |
 | ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bun version             | `.bun-version` + `oven-sh/setup-bun@v2` `bun-version-file` | Same pin as `engines.bun`                                                                                                                                                                       |
-| Repo install            | `bun install --frozen-lockfile`                            | Does **not** run `pm:doctor`                                                                                                                                                                    |
+| Repo install            | `bun ci --no-env-file`                                     | Does **not** run `pm:doctor`                                                                                                                                                                    |
 | Platform policy tree    | Second frozen install under `$RUNNER_TEMP/platform`        | Checked out under `platform/` then **`mv` to `$RUNNER_TEMP/platform`** so Bun does not treat `brendadeeznuts1111/platform` as another member of `packages/*` and merge its graph into this lock |
-| Local CI replay         | `bun run ci:local`                                         | Omits `bun install` unless `--install`                                                                                                                                                          |
+| Local CI replay         | `bun run ci:local`                                         | Omits the install step (`bun ci`) unless `--install`                                                                                                                                            |
 | Policy gate before push | Maintainer                                                 | `bun run pm:doctor` (or `./bin/dx deps check`)                                                                                                                                                  |
 
 GitHub Actions cannot start on this private repo; the local chain in `AGENTS.md` plus `ci:local` is the proof surface.
@@ -460,7 +478,7 @@ When the root manifest gains `workspaces.catalog` / `workspaces.catalogs` ([work
 frozenLockfile = false
 ```
 
-**`bun-deps` invocation shape** (Bun 1.4.4):
+**`bun-deps` invocation shape** (1.4.4):
 
 ```sh
 bun --config="$HOME/dotfiles/bun/unfrozen.bunfig.toml" add -d <pkg>
@@ -484,17 +502,17 @@ What CI and tests enforce without a maintainer machine bunfig.
 
 ### `tests/bun_config_policy.test.ts`
 
-| Test                                                   | Asserts                                                                                                            |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| project bunfig does not set machine-owned install keys | No `linker`, `globalStore`, `cache`, `frozenLockfile`, `minimumReleaseAge` under `[install]` in repo `bunfig.toml` |
-| lifecycle scripts are not trusted implicitly           | `trustedDependencies === []`                                                                                       |
-| package manager and engine match the runtime           | `packageManager === bun@${engines.bun}` and semver satisfies                                                       |
-| lockfile is text format and only one                   | `bun.lock` exists; no `FOREIGN_LOCKFILES`                                                                          |
-| lockfile workspaces match package.json                 | `lockWorkspaceNames` parity                                                                                        |
-| lockfile workspace versions match                      | `lockWorkspaceVersions` parity (excludes root `""` version)                                                        |
-| every declared patch in lock and on disk               | `patchState` declared = locked, files exist                                                                        |
-| global bunfig path XDG rule                            | `globalBunfigPath()` unit cases                                                                                    |
-| no committed loopback registry or token                | `.npmrc` (if present) and root `publishConfig` reject `127.0.0.1` / `localhost` and `_authToken`                   |
+| Test                                                   | Asserts                                                                                                                                         |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| project bunfig does not set machine-owned install keys | No `linker`, `globalStore`, `cache`, `frozenLockfile`, `minimumReleaseAge`, `minimumReleaseAgeExcludes` under `[install]` in repo `bunfig.toml` |
+| lifecycle scripts are not trusted implicitly           | `trustedDependencies === []`                                                                                                                    |
+| package manager and engine match the runtime           | `packageManager === bun@${engines.bun}` and semver satisfies                                                                                    |
+| lockfile is text format and only one                   | `bun.lock` exists; no `FOREIGN_LOCKFILES`                                                                                                       |
+| lockfile workspaces match package.json                 | `lockWorkspaceNames` parity                                                                                                                     |
+| lockfile workspace versions match                      | `lockWorkspaceVersions` parity (excludes root `""` version)                                                                                     |
+| every declared patch in lock and on disk               | `patchState` declared = locked, files exist                                                                                                     |
+| global bunfig path XDG rule                            | `globalBunfigPath()` unit cases                                                                                                                 |
+| no committed loopback registry or token                | `.npmrc` (if present) and root `publishConfig` reject `127.0.0.1` / `localhost` and `_authToken`                                                |
 
 ### `tests/pm_policy_workspaces.test.ts`
 
@@ -526,7 +544,7 @@ Each case builds a temp monorepo, runs **`bun install`** with empty global confi
 | Gate                         | Install-related?                                                     |
 | ---------------------------- | -------------------------------------------------------------------- |
 | Git prepush (`prepush-gate`) | **No** frozen install; runs catalog contract + typecheck (fast mode) |
-| `.github/workflows/ci.yml`   | **`bun install --frozen-lockfile`** at job start                     |
+| `.github/workflows/ci.yml`   | **`bun ci --no-env-file`** at job start                              |
 | Local full chain             | `AGENTS.md` fragments + `bun run ci:local --install`                 |
 
 Run **`bun run pm:doctor`** before push on maintainer machines; it is not wired into prepush.
@@ -571,7 +589,7 @@ Shape consumed by `./bin/dx deps check --json`:
     {
       "name": "runtime pin",
       "status": "ok",
-      "detail": "bun 1.4.4; engines 1.4.4; packageManager bun@1.4.4"
+      "detail": "bun 1.4.5; engines 1.4.5; packageManager bun@1.4.5"
     },
     {
       "name": "lock versions",
@@ -586,7 +604,7 @@ Only **`fail`** status sets exit code **1**; **`warn`** is informational.
 
 ## Bun pin upgrade checklist
 
-When moving off **1.4.4** ( deliberate repo event):
+When moving off **1.4.5** ( deliberate repo event):
 
 1. Update `.bun-version`, `engines.bun`, `packageManager`, `@types/bun` together.
 2. **`./bin/dx bun --strict`** and **`bun run probe:bun`** vs `tests/bun_baseline.json`.
@@ -596,14 +614,46 @@ When moving off **1.4.4** ( deliberate repo event):
 
 ## VPS / production deploy (non-parity)
 
-[`deploy_to_vps.sh`](../../scripts/deploy/deploy_to_vps.sh) pins **`BUN_VERSION=1.4.4`** when installing Bun on the server. It **copies a subset** of the repo (`cli/`, `services/`, `lib/`, …) and **`package.json`** — it does **not** replay maintainer machine bunfig, **`bun-deps`**, or **`bun install --frozen-lockfile`** on the VPS tree. Production runtime there is not the same shape as a dev monorepo checkout with isolated `node_modules`. For desk development and CI, use this runbook instead.
+[`deploy_to_vps.sh`](../../scripts/deploy/deploy_to_vps.sh) pins **`BUN_VERSION=1.4.5`** when installing Bun on the server. It **copies a subset** of the repo (`cli/`, `services/`, `lib/`, …) and **`package.json`** — it does **not** replay maintainer machine bunfig, **`bun-deps`**, or **`bun install --frozen-lockfile`** on the VPS tree. Production runtime there is not the same shape as a dev monorepo checkout with isolated `node_modules`. For desk development and CI, use this runbook instead.
 
 ## Known 1.4.4 behavior vs upstream docs (install)
 
-| Topic                         | Docs often say         | Measured here                                                        |
-| ----------------------------- | ---------------------- | -------------------------------------------------------------------- |
-| Unfreeze for one command      | `--no-frozen-lockfile` | **Ignored** when global bunfig sets frozen; use **`bun --config=…`** |
-| Frozen without lockfile       | May imply failure      | Can **exit 0** without writing lock — repo always commits `bun.lock` |
-| `trustedDependencies` omitted | Default allow list     | Repo uses **`[]`** — no default list                                 |
-| Project + global bunfig       | Project overrides      | Repo **forbids** project `[install]` overrides for machine keys      |
-| CI frozen                     | Sometimes `bun ci`     | This repo uses explicit **`bun install --frozen-lockfile`**          |
+| Topic                         | Docs often say         | Measured here                                                                                                  |
+| ----------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Unfreeze for one command      | `--no-frozen-lockfile` | **Ignored** when global bunfig sets frozen; use **`bun --config=…`**                                           |
+| Frozen without lockfile       | May imply failure      | Can **exit 0** without writing lock — repo always commits `bun.lock`                                           |
+| `trustedDependencies` omitted | Default allow list     | Repo uses **`[]`** — no default list                                                                           |
+| Project + global bunfig       | Project overrides      | Repo **forbids** project `[install]` overrides for machine keys                                                |
+| CI frozen                     | Sometimes `bun ci`     | Workflows run explicit **`bun ci --no-env-file`**; README keeps the `bun install --frozen-lockfile` equivalent |
+
+## Workspace Publishing (`bun publish --filter` vs `bun --filter ... publish`)
+
+Root `package.json` stays `"private": true`; `@sportsdesk-ops/contracts` is the sole publishable (`"private": false`) workspace under `@sportsdesk-ops/*`.
+
+| Command                                    | Behavior                                                                                                                                                                | Policy                                                                     |
+| :----------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
+| `bun publish --filter "@sportsdesk-ops/*"` | Invokes Bun's native topological publisher (flags **after** `publish`). Automatically skips `"private": true` packages (including root) and already-published versions. | **Canonical.** Always use for CI dry-runs and releases.                    |
+| `bun --filter "@sportsdesk-ops/*" publish` | Runs each workspace's `"publish"` lifecycle script (flags **before** `publish`).                                                                                        | **Forbidden in release CI.** Bypasses native topological publish ordering. |
+
+### Prerelease Tagging & Dry-Run Gate
+
+Bun enforces npm 11 parity and rejects prerelease versions (e.g., `*-next`) unless `--tag` or `publishConfig.tag` is set:
+
+```sh
+# Read-only CI probe (safe on Bun >= 1.4.4)
+bun publish --filter "@sportsdesk-ops/contracts" --tag next --dry-run
+
+# Idempotent release invocation (stops on first failure; re-run resumes cleanly)
+bun publish --filter "@sportsdesk-ops/contracts" --tag next --tolerate-republish --ignore-scripts
+```
+
+Never add `publishConfig.tag` to root `package.json`; declare it only on publishable workspace packages. Also note:
+
+- **Initial publish always sets `latest`:** Even with `--tag next`, the first-ever publish of a new package also assigns `latest`.
+- **No provenance / CA overrides:** Never set `NPM_CONFIG_PROVENANCE=true`, `publishConfig.provenance: true`, `--provenance`, `--trust`, or CA-override flags in workflows (enforced by Contract #37 in `tests/pm_state.test.ts`).
+
+## `packageExtensions` Governance
+
+- **Location:** Root `package.json` only (never in `bunfig.toml`, whose `[install]` remains restricted to `exact = true`; `ignoreScripts` is deliberately not set because it also suppresses pack/publish lifecycle — see the `bunfig.toml` comment).
+- **Scope:** Use `packageExtensions` to patch missing transitive `dependencies`, `optionalDependencies`, `peerDependencies`, or `peerDependenciesMeta` on third-party packages (range keys such as `pkg@1` are supported).
+- **Lockfile Parity:** Any `packageExtensions` edit changes resolution. Regenerate `bun.lock` on the pinned `.bun-version` so CI's `bun install --frozen-lockfile && git diff --exit-code bun.lock` gate stays green.

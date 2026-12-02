@@ -1042,6 +1042,18 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     summary: "Headline desk KPIs + R2 pipeline publish/data-window ages (#78)",
   },
   {
+    id: "xml-odds-soa",
+    method: "GET",
+    path: "/api/xml-odds/soa",
+    aliases: [],
+    plane: "markets",
+    auth: "loopback",
+    autoSweep: true,
+    sweepPath: "/api/xml-odds/soa",
+    summary:
+      "Canonical XML odds SoA snapshot from public R2 (rowCount + parallel columns + provenance)",
+  },
+  {
     id: "execution-plan",
     method: "GET",
     path: "/api/execution/plan",
@@ -1075,6 +1087,17 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     summary: "Execute paper-fill pass (auto / maker / taker)",
   },
 
+  {
+    id: "admin-reload-static",
+    method: "POST",
+    path: "/api/admin/reload-static",
+    aliases: [],
+    plane: "ops",
+    auth: "admin-bearer",
+    autoSweep: false,
+    sweepPath: "",
+    summary: "Refresh cached static routes from the current manifest",
+  },
   // Board, Sports & Live Bets Plane
   {
     id: "game-admin-board",
@@ -1184,7 +1207,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "board",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/v2/live-bets?source=file&fallback=file",
+    sweepPath: "/api/v2/live-bets?source=file&fallback=sample",
     summary: "Provenance-aware v2 live-bets games, agents, and warnings",
   },
   {
@@ -1345,7 +1368,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "forensics",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/customer/profile?id=DK121",
+    sweepPath: "/api/customer/profile?id=SYNTH_SYN_01",
     summary:
       "Offline customer book profile, channel proxy split & sample tickets",
   },
@@ -1357,7 +1380,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "forensics",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/customer/rating?id=DK121",
+    sweepPath: "/api/customer/rating?id=SYNTH_SYN_01",
     summary: "Customer Bayesian skill & Kelly sizing forensics",
   },
   {
@@ -1405,6 +1428,17 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     autoSweep: true,
     sweepPath: "/api/dns/telemetry",
     summary: "Bun.dns cache hit rate, inflight coalescing & core hosts",
+  },
+  {
+    id: "image-assets",
+    method: "GET",
+    path: "/api/diagnostics/image-assets",
+    aliases: [],
+    plane: "ops",
+    auth: "loopback",
+    autoSweep: true,
+    sweepPath: "/api/diagnostics/image-assets",
+    summary: "Bun.Image attributes for docs/assets, masked under RISK_MANAGER",
   },
   {
     id: "governance",
@@ -3248,8 +3282,12 @@ export interface ParsedCustomerProfilePayload {
   readonly id: string;
   readonly agentId: string;
   readonly lifetimeNetUsd: number | null;
+  readonly lifetimeVolumeUsd: number | null;
   readonly week7dNetUsd: number | null;
+  readonly holdPct: number | null;
   readonly ticketSampleCount: number;
+  readonly clvBps: number | null;
+  readonly sharpScore: number | null;
   readonly sampleOnly: boolean;
 }
 
@@ -3262,6 +3300,15 @@ export function parseCustomerProfilePayload(
     );
   }
   const prof = isRecord(raw["profile"]) ? raw["profile"] : raw;
+  const risk = isRecord(prof["riskForensics"]) ? prof["riskForensics"] : {};
+  const stake = isRecord(prof["stakeProfile"]) ? prof["stakeProfile"] : {};
+  const ratingObj = isRecord(prof["rating"]) ? prof["rating"] : {};
+  const composite = isRecord(prof["compositeSharpness"])
+    ? prof["compositeSharpness"]
+    : {};
+  const compScores = isRecord(ratingObj["componentScores"])
+    ? ratingObj["componentScores"]
+    : {};
   const lifetime = isRecord(prof["lifetime"]) ? prof["lifetime"] : prof;
   const recent = isRecord(prof["recent7d"]) ? prof["recent7d"] : {};
   const tickets = Array.isArray(prof["tickets"])
@@ -3269,6 +3316,7 @@ export function parseCustomerProfilePayload(
     : Array.isArray(prof["sampleTickets"])
       ? prof["sampleTickets"]
       : [];
+  const stakeSamples = readNum(stake, "sampleCount");
   return {
     id:
       readStr(prof, "customerId") ??
@@ -3277,18 +3325,50 @@ export function parseCustomerProfilePayload(
       "unknown",
     agentId: readStr(prof, "agentId") ?? readStr(prof, "agent") ?? "unassigned",
     lifetimeNetUsd:
-      readNum(lifetime, "netUsd") ?? readNum(prof, "lifetimeNetUsd"),
-    week7dNetUsd: readNum(recent, "netUsd") ?? readNum(prof, "net7dUsd"),
-    ticketSampleCount: tickets.length,
-    sampleOnly: prof["sampleOnly"] !== false,
+      readNum(risk, "lifetimeNetUsd") ??
+      readNum(lifetime, "netUsd") ??
+      readNum(prof, "lifetimeNetUsd"),
+    lifetimeVolumeUsd:
+      readNum(risk, "lifetimeVolumeUsd") ?? readNum(lifetime, "volumeUsd"),
+    week7dNetUsd:
+      readNum(risk, "sevenDayNetUsd") ??
+      readNum(recent, "netUsd") ??
+      readNum(prof, "net7dUsd"),
+    holdPct: readNum(risk, "holdPct") ?? readNum(prof, "holdPct"),
+    ticketSampleCount:
+      stakeSamples !== null && stakeSamples > tickets.length
+        ? stakeSamples
+        : tickets.length,
+    clvBps: readNum(ratingObj, "clvBps") ?? readNum(prof, "clvBps"),
+    sharpScore:
+      readNum(composite, "compositeScore") ??
+      readNum(ratingObj, "score") ??
+      readNum(compScores, "clvEdgeScore"),
+    sampleOnly:
+      prof["sampleOnly"] !== undefined
+        ? prof["sampleOnly"] !== false
+        : !isRecord(prof["riskForensics"]),
   };
 }
 
 export interface ParsedCustomerRatingPayload {
   readonly id: string;
   readonly tier: string;
+  readonly score: number | null;
+  readonly clvEdgeScore: number | null;
+  readonly clvBps: number | null;
+  readonly clvSource: string | null;
+  readonly clvMeanPercent: number | null;
+  readonly clvPValue: number | null;
+  readonly clvSampleCount: number | null;
+  readonly clvSignificant95: boolean;
   readonly bayesianMean: number | null;
+  readonly bayesianStatus: string | null;
   readonly kellyFraction: number | null;
+  readonly impliedKellyFraction: number | null;
+  readonly observedUnitFraction: number | null;
+  readonly kellyDisciplined: boolean | null;
+  readonly recommendedAction: string | null;
   readonly sharpProbability: number | null;
 }
 
@@ -3299,10 +3379,31 @@ export function parseCustomerRatingPayload(
     throw new TypeError("[nsh-desk] /api/customer/rating is not a JSON object");
   }
   const rating = isRecord(raw["rating"]) ? raw["rating"] : raw;
+  const compScores = isRecord(rating["componentScores"])
+    ? rating["componentScores"]
+    : {};
+  const sig = isRecord(rating["clvSignificance"])
+    ? rating["clvSignificance"]
+    : {};
   const bayes = isRecord(rating["bayesianSkill"])
     ? rating["bayesianSkill"]
     : {};
   const kelly = isRecord(rating["kellyMetrics"]) ? rating["kellyMetrics"] : {};
+  const score = readNum(rating, "score");
+  const clvEdgeScore = readNum(compScores, "clvEdgeScore");
+  const bayesianMean =
+    readNum(bayes, "posteriorMeanWinRate") ??
+    readNum(bayes, "posteriorMean") ??
+    readNum(bayes, "mean");
+  const kellyFraction =
+    readNum(kelly, "halfKellyFraction") ??
+    readNum(kelly, "recommendedFraction") ??
+    readNum(kelly, "impliedKellyFraction") ??
+    readNum(kelly, "fullKelly");
+  const sharpProbability =
+    score !== null
+      ? Math.max(0, Math.min(1, score / 10))
+      : (readNum(bayes, "probSkillPositive") ?? readNum(rating, "sharpScore"));
   return {
     id: readStr(rating, "customerId") ?? readStr(rating, "id") ?? "unknown",
     tier:
@@ -3310,11 +3411,25 @@ export function parseCustomerRatingPayload(
       readStr(rating, "classification") ??
       readStr(rating, "label") ??
       "rated",
-    bayesianMean: readNum(bayes, "posteriorMean") ?? readNum(bayes, "mean"),
-    kellyFraction:
-      readNum(kelly, "recommendedFraction") ?? readNum(kelly, "fullKelly"),
-    sharpProbability:
-      readNum(bayes, "probSkillPositive") ?? readNum(rating, "sharpScore"),
+    score,
+    clvEdgeScore,
+    clvBps: readNum(rating, "clvBps"),
+    clvSource: readStr(rating, "clvSource"),
+    clvMeanPercent: readNum(sig, "meanClvPercent"),
+    clvPValue: readNum(sig, "pValue"),
+    clvSampleCount: readNum(sig, "sampleCount"),
+    clvSignificant95: sig["isSignificant95"] === true,
+    bayesianMean,
+    bayesianStatus: readStr(bayes, "status"),
+    kellyFraction,
+    impliedKellyFraction: readNum(kelly, "impliedKellyFraction"),
+    observedUnitFraction: readNum(kelly, "observedUnitFraction"),
+    kellyDisciplined:
+      typeof kelly["isKellyDisciplined"] === "boolean"
+        ? kelly["isKellyDisciplined"]
+        : null,
+    recommendedAction: readStr(rating, "recommendedAction"),
+    sharpProbability,
   };
 }
 
@@ -3435,6 +3550,248 @@ export function parseDnsTelemetryPayload(
     hitsInflight: readNum(tel, "cacheHitsInflight") ?? 0,
     misses: readNum(tel, "cacheMisses") ?? 0,
     coreHostCount: hosts,
+  };
+}
+
+/** How often the 10s dashboard poll may refetch the full XML odds R2 snapshot. */
+export const XML_ODDS_POLL_INTERVAL_MS = 60_000;
+
+/**
+ * Whether the auto-poll may refetch the XML odds snapshot.
+ *
+ * The producer does two public-R2 GETs and parses the whole canonical chunk, so the
+ * 10s dashboard poll stops asking until this slower interval has elapsed. `lastPollMs`
+ * of 0 means "never loaded", which is due immediately.
+ */
+export function isXmlOddsPollDue(
+  nowMs: number,
+  lastPollMs: number,
+  intervalMs: number = XML_ODDS_POLL_INTERVAL_MS,
+): boolean {
+  if (lastPollMs === 0) return true;
+  return nowMs - lastPollMs >= intervalMs;
+}
+
+export interface ParsedXmlOddsSoaPayload {
+  /** Rows the canonical chunk publishes; the columns have exactly this many entries. */
+  readonly rowCount: number;
+  readonly eventId32Col: Uint32Array;
+  readonly comboKey15Col: Uint16Array;
+  readonly lineHundredthsCol: Int32Array;
+  /**
+   * Dense unknown-line bitset when the route reported unknown rows (1 = unit unconfirmed).
+   * Absent when the route body carried no `lineUnknown`, which is an all-known snapshot.
+   */
+  readonly lineUnknownFlags?: Uint32Array;
+  /** Unknown-line count (0 when the route body carried no `lineUnknown`). */
+  readonly lineUnknownCount: number;
+  readonly watermarkCursor: string;
+  readonly generatedAt: string;
+  readonly basis: string;
+  /**
+   * True when the daemon answered from its TTL window (or a manifest 304) instead of reading
+   * R2. Optional on the wire: an older daemon sends no flag, which reads as a fresh read.
+   */
+  readonly cached?: boolean;
+  /**
+   * True when a refresh failed and the daemon served the last good snapshot. Optional for the
+   * same reason; the rows are real, they are just older than the poll that asked for them.
+   */
+  readonly stale?: boolean;
+}
+
+/** The route's parallel arrays, checked against `rowCount` before any column is built. */
+function requireXmlOddsSoaColumn(
+  raw: Record<string, unknown>,
+  key: string,
+  rowCount: number,
+): unknown[] {
+  const value = raw[key];
+  if (!Array.isArray(value)) {
+    throw new TypeError(`[nsh-desk] /api/xml-odds/soa ${key} is not an array`);
+  }
+  if (value.length !== rowCount) {
+    throw new TypeError(
+      `[nsh-desk] /api/xml-odds/soa ${key} has ${value.length} entries, rowCount says ${rowCount}`,
+    );
+  }
+  return value;
+}
+
+function isIntegerInRange(
+  value: unknown,
+  min: number,
+  max: number,
+): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
+}
+
+/**
+ * Parses `GET /api/xml-odds/soa`. Every column is validated element by element, because these
+ * values feed `Uint*` columns: a malformed entry must fail the snapshot, not become a zero row.
+ */
+export function parseXmlOddsSoaPayload(raw: unknown): ParsedXmlOddsSoaPayload {
+  if (!isRecord(raw)) {
+    throw new TypeError("[nsh-desk] /api/xml-odds/soa is not a JSON object");
+  }
+  const rowCountRaw = raw["rowCount"];
+  if (!isIntegerInRange(rowCountRaw, 0, 0xffff_ffff)) {
+    throw new TypeError(
+      "[nsh-desk] /api/xml-odds/soa rowCount is not a non-negative integer",
+    );
+  }
+  const rowCount = rowCountRaw;
+
+  const eventId32Raw = requireXmlOddsSoaColumn(raw, "eventId32", rowCount);
+  const eventId32Col = new Uint32Array(rowCount);
+  for (let index = 0; index < rowCount; index += 1) {
+    const value = eventId32Raw[index];
+    if (!isIntegerInRange(value, 0, 0xffff_ffff)) {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa eventId32[${index}] is not a uint32`,
+      );
+    }
+    eventId32Col[index] = value;
+  }
+
+  const comboKey15Raw = requireXmlOddsSoaColumn(raw, "comboKey15", rowCount);
+  const comboKey15Col = new Uint16Array(rowCount);
+  for (let index = 0; index < rowCount; index += 1) {
+    const value = comboKey15Raw[index];
+    if (!isIntegerInRange(value, 0, 0x7fff)) {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa comboKey15[${index}] is not a 15-bit key`,
+      );
+    }
+    comboKey15Col[index] = value;
+  }
+
+  const lineHundredthsRaw = requireXmlOddsSoaColumn(
+    raw,
+    "lineHundredths",
+    rowCount,
+  );
+  const lineHundredthsCol = new Int32Array(rowCount);
+  for (let index = 0; index < rowCount; index += 1) {
+    const value = lineHundredthsRaw[index];
+    if (!isIntegerInRange(value, -0x8000_0000, 0x7fff_ffff)) {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa lineHundredths[${index}] is not an int32`,
+      );
+    }
+    lineHundredthsCol[index] = value;
+  }
+
+  // Unknown lines are optional for backward compatibility: a body without `lineUnknownFlags`
+  // (the route before the tri-state contract) is an all-known snapshot. The wire form is the
+  // dense bitset, so the server never builds one boolean per row.
+  const lineUnknownFlagsRaw = raw["lineUnknownFlags"];
+  const lineUnknownCountRaw = raw["lineUnknownCount"];
+  const wordCount = Math.ceil(rowCount / 32);
+  let lineUnknownFlags: Uint32Array | undefined;
+  let lineUnknownCount = 0;
+  if (lineUnknownFlagsRaw !== undefined) {
+    if (
+      !Array.isArray(lineUnknownFlagsRaw) ||
+      lineUnknownFlagsRaw.length !== wordCount
+    ) {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa lineUnknownFlags is not a ${wordCount}-word bitset`,
+      );
+    }
+    lineUnknownFlags = new Uint32Array(wordCount);
+    for (let word = 0; word < wordCount; word += 1) {
+      const value = lineUnknownFlagsRaw[word];
+      if (!isIntegerInRange(value, 0, 0xffff_ffff)) {
+        throw new TypeError(
+          `[nsh-desk] /api/xml-odds/soa lineUnknownFlags[${word}] is not a uint32`,
+        );
+      }
+      lineUnknownFlags[word] = value;
+      for (let bit = 0; bit < 32; bit += 1) {
+        if (word * 32 + bit >= rowCount) break;
+        if ((value & (1 << bit)) !== 0) lineUnknownCount += 1;
+      }
+    }
+  }
+  if (lineUnknownCountRaw !== undefined) {
+    if (!isIntegerInRange(lineUnknownCountRaw, 0, rowCount)) {
+      throw new TypeError(
+        "[nsh-desk] /api/xml-odds/soa lineUnknownCount is not a row count",
+      );
+    }
+    if (lineUnknownFlagsRaw === undefined) {
+      throw new TypeError(
+        "[nsh-desk] /api/xml-odds/soa lineUnknownCount is present without lineUnknownFlags",
+      );
+    }
+    if (lineUnknownCountRaw !== lineUnknownCount) {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa lineUnknownCount ${lineUnknownCountRaw} does not match ${lineUnknownCount} lineUnknownFlags bits`,
+      );
+    }
+    lineUnknownCount = lineUnknownCountRaw;
+  }
+
+  const watermarkRaw = raw["watermarkCursor"];
+  const watermarkCursor =
+    typeof watermarkRaw === "string" ? watermarkRaw.trim() : "";
+  if (watermarkCursor === "") {
+    throw new TypeError(
+      "[nsh-desk] /api/xml-odds/soa watermarkCursor is not a non-empty string",
+    );
+  }
+  const generatedAtRaw = raw["generatedAt"];
+  const generatedAt =
+    typeof generatedAtRaw === "string"
+      ? normalizeDeskIsoUtc(generatedAtRaw)
+      : null;
+  if (generatedAt === null) {
+    throw new TypeError(
+      "[nsh-desk] /api/xml-odds/soa generatedAt is not an ISO timestamp",
+    );
+  }
+  const basisRaw = raw["basis"];
+  const basis = typeof basisRaw === "string" ? basisRaw.trim() : "";
+  if (basis === "") {
+    throw new TypeError(
+      "[nsh-desk] /api/xml-odds/soa basis is not a non-empty string",
+    );
+  }
+
+  // Cache flags are optional and additive: `cached` says this answer reused a recent read,
+  // `stale` says the refresh failed and the rows are the last good ones. A body without them
+  // (a daemon before the cache) reads as a fresh read, which is what it was.
+  const cacheFlag = (key: "cached" | "stale"): boolean => {
+    const value = raw[key];
+    if (value === undefined) return false;
+    if (typeof value !== "boolean") {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa ${key} is not a boolean`,
+      );
+    }
+    return value;
+  };
+  const cached = cacheFlag("cached");
+  const stale = cacheFlag("stale");
+
+  return {
+    rowCount,
+    eventId32Col,
+    comboKey15Col,
+    lineHundredthsCol,
+    ...(lineUnknownFlags === undefined ? {} : { lineUnknownFlags }),
+    lineUnknownCount,
+    watermarkCursor,
+    generatedAt,
+    basis,
+    cached,
+    stale,
   };
 }
 
