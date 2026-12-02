@@ -28,7 +28,7 @@ export const PORTAL_TAXONOMY_MAX_CODE = 0x3f;
 export interface PortalTaxonomyR2ManifestPut {
   readonly method: "PUT";
   readonly headers: {
-    readonly "Content-Type": string;
+    readonly [R2_HTTP_HEADER_TITLE.contentType]: string;
     readonly [R2_HTTP_HEADER_TITLE.ifMatch]?: string;
     readonly [R2_HTTP_HEADER_TITLE.ifNoneMatch]?: string;
   };
@@ -73,7 +73,7 @@ export function createPortalTaxonomyR2Client(
       const ifNoneMatch = init.headers[R2_HTTP_HEADER_TITLE.ifNoneMatch];
       try {
         await s3.writeWithMetadata(key, init.body, {
-          type: init.headers["Content-Type"],
+          type: init.headers[R2_HTTP_HEADER_TITLE.contentType],
           ...(ifMatch === undefined ? {} : { ifMatch }),
           ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
         });
@@ -178,7 +178,7 @@ export async function publishPortalTaxonomyToR2(
     casResponse = await input.client.fetch(PORTAL_TAXONOMY_MANIFEST_KEY, {
       method: "PUT",
       headers: {
-        "Content-Type": "application/json",
+        [R2_HTTP_HEADER_TITLE.contentType]: "application/json",
         ...(firstPublish
           ? { [R2_HTTP_HEADER_TITLE.ifNoneMatch]: "*" }
           : { [R2_HTTP_HEADER_TITLE.ifMatch]: input.prevManifestETag }),

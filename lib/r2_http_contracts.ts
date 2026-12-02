@@ -36,6 +36,7 @@ export type R2HttpHeaderName =
 export const R2_HTTP_HEADER_TITLE = {
   ifMatch: "If-Match",
   ifNoneMatch: "If-None-Match",
+  contentType: "Content-Type",
 } as const;
 
 /**

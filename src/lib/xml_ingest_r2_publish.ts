@@ -31,7 +31,7 @@ export interface XmlIngestR2Client {
 export interface XmlIngestR2ManifestPut {
   readonly method: "PUT";
   readonly headers: {
-    readonly "Content-Type": string;
+    readonly [R2_HTTP_HEADER_TITLE.contentType]: string;
     readonly [R2_HTTP_HEADER_TITLE.ifMatch]?: string;
     readonly [R2_HTTP_HEADER_TITLE.ifNoneMatch]?: string;
   };
@@ -75,7 +75,7 @@ export function createXmlIngestR2Client(s3: R2S3Client): XmlIngestR2Client {
       const ifNoneMatch = init.headers[R2_HTTP_HEADER_TITLE.ifNoneMatch];
       try {
         await s3.writeWithMetadata(key, init.body, {
-          type: init.headers["Content-Type"],
+          type: init.headers[R2_HTTP_HEADER_TITLE.contentType],
           ...(ifMatch === undefined ? {} : { ifMatch }),
           ...(ifNoneMatch === undefined ? {} : { ifNoneMatch }),
         });
@@ -136,7 +136,7 @@ export async function publishXmlIngestSnapshotToR2(
     casResponse = await input.client.fetch(sink.manifestKey, {
       method: "PUT",
       headers: {
-        "Content-Type": "application/json",
+        [R2_HTTP_HEADER_TITLE.contentType]: "application/json",
         "If-Match": input.prevManifestETag,
       },
       body: manifestBody,
