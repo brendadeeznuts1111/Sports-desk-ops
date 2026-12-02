@@ -23,7 +23,7 @@
  *
  * WHY IT SHELLS BUN
  *
- * There are two runtimes. The repo runs under Bun 1.4.4; the Host plugin shim runs in
+ * There are two runtimes. The repo runs under Bun 1.4.5; the Host plugin shim runs in
  * Electron's Node main process, where the `Bun` global is undefined. So anything the tools
  * RUN — verification gates and git — is spawned as the existing command under Bun, and
  * anything they READ is the same file, route or checkout the operator would read. Nothing

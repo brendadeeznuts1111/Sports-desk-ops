@@ -291,7 +291,7 @@ between the plugin and the desk's own tooling.
 
 |                  | Runtime             | `typeof Bun` | Does                       |
 | ---------------- | ------------------- | ------------ | -------------------------- |
-| Repo commands    | **Bun 1.4.4**       | `object`     | the CLI, gates and tests   |
+| Repo commands    | **Bun 1.4.5**       | `object`     | the CLI, gates and tests   |
 | Host plugin shim | **Electron's Node** | `undefined`  | runs `apply()`, spawns Bun |
 
 `Bun` is a global injected by the Bun runtime, not a library you can import. DSH is an

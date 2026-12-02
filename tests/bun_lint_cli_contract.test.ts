@@ -1,7 +1,7 @@
 /**
  * Contract for the repo's `bun lint` plumbing.
  *
- * Stable Bun 1.4.4 has no native `bun lint`: the command dispatches to the project's `lint` script
+ * Stable Bun 1.4.5 has no native `bun lint`: the command dispatches to the project's `lint` script
  * and forwards every flag verbatim. Native lint exists in canary builds, which is why CI runs
  * `lint:native` in a separate `bun-version: canary` job and `scripts/lint_native.ts` resolves a
  * canary binary locally. These tests pin that split down:
@@ -109,8 +109,8 @@ describe("native-lint resolver", () => {
     expect(candidates).toContain(process.execPath);
   });
 
-  test("a pinned 1.4.4 binary is not native-lint capable", () => {
-    // The pin under test in CI is stable 1.4.4; canary runtimes are gated by nativeBin.
+  test("the pinned stable 1.4.5 binary is not native-lint capable", () => {
+    // The pin under test in CI is stable 1.4.5; canary runtimes are gated by nativeBin.
     expect(hasNativeBunLint(process.execPath, probeDir)).toBe(false);
   });
 

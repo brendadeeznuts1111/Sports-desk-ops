@@ -3,9 +3,9 @@
  * @description The Bun shapes this repository actually calls, and the evidence that
  * keeps each one's contract honest.
  *
- * Single source of truth, by layer: names and signatures come from `bun-types@1.4.4`
+ * Single source of truth, by layer: names and signatures come from `bun-types@1.4.5`
  * (the declarations the bun.com/reference site renders), behaviour comes from probes
- * against the local 1.4.4 binary (`tests/bun_baseline.json`), and property attributes
+ * against the local 1.4.5 binary (`tests/bun_baseline.json`), and property attributes
  * come from the pinned Bun commit. This module quotes no upstream text — it points at
  * the sources so there is only ever one copy to drift.
  *
@@ -78,7 +78,7 @@ export interface BunShape {
 }
 
 /**
- * Shapes the binary exposes that `bun-types` does not declare. Empty today: `bun-types@1.4.4`
+ * Shapes the binary exposes that `bun-types` does not declare. Empty today: `bun-types@1.4.5`
  * declares every shape in `BUN_SHAPES` (including `CSRF`, `isStandaloneExecutable`, and
  * `sliceAnsi`). An entry here must name the source anchor that justifies it, or
  * `analyzeBunShapes` reports `runtime-only-without-source`; once `bun-types` adds a
@@ -829,7 +829,7 @@ export interface ShapeWorld {
   readonly memberBaseline: ReadonlyMap<string, readonly string[]>;
   /** Catalog section title → headings listed under it. */
   readonly sections: ReadonlyMap<string, ReadonlySet<string>>;
-  /** Value members declared by bun-types@1.4.4. */
+  /** Value members declared by bun-types@1.4.5. */
   readonly declaredValues: ReadonlySet<string>;
   /** Raw bun-types source text, used to confirm type-only declarations. */
   readonly typesSource: string;

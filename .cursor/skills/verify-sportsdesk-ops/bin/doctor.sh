@@ -8,7 +8,11 @@ host_home="${HOME%%/.gemini/users/*}"
 export PATH="$root/bin:$HOME/.local/bin:$HOME/.bun/bin:$host_home/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 fail=0
-want_bun="1.4.4"
+want_bun="$(tr -d '[:space:]' < .bun-version 2>/dev/null || true)"
+if [[ -z "$want_bun" ]]; then
+  echo "doctor: missing .bun-version (run from repo root)"
+  fail=1
+fi
 got="$(bun --version 2>/dev/null || true)"
 if [[ "$got" != "$want_bun" ]]; then
   echo "doctor: bun version want $want_bun got ${got:-missing}"

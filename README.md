@@ -76,6 +76,13 @@ SPORTSDESK_LIVE_INGEST=1 ./bin/dx deploy
 - `./bin/dx combo legs|price|wallet|uniqueness` — CFB combo legs, product-of-legs pricing, wallet combo positions and per-game unique combo/wallet counts.
 - `./bin/dx combo backtest` — realized combo PnL by day/game from public activity (open combos excluded).
 - `./bin/dx bridge coverage|value|match` — cross-domain join between our customer book and Polymarket wallets: attribution health, fee-aware cross-venue PnL, and leg-level mirror/opposite matching.
+- `bun run cli --help` — every CLI mode in ten groups. Beyond the ones above it also has `losers`, `profiles`, `dns`, `health`, `dev`, `monitor`, `live-bets`, and the `-f` / `-S` / `-o` / `-d` / `-s` forensics, simulation and downline flags.
+- `./bin/dx health [--port N] [--status] [--alerts] [--schedules] [--strict] [--watch] [--json]` — structured `/health` (`schemaVersion: 1`) and `/status` diagnostics; `./bin/dx dev` launches the Enhanced Dashboard server and `./bin/dx monitor` / `./bin/dx live-bets` watch the daemon and the v2 live-bets contract.
+- `./bin/dx provenance [--table|--json|--yaml]` — Bun oracle pin plus repo and worktree SHA provenance; `./bin/dx worktrees [--apply]` audits and cleans stale worktrees and merged branches; `./bin/dx bun` and `./bin/dx bun-pr <target>` inspect the runtime surface and run an upstream Bun PR build; `./bin/dx nsh [doctor|check|build|test|run|…]` drives the Native Shell workspace and its verification loop; `./bin/dx pipeline` runs the docs and artifact verification gates.
+- `./bin/dx flags --file=<capture>` (rule catalog `--rules`, review ledger `--review` / `--record` / `--review-report` / `--review-status` / `--review-export`), `./bin/dx bet-flags <cmd>`, `./bin/dx layoff-risk <scan|seed|daemon>` and `./bin/dx queue [--limit N]` — anomaly signatures, incoming-bet rules, layoff-risk scanning, and the ranked triage queue.
+- `./bin/dx fetch-config`, `fetch-i18n`, `fetch-common` — Manager Tools config, i18n and common data into local JSON (need `GSLIVE_SESSION_ID`); `./bin/dx ticket <wagerNumber>|--list` reads one ticket or every ticket's leg count; `./bin/dx enrich`, `taxonomy`, `shadow-price` join, normalize and re-price wager data (flags in `./bin/dx help`).
+- `./bin/dx image-meta <file>`, `assets [--write]`, `shot-clip`, `blob-formdata <file>`, `xml-parse <file>` and `sql [--url <u>] <sql>` — `Bun.Image` metadata, repo image-asset audit and WebP siblings, clipboard-screenshot-to-R2, `FormData` and `Bun.XML` parsing, and a read-only `Bun.SQL` inspector.
+- Gate and audit scripts that are not listed here are in [docs/engineering-standards.md](docs/engineering-standards.md#gate-and-audit-script-map).
 - `bun run sportsdesk rank-all` — 30-day batched sharp bettor rankings ($269.5M handle, 9,141 accounts, Gini stake inequality, tiering).
 - `bun run sportsdesk quarantine` — sliding-window syndicate steam burst quarantine engine (`autoExecute: false`).
 - `bun run sportsdesk conduits` — audit 21 single-bettor proxy sub-agents (concentration $\ge 80\%$).
@@ -125,8 +132,8 @@ bun run reports -- --format table
 bun run sim
 ```
 
-Repository lint uses native `bun lint`, which ships on the canary (1.4.5+) but
-not on the pinned Bun 1.4.5. `bun run lint:check` is the read-only gate and
+Repository lint uses native `bun lint`, which ships on canary builds but
+not on the pinned stable Bun 1.4.5. `bun run lint:check` is the read-only gate and
 `bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
 `bun-canary`, or `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
 `lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
@@ -151,8 +158,9 @@ is only a convenience pointer.
 
 ## Engineering standards
 
-Landed (and in-flight) desk standards — Bun 1.4.5 pin, native `Bun.semver`, fail-closed
-static helper classes, the core-vs-brand separation rule, WebP metadata validation,
+Landed desk standards — Bun 1.4.5 pin, native `Bun.semver`, fail-closed
+static helper classes, the core-vs-brand separation rule, the `int32` module type,
+the `ClvSlab` contiguous arena slab, WebP metadata validation,
 Keychain codesigning and object-style `--define`, the 11-tool MCP discovery registry,
 and the F402 / PLIVE unified read-only pipelines — are recorded in
 **[docs/engineering-standards.md](docs/engineering-standards.md)**. Agent-facing
