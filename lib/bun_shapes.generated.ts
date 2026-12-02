@@ -555,6 +555,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/cookie_jar.test.ts",
+      "test:tests/csrf_guard.test.ts",
       "probe:data.cookies",
     ],
   },
