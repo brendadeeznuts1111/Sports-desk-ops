@@ -65,6 +65,12 @@ describe("build", () => {
     expect(DESIGN_PREVIEW_CSP).toContain("connect-src 'none'");
     expect(DESIGN_PREVIEW_CSP).toContain("font-src 'none'");
     expect(DESIGN_PREVIEW_CSP).toContain("script-src 'self'");
+    // `#compare=` panes frame this same page; no other origin may frame it.
+    expect(DESIGN_PREVIEW_CSP).toContain("frame-ancestors 'self'");
+    expect(DESIGN_PREVIEW_CSP).toContain("frame-src 'self'");
+    expect(DESIGN_PREVIEW_CSP).not.toMatch(
+      /frame-(?:ancestors|src) [^;]*(?:\*|https?:)/u,
+    );
     expect(headers).toContain(
       `  Content-Security-Policy: ${DESIGN_PREVIEW_CSP}\n`,
     );
@@ -214,6 +220,12 @@ describe("audit rejects regressions", () => {
       "hook:copy-tokens",
       "hook:shortcuts",
       "hook:live-audit",
+      "hook:states-matrix",
+      "hook:stress-svg",
+      "hook:compare",
+      "hook:cvd-filters",
+      "hook:reduced-motion",
+      "hook:viewport-presets",
     ]);
     expect(
       rules(

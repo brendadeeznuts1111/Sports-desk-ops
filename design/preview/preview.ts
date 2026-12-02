@@ -7,7 +7,9 @@
  *  - `src/dashboard/tokens.generated.css` (gen:tokens: dark :root + `[themes.light]`);
  *  - `packages/ui/src/desk.css` (incl. the `[variants]` compact + high-contrast block);
  *  - `packages/ui/src/design_variants.generated.ts` (tiers, tones, sizes, densities);
- *  - `design/preview/client.js` (served verbatim as `app.js`, `type="module"`).
+ *  - `design/preview/client.js` (served verbatim as `app.js`, `type="module"`);
+ *  - `design/preview/features.ts` (PR 2: states matrix, ops stress rows + inline SVG,
+ *    `#compare=` panes, CVD filters, reduced motion, viewport presets).
  *
  * The page is 100% synthetic placeholder content: no network APIs (`connect-src 'none'`),
  * no webfonts or CDNs, no secrets, customer or wager data. `auditDesignPreview()` fails
@@ -31,6 +33,18 @@ import {
   type Status,
   type SurfaceTier,
 } from "../../packages/ui/src/design_variants.generated.ts";
+import {
+  COMPARE_PRESETS,
+  CVD_MODES,
+  INTERACTIVE_COMPONENTS,
+  INTERACTIVE_STATES,
+  renderCvdDefs,
+  renderFeaturesCss,
+  renderStatesMatrix,
+  renderStressSection,
+  STRESS_ROWS,
+  VIEWPORT_PRESETS,
+} from "./features.ts";
 
 export const PREVIEW_SOURCES = {
   tokensCss: "src/dashboard/tokens.generated.css",
@@ -67,7 +81,9 @@ export const DESIGN_PREVIEW_CSP = [
   "font-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
-  "frame-ancestors 'none'",
+  // `#compare=` panes are same-origin iframes of this page; nothing else may frame it.
+  "frame-src 'self'",
+  "frame-ancestors 'self'",
 ].join("; ");
 
 export const DESIGN_PREVIEW_HEADERS: readonly (readonly [string, string])[] = [
@@ -220,7 +236,7 @@ export function renderVariantsCss(): string {
     ".pv-offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }",
     "footer { border-top: 1px solid var(--sd-border-subtle); padding-top: 12px; font-size: 12px; }",
     "@media (prefers-reduced-motion: reduce) { .pv-bar { backdrop-filter: none; } }",
-    "",
+    renderFeaturesCss(),
   );
   return out.join("\n");
 }
@@ -230,13 +246,14 @@ const radioGroup = (
   legend: string,
   values: readonly string[],
   fallback: string,
+  label: (v: string) => string = (v) => v,
 ): string =>
   [
     `        <fieldset data-axis-group="${axis}">`,
     `          <legend>${legend}</legend>`,
     ...values.map(
       (v) =>
-        `          <label><input type="radio" name="pv-${axis}" data-axis="${axis}" value="${v}"${v === fallback ? " checked" : ""} /> ${v}</label>`,
+        `          <label><input type="radio" name="pv-${axis}" data-axis="${axis}" value="${v}"${v === fallback ? " checked" : ""} /> ${label(v)}</label>`,
     ),
     "        </fieldset>",
   ].join("\n");
@@ -319,16 +336,39 @@ export function renderIndexHtml(tokensSha: string): string {
         <span class="pv-mono pv-muted" id="pv-current">dark / comfortable / md</span>
         <span class="pv-badge-inline pv-mono" id="pv-density-delta" data-density="comfortable" title="Measured density delta">density delta: (needs JavaScript)</span>
         <span class="pv-mono" id="pv-audit-summary" title="Live audit result">audit: (needs JavaScript)</span>
+        <span class="pv-mono pv-muted" id="pv-vw-readout" title="Computed preview stage width">stage: (needs JavaScript)</span>
       </div>
       <form class="pv-controls" aria-label="Variant controls">
 ${radioGroup("theme", "Theme", THEMES, "dark")}
 ${radioGroup("density", "Density", DENSITIES, "comfortable")}
 ${radioGroup("size", "Size", SIZES, "md")}
+${radioGroup("vw", "Width", VIEWPORT_PRESETS, "full", (v) => (v === "full" ? "Full" : `${v}px`))}
+        <fieldset data-axis-group="compare">
+          <legend>Compare</legend>
+          <select id="pv-compare-select" data-control="compare" aria-label="Compare two variants side by side">
+            <option value="">off</option>
+${COMPARE_PRESETS.map((c) => `            <option value="${c}">${c.replace(",", " | ")}</option>`).join("\n")}
+          </select>
+          <button type="button" id="pv-compare-close" hidden>Close compare</button>
+        </fieldset>
+        <fieldset data-axis-group="cvd">
+          <legend>CVD</legend>
+          <select id="pv-cvd-select" data-control="cvd" aria-label="Colour vision deficiency simulation">
+${CVD_MODES.map((m) => `            <option value="${m}"${m === "none" ? " selected" : ""}>${m}</option>`).join("\n")}
+          </select>
+        </fieldset>
+        <fieldset data-axis-group="motion">
+          <legend>Motion</legend>
+          <label><input type="checkbox" id="pv-motion-toggle" data-control="motion" /> Reduced motion</label>
+        </fieldset>
         <button type="button" id="pv-reset">Reset</button>
         <span class="pv-keys" aria-label="Keyboard shortcuts">${keys}<span>click a token to copy</span></span>
       </form>
       <span class="pv-offscreen" id="pv-live" role="status" aria-live="polite"></span>
     </header>
+${renderCvdDefs()}
+    <div class="pv-stage" id="pv-stage" data-vw="full" data-cvd="none">
+    <div class="pv-frame" id="pv-frame">
     <main class="pv-main">
       <section class="pv-section" aria-labelledby="pv-audit-title">
         <h2 id="pv-audit-title">Live audit (computed styles, WCAG 2.1 + CIEDE2000)</h2>
@@ -346,6 +386,7 @@ ${tiles}
 ${matrix}
         </div>
       </section>
+${renderStatesMatrix()}
       <section class="pv-section" aria-labelledby="pv-desk">
         <h2 id="pv-desk">Desk sample (follows the density and size toggles)</h2>
         <div class="kpi-strip">
@@ -362,6 +403,7 @@ ${tableRows}
           </table>
         </div>
       </section>
+${renderStressSection()}
       <section class="pv-section" aria-labelledby="pv-contrast">
         <h2 id="pv-contrast">Text on each surface</h2>
         <p class="pv-muted">${tokenLabel("--sd-text-primary")} · ${tokenLabel("--sd-text-secondary")} · ${tokenLabel("--sd-text-muted")}: high-contrast keeps all three at 7:1 (AAA) or better on every tier; the live audit above recomputes the ratios.</p>
@@ -371,6 +413,9 @@ ${swatches}
       </section>
       <footer class="pv-muted">Static design preview built from design/tokens.toml v${tokensVersion()} (tokens.generated.css sha256 <span class="pv-mono">${tokensSha.slice(0, 12)}</span>). All labels and values are placeholders. No live data, no network requests.</footer>
     </main>
+    </div>
+    <div class="pv-compare" id="pv-compare" hidden aria-label="Side-by-side compare panes"></div>
+    </div>
     <span id="pv-probe" hidden></span>
   </body>
 </html>
@@ -540,7 +585,7 @@ function scanText(
   if (IPV6_RE.test(text)) push("ip:ipv6-literal");
 }
 
-/** Interactive features PR 1 ships; the audit fails closed if any hook disappears. */
+/** Interactive features PR 1 and PR 2 ship; the audit fails closed if any hook disappears. */
 export const REQUIRED_HOOKS: readonly (readonly [
   string,
   (b: DesignPreviewBundle) => boolean,
@@ -604,6 +649,92 @@ export const REQUIRED_HOOKS: readonly (readonly [
       (b.get("index.html") ?? "").includes('id="pv-audit"') &&
       (b.get("app.js") ?? "").includes("getComputedStyle("),
   ],
+  // ── PR 2 ──
+  [
+    "hook:states-matrix",
+    (b) => {
+      const html = b.get("index.html") ?? "";
+      return (
+        INTERACTIVE_COMPONENTS.every(
+          (c) =>
+            html.includes(`data-ix-component="${c}"`) &&
+            html.includes(`data-ix-live="${c}"`),
+        ) &&
+        INTERACTIVE_STATES.every((s) =>
+          html.includes(`data-ix-state="${s}"`),
+        ) &&
+        (b.get("variants.css") ?? "").includes(
+          '.pv-ix-btn:focus-visible, .pv-ix-btn[data-pin="focus-visible"] { outline: var(--sd-layout-focus-ring-width) solid var(--sd-focus-ring);',
+        )
+      );
+    },
+  ],
+  [
+    "hook:stress-svg",
+    (b) => {
+      const html = b.get("index.html") ?? "";
+      return (
+        STRESS_ROWS.every((_, i) =>
+          html.includes(`data-stress-row="${i + 1}"`),
+        ) &&
+        (html.match(/<svg class="pv-spark"[^>]* role="img" aria-label="/gu)
+          ?.length ?? 0) === STRESS_ROWS.length &&
+        /<svg class="pv-bars"[^>]* role="img" aria-label="/u.test(html) &&
+        !/<(?:polyline|rect|circle|line|text)\b[^>]*\b(?:fill|stroke)="(?!var\(--sd-|none")/u.test(
+          html.replace(/<svg class="pv-defs"[\s\S]*?<\/svg>/u, ""),
+        ) &&
+        /\.pv-stress-label \{ overflow: hidden; text-overflow: ellipsis;/u.test(
+          b.get("variants.css") ?? "",
+        )
+      );
+    },
+  ],
+  [
+    "hook:compare",
+    (b) =>
+      (b.get("index.html") ?? "").includes('id="pv-compare"') &&
+      COMPARE_PRESETS.every((c) =>
+        (b.get("index.html") ?? "").includes(`<option value="${c}">`),
+      ) &&
+      (b.get("app.js") ?? "").includes("export function parseCompare(") &&
+      (b.get("app.js") ?? "").includes('"data-embed", "pane"'),
+  ],
+  [
+    "hook:cvd-filters",
+    (b) =>
+      CVD_MODES.filter((m) => m !== "none").every(
+        (m) =>
+          (b.get("index.html") ?? "").includes(
+            `<filter id="pv-cvd-${m}" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="`,
+          ) &&
+          (b.get("variants.css") ?? "").includes(
+            `.pv-stage[data-cvd="${m}"] { filter: url(#pv-cvd-${m}); }`,
+          ),
+      ),
+  ],
+  [
+    "hook:reduced-motion",
+    (b) =>
+      (b.get("index.html") ?? "").includes('id="pv-motion-toggle"') &&
+      (b.get("index.html") ?? "").includes('id="pv-motion-dot"') &&
+      (b.get("variants.css") ?? "").includes(
+        ':root[data-reduced-motion="true"] *, :root[data-reduced-motion="true"] *::before, :root[data-reduced-motion="true"] *::after { animation: none !important; transition: none !important;',
+      ) &&
+      (b.get("app.js") ?? "").includes('"data-reduced-motion"'),
+  ],
+  [
+    "hook:viewport-presets",
+    (b) =>
+      VIEWPORT_PRESETS.every((v) =>
+        (b.get("index.html") ?? "").includes(`data-axis="vw" value="${v}"`),
+      ) &&
+      (b.get("index.html") ?? "").includes('id="pv-vw-readout"') &&
+      VIEWPORT_PRESETS.filter((v) => v !== "full").every((v) =>
+        (b.get("variants.css") ?? "").includes(
+          `.pv-stage[data-vw="${v}"] .pv-frame`,
+        ),
+      ),
+  ],
 ];
 
 /** Fail-closed audit of a built bundle. */
@@ -641,8 +772,12 @@ export function auditDesignPreview(
       /^\s+Content-Security-Policy:.*default-src 'self'/imu,
     ],
     [
-      "headers:frame-ancestors-none",
-      /^\s+Content-Security-Policy:.*frame-ancestors 'none'/imu,
+      "headers:frame-ancestors-self",
+      /^\s+Content-Security-Policy:.*frame-ancestors 'self'(?:;|\s*$)/imu,
+    ],
+    [
+      "headers:frame-src-self",
+      /^\s+Content-Security-Policy:.*frame-src 'self'(?:;|\s*$)/imu,
     ],
     ["headers:nosniff", /^\s+X-Content-Type-Options:\s*nosniff\s*$/imu],
     ["headers:no-referrer", /^\s+Referrer-Policy:\s*no-referrer\s*$/imu],
