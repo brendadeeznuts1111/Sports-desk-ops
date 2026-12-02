@@ -11,8 +11,26 @@
  * Layout/text bags (Round 4-5): textTone, monoText, plainLink, textSize, textWeight,
  * alignText, flexRow, flexColumn, scrollX, scrollY. Each returns exactly the inline
  * declarations it replaced (tests/ui_inline_style_dupes.test.ts).
+ *
+ * Typed semantic variants (Round 6; `design/tokens.toml` `[variants]` via
+ * design/variants.ts -> design_variants.generated.ts): `surfaceVariant(tier)`,
+ * `chipBox(size, density)`, `statusChip(status, opts)` and `densityBox(density)`.
+ * The defaults (size md, density comfortable) return the shipped literal geometry, so
+ * adopting a helper never changes the default render (tests/style_variants.test.ts).
  */
 import type React from "react";
+import {
+  DENSITY_VARIANTS,
+  SIZE_VARIANTS,
+  STATUS_VARIANTS,
+  SURFACE_VARIANTS,
+  type Density,
+  type Size,
+  type Status,
+  type SurfaceTier,
+} from "./design_variants.generated.ts";
+
+export type { Density, Size, Status, SurfaceTier };
 
 /** A generated design token (`design/tokens.toml` → tokens.generated.css). */
 export type SdToken = `--sd-${string}`;
@@ -200,4 +218,76 @@ export function scrollX(): React.CSSProperties {
 /** Vertical scroll container capped at `maxHeight`. */
 export function scrollY(maxHeight: string): React.CSSProperties {
   return { maxHeight, overflowY: "auto" };
+}
+
+// ---------------------------------------------------------------------------
+// Typed semantic variants (registry: sd.primitive.design-variants)
+// ---------------------------------------------------------------------------
+
+const pxv = (n: number): string => `${n}px`;
+
+/** Background, hairline border and radius for a semantic surface tier. */
+export function surfaceVariant(tier: SurfaceTier): React.CSSProperties {
+  const s = SURFACE_VARIANTS[tier];
+  return {
+    backgroundColor: token(s.bg),
+    border: hairline(s.border),
+    borderRadius: s.radius === "none" ? "0" : token(s.radius),
+  };
+}
+
+/**
+ * Pill box for a control or chip: `inline-flex`, centred, gap, padding, full radius,
+ * font size and weight 600. `chipBox()` (md, comfortable) is exactly the desk.css
+ * `.chip` / `sd.panel.theme-toggle` geometry.
+ */
+export function chipBox(
+  size: Size = "md",
+  density: Density = "comfortable",
+): React.CSSProperties {
+  const b = SIZE_VARIANTS[size][density];
+  return {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: pxv(b.gapPx),
+    padding: `${pxv(b.padYPx)} ${pxv(b.padXPx)}`,
+    borderRadius: "999px",
+    fontSize: pxv(b.fontPx),
+    fontWeight: 600,
+  };
+}
+
+/**
+ * Status chip: `chipBox()` plus the status token as foreground, a `fillPct` tint fill
+ * and a hairline border (`borderPct` tint, or the solid token when omitted), the same
+ * grammar as desk.css `.chip` (currentColor border, 12% fill).
+ */
+export function statusChip(
+  status: Status,
+  opts: {
+    readonly size?: Size;
+    readonly density?: Density;
+    readonly fillPct?: number;
+    readonly borderPct?: number;
+  } = {},
+): React.CSSProperties {
+  const fg = STATUS_VARIANTS[status];
+  return {
+    ...chipBox(opts.size, opts.density),
+    color: token(fg),
+    backgroundColor: tint(fg, opts.fillPct ?? 12),
+    border: hairline(fg, opts.borderPct),
+  };
+}
+
+/** Toolbar/section geometry for a density: padding, gap and row height. */
+export function densityBox(
+  density: Density = "comfortable",
+): React.CSSProperties {
+  const d = DENSITY_VARIANTS[density];
+  return {
+    padding: `${pxv(d.padYPx)} ${pxv(d.padXPx)}`,
+    gap: pxv(d.gapPx),
+    minHeight: pxv(d.rowHeightPx),
+  };
 }

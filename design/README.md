@@ -76,13 +76,37 @@ token).
   same `color-mix(in srgb, var(--sd-…) p%, transparent)` that `tint()` emits, and
   `tests/fixtures/ui_rgba_tint_map.json` pins each migrated rgb to its token's dark value.
 
+## Variants: density, size, surface, status, high-contrast (opt-in)
+
+`[variants]` in `tokens.toml` is built by `design/variants.ts`, not by `gen:tokens` (which ignores
+the table, so the generated dark `:root` and `[themes.light]` stay byte-identical;
+`tests/design_variants_build.test.ts` proves it). `bun design/variants.ts` checks and
+`bun design/variants.ts --write` regenerates two artifacts:
+
+- the marked block at the end of `packages/ui/src/desk.css`: `:root[data-density="compact"]`
+  (`--sd-density-*` geometry for the toolbar, KPI strip, chips and framed table rows) and
+  `:root[data-theme="high-contrast"]` (palette-only map with the same keys as `[themes.light]`);
+- `packages/ui/src/design_variants.generated.ts` (`sd.primitive.design-variants`): typed
+  `DENSITY_VARIANTS`, `SIZE_VARIANTS`, `SURFACE_VARIANTS`, `STATUS_VARIANTS` and
+  `HIGH_CONTRAST_OVERRIDES` for `style_primitives.ts` (`surfaceVariant()`, `chipBox()`,
+  `statusChip()`, `densityBox()`) and `density.ts`.
+
+Defaults emit nothing and touch no DOM: comfortable density, md size and the dark theme are the
+shipped literal geometry and `:root` (tests pin each comfortable/md value to its desk.css literal).
+`sd.primitive.density-preference` (`packages/ui/src/density.ts`) persists `localStorage["sd-density"]`
+and is restored by the same `initTheme()` boot hook; `localStorage["sd-theme"]` also accepts
+`"high-contrast"`. The parser fails closed on unknown keys, non-integer px, tokens `gen:tokens`
+does not emit and non-palette theme values. `tests/theme_variants_contrast.test.ts` holds
+high-contrast to AAA text, AA status/tier colours and 3:1 borders on every surface, never below
+dark or light.
+
 ## Cross-repo registry manifest
 
 `registry.json` (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
 document-proxy and scratch-ui: CSS-prefix ownership (`--sd-` enforced, `--dp-` reserved),
 semantic token roles, zero-collision component IDs (`<owner>.<kind>.<name>`), per-component
-reuse/regenerate disposition and hydration boundary, the light theme state and selector
-(colour roles must be covered), forbidden prefixes (`--sdo-`, `--bdo-`) and the publishing path
+reuse/regenerate disposition and hydration boundary, the light and high-contrast theme states and
+selectors (colour roles must be covered), the `[variants]` build contract, forbidden prefixes (`--sdo-`, `--bdo-`) and the publishing path
 (`@sportsdesk-ops/tokens` + `@sportsdesk-ops/ui`). Consumers keep no
 copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registry` validates it
 (`tests/design_registry.test.ts`).
