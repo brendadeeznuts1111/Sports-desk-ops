@@ -4,8 +4,68 @@
  * receives (after the file) is not Bun's flag and is not checked here.
  */
 
+import { realpathSync } from "node:fs";
+
 import { stripDisplayAnsi } from "./terminal_format.ts";
 import { spawnSyncBounded } from "./spawn_sync_bounded.ts";
+
+/**
+ * Thrown when the live Bun CLI surface is needed but no real `bun` runtime is reachable. In a
+ * `bun build --compile` executable, `process.execPath` is the compiled binary itself, so spawning it
+ * with `--help` / `run --help` re-enters our own CLI (an unbounded recursive spawn) instead of Bun.
+ */
+export class BunRuntimeUnavailableError extends Error {
+  override readonly name = "BunRuntimeUnavailableError";
+  constructor(readonly execPath: string) {
+    super(
+      `running as a standalone executable (${execPath}) and no separate \`bun\` was found on PATH; the live Bun CLI surface is unavailable`,
+    );
+  }
+}
+
+/** Inputs for {@link resolveBunExecutable}; defaults read the live process. */
+export interface ResolveBunExecutableOptions {
+  readonly isStandaloneExecutable?: boolean;
+  readonly execPath?: string;
+  readonly which?: (command: string) => string | null;
+}
+
+function sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The `bun` binary to spawn for live CLI-surface reads. From source this is `process.execPath`
+ * (the pinned runtime). From a compiled executable it is `Bun.which("bun")`, never the executable
+ * itself; `null` when no separate `bun` is reachable.
+ */
+export function resolveBunExecutable(
+  options: ResolveBunExecutableOptions = {},
+): string | null {
+  const standalone =
+    options.isStandaloneExecutable ?? Bun.isStandaloneExecutable;
+  const execPath = options.execPath ?? process.execPath;
+  if (!standalone) return execPath;
+  const found = (options.which ?? ((cmd) => Bun.which(cmd)))("bun");
+  if (found === null || found === "" || sameFile(found, execPath)) return null;
+  return found;
+}
+
+/** {@link resolveBunExecutable}, failing loudly with {@link BunRuntimeUnavailableError}. */
+export function requireBunExecutable(
+  options: ResolveBunExecutableOptions = {},
+): string {
+  const resolved = resolveBunExecutable(options);
+  if (resolved === null) {
+    throw new BunRuntimeUnavailableError(options.execPath ?? process.execPath);
+  }
+  return resolved;
+}
 
 /** Flags our tooling relies on; a runtime upgrade/downgrade must keep them. */
 export const REQUIRED_BUN_CLI_FLAGS = [
@@ -254,7 +314,7 @@ function cleanSpawnEnv(): Record<string, string | undefined> {
 /** Flags declared by one Bun help invocation, e.g. `readBunHelpFlags(["test", "--help"])`. */
 export function readBunHelpFlags(
   args: readonly string[],
-  bunPath = process.execPath,
+  bunPath: string = requireBunExecutable(),
 ): ReadonlySet<string> {
   const result = spawnSyncBounded([bunPath, ...args], {
     env: cleanSpawnEnv(),
@@ -270,7 +330,9 @@ export function readBunHelpFlags(
 }
 
 /** Read the runtime's own help once; never hand-maintain the flag list. */
-export function readBunCliSurface(bunPath = process.execPath): BunCliSurface {
+export function readBunCliSurface(
+  bunPath: string = requireBunExecutable(),
+): BunCliSurface {
   const result = spawnSyncBounded([bunPath, "--help"], {
     env: cleanSpawnEnv(),
     stdout: "pipe",
@@ -316,7 +378,7 @@ export function bunFlagsInScripts(
 
 /** Read the runtime's own `bun run --help` surface once; never hand-maintain the flag list. */
 export function readBunRunCliSurface(
-  bunPath = process.execPath || "bun",
+  bunPath: string = requireBunExecutable(),
 ): BunRunCliSurface {
   const result = spawnSyncBounded([bunPath, "run", "--help"], {
     env: cleanSpawnEnv(),
