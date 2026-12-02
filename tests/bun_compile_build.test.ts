@@ -38,7 +38,11 @@ import {
 } from "../lib/canonical_json.ts";
 
 const ROOT = path.join(import.meta.dir, "..");
-const ANSI = /\x1b\[/;
+
+/** True when `text` contains ANSI escapes. Avoids a control-character regex (lint --deny-warnings). */
+function hasAnsi(text: string): boolean {
+  return Bun.stripANSI(text) !== text;
+}
 
 function errorOf(fn: () => unknown): UnsupportedCompileOptionError {
   try {
@@ -242,7 +246,7 @@ const REPORT_DATA: CompileBuildReportData = {
   flags: ["--minify", "--bytecode"],
   jsPayloadBytes: 674,
   metafile: null,
-  outfile: "/tmp/x",
+  outfile: path.join(tmpdir(), "x"),
   sha256: "a".repeat(64),
 };
 
@@ -259,7 +263,7 @@ describe("CompileBuildReport [Bun.inspect.custom]", () => {
   test("colors on emits ANSI; colors off emits none", () => {
     const report = new CompileBuildReport(REPORT_DATA);
     const plain = Bun.inspect(report, { colors: false });
-    expect(plain).not.toMatch(ANSI);
+    expect(hasAnsi(plain)).toBe(false);
     for (const needle of [
       "CompileBuildReport",
       "bun-linux-x64",
@@ -271,7 +275,7 @@ describe("CompileBuildReport [Bun.inspect.custom]", () => {
     ]) {
       expect(plain).toContain(needle);
     }
-    expect(Bun.inspect(report, { colors: true })).toMatch(ANSI);
+    expect(hasAnsi(Bun.inspect(report, { colors: true }))).toBe(true);
     expect(formatCompileBuildReport(REPORT_DATA, { colors: false })).toBe(
       plain,
     );
@@ -294,7 +298,7 @@ console.log(String(Bun.enableANSIColors));`;
     expect(proc.exitCode).toBe(0);
     const out = proc.stdout.toString();
     expect(out).toContain("CompileBuildReport");
-    expect(out).not.toMatch(ANSI);
+    expect(hasAnsi(out)).toBe(false);
     expect(out.trim().endsWith("false")).toBe(true);
   });
 });
@@ -379,7 +383,7 @@ console.log(JSON.stringify({ codegen, env: process.env.NODE_ENV, fast: feature("
     expect(run.stdout.toString() + run.stderr.toString()).not.toContain(
       "DEBUG_MARKER_DROPPED",
     );
-    expect(Bun.inspect(api, { colors: false })).not.toMatch(ANSI);
+    expect(hasAnsi(Bun.inspect(api, { colors: false }))).toBe(false);
   }, 180_000);
 
   test("pinned Bun 1.4.5 divergence: import.meta.main / @__PURE__ entries differ in bytes, not behavior", async () => {
