@@ -14,7 +14,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOST_HOME="${HOME%%/.gemini/users/*}"
 SANDBOX_HOME="${SANDBOX_HOME:-$HOST_HOME/.gemini/users/user1}"
 DOTFILES_DIR="${DOTFILES_ROOT:-$HOST_HOME/dotfiles}"
-PIN="$(tr -d '[:space:]' < "$DOTFILES_DIR/.bun-version" 2>/dev/null || echo "1.4.4")"
+PIN="$(tr -d '[:space:]' < "$DOTFILES_DIR/.bun-version" 2>/dev/null || echo "1.4.5")"
 
 export PATH="$SANDBOX_HOME/.bun/bin:$SANDBOX_HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 

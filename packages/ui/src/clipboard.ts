@@ -4,7 +4,7 @@
  * `void navigator.clipboard.writeText(x)` silences the lint rule, not the promise: when the browser
  * denies the write the rejection surfaces as an unhandled runtime error.
  *
- * As of Bun 1.4.4 — the version pinned in `.bun-version` — Bun documents no text-clipboard API
+ * As of Bun 1.4.5 — the version pinned in `.bun-version` — Bun documents no text-clipboard API
  * (`writeText` and `readText` both return no results in the docs index; `Bun.Image.fromClipboard`
  * is read-only and image-only). That snapshot is not load-bearing: the failing context is a
  * browser page, where `navigator.clipboard` is the standard, permission-policed API, so a future

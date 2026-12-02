@@ -7,9 +7,9 @@ The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first meas
 builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
 so. Re-check any version-scoped claim against the pin before relying on it.
 
-Landed and in-flight engineering standards (runtime pin, `Bun.semver`, MCP discovery,
+Landed engineering standards (runtime pin, `Bun.semver`, `int32`, `ClvSlab`, MCP discovery,
 WebP metadata, Keychain signing, F402 / PLIVE read-only pipelines, core-vs-brand
-separation, and code style) are in [docs/engineering-standards.md](docs/engineering-standards.md).
+separation, code style, and the gate script map) are in [docs/engineering-standards.md](docs/engineering-standards.md).
 
 ## Verification loop
 

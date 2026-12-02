@@ -4,7 +4,7 @@
  * DO NOT EDIT — the coverage test fails when this file is stale.
  *
  * Membership comes from the tracked-source usage scan, `kind` and `heading`
- * from `bun-types@1.4.4` declarations, and subsystem/evidence from
+ * from `bun-types@1.4.5` declarations, and subsystem/evidence from
  * `lib/bun_shapes_overlay.ts`.
  */
 

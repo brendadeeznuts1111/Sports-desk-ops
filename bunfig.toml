@@ -86,7 +86,7 @@ exact = true
 
 # Native Bun lint config. Only the native linter reads it. That linter exists on the 1.4.5
 # canary (`bun lint --no-script`), which the CI `lint-native` job runs, and is expected in
-# Bun 1.5+; it is not on the pinned 1.4.4, which parses this section without error but has
+# Bun 1.5+; it is not on the pinned stable 1.4.5, which parses this section without error but has
 # no command that uses it. The local gate is `bun run lint:check`, which resolves a native
 # binary and exits 2 without one; CI's required lint-native job supplies the canary runtime.
 # Keep this block aligned with .oxlintrc.json (auto-discovered by the native linter).
@@ -106,7 +106,7 @@ ignorePatterns = [
 correctness = "warn"
 
 # [[lint.overrides]] — measured 2026-11-11 on a canary build (1.4.4-canary.1); not observable on
-# the pinned 1.4.4, which has no native linter. Measured before any override exists here.
+# the pinned stable 1.4.5, which has no native linter. Measured before any override exists here.
 # Add the first one only after re-checking these rows; the dialect differs from minimatch.
 #   files         union of independent matchers, Bun.Glob syntax (braces, [ab], @(a|b) all work),
 #                 anchored to this file's directory rather than the invocation cwd.
@@ -121,7 +121,7 @@ correctness = "warn"
 # Off by default upstream: `with {}` is a leftover shell or a placeholder for a
 # missing `type`. Mirrored in `.oxlintrc.json` for canary native `bun lint --no-script`
 # (CI's `lint-native` job); `tests/module_attributes.test.ts` enforces the same intent on
-# the pinned 1.4.4 runtime where native `bun lint` is absent.
+# the pinned 1.4.5 runtime where native `bun lint` is absent.
 "unicorn/require-module-attributes" = "error" # https://bun.com/docs/lint/rules/unicorn/require-module-attributes
 # Mirrored in `.oxlintrc.json`. Measured with a probe: `.map(fn).flat()` and `.flat(1)`
 # are reported and fixed to `.flatMap(fn)`; `.flat(2)`/`.flat(Infinity)` are not (different

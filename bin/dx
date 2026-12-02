@@ -323,7 +323,7 @@ case "$cmd" in
       exec bun "$REPO_ROOT/scripts/dx_run_control.ts" help "$@"
     fi
     cat <<'EOF'
-SportsDesk DX — operator commands (Bun 1.4.4)
+SportsDesk DX — operator commands (Bun 1.4.5)
 
 Usage: ./bin/dx <command> [args...]
 

@@ -1,9 +1,9 @@
 # Engineering standards
 
-Canonical orientation for standards that landed on `main` (or are in-flight as held
-drafts) as of 2026-12-02. Procedure stays in [runbooks](./runbooks/README.md);
-this page is the short map. Re-check in-flight items against `main` before treating
-a path as present.
+Canonical orientation for standards that landed on `main` as of 2026-12-02.
+Procedure stays in [runbooks](./runbooks/README.md); this page is the short map.
+Nothing on this page is in-flight: every section below names code that is on
+`main`. A standard that is still a held draft belongs in its PR, not here.
 
 The runtime pin is stable **Bun 1.4.5** (`1.4.5+a7733435c`): `.bun-version`,
 `package.json` `engines.bun`, `packageManager`, and `@types/bun` must agree.
@@ -31,7 +31,54 @@ Known shape (also in [AGENTS.md](../AGENTS.md)):
 `devDependencies` is required by `tests/market_index.test.ts` so the Discover
 catalog’s `engines.dsh` check matches upstream Harness install behaviour
 (`includePrerelease: true`). That is a test-only compatibility shim, not a
-precedent for application code.
+precedent for application code. Measured on stable Bun 1.4.5: for the catalog’s
+`">=0.2.0-0 <0.3.0-0"` range, `semver.satisfies("0.2.2-rc.1", range,
+{ includePrerelease: true })` is `true` while `Bun.semver.satisfies("0.2.2-rc.1",
+range)` is `false`, so the two are not interchangeable here.
+
+**Not comparators (leave alone):** the `^\d+\.\d+\.\d+…` regexes in
+`lib/pm_policy.ts` (exact-version check), `lib/build_constants.ts` and
+`scripts/build_signed.ts` (build-stamp shape), `scripts/nsh_desk_cli.ts` (extracts
+the version string, then compares with `Bun.semver`), and
+`packages/contracts/src/bun_release_channel.ts` (canary-token classifier) validate
+or extract a version and never order two. Integer format versions
+(`lib/schema_binary.ts`, `lib/schema_prod_dump.ts`, `lib/webp_metadata.ts`) and the
+`ClvSlab` wire `major.minor` schema header are not package versions and are
+compared as integers.
+
+## Gate and audit script map
+
+`./bin/dx scripts [substring]` groups every `package.json` script by prefix and
+is the full catalog; `./bin/dx scripts --workspaces` lists the workspace scripts.
+The gates below are the ones a change most often has to satisfy beyond
+`typecheck`, `format:check`, `lint:check`, `verify:docs` and
+`check:derived-contracts` (see [README.md](../README.md)).
+
+| Script                                           | What it enforces                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `check:features`                                 | `gen:features` output (`tests/bundle_types.test-d.ts`, `types/README.md`, the feature-flag demo) is committed |
+| `check:design-registry`                          | `design/registry.json` against its schema and the generated token registry                                    |
+| `check:fetch-init`                               | `RequestInit` / `fetch` invariants across source (method casing, body typing, `Content-Type`)                 |
+| `check:home-paths`                               | No tracked file hardcodes an operator home directory                                                          |
+| `check:tracked-ignored`                          | No tracked file matches the repository's own `.gitignore`                                                     |
+| `check:signal-honesty`                           | The signal-honesty rules in `docs/architecture/signal-honesty.md`                                             |
+| `check:ledger-consistency`                       | `docs/evidence/ledger.json` agrees with itself and with `docs/openapi.json` (part of `verify:docs`)           |
+| `check:oracle-frozen`                            | A Code Mode schema or snapshot change is paired with an oracle change                                         |
+| `check:profile-snapshot`                         | The committed synthetic profile snapshot is current                                                           |
+| `check:staged`                                   | Type-checks only the TypeScript files staged for commit                                                       |
+| `check:plugin-boundaries`                        | One `dsh-plugin*` bundle does not import another bundle's tree                                                |
+| `ci:code-mode`                                   | The sequential Code Mode gates: snapshot drift, oracle freeze, tests, mutation, guest probe                   |
+| `lint:verify-surface`                            | The native linter surface: `bunfig.toml` `[lint]` and `.oxlintrc*.json` against the linter's own rules        |
+| `lint:canary:type-aware`                         | Type-aware native lint (`.oxlintrc.type-aware.json`, `--deny-warnings`)                                       |
+| `typecheck:ui` / `typecheck:ws`                  | Type checks for the UI and dashboard projects, and the workspace project references                           |
+| `pack:check`                                     | Pack boundaries, `files` allowlists and `exports` targets of the `@sportsdesk-ops/*` workspaces               |
+| `verify:licenses`                                | Fail-closed `bun pm licenses --prod` gate                                                                     |
+| `audit:deps`                                     | `bun audit`                                                                                                   |
+| `pm:prune:check`                                 | `bun prune --check` (nothing to prune)                                                                        |
+| `naming:fitness`                                 | The executable naming-migration guarantees                                                                    |
+| `validate:dashboard` / `validate:field-contract` | The dashboard TOML config, and `schema/wagers_field_contract.json`                                            |
+| `audit:plugins` / `audit:branches`               | Plugin manifest vs `package.json` at the pinned commit, and worktree and branch hygiene                       |
+| `hooks:install`                                  | Points git at the tracked `.githooks` directory (run once per clone)                                          |
 
 ## Code style
 
@@ -64,22 +111,44 @@ anchor, and column hot paths, matching upstream `oven-sh/bun`.
   untrusted lengths use fail-closed `Int32.checked` rather than `Int32.of`.
   Tests: `tests/bun_int32.test.ts`.
 
-## Contiguous arena slab (in-flight spec)
+## Contiguous arena slab (on `main`)
 
-A self-describing contiguous arena slab (`ClvSlab`, wire magic `"SDSB"` /
-`0x53445342`, schema `1.0`) is specified and expected to land as a separate held
-draft after the `int32` work. It is **not on `main` and has no open PR in the
-tracker yet**. Do not add relative links to the proposed files until they exist.
+[PR #586](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/586) (merge
+commit `c3777e7d`) landed `ClvSlab`: one self-describing, 64-byte-aligned
+`ArrayBuffer` for CLV rows, wire magic `"SDSB"` / `0x53445342`, schema `1.0`,
+little-endian. The slab is a `DataView` header, a `BigInt64Array` of eight
+rollups, four packed `Uint32Array` bit-planes (`PLANE_SPIKE`,
+`PLANE_BEAT_CLOSE`, `PLANE_STEAM_ALIGN`, `PLANE_KEY_CROSS`), a packed per-row
+`u32` attribute mask, and ten `Int32Array` SoA columns. The first 128 bytes
+(header plus rollups) are a compact summary that reads from a prefix slice
+alone.
 
-Planned shape (names only): `DataView` plus 64-byte-aligned `BigInt64Array`
-rollups, four packed `Uint32Array` bit-planes (`PLANE_SPIKE`, `PLANE_BEAT_CLOSE`,
-`PLANE_STEAM_ALIGN`, `PLANE_KEY_CROSS`), a packed per-row `u32` attribute mask,
-ten `Int32Array` SoA columns, SWAR `popcnt32` / `bitPlaneAndNotCount` /
-`bitPlaneAnd3NotCount`, `evaluateClvSlabKernel`, and hardened
-`ClvSlab.fromWireBytes` (`SlabWireError` codes `ERR_SLAB_WIRE_MAGIC`,
-`ERR_SLAB_WIRE_VERSION`, `ERR_SLAB_WIRE_TRUNCATED`, `ERR_SLAB_CAPACITY_FULL`).
-Proposed modules: `lib/clv_bit_planes.ts`, `lib/clv_slab_view.ts`,
-`lib/clv_slab_kernel.ts`, `tests/clv_slab.test.ts`.
+- [`lib/clv_bit_planes.ts`](../lib/clv_bit_planes.ts) — plane indices, SWAR
+  `popcnt32`, `bitPlaneAndNotCount`, `bitPlaneAnd3NotCount`, and the packed
+  row-attribute mask (`packRowAttrMask` / `unpackRowAttrMask`).
+- [`lib/clv_slab_view.ts`](../lib/clv_slab_view.ts) — `ClvSlab`,
+  `ClvSlabLayoutCalculator`, the header layout, and `SlabWireError`.
+  `ClvSlab.fromWireBytes` recomputes the layout from `capacity` and rejects any
+  header that disagrees (`capacity <= 0`, integer overflow, `length > capacity`,
+  and mismatched `offI64` / `offBits` / `offRowMasks` / `offCols` /
+  `colStrideBytes` / `slabBytes`). An input whose `byteOffset % 8 !== 0` (a
+  WebSocket frame, a `Bun.zstdDecompress` result) attaches through one aligned
+  copy; an aligned input is attached zero-copy.
+- [`lib/clv_slab_kernel.ts`](../lib/clv_slab_kernel.ts) — `evaluateClvSlabKernel`,
+  one linear pass that derives `COL_CLV_BPS`, rebuilds the four planes and the
+  per-row signal nibble, and writes the rollups.
+- [`tests/clv_slab.test.ts`](../tests/clv_slab.test.ts) — plane algebra,
+  attribute-mask roundtrips, `Bun.mmap` and `Bun.zstdCompress` roundtrips, the
+  unaligned-slice and compact 128-byte reads, kernel reference checks, and the
+  fault paths.
+
+`SlabWireError` carries a stable `code` and the failing `field`. Five codes are
+on `main`: `ERR_SLAB_WIRE_MAGIC`, `ERR_SLAB_WIRE_VERSION`,
+`ERR_SLAB_WIRE_TRUNCATED`, `ERR_SLAB_WIRE_LAYOUT` (the header region offsets,
+capacity, length and size checks above), and `ERR_SLAB_CAPACITY_FULL` (append
+past capacity). #586 did not add a throughput benchmark; the spec's
+`fromWireBytes` attach-latency, kernel rows/s, and `bitPlaneAnd3NotCount`
+words/s numbers are not recorded in the repository.
 
 ## `Bun.WebView` WebP metadata (on `main`)
 

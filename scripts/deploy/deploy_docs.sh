@@ -54,7 +54,7 @@ echo "==========================================================================
 # Step 1: Run automated verification tests
 echo "[1/3] Running API documentation and OpenAPI 3.1 verification tests..."
 if ! command -v bun >/dev/null 2>&1; then
-  echo "Error: bun not found in PATH (this repo runs on Bun 1.4.4; Node is not supported)" >&2
+  echo "Error: bun not found in PATH (this repo runs on Bun 1.4.5; Node is not supported)" >&2
   exit 1
 fi
 bun test tests/api_reference.test.ts

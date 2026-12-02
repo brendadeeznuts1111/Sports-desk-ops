@@ -1,5 +1,5 @@
 /**
- * The pinned runtime's CLI surface as data: which `bun` flags exist in 1.4.4, and which flags our
+ * The pinned runtime's CLI surface as data: which `bun` flags exist on the pin (1.4.5, read live from `bun --help`), and which flags our
  * package scripts ask Bun itself to parse (before the entrypoint). A flag that only the script
  * receives (after the file) is not Bun's flag and is not checked here.
  */
