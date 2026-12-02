@@ -3,7 +3,7 @@
  * the roster is cached with a timestamp and refreshed only when stale; `getBetReport` payloads
  * are unfiltered unless the caller narrows them. Synthetic ids only.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import {
   mkdtempSync,
   readdirSync,
@@ -16,6 +16,12 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import {
+  addDaysYmd,
+  computeDeskDayStartEpochSeconds,
+  computeDeskDayToTimeSeconds,
+  resolveDeskDateYmd,
+} from "../lib/gslive_manager_deeplink_sidecar.ts";
 import * as watchlistModule from "../lib/gslive_manager_watchlist.ts";
 import {
   WATCHLIST_PATH_ENV,
@@ -348,6 +354,124 @@ describe("buildGsLiveGetBetReportPayload defaults", () => {
     expect(() =>
       buildGsLiveGetBetReportPayload({
         agentId: "SYNTH_AGENT_B",
+        // @ts-expect-error betTime is a hash-route value, never a body value
+        dateFilterBy: "betTime",
+      }),
+    ).toThrow(/unknown dateFilterBy "betTime"/);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* getBetReport payload: supplied vs default window                           */
+/* -------------------------------------------------------------------------- */
+
+/** The window the builder computed before the per-desk-day memo: fresh math on every call. */
+function freshDeskWindow() {
+  const dateYmd = resolveDeskDateYmd();
+  return {
+    from: computeDeskDayStartEpochSeconds(dateYmd),
+    to: computeDeskDayStartEpochSeconds(addDaysYmd(dateYmd, 1)) - 1,
+    toTime: computeDeskDayToTimeSeconds(dateYmd),
+  };
+}
+
+describe("buildGsLiveGetBetReportPayload window options", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  // Normal CST/CDT days, both DST transition days, and instants either side of desk midnight.
+  const INSTANTS = [
+    "2026-01-15T12:00:00Z",
+    "2026-07-15T03:30:00Z", // desk date is still the 14th (CDT)
+    "2026-03-08T07:00:00Z", // spring-forward day (23h)
+    "2026-03-08T20:00:00Z",
+    "2026-11-01T05:30:00Z", // fall-back day (25h)
+    "2026-11-01T18:00:00Z",
+    "2026-12-02T05:59:59Z",
+    "2026-12-02T06:00:00Z", // desk midnight under CST
+    "2026-12-02T06:00:01Z",
+  ] as const;
+
+  const SUPPLIED = { fromEpochSec: 1_790_000_000, toEpochSec: 1_790_086_399 };
+
+  test("every combination of supplied and omitted bounds matches a fresh computation", () => {
+    for (const iso of INSTANTS) {
+      setSystemTime(new Date(iso));
+      const fresh = freshDeskWindow();
+      const both = buildGsLiveGetBetReportPayload({ ...SUPPLIED });
+      expect([both.from, both.to, both.toTime]).toEqual([
+        SUPPLIED.fromEpochSec,
+        SUPPLIED.toEpochSec,
+        fresh.toTime,
+      ]);
+      const fromOnly = buildGsLiveGetBetReportPayload({
+        fromEpochSec: SUPPLIED.fromEpochSec,
+      });
+      expect([fromOnly.from, fromOnly.to, fromOnly.toTime]).toEqual([
+        SUPPLIED.fromEpochSec,
+        fresh.to,
+        fresh.toTime,
+      ]);
+      const toOnly = buildGsLiveGetBetReportPayload({
+        toEpochSec: SUPPLIED.toEpochSec,
+      });
+      expect([toOnly.from, toOnly.to, toOnly.toTime]).toEqual([
+        fresh.from,
+        SUPPLIED.toEpochSec,
+        fresh.toTime,
+      ]);
+      const neither = buildGsLiveGetBetReportPayload({});
+      expect([neither.from, neither.to, neither.toTime]).toEqual([
+        fresh.from,
+        fresh.to,
+        fresh.toTime,
+      ]);
+    }
+  });
+
+  test("a payload with supplied bounds is identical on repeat calls and to the omitted-bounds shape", () => {
+    setSystemTime(new Date("2026-12-02T18:00:00Z"));
+    const first = buildGsLiveGetBetReportPayload({
+      agentId: "synth_agent_a",
+      ...SUPPLIED,
+    });
+    const second = buildGsLiveGetBetReportPayload({
+      agentId: "synth_agent_a",
+      ...SUPPLIED,
+    });
+    expect(second).toEqual(first);
+    const defaults = buildGsLiveGetBetReportPayload({
+      agentId: "synth_agent_a",
+    });
+    const { from, to, ...restDefaults } = defaults;
+    const { from: sFrom, to: sTo, ...restSupplied } = first;
+    expect(restSupplied).toEqual(restDefaults);
+    expect([sFrom, sTo]).toEqual([SUPPLIED.fromEpochSec, SUPPLIED.toEpochSec]);
+    expect(to - from).toBe(86_399);
+  });
+
+  test("the memoised window rolls over exactly at desk midnight and on a clock change", () => {
+    setSystemTime(new Date("2026-12-02T05:59:59Z"));
+    const before = buildGsLiveGetBetReportPayload({});
+    setSystemTime(new Date("2026-12-02T06:00:00Z"));
+    const after = buildGsLiveGetBetReportPayload({});
+    expect(after.from).toBe(before.to + 1);
+    // Clock moves backwards (tests, NTP step): the older day is recomputed, not reused.
+    setSystemTime(new Date("2026-12-02T05:59:59Z"));
+    expect(buildGsLiveGetBetReportPayload({}).from).toBe(before.from);
+    // Spring-forward day: the day is 23h, so toTime is 82799 even when bounds are supplied.
+    setSystemTime(new Date("2026-03-08T20:00:00Z"));
+    const dst = buildGsLiveGetBetReportPayload({ ...SUPPLIED });
+    expect(dst.toTime).toBe(82_799);
+    setSystemTime(new Date("2026-11-01T18:00:00Z"));
+    expect(buildGsLiveGetBetReportPayload({ ...SUPPLIED }).toTime).toBe(89_999);
+  });
+
+  test("an invalid dateFilterBy still throws when both bounds are supplied", () => {
+    expect(() =>
+      buildGsLiveGetBetReportPayload({
+        ...SUPPLIED,
         // @ts-expect-error betTime is a hash-route value, never a body value
         dateFilterBy: "betTime",
       }),
