@@ -18,6 +18,7 @@ import {
   classifyPortalPeriod,
   type PortalPeriodCode,
 } from "./portal_period_taxonomy.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
 import type { BunInspectOptions } from "./cli_inspect.ts";
 import {
@@ -518,8 +519,8 @@ export function computeExecutionLatency(
   placedAtIso: string,
   gameTimeIso: string,
 ): number {
-  const placedMs = new Date(placedAtIso.replace(" ", "T")).getTime();
-  const gameMs = new Date(gameTimeIso.replace(" ", "T")).getTime();
+  const placedMs = parseF402ServerTimestampMs(placedAtIso);
+  const gameMs = parseF402ServerTimestampMs(gameTimeIso);
   if (isNaN(placedMs) || isNaN(gameMs)) {
     return 0;
   }

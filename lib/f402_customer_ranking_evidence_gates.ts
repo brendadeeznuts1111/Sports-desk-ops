@@ -1,3 +1,4 @@
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import {
   computeOneSidedBinomialPValue,
   computeWilson95,
@@ -54,15 +55,17 @@ function roundTo(val: number, digits = 4): number {
 }
 
 /**
- * Book timestamps (`POSTEDDATETIME`, `AcceptedDateTime`) carry no offset. They are read as one
- * fixed wall clock, so gaps are exact and calendar dates are the book's own dates.
+ * Book timestamps (`POSTEDDATETIME`, `AcceptedDateTime`) carry no offset. They are read as
+ * America/New_York wall clock (`parseF402ServerTimestampMs`), so gaps stay exact across a daylight
+ * saving switch; calendar dates are taken from the stamp text, which is the book's own date. A stamp
+ * with an explicit `Z` or UTC offset is not a book wall clock and returns `null`.
  */
 export function parseBookWallClockMs(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
     return null;
   }
-  const ms = Date.parse(`${trimmed.replace(" ", "T")}Z`);
+  const ms = parseF402ServerTimestampMs(trimmed);
   return Number.isFinite(ms) ? ms : null;
 }
 

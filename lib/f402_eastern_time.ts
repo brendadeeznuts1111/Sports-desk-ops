@@ -26,6 +26,18 @@ const SERVER_ZONE_PARTS = new Intl.DateTimeFormat("en-US", {
   second: "2-digit",
 });
 
+const SERVER_ZONE_YMD = new Intl.DateTimeFormat("en-CA", {
+  timeZone: F402_SERVER_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Epoch ms -> the portal's calendar date (`YYYY-MM-DD`, America/New_York). `NaN` input throws `RangeError`. */
+export function f402ServerDateYmd(epochMs: number): string {
+  return SERVER_ZONE_YMD.format(new Date(epochMs));
+}
+
 function serverZoneOffsetMsAt(epochMs: number): number {
   const parts = SERVER_ZONE_PARTS.formatToParts(new Date(epochMs));
   const part = (type: string): number => {
