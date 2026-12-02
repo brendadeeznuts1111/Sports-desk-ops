@@ -41,7 +41,10 @@ function createCookieStore(
     if (Buffer.byteLength(raw, "utf8") > MAX_SESSION_COOKIE_BYTES) {
       return null;
     }
-    if (/[\x00-\x1f\x7f]/.test(raw)) return null;
+    for (let i = 0; i < raw.length; i++) {
+      const code = raw.charCodeAt(i);
+      if (code <= 0x1f || code === 0x7f) return null;
+    }
     const [pair = "", ...fields] = raw.split(";");
     const equals = pair.indexOf("=");
     if (equals <= 0) return null;
