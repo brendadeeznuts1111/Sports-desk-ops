@@ -5,7 +5,7 @@
 
 [meta]
 schema = "sportsdesk-tokens/v1"
-version = "1.8.0"
+version = "1.9.0"
 author = "bw496915-cmyk"
 updated_at = "2026-11-18T00:00:00Z" # quoted ISO-8601 — avoids Temporal.* in browser bundles
 
@@ -719,6 +719,7 @@ operational_role = "Terminal Risk Containment & Manager Write-Gate"
 "--sd-surface-backdrop" = "--sd-palette-ink-694"
 "--sd-surface-row-hover" = "--sd-palette-ink-1109"
 "--sd-surface-table-header" = "--sd-palette-slate-900"
+"--sd-surface-inset" = "--sd-palette-slate-900" # inset well: own OKLCH step between card and elevated
 "--sd-border-subtle" = "--sd-palette-slate-800"
 "--sd-border-emphasis" = "--sd-palette-slate-700"
 "--sd-text-hover" = "--sd-palette-slate-50"
@@ -826,6 +827,7 @@ operational_role = "Terminal Risk Containment & Manager Write-Gate"
 "--sd-surface-backdrop" = "--sd-palette-gray-100"
 "--sd-surface-row-hover" = "--sd-palette-sky-50"
 "--sd-surface-table-header" = "--sd-palette-gray-100"
+"--sd-surface-inset" = "--sd-palette-gray-200"
 "--sd-border-subtle" = "--sd-palette-slate-200"
 "--sd-border-emphasis" = "--sd-palette-gray-300"
 "--sd-text-hover" = "--sd-palette-slate-950"
@@ -898,7 +900,7 @@ border = "--sd-border-subtle"
 radius = "--sd-layout-radius-badge"
 
 [variants.surface.inset]
-bg = "--sd-surface-bg"
+bg = "--sd-surface-inset"
 border = "--sd-border-subtle"
 radius = "--sd-layout-radius-card"
 
@@ -935,11 +937,11 @@ neutral = "--sd-text-muted"
 "--sd-surface-selected" = "--sd-palette-ink-1109"
 "--sd-surface-border" = "--sd-palette-slate-500"
 "--sd-border-strong" = "--sd-palette-slate-200"
-"--sd-focus-ring" = "--sd-palette-yellow-400"
+"--sd-focus-ring" = "--sd-palette-sky-300"
 "--sd-focus-ring-offset" = "--sd-palette-black"
 "--sd-text-primary" = "--sd-palette-white"
-"--sd-text-secondary" = "--sd-palette-slate-50"
-"--sd-text-muted" = "--sd-palette-slate-200"
+"--sd-text-secondary" = "--sd-palette-slate-200"
+"--sd-text-muted" = "--sd-palette-gray-300"
 
 # SLA freshness states
 "--sd-sla-fresh" = "--sd-palette-green-300"
@@ -997,6 +999,7 @@ neutral = "--sd-text-muted"
 "--sd-surface-backdrop" = "--sd-palette-gray-950"
 "--sd-surface-row-hover" = "--sd-palette-slate-800"
 "--sd-surface-table-header" = "--sd-palette-ink-254"
+"--sd-surface-inset" = "--sd-palette-slate-900"
 "--sd-border-subtle" = "--sd-palette-slate-500"
 "--sd-border-emphasis" = "--sd-palette-slate-200"
 "--sd-text-hover" = "--sd-palette-white"
