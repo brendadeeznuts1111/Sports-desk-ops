@@ -70,11 +70,11 @@ export function AgentInspectorModal({
           width: "min(860px, 100%)",
           maxHeight: "88vh",
           overflowY: "auto",
-          backgroundColor: "#0f172a",
-          border: "1px solid #38bdf8",
+          backgroundColor: "var(--sd-palette-slate-900)",
+          border: "1px solid var(--sd-state-accent)",
           borderRadius: "10px",
           padding: "20px",
-          color: "#f1f5f9",
+          color: "var(--sd-text-primary)",
           display: "flex",
           flexDirection: "column",
           gap: "16px",
@@ -87,18 +87,26 @@ export function AgentInspectorModal({
             justifyContent: "space-between",
             alignItems: "center",
             gap: "12px",
-            borderBottom: "1px solid #334155",
+            borderBottom: "1px solid var(--sd-palette-slate-700)",
             paddingBottom: "12px",
           }}
         >
           <div>
             <div
-              style={{ fontSize: "18px", fontWeight: 700, color: "#38bdf8" }}
+              style={{
+                fontSize: "18px",
+                fontWeight: 700,
+                color: "var(--sd-state-accent)",
+              }}
             >
               🏢 Sub-Agent Inspector: {agentId.toUpperCase()}
             </div>
             <div
-              style={{ fontSize: "12px", color: "#94a3b8", marginTop: "2px" }}
+              style={{
+                fontSize: "12px",
+                color: "var(--sd-text-muted)",
+                marginTop: "2px",
+              }}
             >
               Master Trunk: <b>{detail?.masterAgent ?? "—"}</b> · Level:{" "}
               <b>{detail?.level ?? "—"}</b> · Type:{" "}
@@ -117,7 +125,7 @@ export function AgentInspectorModal({
                 textDecoration: "none",
                 backgroundColor: "rgba(56, 189, 248, 0.12)",
                 border: "1px solid rgba(56, 189, 248, 0.35)",
-                color: "#38bdf8",
+                color: "var(--sd-state-accent)",
               }}
             >
               Open Standalone /agent/{agentId.toUpperCase()} ↗
@@ -136,7 +144,7 @@ export function AgentInspectorModal({
               type="button"
               style={{
                 ...styles.actionBtn,
-                borderColor: "#64748b",
+                borderColor: "var(--sd-palette-slate-500)",
               }}
               onClick={onClose}
             >
@@ -146,11 +154,11 @@ export function AgentInspectorModal({
         </div>
 
         {loading ? (
-          <div style={{ color: "#94a3b8", fontSize: "13px" }}>
+          <div style={{ color: "var(--sd-text-muted)", fontSize: "13px" }}>
             Loading sub-agent hierarchy & recent activity...
           </div>
         ) : error ? (
-          <div style={{ color: "#fca5a5", fontSize: "13px" }}>
+          <div style={{ color: "var(--sd-palette-red-300)", fontSize: "13px" }}>
             ⚠️ Failed to load agent detail: {error}
           </div>
         ) : (
@@ -165,8 +173,8 @@ export function AgentInspectorModal({
                   borderRadius: "8px",
                   backgroundColor: "rgba(30, 41, 59, 0.85)",
                   border: detail.conduit30d.isProxyConduit
-                    ? "1px solid #f59e0b"
-                    : "1px solid #334155",
+                    ? "1px solid var(--sd-state-warn)"
+                    : "1px solid var(--sd-palette-slate-700)",
                 }}
               >
                 <div>
@@ -188,8 +196,8 @@ export function AgentInspectorModal({
                       fontWeight: 700,
                       fontSize: "16px",
                       color: detail.conduit30d.isProxyConduit
-                        ? "#fbbf24"
-                        : "#4ade80",
+                        ? "var(--sd-palette-amber-400)"
+                        : "var(--sd-state-ok)",
                     }}
                   >
                     {detail.conduit30d.concentrationPct.toFixed(1)}% (
@@ -204,7 +212,7 @@ export function AgentInspectorModal({
                 <div
                   style={{
                     fontSize: "12px",
-                    color: "#94a3b8",
+                    color: "var(--sd-text-muted)",
                     marginBottom: "6px",
                   }}
                 >
@@ -234,7 +242,7 @@ export function AgentInspectorModal({
                 style={{
                   margin: "0 0 8px 0",
                   fontSize: "13px",
-                  color: "#cbd5e1",
+                  color: "var(--sd-text-secondary)",
                 }}
               >
                 Profiled Customers ({detail?.customers.length ?? 0})
@@ -263,7 +271,7 @@ export function AgentInspectorModal({
                             style={{
                               background: "none",
                               border: "none",
-                              color: "#38bdf8",
+                              color: "var(--sd-state-accent)",
                               fontWeight: 700,
                               cursor: "pointer",
                               padding: 0,
@@ -283,7 +291,12 @@ export function AgentInspectorModal({
                   </tbody>
                 </table>
               ) : (
-                <div style={{ fontSize: "12px", color: "#64748b" }}>
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: "var(--sd-palette-slate-500)",
+                  }}
+                >
                   No sharp watchlist customer rows linked directly to{" "}
                   {agentId.toUpperCase()}.
                 </div>
@@ -295,7 +308,7 @@ export function AgentInspectorModal({
                 style={{
                   margin: "0 0 8px 0",
                   fontSize: "13px",
-                  color: "#cbd5e1",
+                  color: "var(--sd-text-secondary)",
                 }}
               >
                 Recent Bet-Ticker Wagers ({detail?.recentWagers.length ?? 0})
@@ -326,7 +339,12 @@ export function AgentInspectorModal({
                   </tbody>
                 </table>
               ) : (
-                <div style={{ fontSize: "12px", color: "#64748b" }}>
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: "var(--sd-palette-slate-500)",
+                  }}
+                >
                   No recent wagers for {agentId.toUpperCase()} in the current
                   Bet-Ticker window.
                 </div>

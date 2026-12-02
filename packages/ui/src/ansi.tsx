@@ -19,34 +19,34 @@ export interface AnsiSegment {
 }
 
 const ANSI_COLOR_MAP: Record<number, string> = {
-  30: "#64748b",
-  31: "#f87171",
-  32: "#4ade80",
-  33: "#fbbf24",
-  34: "#60a5fa",
-  35: "#c084fc",
-  36: "#38bdf8",
-  37: "#f8fafc",
-  90: "#94a3b8",
-  91: "#ef4444",
-  92: "#22c55e",
-  93: "#f59e0b",
-  94: "#3b82f6",
-  95: "#a855f7",
-  96: "#06b6d4",
-  97: "#ffffff",
+  30: "var(--sd-palette-slate-500)",
+  31: "var(--sd-palette-red-400)",
+  32: "var(--sd-state-ok)",
+  33: "var(--sd-palette-amber-400)",
+  34: "var(--sd-palette-blue-400)",
+  35: "var(--sd-palette-purple-400)",
+  36: "var(--sd-state-accent)",
+  37: "var(--sd-palette-slate-50)",
+  90: "var(--sd-text-muted)",
+  91: "var(--sd-palette-red-500)",
+  92: "var(--sd-palette-green-500)",
+  93: "var(--sd-state-warn)",
+  94: "var(--sd-palette-blue-500)",
+  95: "var(--sd-palette-purple-500)",
+  96: "var(--sd-palette-cyan-500)",
+  97: "var(--sd-palette-white)",
 };
 
 const ANSI_BG_MAP: Record<number, string> = {
-  40: "#0f172a",
+  40: "var(--sd-palette-slate-900)",
   41: "rgba(239, 68, 68, 0.2)",
   42: "rgba(34, 197, 94, 0.2)",
   43: "rgba(245, 158, 11, 0.2)",
   44: "rgba(59, 130, 246, 0.2)",
   45: "rgba(168, 85, 247, 0.2)",
   46: "rgba(6, 182, 212, 0.2)",
-  47: "#e2e8f0",
-  100: "#1e293b",
+  47: "var(--sd-palette-slate-200)",
+  100: "var(--sd-palette-slate-800)",
 };
 
 /**
@@ -92,7 +92,9 @@ export function parseAnsiTokens(raw: string): AnsiSegment[] {
     if (text.length === 0) return;
     segments.push({
       text,
-      color: currentLinkUrl ? (currentColor ?? "#38bdf8") : currentColor,
+      color: currentLinkUrl
+        ? (currentColor ?? "var(--sd-state-accent)")
+        : currentColor,
       bg: currentBg,
       bold: currentBold,
       dim: currentDim,

@@ -9,8 +9,8 @@
 
 .sd-ops-toolbar {
   padding: 8px 24px;
-  background-color: var(--surface-overlay);
-  border-bottom: 1px solid var(--border-default);
+  background-color: var(--sd-surface-card);
+  border-bottom: 1px solid var(--sd-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -27,7 +27,7 @@
 
 .sd-page-btn:not(:disabled):hover {
   border-color: rgba(56, 189, 248, 0.5) !important;
-  color: var(--accent-primary) !important;
+  color: var(--sd-state-accent) !important;
 }
 
 /* One focus ring for every interactive desk control. */
@@ -40,7 +40,7 @@
 .sd-telemetry-btn:focus-visible,
 .sd-telemetry-link:focus-visible,
 .sd-footer-link:focus-visible {
-  outline: 2px solid var(--focus-outline);
+  outline: 2px solid var(--sd-focus-ring);
   outline-offset: 2px;
 }
 
@@ -54,13 +54,13 @@
 
 .sd-tab-btn:hover {
   border-color: rgba(56, 189, 248, 0.4) !important;
-  color: var(--text-hover) !important;
+  color: var(--sd-text-hover) !important;
   background-color: rgba(30, 41, 59, 0.9) !important;
 }
 
 .sd-tab-btn[aria-pressed="true"]:hover {
   border-color: rgba(56, 189, 248, 0.7) !important;
-  color: var(--accent-primary) !important;
+  color: var(--sd-state-accent) !important;
   background-color: rgba(56, 189, 248, 0.22) !important;
 }
 
@@ -71,11 +71,11 @@ button.sd-kpi-card:hover {
 
 .sd-filter-pill:hover {
   border-color: rgba(56, 189, 248, 0.45) !important;
-  color: var(--text-hover) !important;
+  color: var(--sd-text-hover) !important;
 }
 
 .sd-search-input:focus {
-  border-color: var(--accent-primary) !important;
+  border-color: var(--sd-state-accent) !important;
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
 }
 
@@ -96,7 +96,7 @@ button.sd-kpi-card:hover {
 .sd-footer-link:hover {
   border-color: rgba(56, 189, 248, 0.55) !important;
   background-color: rgba(56, 189, 248, 0.16) !important;
-  color: var(--accent-soft-text) !important;
+  color: var(--sd-accent-soft) !important;
 }
 
 /* ── Thin dark scrollbars (one rule set; containers pick the track colour) ── */
@@ -104,14 +104,14 @@ button.sd-kpi-card:hover {
 .sd-terminal-output,
 .profiles-wrap,
 .detail-panel {
-  --scrollbar-track-current: var(--scrollbar-track);
+  --scrollbar-track-current: var(--sd-scrollbar-track);
   scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track-current);
+  scrollbar-color: var(--sd-scrollbar-thumb) var(--scrollbar-track-current);
 }
 
 .sd-terminal-body,
 .sd-terminal-output {
-  --scrollbar-track-current: var(--scrollbar-track-terminal);
+  --scrollbar-track-current: var(--sd-scrollbar-track-terminal);
 }
 
 .sd-terminal-body::-webkit-scrollbar,
@@ -133,7 +133,7 @@ button.sd-kpi-card:hover {
 .sd-terminal-output::-webkit-scrollbar-thumb,
 .profiles-wrap::-webkit-scrollbar-thumb,
 .detail-panel::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
+  background: var(--sd-scrollbar-thumb);
   border-radius: 999px;
 }
 
@@ -141,7 +141,7 @@ button.sd-kpi-card:hover {
 .sd-terminal-output::-webkit-scrollbar-thumb:hover,
 .profiles-wrap::-webkit-scrollbar-thumb:hover,
 .detail-panel::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
+  background: var(--sd-scrollbar-thumb-hover);
 }
 
 .sd-terminal-output a {
@@ -150,7 +150,7 @@ button.sd-kpi-card:hover {
 }
 
 .sd-terminal-output a:hover {
-  color: var(--accent-link-hover) !important;
+  color: var(--sd-accent-link-hover) !important;
   background-color: rgba(56, 189, 248, 0.12);
 }
 
@@ -158,29 +158,29 @@ button.sd-kpi-card:hover {
 .profiles-wrap {
   max-height: min(62vh, 720px);
   overflow: auto;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--sd-border-subtle);
   border-radius: 8px;
-  background-color: var(--surface-panel);
+  background-color: var(--sd-surface-backdrop);
 
   thead th {
     position: sticky;
     top: 0;
-    z-index: var(--z-sticky-header);
-    background: var(--surface-table-header);
-    box-shadow: 0 1px 0 var(--border-emphasis);
+    z-index: var(--sd-z-sticky-header);
+    background: var(--sd-surface-table-header);
+    box-shadow: 0 1px 0 var(--sd-border-emphasis);
     user-select: none;
 
     &.sortable {
       cursor: pointer;
       transition: color 0.15s ease;
       &:hover {
-        color: var(--accent-primary);
+        color: var(--sd-state-accent);
       }
     }
     .sort-arrow {
       font-size: 0.7em;
       margin-inline-start: 4px;
-      color: var(--accent-primary);
+      color: var(--sd-state-accent);
     }
   }
 
@@ -189,19 +189,19 @@ button.sd-kpi-card:hover {
   th.directive {
     position: sticky;
     right: -1px;
-    z-index: var(--z-frozen-col);
-    background: var(--surface-overlay);
+    z-index: var(--sd-z-frozen-col);
+    background: var(--sd-surface-card);
     background-clip: padding-box;
     box-shadow:
       -6px 0 14px rgba(2, 6, 23, 0.55),
-      -1px 0 0 var(--border-default);
+      -1px 0 0 var(--sd-border-subtle);
   }
   thead th.directive {
-    z-index: calc(var(--z-frozen-col) + 1);
-    background: var(--surface-table-header);
+    z-index: calc(var(--sd-z-frozen-col) + 1);
+    background: var(--sd-surface-table-header);
   }
   tbody tr:hover td.directive {
-    background: var(--surface-elevated);
+    background: var(--sd-surface-row-hover);
   }
 }
 
@@ -211,7 +211,7 @@ button.sd-kpi-card:hover {
   top: 80px;
   max-height: calc(100vh - 96px);
   overflow-y: auto;
-  z-index: var(--z-inspector);
+  z-index: var(--sd-z-inspector);
 }
 
 @media (max-width: 1080px) {
@@ -260,11 +260,11 @@ button.sd-kpi-card:hover {
 
 /* ── Semantic color grammar (desk-profit: green = desk retained, red = desk exposure) ── */
 .hold-pos {
-  color: var(--risk-retained);
+  color: var(--sd-risk-retained);
   font-weight: 600;
 }
 .hold-neg {
-  color: var(--risk-exposure);
+  color: var(--sd-risk-exposure);
   font-weight: 600;
 }
 
@@ -281,26 +281,26 @@ button.sd-kpi-card:hover {
   line-height: 1.4;
 
   &.tier-1 {
-    color: var(--color-red);
+    color: var(--sd-risk-exposure);
   } /* 🚨 elite originator */
   &.tier-2 {
-    color: var(--color-amber);
+    color: var(--sd-risk-watch);
   } /* ⚡ steam syndicate */
   &.tier-3,
   &.tier-4 {
-    color: var(--accent-primary);
+    color: var(--sd-state-accent);
   }
   &.tier-5 {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   } /* ✅ recreational */
   &.action-alert {
-    color: var(--risk-exposure);
+    color: var(--sd-risk-exposure);
   }
   &.action-monitor {
-    color: var(--risk-watch);
+    color: var(--sd-risk-watch);
   }
   &.action-accept {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   }
 }
 

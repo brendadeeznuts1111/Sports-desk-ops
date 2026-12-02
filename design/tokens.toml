@@ -5,7 +5,7 @@
 
 [meta]
 schema = "sportsdesk-tokens/v1"
-version = "1.5.0"
+version = "1.6.0"
 author = "bw496915-cmyk"
 updated_at = "2026-11-18T00:00:00Z" # quoted ISO-8601 — avoids Temporal.* in browser bundles
 
@@ -44,6 +44,77 @@ aria_live_coalesce_ms = 500 # <= 2 Hz polite throttle latch (ARIA_LIVE_COALESCE_
 tooltip_delay_ms = 250
 drawer_transition_ms = 140
 pulse_critical_period_ms = 1600
+
+# ------------------------------------------------------------------------------
+# Primitive Palette, Typography & Stacking (dashboard-only emission)
+# [palette] -> --sd-palette-<name>: <color> (@property-typed). Primitives only:
+#   a value held by a [surfaces.*] / [ui.*] token is rejected
+#   (ERR_TOKEN_PALETTE_SHADOWS_CHROME) - reference the semantic token instead.
+#   Tailwind-equivalent values keep their Tailwind names; custom dark navies are
+#   ink-<N> where N = round(CIELAB L* x 100), so the scale sorts by lightness.
+# [typography] -> --sd-font-<name>. System stacks only: no web-font request, no
+#   font-display swap, zero font-induced layout shift.
+# [z_index] -> --sd-z-<name>. Invariant: frozen-col (11) > sticky-header (10).
+# ------------------------------------------------------------------------------
+[palette]
+"slate-50" = "#f8fafc"
+"slate-200" = "#e2e8f0"
+"slate-500" = "#64748b"
+"slate-600" = "#475569"
+"slate-700" = "#334155"
+"slate-800" = "#1e293b"
+"slate-900" = "#0f172a"
+"ink-254" = "#060913"
+"ink-338" = "#070c18"
+"ink-365" = "#090d16"
+"ink-374" = "#080d1a"
+"ink-412" = "#090e1c"
+"ink-481" = "#091020"
+"ink-487" = "#0a1020"
+"ink-549" = "#0b1220"
+"ink-559" = "#0b1222"
+"ink-631" = "#0b1424"
+"ink-694" = "#0d1527"
+"ink-944" = "#111a2e"
+"ink-1109" = "#131d35"
+"red-300" = "#fca5a5"
+"red-400" = "#f87171"
+"red-500" = "#ef4444"
+"orange-400" = "#fb923c"
+"amber-200" = "#fde68a"
+"amber-300" = "#fcd34d"
+"amber-400" = "#fbbf24"
+"yellow-400" = "#facc15"
+"green-300" = "#86efac"
+"green-500" = "#22c55e"
+"emerald-300" = "#6ee7b7"
+"emerald-400" = "#34d399"
+"emerald-500" = "#10b981"
+"sky-100" = "#e0f2fe"
+"sky-200" = "#bae6fd"
+"sky-300" = "#7dd3fc"
+"sky-600" = "#0284c7"
+"cyan-500" = "#06b6d4"
+"blue-400" = "#60a5fa"
+"blue-500" = "#3b82f6"
+"blue-600" = "#2563eb"
+"violet-300" = "#c4b5fd"
+"violet-400" = "#a78bfa"
+"purple-400" = "#c084fc"
+"purple-500" = "#a855f7"
+"white" = "#ffffff"
+
+[typography]
+sans = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", sans-serif'
+mono = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace'
+
+[z_index]
+sticky-header = 10 # BettorTable thead th
+frozen-col = 11 # directive column right edge; must outrank sticky-header
+inspector = 20 # DetailPanel sticky sidebar
+pty = 30 # terminal overlay / drawer
+banner = 40 # portal notice banner
+modal = 50 # shift handoff modal / dialogs
 
 # ------------------------------------------------------------------------------
 # Surfaces & Base Design Canvas
@@ -599,6 +670,23 @@ operational_role = "Terminal Risk Containment & Manager Write-Gate"
 "--sd-state-danger" = "--sd-tier-alert"
 "--sd-state-info" = "--sd-tier-phone"
 "--sd-state-accent" = "--sd-focus-ring"
+# Desk chrome roles (formerly hand-written in packages/ui/src/styles/tokens.css).
+"--sd-surface-backdrop" = "--sd-palette-ink-694"
+"--sd-surface-row-hover" = "--sd-palette-ink-1109"
+"--sd-surface-table-header" = "--sd-palette-slate-900"
+"--sd-border-subtle" = "--sd-palette-slate-800"
+"--sd-border-emphasis" = "--sd-palette-slate-700"
+"--sd-text-hover" = "--sd-palette-slate-50"
+"--sd-accent-link-hover" = "--sd-palette-sky-300"
+"--sd-accent-soft" = "--sd-palette-sky-200"
+"--sd-scrollbar-thumb" = "--sd-palette-slate-700"
+"--sd-scrollbar-thumb-hover" = "--sd-palette-slate-600"
+"--sd-scrollbar-track" = "--sd-palette-ink-365"
+"--sd-scrollbar-track-terminal" = "--sd-palette-ink-254"
+# Risk grammar axis (desk threat vs retained profit) - deliberately separate from --sd-state-*.
+"--sd-risk-exposure" = "--sd-palette-red-400"
+"--sd-risk-retained" = "--sd-tier-whale"
+"--sd-risk-watch" = "--sd-palette-amber-400"
 
 [aliases.accessibility]
 # Optional @media (prefers-contrast: more) alias mappings

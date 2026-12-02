@@ -274,7 +274,7 @@ export function SliceMetricsViews({
                 color:
                   slo.ex_blocked_hold_pct >= slo.slo_floor_pct
                     ? "var(--sd-theme-emerald)"
-                    : "var(--sd-tier-fixture, var(--sd-tier-steam))",
+                    : "var(--sd-tier-steam)",
               }}
             >
               {slo.ex_blocked_hold_pct.toFixed(2)}%

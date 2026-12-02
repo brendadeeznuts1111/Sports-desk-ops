@@ -210,8 +210,25 @@ export type TokenAliasesToml = {
   readonly accessibility?: readonly AliasToml[];
 };
 
+/**
+ * `[palette]`: primitive colours (`--sd-palette-<name>`) that UI aliases and
+ * components resolve to when no canonical chrome token carries the value.
+ * A palette value may never repeat a `[surfaces.*]` or `[ui.*]` hex: those
+ * semantic tokens are the only name for their colour.
+ */
+export type PaletteToml = Readonly<Record<string, string>>;
+
+/** `[typography]`: font stacks emitted as `--sd-font-<name>` (system fonts only). */
+export type TypographyToml = Readonly<Record<string, string>>;
+
+/** `[z_index]`: integer stacking scale emitted as `--sd-z-<name>`. */
+export type ZIndexToml = Readonly<Record<string, number>>;
+
 export type TokensSsot = {
   meta: TokensMeta;
+  palette?: PaletteToml;
+  typography?: TypographyToml;
+  z_index?: ZIndexToml;
   gates: TokensGatesToml;
   layout?: TokensLayoutToml;
   motion?: TokensMotionToml;
@@ -890,6 +907,81 @@ function parseKeymap(raw: unknown): KeymapSlotToml[] {
   return slots;
 }
 
+const SCALE_NAME_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+
+function parsePalette(raw: unknown): PaletteToml | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) throw new Error("[tokens_ssot] palette must be a table");
+  const out: Record<string, string> = {};
+  const seen = new Map<string, string>();
+  for (const [name, v] of Object.entries(raw)) {
+    if (!SCALE_NAME_RE.test(name)) {
+      throw new Error(`[tokens_ssot] palette.${name}: name must be kebab-case`);
+    }
+    if (
+      typeof v !== "string" ||
+      !HEX_COLOR_RE.test(v) ||
+      v !== v.toLowerCase()
+    ) {
+      throw new Error(
+        `[tokens_ssot] palette.${name}: invalid lowercase #rrggbb hex (${String(v)})`,
+      );
+    }
+    const dup = seen.get(v);
+    if (dup !== undefined) {
+      throw new Error(
+        `ERR_TOKEN_PALETTE_DUPLICATE: palette.${name} repeats palette.${dup} (${v})`,
+      );
+    }
+    seen.set(v, name);
+    out[name] = v;
+  }
+  return out;
+}
+
+function parseTypography(raw: unknown): TypographyToml | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw))
+    throw new Error("[tokens_ssot] typography must be a table");
+  const out: Record<string, string> = {};
+  for (const [name, v] of Object.entries(raw)) {
+    if (!SCALE_NAME_RE.test(name)) {
+      throw new Error(
+        `[tokens_ssot] typography.${name}: name must be kebab-case`,
+      );
+    }
+    if (
+      typeof v !== "string" ||
+      v.trim().length === 0 ||
+      /[;{}]|url\(/u.test(v)
+    ) {
+      throw new Error(
+        `[tokens_ssot] typography.${name}: font stack must be a plain family list (no url(), ;, {, })`,
+      );
+    }
+    out[name] = v;
+  }
+  return out;
+}
+
+function parseZIndex(raw: unknown): ZIndexToml | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) throw new Error("[tokens_ssot] z_index must be a table");
+  const out: Record<string, number> = {};
+  for (const [name, v] of Object.entries(raw)) {
+    if (!SCALE_NAME_RE.test(name)) {
+      throw new Error(`[tokens_ssot] z_index.${name}: name must be kebab-case`);
+    }
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 1000) {
+      throw new Error(
+        `[tokens_ssot] z_index.${name}: integer 0..1000 required (${String(v)})`,
+      );
+    }
+    out[name] = v;
+  }
+  return out;
+}
+
 function parseTokensMap(raw: unknown): Readonly<Record<string, string>> {
   if (!isRecord(raw)) {
     throw new Error("[tokens_ssot] tokens must be a table");
@@ -942,7 +1034,26 @@ function canonicalTokenNames(ssot: TokensSsot): ReadonlySet<string> {
   }
   for (const channel of ssot.ingestion) names.add(channel.token_name);
   for (const route of ssot.routes) names.add(route.token_name);
+  for (const name of Object.keys(ssot.palette ?? {})) {
+    names.add(`--sd-palette-${name}`);
+  }
   return names;
+}
+
+/** A palette primitive must never shadow the value of a semantic chrome token. */
+function validatePalette(ssot: TokensSsot): void {
+  const chrome = new Map<string, string>();
+  for (const t of [...ssot.surfaces, ...ssot.ui]) {
+    chrome.set(t.hex.toLowerCase(), t.token_name);
+  }
+  for (const [name, hex] of Object.entries(ssot.palette ?? {})) {
+    const owner = chrome.get(hex);
+    if (owner !== undefined) {
+      throw new Error(
+        `ERR_TOKEN_PALETTE_SHADOWS_CHROME: palette.${name} (${hex}) duplicates ${owner}; reference ${owner} instead`,
+      );
+    }
+  }
 }
 
 function validateAliases(ssot: TokensSsot): void {
@@ -1208,6 +1319,7 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
   if (parsed.cli !== undefined) scanNoFloats(parsed.cli, "cli");
   if (parsed.contracts !== undefined)
     scanNoFloats(parsed.contracts, "contracts");
+  if (parsed.z_index !== undefined) scanNoFloats(parsed.z_index, "z_index");
   if (parsed.bridges !== undefined) scanNoFloats(parsed.bridges, "bridges");
   if (parsed.ingestion !== undefined)
     scanNoFloats(parsed.ingestion, "ingestion");
@@ -1258,6 +1370,9 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
   const bitmasks = parseBitmasks(parsed.bitmasks);
   const keymap = parseKeymap(parsed.keymap);
   const tokens = parseTokensMap(parsed.tokens);
+  const palette = parsePalette(parsed.palette);
+  const typography = parseTypography(parsed.typography);
+  const z_index = parseZIndex(parsed.z_index);
   const rawAliases = parsed.aliases;
   if (rawAliases !== undefined && !isRecord(rawAliases)) {
     throw new Error("[tokens_ssot] aliases must be a table");
@@ -1282,6 +1397,9 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
 
   const ssot: TokensSsot = {
     meta,
+    ...(palette !== undefined ? { palette } : {}),
+    ...(typography !== undefined ? { typography } : {}),
+    ...(z_index !== undefined ? { z_index } : {}),
     gates,
     ...(layout !== undefined ? { layout } : {}),
     ...(motion !== undefined ? { motion } : {}),
@@ -1299,6 +1417,7 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
     keymap,
     tokens,
   };
+  validatePalette(ssot);
   validateAliases(ssot);
   return ssot;
 }

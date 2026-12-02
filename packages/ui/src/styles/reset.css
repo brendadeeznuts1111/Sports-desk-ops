@@ -12,9 +12,9 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--surface-page);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
+  background-color: var(--sd-surface-bg);
+  color: var(--sd-text-primary);
+  font-family: var(--sd-font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }

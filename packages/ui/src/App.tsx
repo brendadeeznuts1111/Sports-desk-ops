@@ -2138,7 +2138,7 @@ export function App(): React.ReactElement {
   const daemonPill =
     daemonState === "online"
       ? {
-          color: "#4ade80",
+          color: "var(--sd-state-ok)",
           border: "rgba(74, 222, 128, 0.35)",
           bg: "rgba(34, 197, 94, 0.1)",
           label: `● API :4020 (${daemonLatency}ms)`,
@@ -2146,7 +2146,7 @@ export function App(): React.ReactElement {
         }
       : daemonState === "degraded"
         ? {
-            color: "#fbbf24",
+            color: "var(--sd-palette-amber-400)",
             border: "rgba(245, 158, 11, 0.45)",
             bg: "rgba(245, 158, 11, 0.12)",
             label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"}${daemonCause ? ` · ${daemonCause}` : ""} (${daemonLatency}ms)`,
@@ -2154,14 +2154,14 @@ export function App(): React.ReactElement {
           }
         : daemonState === "offline"
           ? {
-              color: "#fbbf24",
+              color: "var(--sd-palette-amber-400)",
               border: "rgba(245, 158, 11, 0.35)",
               bg: "rgba(245, 158, 11, 0.08)",
               label: `○ API :4020 Offline${daemonCause ? ` · ${daemonCause}` : ""}`,
               title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"}) · Click to inspect Daemon & R2 diagnostics`,
             }
           : {
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
               border: "rgba(148, 163, 184, 0.3)",
               bg: "rgba(15, 23, 42, 0.85)",
               label: "◌ API :4020 Probing...",
@@ -2171,24 +2171,24 @@ export function App(): React.ReactElement {
   const r2StatusUi =
     r2PipelineData?.overallStatus === "fresh"
       ? {
-          color: "#4ade80",
+          color: "var(--sd-state-ok)",
           border: "rgba(74, 222, 128, 0.35)",
           bg: "rgba(34, 197, 94, 0.1)",
         }
       : r2PipelineData?.overallStatus === "stale"
         ? {
-            color: "#fbbf24",
+            color: "var(--sd-palette-amber-400)",
             border: "rgba(245, 158, 11, 0.4)",
             bg: "rgba(245, 158, 11, 0.1)",
           }
         : r2PipelineData
           ? {
-              color: "#f87171",
+              color: "var(--sd-palette-red-400)",
               border: "rgba(248, 113, 113, 0.4)",
               bg: "rgba(239, 68, 68, 0.1)",
             }
           : {
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
               border: "rgba(148, 163, 184, 0.3)",
               bg: "rgba(15, 23, 42, 0.85)",
             };
@@ -2211,22 +2211,22 @@ export function App(): React.ReactElement {
     .join("; ");
   const systemHealthUi = isHealthError
     ? {
-        border: "#ef4444",
+        border: "var(--sd-palette-red-500)",
         bg: "rgba(239, 68, 68, 0.15)",
-        color: "#f87171",
+        color: "var(--sd-palette-red-400)",
         label: alertsStatus === "degraded" ? "🚨 DEGRADED" : "🚨 AUTH DOWN",
       }
     : isHealthWarn
       ? {
-          border: "#f59e0b",
+          border: "var(--sd-state-warn)",
           bg: "rgba(245, 158, 11, 0.15)",
-          color: "#fbbf24",
+          color: "var(--sd-palette-amber-400)",
           label: alertsStatus === "warning" ? "⚠️ WARNING" : "⚠️ DEGRADED",
         }
       : {
-          border: "#22c55e",
+          border: "var(--sd-palette-green-500)",
           bg: "rgba(34, 197, 94, 0.15)",
-          color: "#4ade80",
+          color: "var(--sd-state-ok)",
           label: "● System OK",
         };
 
@@ -2304,13 +2304,13 @@ export function App(): React.ReactElement {
               alignItems: "center",
               gap: "8px",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span
               data-local-spa-pill="true"
               style={styles.telemetryPill(
-                "#38bdf8",
+                "var(--sd-state-accent)",
                 "rgba(56, 189, 248, 0.35)",
                 "rgba(56, 189, 248, 0.1)",
               )}
@@ -2408,7 +2408,7 @@ export function App(): React.ReactElement {
             </div>
             <span
               style={styles.telemetryPill(
-                "#fbbf24",
+                "var(--sd-palette-amber-400)",
                 "rgba(245, 158, 11, 0.35)",
                 "rgba(245, 158, 11, 0.1)",
               )}
@@ -2420,12 +2420,11 @@ export function App(): React.ReactElement {
               <span
                 style={{
                   ...styles.telemetryPill(
-                    "#f1f5f9",
+                    "var(--sd-text-primary)",
                     "rgba(51, 65, 85, 0.85)",
-                    "#0f172a",
+                    "var(--sd-palette-slate-900)",
                   ),
-                  fontFamily:
-                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                  fontFamily: "var(--sd-font-mono)",
                 }}
               >
                 🕒 {clockTime}
@@ -2461,7 +2460,9 @@ export function App(): React.ReactElement {
             >
               <span>{systemHealthUi.label}</span>
               {healthData?.alerts && (
-                <span style={{ color: "#94a3b8", fontSize: "10px" }}>
+                <span
+                  style={{ color: "var(--sd-text-muted)", fontSize: "10px" }}
+                >
                   (DLQ: {healthData.alerts.dead} · Backlog:{" "}
                   {healthData.alerts.backlog})
                 </span>
@@ -2478,9 +2479,9 @@ export function App(): React.ReactElement {
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                background: "#1e293b",
-                color: "#94a3b8",
-                border: "1px solid #334155",
+                background: "var(--sd-palette-slate-800)",
+                color: "var(--sd-text-muted)",
+                border: "1px solid var(--sd-palette-slate-700)",
                 cursor: "pointer",
               }}
               title="Operator Shift Summary Handoff"
@@ -2496,9 +2497,12 @@ export function App(): React.ReactElement {
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                background: "#1e293b",
-                color: quickLinkCopyState === "failed" ? "#fca5a5" : "#4ade80",
-                border: "1px solid #334155",
+                background: "var(--sd-palette-slate-800)",
+                color:
+                  quickLinkCopyState === "failed"
+                    ? "var(--sd-palette-red-300)"
+                    : "var(--sd-state-ok)",
+                border: "1px solid var(--sd-palette-slate-700)",
                 cursor: "pointer",
               }}
               title="Copy this exact view — tab, filters, sort and overlay — as a shareable link"
@@ -2519,9 +2523,9 @@ export function App(): React.ReactElement {
                   borderRadius: "6px",
                   fontSize: "11px",
                   fontWeight: 600,
-                  background: "#1e293b",
-                  color: "#94a3b8",
-                  border: "1px solid #334155",
+                  background: "var(--sd-palette-slate-800)",
+                  color: "var(--sd-text-muted)",
+                  border: "1px solid var(--sd-palette-slate-700)",
                   cursor: "pointer",
                 }}
                 title="Reset tab, filters, sort and overlays to defaults"
@@ -2631,8 +2635,8 @@ export function App(): React.ReactElement {
                 fontSize: "10px",
                 padding: "1px 5px",
                 borderRadius: "8px",
-                backgroundColor: "#ef4444",
-                color: "#ffffff",
+                backgroundColor: "var(--sd-palette-red-500)",
+                color: "var(--sd-palette-white)",
                 fontWeight: 700,
                 marginLeft: "4px",
               }}
@@ -2667,8 +2671,8 @@ export function App(): React.ReactElement {
                   fontSize: "10px",
                   padding: "1px 5px",
                   borderRadius: "8px",
-                  backgroundColor: "#ef4444",
-                  color: "#ffffff",
+                  backgroundColor: "var(--sd-palette-red-500)",
+                  color: "var(--sd-palette-white)",
                   fontWeight: 700,
                   marginLeft: "4px",
                 }}
@@ -2704,8 +2708,8 @@ export function App(): React.ReactElement {
                   fontSize: "10px",
                   padding: "1px 5px",
                   borderRadius: "8px",
-                  backgroundColor: "#f59e0b",
-                  color: "#090d16",
+                  backgroundColor: "var(--sd-state-warn)",
+                  color: "var(--sd-palette-ink-365)",
                   fontWeight: 700,
                   marginLeft: "4px",
                 }}
@@ -2756,10 +2760,10 @@ export function App(): React.ReactElement {
           justifyContent: "space-between",
           gap: "6px 10px",
           padding: "6px 24px",
-          backgroundColor: "#0b1120",
-          borderBottom: "1px solid #1e293b",
+          backgroundColor: "var(--sd-surface-card)",
+          borderBottom: "1px solid var(--sd-palette-slate-800)",
           fontSize: "11px",
-          color: "#cbd5e1",
+          color: "var(--sd-text-secondary)",
         }}
       >
         <div
@@ -2773,7 +2777,7 @@ export function App(): React.ReactElement {
           <span
             style={{
               fontWeight: 700,
-              color: "#38bdf8",
+              color: "var(--sd-state-accent)",
               textTransform: "uppercase",
               letterSpacing: "0.04em",
             }}
@@ -2794,8 +2798,8 @@ export function App(): React.ReactElement {
                 ? "rgba(251, 191, 36, 0.14)"
                 : "rgba(56, 189, 248, 0.1)",
               color: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "#fde68a"
-                : "#7dd3fc",
+                ? "var(--sd-palette-amber-200)"
+                : "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2819,7 +2823,9 @@ export function App(): React.ReactElement {
               data-quickjump-feed-age="true"
               style={{
                 marginLeft: "4px",
-                color: quickJumpFeed.stale ? "#fbbf24" : "#64748b",
+                color: quickJumpFeed.stale
+                  ? "var(--sd-palette-amber-400)"
+                  : "var(--sd-palette-slate-500)",
                 fontWeight: 400,
               }}
               title={feedFreshnessTitle(quickJumpFeed, wagersProvenance.label)}
@@ -2843,7 +2849,7 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: "1px solid rgba(234, 179, 8, 0.4)",
               backgroundColor: "rgba(234, 179, 8, 0.12)",
-              color: "#facc15",
+              color: "var(--sd-palette-yellow-400)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2866,7 +2872,7 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: "1px solid rgba(148, 163, 184, 0.35)",
               backgroundColor: "rgba(148, 163, 184, 0.1)",
-              color: "#e2e8f0",
+              color: "var(--sd-palette-slate-200)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",
@@ -2885,7 +2891,7 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: "1px solid rgba(56, 189, 248, 0.35)",
               backgroundColor: "rgba(56, 189, 248, 0.1)",
-              color: "#38bdf8",
+              color: "var(--sd-state-accent)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",

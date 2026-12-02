@@ -23,7 +23,6 @@
     "./styles": "./src/dashboard_styles.ts",
     "./types": "./src/types.ts",
     "./desk.css": "./src/desk.css",
-    "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/reset.css": "./src/styles/reset.css"
   },
   "files": [

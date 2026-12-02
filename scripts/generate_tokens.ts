@@ -31,7 +31,10 @@ import {
   renderAccessibilityMedia,
   renderCasHoudiniProperties,
   renderCasVars,
+  renderDesignScaleVars,
   renderLayoutMotionVars,
+  renderPaletteHoudiniProperties,
+  paletteTokens,
 } from "../lib/gen_tokens/css_option_sections.ts";
 import { emitGeneratedAnsiTokensModule } from "../lib/gen_tokens/ansi_tokens_module.ts";
 import { renderTokenRegistryModule } from "../lib/gen_tokens/token_registry_module.ts";
@@ -91,6 +94,12 @@ try {
 }
 const { surfaces, ingestion, routes, ui, sla } = ssot;
 const { layout, motion, cas_states: casStates } = ssot;
+const designScaleCss = renderDesignScaleVars(ssot.typography, ssot.z_index);
+/** Dashboard-only canonical primitives; appended after the shared canonical tokens. */
+const dashboardPaletteTokens = paletteTokens(ssot.palette).map((token) => ({
+  ...token,
+  group: "palette" as const,
+}));
 const accessibilityAliases = ssot.aliases.accessibility;
 
 const UI_ROLES = new Set<UiRole>([
@@ -228,6 +237,7 @@ function generateStandaloneDashboardTokensCss(): string {
   }
   css += renderCasHoudiniProperties(casStates);
   if (casStates !== undefined) css += "\n";
+  css += renderPaletteHoudiniProperties(ssot.palette);
 
   css += `/* ==========================================================================
    2. Canonical :root Custom Properties & Semantic Surface Aliases
@@ -236,7 +246,7 @@ function generateStandaloneDashboardTokensCss(): string {
   color-scheme: dark;
   /* Generated from tokens.toml (v${ssot.meta.version}) */
 `;
-  for (const t of allTokens) {
+  for (const t of [...allTokens, ...dashboardPaletteTokens]) {
     css += `  ${t.token_name}: ${t.hex};\n`;
   }
   for (const entry of legacyAliases) {
@@ -248,6 +258,7 @@ function generateStandaloneDashboardTokensCss(): string {
   }
   css += renderLayoutMotionVars(layout, motion);
   css += renderCasVars(casStates);
+  css += designScaleCss;
   css += `}\n`;
   const accessibilityCss = renderAccessibilityMedia(accessibilityAliases);
   if (accessibilityCss.length > 0) css += `\n${accessibilityCss}`;
@@ -273,11 +284,13 @@ emitRepoFile(
   registryAbsPath,
   renderTokenRegistryModule({
     version: ssot.meta.version,
-    tokens: allTokens.map(({ token_name, hex, group }) => ({
-      token_name,
-      hex,
-      group,
-    })),
+    tokens: [...allTokens, ...dashboardPaletteTokens].map(
+      ({ token_name, hex, group }) => ({
+        token_name,
+        hex,
+        group,
+      }),
+    ),
     aliases: [
       ...legacyAliases.map((alias) => ({ ...alias, scope: "legacy" as const })),
       ...dashboardAliases.map((alias) => ({
@@ -288,6 +301,7 @@ emitRepoFile(
     rootOptionDeclarations: [
       renderLayoutMotionVars(layout, motion),
       renderCasVars(casStates),
+      designScaleCss,
     ]
       .join("")
       .split("\n")

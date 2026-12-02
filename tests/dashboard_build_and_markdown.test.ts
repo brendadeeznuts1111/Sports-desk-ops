@@ -130,7 +130,7 @@ describe("Dashboard Build and Markdown Pipeline", () => {
 
       // First segment: red fg, green bg
       expect(tokens[0]?.text).toBe("colored");
-      expect(tokens[0]?.color).toBe("#f87171");
+      expect(tokens[0]?.color).toBe("var(--sd-palette-red-400)");
       expect(tokens[0]?.bg).toBe("rgba(34, 197, 94, 0.2)");
 
       // Second segment: reset by 39;49
@@ -169,7 +169,7 @@ describe("Dashboard Build and Markdown Pipeline", () => {
 
     it("ensures SGR state is per-call and does not leak between renders", () => {
       const first = parseAnsiTokens("\x1b[31;42mred-on-green");
-      expect(first[0]?.color).toBe("#f87171");
+      expect(first[0]?.color).toBe("var(--sd-palette-red-400)");
       expect(first[0]?.bg).toBe("rgba(34, 197, 94, 0.2)");
 
       const second = parseAnsiTokens("plain fresh call");
