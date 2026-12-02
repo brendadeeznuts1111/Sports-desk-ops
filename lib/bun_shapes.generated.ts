@@ -164,6 +164,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_eval_patterns.test.ts",
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/clv_slab.test.ts",
     ],
   },
   {
@@ -1207,6 +1208,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.zstdCompress",
     evidence: [
       "test:tests/bun_formats_and_utilities.test.ts",
+      "test:tests/clv_slab.test.ts",
       "probe:crypto.compress",
     ],
   },
@@ -1219,7 +1221,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_compression_contract.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_modules_surface.test.ts",
-      "test:tests/gslive_tally_rollup.test.ts",
+      "test:tests/clv_slab.test.ts",
     ],
   },
   {
@@ -1231,6 +1233,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_modules_surface.test.ts",
+      "test:tests/clv_slab.test.ts",
     ],
   },
   {
@@ -1241,8 +1244,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_compression_contract.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
+      "test:tests/clv_slab.test.ts",
       "test:tests/docs_render_cache.test.ts",
-      "test:tests/docs_server.test.ts",
     ],
   },
   {

@@ -123,7 +123,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+- **Evidence:** `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/clv_slab.test.ts`
 
 #### Bun.ModuleGraph
 
@@ -883,14 +883,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/zstdCompress)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/f402_hierarchy_pack.ts`
-- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `probe:crypto.compress`
+- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/clv_slab.test.ts`, `probe:crypto.compress`
 
 #### Bun.zstdCompressSync
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/zstdCompressSync)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/schema_binary.ts`, `lib/docs_render_cache.ts`
-- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/gslive_tally_rollup.test.ts`
+- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/clv_slab.test.ts`
 
 #### Bun.zstdDecompress
 
@@ -898,14 +898,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_modules_surface.test.ts`
+- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/clv_slab.test.ts`
 
 #### Bun.zstdDecompressSync
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/zstdDecompressSync)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/f402_weblog.ts`, `lib/schema_binary.ts`
-- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/docs_render_cache.test.ts`, `test:tests/docs_server.test.ts`
+- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/clv_slab.test.ts`, `test:tests/docs_render_cache.test.ts`
 
 ## Network and serving
 
