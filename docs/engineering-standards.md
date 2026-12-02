@@ -49,20 +49,27 @@ brand or tenant identifiers into core modules, schemas, or fault codes. Brand
 copy belongs in the brand layer only. Existing identifiers are left in place
 until a later, explicit rename; this rule is about not adding more coupling.
 
-## `int32` module type (in-flight)
+## `int32` module type (on `main`)
 
-Held draft [PR #583](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/583)
-(`feat/bun-int32-module-type`) adopts Bun’s `int32` branded module type in the
-WebP, anchor, and column hot paths, matching upstream `oven-sh/bun`. Planned
-paths once it lands (not on `main` today — do not add markdown links to them):
-`types/bun-int32.d.ts` and `lib/int32.ts` (`Int32` static helper class).
+[PR #583](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/583) landed Bun’s
+`int32` branded module type (`import type { int32 } from "bun"`) in the WebP,
+anchor, and column hot paths, matching upstream `oven-sh/bun`.
+
+- [`types/bun-int32.d.ts`](../types/bun-int32.d.ts) — ambient declaration until
+  the pinned `@types/bun@1.4.5` exports `int32` (it does not today). The brand
+  property is optional so a plain `number` (including `value | 0`) stays
+  assignable.
+- [`lib/int32.ts`](../lib/int32.ts) — `Int32` static helper class (`of`, `is`,
+  `clamp`, `checked`, `add`, `sub`, `product`). `| 0` wraps silently, so
+  untrusted lengths use fail-closed `Int32.checked` rather than `Int32.of`.
+  Tests: `tests/bun_int32.test.ts`.
 
 ## Contiguous arena slab (in-flight spec)
 
 A self-describing contiguous arena slab (`ClvSlab`, wire magic `"SDSB"` /
 `0x53445342`, schema `1.0`) is specified and expected to land as a separate held
-draft after `#583`. It is **not on `main` and has no open PR in the tracker yet**.
-Do not add relative links to the proposed files until they exist.
+draft after the `int32` work. It is **not on `main` and has no open PR in the
+tracker yet**. Do not add relative links to the proposed files until they exist.
 
 Planned shape (names only): `DataView` plus 64-byte-aligned `BigInt64Array`
 rollups, four packed `Uint32Array` bit-planes (`PLANE_SPIKE`, `PLANE_BEAT_CLOSE`,
