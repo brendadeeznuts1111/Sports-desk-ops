@@ -14,9 +14,11 @@ type Schema = {
   pattern?: string;
   required?: string[];
   properties?: Record<string, Schema>;
-  additionalProperties?: boolean;
+  additionalProperties?: boolean | Schema;
   items?: Schema;
   minItems?: number;
+  minimum?: number;
+  uniqueItems?: boolean;
 };
 
 const typeOf = (v: Json): string =>
@@ -41,7 +43,8 @@ export function validateAgainstSchema(
   }
   if (schema.type) {
     const want = Array.isArray(schema.type) ? schema.type : [schema.type];
-    if (!want.includes(typeOf(value))) {
+    const integer = want.includes("integer") && Number.isInteger(value);
+    if (!want.includes(typeOf(value)) && !integer) {
       errors.push(`${path}: expected ${want.join("|")}, got ${typeOf(value)}`);
       return errors;
     }
@@ -53,9 +56,22 @@ export function validateAgainstSchema(
   ) {
     errors.push(`${path}: "${value}" does not match /${schema.pattern}/`);
   }
+  if (
+    typeof value === "number" &&
+    schema.minimum !== undefined &&
+    value < schema.minimum
+  ) {
+    errors.push(`${path}: ${value} is below minimum ${schema.minimum}`);
+  }
   if (Array.isArray(value)) {
     if (schema.minItems !== undefined && value.length < schema.minItems) {
       errors.push(`${path}: needs at least ${schema.minItems} items`);
+    }
+    if (
+      schema.uniqueItems &&
+      new Set(value.map((v) => JSON.stringify(v))).size !== value.length
+    ) {
+      errors.push(`${path}: items must be unique`);
     }
     if (schema.items) {
       value.forEach((item, i) =>
@@ -71,9 +87,11 @@ export function validateAgainstSchema(
     }
     for (const [key, v] of Object.entries(rec)) {
       const sub = schema.properties?.[key];
+      const extra = schema.additionalProperties;
       if (sub) errors.push(...validateAgainstSchema(v, sub, `${path}.${key}`));
-      else if (schema.additionalProperties === false)
-        errors.push(`${path}: unknown key "${key}"`);
+      else if (extra === false) errors.push(`${path}: unknown key "${key}"`);
+      else if (extra && typeof extra === "object")
+        errors.push(...validateAgainstSchema(v, extra, `${path}.${key}`));
     }
   }
   return errors;
