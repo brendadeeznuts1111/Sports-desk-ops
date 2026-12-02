@@ -185,6 +185,10 @@ jobs:
       # add an ignore only for an unpatched dev-only advisory, and drop the
       # --ignore when a patched release ships (#313). `--omit=dev` is not used:
       # dev coverage stays on.
+      # 2026-12-02: overrides bumped to clear bun audit — cross-spawn 7.0.6 ->
+      # 7.1.2 (GHSA-ghv9-86vm-4v8m), minimatch 11.0.1 -> 11.0.10
+      # (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4), ws 5.2.5 -> 5.2.8
+      # (GHSA-37g9-w4hg-h9qr). GHSA-fc5q-39xc-vjpf ignore unchanged (#313).
       - name: Dependency audit
         timeout-minutes: 2
         run: bun run audit:deps
