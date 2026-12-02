@@ -187,7 +187,7 @@ describe("connectPpmFeed", () => {
   });
 
   test("defaults match the measured endpoint and topic", () => {
-    expect(PPM_FEED_URL).toContain("spandora.ganchrow.com/socket.io/");
+    expect(PPM_FEED_URL).toContain("pandora.ganchrow.com/socket.io/");
     expect(PPM_HERITAGE_TOPIC).toBe("prematch.main.U0VWU1NWUkJSMFU9.eventData");
   });
 
