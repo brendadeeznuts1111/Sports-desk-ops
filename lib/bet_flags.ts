@@ -14,7 +14,7 @@
  *
  * Timestamps: `InsertDateTime` and the Pending `acceptedAt` carry no zone. They are the portal's
  * wall clock, and the portal writes America/New_York (evidence and the same constant live in
- * `lib/watchlist_signal_engine.ts` `PORTAL_TIME_ZONE`; reading them as UTC is ~5 h early and as
+ * `lib/f402_eastern_time.ts` `F402_SERVER_TIME_ZONE`; reading them as UTC is ~5 h early and as
  * the desk's own Central clock ~56 min in the future). This module converts them to ISO here, from
  * the same documented finding, so ages never depend on the host zone.
  *
@@ -55,6 +55,8 @@ import {
 } from "./bet_market_parse.ts";
 import type { ParsedMarket } from "./bet_market_parse.ts";
 import { parseShortDesc } from "./live_wagers.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 
 export type FlagSeverity = "info" | "low" | "medium" | "high" | "critical";
 
@@ -379,85 +381,17 @@ function firstNumber(...values: readonly (number | null)[]): number | null {
 // -------------------------------------------------------------------------------------------------
 
 /**
- * The portal's wall-clock zone (see the file docblock). One formatter built once: creating an
- * `Intl.DateTimeFormat` per row was measured at ~25 µs on this repo's 550-row capture.
- */
-const PORTAL_TIME_ZONE = "America/New_York";
-const PORTAL_PARTS_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: PORTAL_TIME_ZONE,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
-/** Offset of the portal zone from UTC at the instant whose *wall clock* is `wallMs` (two-pass DST). */
-function portalOffsetMsAt(wallMs: number): number {
-  const parts = PORTAL_PARTS_FORMATTER.formatToParts(new Date(wallMs));
-  const part = (type: string): number => {
-    const value = parts.find((entry) => entry.type === type)?.value;
-    return value === undefined ? Number.NaN : Number(value);
-  };
-  const asUtc = Date.UTC(
-    part("year"),
-    part("month") - 1,
-    part("day"),
-    part("hour"),
-    part("minute"),
-    part("second"),
-  );
-  return asUtc - wallMs;
-}
-
-function portalWallClockToEpochMs(wallMs: number): number {
-  // The offset formatter has second precision, so carrying milliseconds through it drifts by
-  // hundreds of ms. Resolve the offset on the whole second and add the fraction back unchanged.
-  const fractionMs = ((wallMs % 1000) + 1000) % 1000;
-  const wholeSecondMs = wallMs - fractionMs;
-  const offset = portalOffsetMsAt(
-    wholeSecondMs - portalOffsetMsAt(wholeSecondMs),
-  );
-  return wholeSecondMs - offset + fractionMs;
-}
-
-/**
  * A portal timestamp -> ISO instant. An explicit zone (`Z`, `+05:30`) is already an instant and is
- * taken as written; a bare wall clock is read as the portal zone. `null` when unparseable.
+ * taken as written; a bare wall clock is read as the portal zone (`lib/f402_eastern_time.ts`). Any
+ * other text falls back to `Date.parse`. `null` when unparseable.
  */
 export function portalIso(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
   if (text === "") return null;
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text)) {
-    const parsed = Date.parse(text);
-    return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
-  }
-  const wall =
-    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(
-      text,
-    );
-  if (wall === null) {
-    const parsed = Date.parse(text);
-    return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
-  }
-  const [, year, month, day, hour, minute, second = "00", fraction = "0"] =
-    wall;
-  const wallMs = Date.UTC(
-    Number(year),
-    Number(month) - 1,
-    Number(day),
-    Number(hour),
-    Number(minute),
-    Number(second),
-    Number(fraction.padEnd(3, "0")),
-  );
-  const instant = portalWallClockToEpochMs(wallMs);
-  if (Number.isNaN(instant)) return null;
-  const iso = new Date(instant).toISOString();
-  return iso.startsWith("Invalid") ? null : iso;
+  let instant = parseF402ServerTimestampMs(text);
+  if (Number.isNaN(instant)) instant = Date.parse(text);
+  return Number.isNaN(instant) ? null : new Date(instant).toISOString();
 }
 
 function isoFromOptions(value: string | undefined, fallback: string): string {
@@ -519,11 +453,6 @@ function collapseDescription(value: unknown): string {
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .join(" | ");
-}
-
-function vipFromWire(value: unknown): boolean {
-  const text = asText(value);
-  return text !== "" && text !== "0" && text.toLowerCase() !== "false";
 }
 
 const CHANNEL_BY_WRITER: Readonly<
@@ -763,7 +692,7 @@ function buildTickerRecord(
     riskUsd: stakeUsd,
     ...derived,
     isLive: parsed.isLive,
-    isVip: vipFromWire(wire["VIP"]),
+    isVip: isF402VipFlag(wire["VIP"]),
     acceptedAt: acceptedAtIso,
     observedAt,
     ageSeconds: ageSecondsBetween(acceptedAtIso, observedAt),
