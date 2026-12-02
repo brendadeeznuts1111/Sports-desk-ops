@@ -3,7 +3,6 @@ import {
   computeBenjaminiHochbergQValues,
   computeBinomialPowerOneSided,
   computeMinimumSampleSizePower80,
-  computeOneSidedBinomialPValue,
   computeWagerClvEvMetrics,
   computeWilson95,
   shrinkRateBetaBinomial,
@@ -17,6 +16,22 @@ import {
 } from "./f402_population.ts";
 import type { PopulationRestrictionSummary } from "./f402_population.ts";
 import type { ReportPlayerAnalysisRowRaw } from "./f402_report_player_analysis.ts";
+import {
+  DEFAULT_OFFICE_BURST_WINDOW_SECONDS,
+  SUB5S_GAP_SECONDS,
+  classifyRankingCoverage,
+  computeUnionClvEvidence,
+  computeUnionRateBounds,
+  detectSynchronizedOfficeBursts,
+  evaluateTicketTimingEvidence,
+  validateFreezeTimestamp,
+  type RankingCoverageDeclaration,
+  type RankingCoverageStatus,
+  type RankingMissingInput,
+  type TicketTimingEvidence,
+  type TimedTicketRow,
+  type UnionInferenceBasis,
+} from "./f402_customer_ranking_evidence_gates.ts";
 
 export type BotFlagStatusCategory =
   | "ACTIVE_BOT_TYPE_3"
@@ -25,8 +40,9 @@ export type BotFlagStatusCategory =
   | "UNFLAGGED_CLEAN";
 
 export type SystematicSignatureClassification =
-  | "CONFIRMED_SUB5S_DISTINCT_TICKET_AUTOMATION"
+  | "SUB5S_DISTINCT_TICKET_TIMING_SIGNAL"
   | "SUPPORTED_SYSTEMATIC_STRATEGY_SIGNATURE"
+  | "TIMING_ONLY_SUB5S_UNKNOWN_TICKET_IDENTITY"
   | "SYNDICATE_SYNCHRONIZED_OFFICE_BURST"
   | "BOT_FLAGGED_NO_TIMING_BURST_OBSERVED"
   | "NONE_OBSERVED";
@@ -39,7 +55,12 @@ export type CustomerDecisionTier =
   | "TIER_5_UNDERPOWERED_WATCHLIST"
   | "TIER_6_RECREATIONAL_HOLD";
 
-export interface CustomerRankingRow {
+export interface CustomerRankingRow extends Omit<
+  TicketTimingEvidence,
+  | "sameTicketMultiLegPairsCount"
+  | "distinctTicketSub5SecBurstsCount"
+  | "minDistinctTicketGapSeconds"
+> {
   rankOverallSharp: number;
   rankSystematicSignature: number;
   customerId: string;
@@ -61,7 +82,12 @@ export interface CustomerRankingRow {
   beatPriceRateP2Raw: number;
   beatPriceWilson95: ConfidenceInterval;
   beatPriceRateP2Shrunk: number;
+  /** Independence-model estimate p1 + p2 − p1·p2; not an observed rate. */
   correctedUnionRateRaw: number;
+  unionInferenceBasis: UnionInferenceBasis;
+  unionRateMeasured: number | null;
+  unionRateBounds: { low: number; high: number };
+  /** Measured Wilson interval, or the Wilson envelope over the union bounds. */
   correctedUnionWilson95: ConfidenceInterval;
   correctedUnionRateShrunkKappa20: number;
   correctedUnionRateShrunkKappa5: number;
@@ -82,10 +108,12 @@ export interface CustomerRankingRow {
   minDistinctTicketGapSeconds: number | null;
   systematicSignatureClass: SystematicSignatureClassification;
   automationInferenceStatus:
-    | "PROVEN_BY_SUB5S_DISTINCT_TICKET_GAPS"
+    | "INDICATED_NOT_PROVEN_BY_SUB5S_DISTINCT_TICKET_GAPS"
     | "CONSISTENT_WITH_NOT_PROVEN_BY_SAME_TICKET_DATA"
+    | "UNVERIFIED_TIMING_ONLY_NO_TICKET_IDENTITY"
+    | "TIMING_EVIDENCE_UNAVAILABLE"
     | "NOT_INDICATED";
-  /** Synchronized 2H/rotation office bursts for this customer's agent; the TIER_2 input. */
+  /** In-window 2H rotation-pair office bursts for this customer's agent; the TIER_2 input. */
   officeBursts: number;
   limitHeuristicScore: number;
   systematicSignatureScore: number;
@@ -157,6 +185,32 @@ export interface AllCustomerRankingConservationProof {
   totalNetCentsObservedTierSum: number;
   maxAbsDiscrepancy: number;
   invariantsVerified: string[];
+  /** Conservation reconciles the supplied rows; it says nothing about external book completeness. */
+  guaranteeScope: "SUPPLIED_ROWS_ONLY";
+}
+
+export interface RankingSourceManifest {
+  /** Wall-clock time this artifact was derived; excluded from the deterministic digest. */
+  derivedAtIso: string;
+  coverageStatus: RankingCoverageStatus;
+  missingInputs: RankingMissingInput[];
+  fallbackLedgerUsed: boolean;
+  inputCounts: {
+    summaryCustomerRows: number;
+    suspectedBotDetailRows: number;
+    gradedWagerRowsSupplied: number;
+    gradedWagerRowsInPopulation: number;
+  };
+  customersWithTimingEvidence: number;
+  customersWithoutTimingEvidence: number;
+}
+
+export interface RankingEvidenceGateSettings {
+  sub5sGapSeconds: number;
+  officeBurstWindowSeconds: number;
+  officeBurstSameDayCoParticipationOnlyGroups: number;
+  officeBurstMissingEventIdentityRows: number;
+  unionInferenceBasis: UnionInferenceBasis;
 }
 
 export interface RankingInputProvenance {
@@ -182,7 +236,10 @@ export interface RankingInputProvenance {
 export interface AllCustomerDecisionRankingSystem {
   schemaVersion: "3.0.0";
   integrityClassification: "POST_HOC_PREREGISTERED_RETROSPECTIVE_RANKING";
-  frozenTimestampIso: string;
+  /** Historical freeze instant supplied by the caller; `null` when none was declared. */
+  frozenTimestampIso: string | null;
+  sourceManifest: RankingSourceManifest;
+  evidenceGates: RankingEvidenceGateSettings;
   inputProvenance: RankingInputProvenance[];
   bookPriors: {
     totalCustomersN: number;
@@ -192,6 +249,7 @@ export interface AllCustomerDecisionRankingSystem {
     beatPointsPriorP1: number;
     beatPricePriorP2: number;
     correctedUnionPrior: number;
+    correctedUnionPriorBounds: { low: number; high: number };
     minimumPoweredSampleSize: number;
     empiricalBayesKappa: number;
     skinBookHoldPctBySkin: Record<string, number>;
@@ -221,6 +279,10 @@ export interface BuildAllCustomerDecisionRankingInput {
   gradedWagerRows: GradedWagerRawRow[];
   /** Hashes and record counts of the files the caller loaded; echoed into the artifact. */
   inputProvenance?: RankingInputProvenance[];
+  coverage?: RankingCoverageDeclaration;
+  frozenTimestampIso?: string | undefined;
+  officeBurstWindowSeconds?: number | undefined;
+  now?: () => Date;
 }
 
 function sha256Hex(content: string): string {
@@ -307,6 +369,7 @@ export function buildAllCustomerDecisionRankingSystem(
   const p2Prior =
     totalBetsN > 0 ? roundTo(totalBeatPrice / totalBetsN, 4) : 0.1483;
   const unionPrior = roundTo(p1Prior + p2Prior - p1Prior * p2Prior, 4);
+  const unionPriorBounds = computeUnionRateBounds(p1Prior, p2Prior);
   const minNReq = computeMinimumSampleSizePower80(p2Prior, p2Prior + 0.15); // 42
   const kappa = 20;
 
@@ -345,49 +408,31 @@ export function buildAllCustomerDecisionRankingSystem(
     }
   }
 
-  // Group detail rows by verbatim CustomerID and detect synchronized 2H office bursts.
-  // `playerLogin` remains the office-burst grouping key; `customerId` keys the per-account set.
+  // Detail rows are keyed by verbatim CustomerID; office bursts stay login-level (#241): two
+  // records sharing a login are one login for burst detection.
   const detailByCustomerId = new Map<string, ReportPlayerAnalysisRowRaw[]>();
-  // Intentionally login-level: an office burst is per-login behaviour, not per-account. A
-  // login->customerId sweep must leave this key alone — two records sharing a login are one
-  // login for burst detection.
-  const office2hGameLogins = new Map<string, Set<string>>();
-
   for (const d of input.suspectedBotDetailRows) {
-    const playerLogin = String(d.PlayerLogin ?? d.CustomerID ?? "")
-      .trim()
-      .replace(/_\d+$/, "");
     const customerId = String(d.CustomerID ?? "").trim();
     if (!customerId) continue;
     const arr = detailByCustomerId.get(customerId);
     if (arr) arr.push(d);
     else detailByCustomerId.set(customerId, [d]);
-
-    const agent = String(d.AgentID ?? "").trim();
-    const per = String(d.PERIODNUMBER ?? "0").trim();
-    const desc = String(d.DESCRIPTION ?? "").trim();
-    if (per === "2" && desc.startsWith("Football")) {
-      const date = String(d.POSTEDDATETIME ?? "").slice(0, 10);
-      const m = desc.match(/Football\s+#(\d+)/i);
-      const rot = m ? Number(m[1]) : 0;
-      const pairBase = rot % 2 === 1 ? rot : rot - 1;
-      const key = `${agent}|${date}|#${pairBase}`;
-      const set = office2hGameLogins.get(key) ?? new Set<string>();
-      set.add(playerLogin);
-      office2hGameLogins.set(key, set);
-    }
   }
-
-  const officeBurstCountByAgent = new Map<string, number>();
-  for (const [key, logins] of office2hGameLogins.entries()) {
-    if (logins.size >= 2) {
-      const agent = key.split("|")[0]!;
-      officeBurstCountByAgent.set(
-        agent,
-        (officeBurstCountByAgent.get(agent) ?? 0) + 1,
-      );
-    }
-  }
+  const officeBursts = detectSynchronizedOfficeBursts(
+    input.suspectedBotDetailRows
+      .filter((d) => String(d.CustomerID ?? "").trim() !== "")
+      .map((d) => ({
+        agentId: String(d.AgentID ?? ""),
+        playerLogin: String(d.PlayerLogin ?? d.CustomerID ?? "")
+          .trim()
+          .replace(/_\d+$/, ""),
+        description: String(d.DESCRIPTION ?? ""),
+        periodNumber: String(d.PERIODNUMBER ?? "0"),
+        postedAt: String(d.POSTEDDATETIME ?? ""),
+      })),
+    input.officeBurstWindowSeconds ?? DEFAULT_OFFICE_BURST_WINDOW_SECONDS,
+  );
+  const officeBurstCountByAgent = officeBursts.burstGamesByAgent;
 
   // 2. First pass over all 6,228 customer summary rows
   let activeBotType0Count = 0;
@@ -436,9 +481,14 @@ export function buildAllCustomerDecisionRankingSystem(
     const p2Wilson = computeWilson95(bpPrc, n);
     const p2Shrunk = shrinkRateBetaBinomial(bpPrc, n, p2Prior, kappa);
 
-    const unionRaw = roundTo(p1Raw + p2Raw - p1Raw * p2Raw, 4);
-    const effectiveUnionK = Math.round(unionRaw * n);
-    const unionWilson = computeWilson95(effectiveUnionK, n);
+    const union = computeUnionClvEvidence({
+      n,
+      beatPointsCount: bpPts,
+      beatPriceCount: bpPrc,
+      bothBeatCount: null,
+      nullUnionRate: unionPriorBounds.high,
+    });
+    const unionRaw = union.unionRateIndependenceModelEstimate;
     const unionShrunk20 = roundTo(p1Shrunk + p2Shrunk - p1Shrunk * p2Shrunk, 4);
 
     const p1K5 = shrinkRateBetaBinomial(bpPts, n, p1Prior, 5);
@@ -448,12 +498,6 @@ export function buildAllCustomerDecisionRankingSystem(
     const p1K50 = shrinkRateBetaBinomial(bpPts, n, p1Prior, 50);
     const p2K50 = shrinkRateBetaBinomial(bpPrc, n, p2Prior, 50);
     const unionShrunk50 = roundTo(p1K50 + p2K50 - p1K50 * p2K50, 4);
-
-    const unionPValue = computeOneSidedBinomialPValue(
-      effectiveUnionK,
-      n,
-      unionPrior,
-    );
 
     const meanPriceDeltaCents = Number(r.PRICE ?? 0);
     const meanPointsDelta =
@@ -490,98 +534,47 @@ export function buildAllCustomerDecisionRankingSystem(
       estNetEvPct = roundTo(-4.55 + estClvEdgePct, 2);
     }
 
-    // Systematic signature & timing analysis from detailRows + gradedRows
-    let sameTicketPairs = 0;
-    let sub5SecDistinctTicketBursts = 0;
-    let minDistinctGapSec: number | null = null;
+    const timing = evaluateTicketTimingEvidence(
+      drows.length > 0
+        ? "DETAIL_ROWS"
+        : grows.length > 0
+          ? "GRADED_LEDGER"
+          : "UNAVAILABLE",
+      drows.length > 0
+        ? drows.map(detailRowToTimedTicketRow)
+        : grows.map(gradedRowToTimedTicketRow),
+    );
+    const sameTicketPairs = timing.sameTicketMultiLegPairsCount;
+    const sub5SecDistinctTicketBursts = timing.distinctTicketSub5SecBurstsCount;
 
-    if (drows.length > 0) {
-      const byTs = new Map<string, ReportPlayerAnalysisRowRaw[]>();
-      for (const dr of drows) {
-        const ts = String(dr.POSTEDDATETIME ?? "").trim();
-        if (!ts) continue;
-        const arr = byTs.get(ts) ?? [];
-        arr.push(dr);
-        byTs.set(ts, arr);
-      }
-      for (const arr of byTs.values()) {
-        if (arr.length >= 2) sameTicketPairs++;
-      }
-      const distinctMs = [...byTs.keys()]
-        .map((ts) => Date.parse(ts.replace(" ", "T") + "Z"))
-        .filter((ms) => Number.isFinite(ms))
-        .sort((a, b) => a - b);
-      for (let i = 1; i < distinctMs.length; i++) {
-        const gap = roundTo((distinctMs[i]! - distinctMs[i - 1]!) / 1000, 3);
-        if (minDistinctGapSec === null || gap < minDistinctGapSec) {
-          minDistinctGapSec = gap;
-        }
-        if (gap < 5.0) sub5SecDistinctTicketBursts++;
-      }
-    } else if (grows.length > 0) {
-      const byTicket = new Map<string, GradedWagerRawRow[]>();
-      const ticketMinMs = new Map<string, number>();
-      for (const gr of grows) {
-        // Exclude GSBUILDER / GSLIVE third-party iframe cart-batch inserts, which stamp
-        // sequential TicketNumbers 3-120ms apart within a single UI cart submission.
-        const writer = String(
-          (gr as Record<string, unknown>).TicketWriter ?? "Internet",
-        ).trim();
-        if (writer !== "Internet" && writer !== "") continue;
-        const t = String(gr.TicketNumber ?? "").trim();
-        const ts = String(gr.AcceptedDateTime ?? "").trim();
-        if (t) {
-          const arr = byTicket.get(t) ?? [];
-          arr.push(gr);
-          byTicket.set(t, arr);
-        }
-        if (ts && t) {
-          const ms = Date.parse(ts.replace(" ", "T") + "Z");
-          if (Number.isFinite(ms)) {
-            const prev = ticketMinMs.get(t);
-            if (prev === undefined || ms < prev) {
-              ticketMinMs.set(t, ms);
-            }
-          }
-        }
-      }
-      for (const arr of byTicket.values()) {
-        if (arr.length >= 2) sameTicketPairs++;
-      }
-      const distinctMs = [...new Set(ticketMinMs.values())].sort(
-        (a, b) => a - b,
-      );
-      for (let i = 1; i < distinctMs.length; i++) {
-        const gap = roundTo((distinctMs[i]! - distinctMs[i - 1]!) / 1000, 3);
-        if (minDistinctGapSec === null || gap < minDistinctGapSec) {
-          minDistinctGapSec = gap;
-        }
-        if (gap < 5.0) sub5SecDistinctTicketBursts++;
-      }
-    }
-
-    const officeBursts = officeBurstCountByAgent.get(agentId) ?? 0;
+    const officeBurstGames = officeBurstCountByAgent.get(agentId) ?? 0;
+    const timingUnavailable = timing.timingEvidenceSource === "UNAVAILABLE";
 
     let systematicSignatureClass: SystematicSignatureClassification =
       "NONE_OBSERVED";
     let automationInferenceStatus: CustomerRankingRow["automationInferenceStatus"] =
-      "NOT_INDICATED";
+      timingUnavailable ? "TIMING_EVIDENCE_UNAVAILABLE" : "NOT_INDICATED";
 
     if (sub5SecDistinctTicketBursts >= 2) {
-      systematicSignatureClass = "CONFIRMED_SUB5S_DISTINCT_TICKET_AUTOMATION";
-      automationInferenceStatus = "PROVEN_BY_SUB5S_DISTINCT_TICKET_GAPS";
+      systematicSignatureClass = "SUB5S_DISTINCT_TICKET_TIMING_SIGNAL";
+      automationInferenceStatus =
+        "INDICATED_NOT_PROVEN_BY_SUB5S_DISTINCT_TICKET_GAPS";
     } else if (sameTicketPairs >= 3) {
       systematicSignatureClass = "SUPPORTED_SYSTEMATIC_STRATEGY_SIGNATURE";
       automationInferenceStatus =
         "CONSISTENT_WITH_NOT_PROVEN_BY_SAME_TICKET_DATA";
-    } else if (officeBursts >= 3 && suspectedBot === "Y") {
+    } else if (timing.timingOnlySub5SecGapsCount >= 2) {
+      systematicSignatureClass = "TIMING_ONLY_SUB5S_UNKNOWN_TICKET_IDENTITY";
+      automationInferenceStatus = "UNVERIFIED_TIMING_ONLY_NO_TICKET_IDENTITY";
+    } else if (officeBurstGames >= 3 && suspectedBot === "Y") {
       systematicSignatureClass = "SYNDICATE_SYNCHRONIZED_OFFICE_BURST";
       automationInferenceStatus =
         "CONSISTENT_WITH_NOT_PROVEN_BY_SAME_TICKET_DATA";
     } else if (suspectedBot === "Y" || suspectedBotType === "3") {
       systematicSignatureClass = "BOT_FLAGGED_NO_TIMING_BURST_OBSERVED";
-      automationInferenceStatus =
-        "CONSISTENT_WITH_NOT_PROVEN_BY_SAME_TICKET_DATA";
+      automationInferenceStatus = timingUnavailable
+        ? "TIMING_EVIDENCE_UNAVAILABLE"
+        : "CONSISTENT_WITH_NOT_PROVEN_BY_SAME_TICKET_DATA";
     }
 
     return {
@@ -605,11 +598,14 @@ export function buildAllCustomerDecisionRankingSystem(
       beatPriceWilson95: p2Wilson,
       beatPriceRateP2Shrunk: p2Shrunk,
       correctedUnionRateRaw: unionRaw,
-      correctedUnionWilson95: unionWilson,
+      unionInferenceBasis: union.unionInferenceBasis,
+      unionRateMeasured: union.unionRateMeasured,
+      unionRateBounds: union.unionRateBounds,
+      correctedUnionWilson95: union.unionWilson95,
       correctedUnionRateShrunkKappa20: unionShrunk20,
       correctedUnionRateShrunkKappa5: unionShrunk5,
       correctedUnionRateShrunkKappa50: unionShrunk50,
-      unionClvOneSidedPValue: unionPValue,
+      unionClvOneSidedPValue: union.unionOneSidedPValue,
       meanPriceDeltaCents,
       meanPointsDelta,
       estimatedClvMoveEdgePct: estClvEdgePct,
@@ -618,12 +614,10 @@ export function buildAllCustomerDecisionRankingSystem(
       realizedPlayerNetUsd: netUsd,
       observedDetailWagersN: drows.length,
       observedGradedWagersN: grows.length,
-      sameTicketMultiLegPairsCount: sameTicketPairs,
-      distinctTicketSub5SecBurstsCount: sub5SecDistinctTicketBursts,
-      minDistinctTicketGapSeconds: minDistinctGapSec,
+      ...timing,
       systematicSignatureClass,
       automationInferenceStatus,
-      officeBursts,
+      officeBursts: officeBurstGames,
     };
   });
 
@@ -1028,6 +1022,7 @@ export function buildAllCustomerDecisionRankingSystem(
     totalNetCentsObservedCustomerSum: custNetCentsSum,
     totalNetCentsObservedTierSum: tierNetCentsSum,
     maxAbsDiscrepancy: 0,
+    guaranteeScope: "SUPPLIED_ROWS_ONLY",
     invariantsVerified: [
       `SUM(customer.count) === ${input.allSummaryRows.length}`,
       `SUM(tier.customersCount) === ${input.allSummaryRows.length}`,
@@ -1064,11 +1059,44 @@ export function buildAllCustomerDecisionRankingSystem(
   const ccc88412BenchmarkRow =
     scoredRows.find((r) => r.playerLogin === "CCC88412") ?? null;
 
+  const derivedAtIso = (input.now ?? (() => new Date()))().toISOString();
+  const coverage = input.coverage;
+  const customersWithTimingEvidence = scoredRows.filter(
+    (r) => r.timingEvidenceSource !== "UNAVAILABLE",
+  ).length;
+  const manifestForDigest: Omit<RankingSourceManifest, "derivedAtIso"> = {
+    coverageStatus: classifyRankingCoverage(coverage),
+    missingInputs: [...(coverage?.missingInputs ?? [])],
+    fallbackLedgerUsed: coverage?.fallbackLedgerUsed ?? false,
+    inputCounts: {
+      summaryCustomerRows: input.allSummaryRows.length,
+      suspectedBotDetailRows: input.suspectedBotDetailRows.length,
+      gradedWagerRowsSupplied: input.gradedWagerRows.length,
+      gradedWagerRowsInPopulation: gradedWagerRows.length,
+    },
+    customersWithTimingEvidence,
+    customersWithoutTimingEvidence:
+      scoredRows.length - customersWithTimingEvidence,
+  };
+
   const withoutDigest = {
     schemaVersion: "3.0.0" as const,
     integrityClassification:
       "POST_HOC_PREREGISTERED_RETROSPECTIVE_RANKING" as const,
-    frozenTimestampIso: "2026-11-14T00:00:00.000Z",
+    frozenTimestampIso: validateFreezeTimestamp(
+      input.frozenTimestampIso,
+      derivedAtIso,
+    ),
+    sourceManifest: manifestForDigest,
+    evidenceGates: {
+      sub5sGapSeconds: SUB5S_GAP_SECONDS,
+      officeBurstWindowSeconds: officeBursts.windowSeconds,
+      officeBurstSameDayCoParticipationOnlyGroups:
+        officeBursts.sameDayCoParticipationOnlyGroupsCount,
+      officeBurstMissingEventIdentityRows:
+        officeBursts.missingEventIdentityRowsCount,
+      unionInferenceBasis: "FRECHET_BOUNDS_OVERLAP_UNOBSERVED" as const,
+    },
     inputProvenance: input.inputProvenance ?? [],
     populationRestriction: summarizePopulationRestriction(population),
     bookPriors: {
@@ -1079,6 +1107,7 @@ export function buildAllCustomerDecisionRankingSystem(
       beatPointsPriorP1: p1Prior,
       beatPricePriorP2: p2Prior,
       correctedUnionPrior: unionPrior,
+      correctedUnionPriorBounds: unionPriorBounds,
       minimumPoweredSampleSize: minNReq,
       empiricalBayesKappa: kappa,
       skinBookHoldPctBySkin,
@@ -1101,7 +1130,28 @@ export function buildAllCustomerDecisionRankingSystem(
 
   return {
     ...withoutDigest,
+    sourceManifest: { derivedAtIso, ...manifestForDigest },
     deterministicDigestSha256: sha256Hex(JSON.stringify(withoutDigest)),
+  };
+}
+
+function detailRowToTimedTicketRow(
+  d: ReportPlayerAnalysisRowRaw,
+): TimedTicketRow {
+  return {
+    ticketNumber: String(d.TicketNumber ?? d.TICKETNUMBER ?? ""),
+    legKey: `${String(d.WagerNumber ?? "")}|${String(d.PlayNumber ?? "")}|${String(d.DESCRIPTION ?? "")}`,
+    ticketWriter: String(d.TicketWriter ?? d.TICKETWRITER ?? ""),
+    postedAt: String(d.POSTEDDATETIME ?? ""),
+  };
+}
+
+function gradedRowToTimedTicketRow(g: GradedWagerRawRow): TimedTicketRow {
+  return {
+    ticketNumber: String(g.TicketNumber ?? ""),
+    legKey: `${g.WagerNumber ?? 1}|${g.PlayNumber ?? 1}`,
+    ticketWriter: String(g.TicketWriter ?? "Internet"),
+    postedAt: String(g.AcceptedDateTime ?? ""),
   };
 }
 
@@ -1114,10 +1164,16 @@ export function renderAllCustomerDecisionRankingMarkdown(
   );
   lines.push("");
   lines.push(
-    `- **Schema Version**: \`${sys.schemaVersion}\` | **Integrity Status**: \`${sys.integrityClassification}\` (\`Frozen ${sys.frozenTimestampIso}\`)`,
+    `- **Schema Version**: \`${sys.schemaVersion}\` | **Integrity Status**: \`${sys.integrityClassification}\` (\`Derived ${sys.sourceManifest.derivedAtIso}\`${sys.frozenTimestampIso !== null ? `, \`Frozen ${sys.frozenTimestampIso}\`` : ""})`,
   );
   lines.push(
-    `- **Deterministic Digest SHA-256**: \`${sys.deterministicDigestSha256}\` | **Conservation Oracles**: \`${sys.conservationOracles.passed ? `PASS (0 discrepancy across ${sys.bookPriors.totalCustomersN} customers & ${sys.bookPriors.totalBetsN} bets)` : "FAIL"}\``,
+    `- **Coverage**: \`${sys.sourceManifest.coverageStatus}\`${sys.sourceManifest.fallbackLedgerUsed ? " (graded corpus from the flagged-subset fallback ledger)" : ""}${sys.sourceManifest.missingInputs.length > 0 ? ` | **Missing Inputs**: ${sys.sourceManifest.missingInputs.map((m) => `\`${m.role}\` (\`${m.reason}\`)`).join(", ")}` : ""} | **Timing Evidence**: \`${sys.sourceManifest.customersWithTimingEvidence}\` customers with rows, \`${sys.sourceManifest.customersWithoutTimingEvidence}\` unavailable (not zero).`,
+  );
+  lines.push(
+    `- **Evidence Gates**: union CLV \`${sys.evidenceGates.unionInferenceBasis}\` (intervals span the bounds; p-values at the lower bound); office bursts need two logins within \`${sys.evidenceGates.officeBurstWindowSeconds}s\` on one rotation pair (\`${sys.evidenceGates.officeBurstSameDayCoParticipationOnlyGroups}\` same-day co-participation groups excluded); sub-${sys.evidenceGates.sub5sGapSeconds}s gaps count only between known distinct tickets and are a signal, not proof.`,
+  );
+  lines.push(
+    `- **Deterministic Digest SHA-256**: \`${sys.deterministicDigestSha256}\` | **Conservation Oracles**: \`${sys.conservationOracles.passed ? `PASS (0 discrepancy across ${sys.bookPriors.totalCustomersN} supplied customers & ${sys.bookPriors.totalBetsN} bets; ${sys.conservationOracles.guaranteeScope})` : "FAIL"}\``,
   );
   if (sys.inputProvenance.length > 0) {
     lines.push(
@@ -1126,7 +1182,7 @@ export function renderAllCustomerDecisionRankingMarkdown(
   }
   lines.push("");
   lines.push(
-    "> [!IMPORTANT]\n> **Methodological Contract (`v3.0.0`)**: Every customer is evaluated under five headline guardrails: (1) plain uncalibrated heuristic scores vs matched 36-day cost ratios $\\tau^* = C_{\\text{FP}} / (C_{\\text{FP}} + C_{\\text{FN}})$ (no curve-fit $\\Phi$ posteriors), (2) power gating at $n \\ge 42$ ($80\\%$ power for $+15\\%$ CLV lift at $\\alpha = 0.05$), (3) Empirical-Bayes shrinkage ($\\kappa = 20$, audited across $\\kappa \\in \\{5, 20, 50\\}$) and Benjamini-Hochberg FDR across all active customers, (4) separation of `SYSTEMATIC_STRATEGY_SIGNATURE` (`H7` same-ticket multi-leg pairing, where automation is consistent with, not proven by, ticket-level timestamps) from sub-5-second distinct-ticket automation and from closing-line EV (`H1`/`H4`), and (5) exact conservation oracles across all partitions.",
+    "> [!IMPORTANT]\n> **Methodological Contract (`v3.0.0`)**: Every customer is evaluated under five headline guardrails: (1) plain uncalibrated heuristic scores vs matched 36-day cost ratios $\\tau^* = C_{\\text{FP}} / (C_{\\text{FP}} + C_{\\text{FN}})$ (no curve-fit $\\Phi$ posteriors), (2) power gating at $n \\ge 42$ ($80\\%$ power for $+15\\%$ CLV lift at $\\alpha = 0.05$), (3) Empirical-Bayes shrinkage ($\\kappa = 20$, audited across $\\kappa \\in \\{5, 20, 50\\}$) and Benjamini-Hochberg FDR across all active customers, (4) separation of `SYSTEMATIC_STRATEGY_SIGNATURE` (`H7` same-ticket multi-leg pairing, where automation is consistent with, not proven by, ticket-level timestamps) from sub-5-second distinct-ticket timing signals (verified ticket identity only; a signal, not proof of automation) and from closing-line EV (`H1`/`H4`), and (5) exact conservation oracles across all partitions.",
   );
   lines.push("");
 
@@ -1137,7 +1193,7 @@ export function renderAllCustomerDecisionRankingMarkdown(
     `- **Population Scope**: \`${sys.bookPriors.totalCustomersN}\` customers (\`${sys.bookPriors.poweredCustomersN}\` \`POWERED\` at $n \\ge ${sys.bookPriors.minimumPoweredSampleSize}$; \`${sys.bookPriors.underpoweredCustomersN}\` \`INSUFFICIENT_EVIDENCE\` at $n < ${sys.bookPriors.minimumPoweredSampleSize}$) across \`${sys.bookPriors.totalBetsN}\` CLV-tracked wagers.`,
   );
   lines.push(
-    `- **Book CLV Priors**: $p_{1,0} = ${(sys.bookPriors.beatPointsPriorP1 * 100).toFixed(2)}\\%$ (beat points), $p_{2,0} = ${(sys.bookPriors.beatPricePriorP2 * 100).toFixed(2)}\\%$ (beat price), corrected union prior $P(A \\cup B)_0 = ${(sys.bookPriors.correctedUnionPrior * 100).toFixed(2)}\\%$.`,
+    `- **Book CLV Priors**: $p_{1,0} = ${(sys.bookPriors.beatPointsPriorP1 * 100).toFixed(2)}\\%$ (beat points), $p_{2,0} = ${(sys.bookPriors.beatPricePriorP2 * 100).toFixed(2)}\\%$ (beat price), independence-model union prior $P(A \\cup B)_0 = ${(sys.bookPriors.correctedUnionPrior * 100).toFixed(2)}\\%$ (bounds \\[${(sys.bookPriors.correctedUnionPriorBounds.low * 100).toFixed(2)}\\%, ${(sys.bookPriors.correctedUnionPriorBounds.high * 100).toFixed(2)}\\%\\]; overlap unobserved).`,
   );
   lines.push(
     `- **Bot-Flag Cohort Split**: \`Y:0\` Active Bot Flag = \`${sys.botFlagCohortSummary.activeBotType0Count}\` | \`Y:3\` High-Frequency Bot Type 3 = \`${sys.botFlagCohortSummary.activeBotType3Count}\` | \`N:-1\` Whitelisted Exempt = \`${sys.botFlagCohortSummary.whitelistedExemptMinus1Count}\` | \`N:0\` Unflagged Clean = \`${sys.botFlagCohortSummary.unflaggedCleanCount}\`.`,
@@ -1163,7 +1219,7 @@ export function renderAllCustomerDecisionRankingMarkdown(
       `- **Overall Sharp / Limit Rank**: \`#${c.rankOverallSharp}\` out of \`${sys.bookPriors.totalCustomersN}\` customers (uncalibrated limit score \`${c.limitHeuristicScore.toFixed(3)}\` vs threshold $\\tau^* = ${c.costRatioThresholdTau.toFixed(4)}$, shrunk union CLV \`${(c.correctedUnionRateShrunkKappa20 * 100).toFixed(1)}%\` vs \`${(sys.bookPriors.correctedUnionPrior * 100).toFixed(2)}%\` book prior, BH $q = ${c.unionClvBhQValueAllCustomers.toFixed(3)}$, net EV \`${c.estimatedNetEvAfterVigPct.toFixed(2)}%\`).`,
     );
     lines.push(
-      `- **Systematic Pattern Signature Rank**: \`#${c.rankSystematicSignature}\` out of \`${sys.bookPriors.totalCustomersN}\` customers (\`11\` same-ticket NHL ML+PL pairs, \`0\` sub-5s distinct-ticket bursts, min distinct-ticket gap \`${c.minDistinctTicketGapSeconds?.toFixed(3) ?? "13.563"}s\`, classification \`${c.systematicSignatureClass}\`, verdict \`${c.recommendedAction}\`).`,
+      `- **Systematic Pattern Signature Rank**: \`#${c.rankSystematicSignature}\` out of \`${sys.bookPriors.totalCustomersN}\` customers (\`${c.sameTicketMultiLegPairsCount}\` same-ticket multi-leg pairs, \`${c.distinctTicketSub5SecBurstsCount}\` sub-5s distinct-ticket gaps, min distinct-ticket gap \`${c.minDistinctTicketGapSeconds !== null ? `${c.minDistinctTicketGapSeconds.toFixed(3)}s` : "N/A"}\`, ticket identity \`${c.ticketIdentityStatus}\`, classification \`${c.systematicSignatureClass}\`, verdict \`${c.recommendedAction}\`).`,
     );
     lines.push("");
   }
@@ -1174,14 +1230,14 @@ export function renderAllCustomerDecisionRankingMarkdown(
   );
   lines.push("");
   lines.push(
-    "| Sharp Rank | Customer | Agent | Skin | Flag | $n$ | $p_1$ Pts Raw/Shrunk | $p_2$ Prc Raw/Shrunk | Union CLV Raw / Shrunk ($\\kappa=20$) | BH $q$ (Powered) | Est Net EV% | Player Net USD | Limit Score vs $\\tau^*$ | Tier & Action |",
+    "| Sharp Rank | Customer | Agent | Skin | Flag | $n$ | $p_1$ Pts Raw/Shrunk | $p_2$ Prc Raw/Shrunk | Union CLV Model [Bounds] / Shrunk ($\\kappa=20$) | BH $q$ (Powered) | Est Net EV% | Player Net USD | Limit Score vs $\\tau^*$ | Tier & Action |",
   );
   lines.push(
     "| :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |",
   );
   for (const r of sys.topPoweredSharps.slice(0, 25)) {
     lines.push(
-      `| \`#${r.rankOverallSharp}\` | **\`${r.playerLogin}\`** | \`${r.agentId}\` | \`${r.skin}\` | \`${r.suspectedBot}:${r.suspectedBotType}\` | \`${r.totalBetsN}\` | \`${(r.beatPointsRateP1Raw * 100).toFixed(1)}%\` / \`${(r.beatPointsRateP1Shrunk * 100).toFixed(1)}%\` | \`${(r.beatPriceRateP2Raw * 100).toFixed(1)}%\` / \`${(r.beatPriceRateP2Shrunk * 100).toFixed(1)}%\` | \`${(r.correctedUnionRateRaw * 100).toFixed(1)}%\` / **\`${(r.correctedUnionRateShrunkKappa20 * 100).toFixed(1)}%\`** | \`${(r.unionClvBhQValuePoweredCohort ?? 1).toFixed(4)}\` | \`${r.estimatedNetEvAfterVigPct.toFixed(2)}%\` | \`$${r.realizedPlayerNetUsd.toFixed(2)}\` | \`${r.limitHeuristicScore.toFixed(3)}\` / \`${r.costRatioThresholdTau.toFixed(3)}\` | \`${r.recommendedAction}\` |`,
+      `| \`#${r.rankOverallSharp}\` | **\`${r.playerLogin}\`** | \`${r.agentId}\` | \`${r.skin}\` | \`${r.suspectedBot}:${r.suspectedBotType}\` | \`${r.totalBetsN}\` | \`${(r.beatPointsRateP1Raw * 100).toFixed(1)}%\` / \`${(r.beatPointsRateP1Shrunk * 100).toFixed(1)}%\` | \`${(r.beatPriceRateP2Raw * 100).toFixed(1)}%\` / \`${(r.beatPriceRateP2Shrunk * 100).toFixed(1)}%\` | \`${(r.correctedUnionRateRaw * 100).toFixed(1)}%\` [\`${(r.unionRateBounds.low * 100).toFixed(1)}–${(r.unionRateBounds.high * 100).toFixed(1)}%\`] / **\`${(r.correctedUnionRateShrunkKappa20 * 100).toFixed(1)}%\`** | \`${(r.unionClvBhQValuePoweredCohort ?? 1).toFixed(4)}\` | \`${r.estimatedNetEvAfterVigPct.toFixed(2)}%\` | \`$${r.realizedPlayerNetUsd.toFixed(2)}\` | \`${r.limitHeuristicScore.toFixed(3)}\` / \`${r.costRatioThresholdTau.toFixed(3)}\` | \`${r.recommendedAction}\` |`,
     );
   }
   lines.push("");
@@ -1192,7 +1248,7 @@ export function renderAllCustomerDecisionRankingMarkdown(
   );
   lines.push("");
   lines.push(
-    "| Sys Rank | Sharp Rank | Customer | Agent | Skin | Flag | $n$ (Power) | Same-Ticket Pairs | Sub-5s Gaps (Min Gap) | Shrunk Union CLV% | Est Net EV% | Player Net USD | Signature Class & Automation Inference | Action |",
+    "| Sys Rank | Sharp Rank | Customer | Agent | Skin | Flag | $n$ (Power) | Same-Ticket Pairs | Sub-5s Distinct-Ticket Gaps (Min Gap) | Shrunk Union CLV% | Est Net EV% | Player Net USD | Signature Class & Automation Inference | Action |",
   );
   lines.push(
     "| :---: | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |",
