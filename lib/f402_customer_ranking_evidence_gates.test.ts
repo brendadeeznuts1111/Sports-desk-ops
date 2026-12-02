@@ -112,9 +112,9 @@ describe("ticket evidence gate (#220)", () => {
     expect(ev.minDistinctTicketGapSeconds).toBeNull();
   });
 
-  test("book wall clock parses offset-free timestamps and rejects others", () => {
+  test("book wall clock parses offset-free timestamps as America/New_York and rejects others", () => {
     expect(parseBookWallClockMs("2026-10-31 13:56:29.917")).toBe(
-      Date.UTC(2026, 9, 31, 13, 56, 29, 917),
+      Date.UTC(2026, 9, 31, 17, 56, 29, 917),
     );
     expect(parseBookWallClockMs("2026-10-31T13:56:29-05:00")).toBeNull();
     expect(parseBookWallClockMs("garbage")).toBeNull();

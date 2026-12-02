@@ -10,6 +10,7 @@ import {
   DodGateFailureError,
   type GsliveTallyGate,
 } from "./gslive_tally_rollup.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
 
 export const F402_PENDING_KIND = "f402-pending";
@@ -132,8 +133,8 @@ const CHICAGO_YMD_FORMAT = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-function chicagoDate(iso: string): string {
-  const parts = CHICAGO_YMD_FORMAT.formatToParts(new Date(iso));
+function chicagoDate(epochMs: number): string {
+  const parts = CHICAGO_YMD_FORMAT.formatToParts(new Date(epochMs));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
@@ -694,7 +695,7 @@ export async function buildF402PendingRollup(
 
   let rowCount = 0;
   let maxSpread = 0;
-  let latestAcceptedIso = "";
+  let latestAcceptedMs = Number.NEGATIVE_INFINITY;
 
   for (let i = 0; i < rawRows.length; i++) {
     const raw = rawRows[i];
@@ -703,12 +704,8 @@ export async function buildF402PendingRollup(
     rowCount += 1;
 
     const acceptedDt = String(row.AcceptedDateTime ?? "");
-    if (
-      /^\d{4}-\d{2}-\d{2}/.test(acceptedDt) &&
-      acceptedDt > latestAcceptedIso
-    ) {
-      latestAcceptedIso = acceptedDt;
-    }
+    const acceptedMs = parseF402ServerTimestampMs(acceptedDt);
+    if (acceptedMs > latestAcceptedMs) latestAcceptedMs = acceptedMs;
 
     const login =
       typeof row.Login === "string" ? row.Login : String(row.Login ?? "");
@@ -1008,8 +1005,8 @@ export async function buildF402PendingRollup(
 
   const deskDate =
     options.deskDate ??
-    (latestAcceptedIso !== ""
-      ? chicagoDate(`${latestAcceptedIso.slice(0, 19).replace(" ", "T")}Z`)
+    (Number.isFinite(latestAcceptedMs)
+      ? chicagoDate(latestAcceptedMs)
       : "unknown");
 
   const generatedAt =
