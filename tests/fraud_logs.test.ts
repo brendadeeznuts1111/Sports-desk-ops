@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, utimesSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -547,6 +547,11 @@ describe("source discovery and provenance", () => {
 
   test("staleness is measured against the pinned clock", async () => {
     const root = track(buildFixtureRoot());
+    // File mtimes are the real wall clock at fixture-build time, so pin the corpus mtime to the
+    // fixture's own date. Otherwise the pinned `later` clock falls behind real time and the
+    // corpus is "fresh" (negative age) once the real date passes it.
+    const pinned = new Date(FIXED_NOW_ISO);
+    utimesSync(join(root, CORPUS_PRIMARY_REL), pinned, pinned);
     const later = new Date("2026-12-01T00:00:00.000Z");
     const perception = await loadFraudPerception({ root, now: later });
     const staleIds = perception.sources
