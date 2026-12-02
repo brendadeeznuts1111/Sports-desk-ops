@@ -15,7 +15,6 @@ import { resolve } from "node:path";
 import * as readline from "node:readline";
 import { Readable } from "node:stream";
 import {
-  buildCompositeMatchKey,
   computeWagerLineWindows,
   enrichWagerRecord,
   inferTotalPicks,
@@ -34,6 +33,12 @@ import { parseAsCents } from "../design/domain-branded-types.ts";
 import { cliInspectOptions, inspectReport } from "../lib/cli_inspect.ts";
 import { F402_BETS_JSONL_OPERATOR_DEFAULT } from "../lib/f402_bets_corpus_path.ts";
 import { classifyPortalPeriod } from "../lib/portal_period_taxonomy.ts";
+import {
+  indexFigureDateRows,
+  isTickerAlertMirror,
+  liveTickerMatchKey,
+  parseFigureDateWagersText,
+} from "../lib/f402_readonly_pipeline.ts";
 
 function printUsage(): void {
   console.log(`
@@ -159,64 +164,8 @@ export function parseCliArgs(args: string[]): CliOptions {
 async function loadFigureIndex(
   source: InputFileSource,
 ): Promise<Map<string, FigureDateWager>> {
-  const index = new Map<string, FigureDateWager>();
   const file: Blob = typeof source === "string" ? Bun.file(source) : source;
-
-  let records: FigureDateWager[] = [];
-  try {
-    const fileWithJson = file as Blob & { json?: () => Promise<unknown> };
-    const parsed: unknown =
-      typeof fileWithJson.json === "function"
-        ? await fileWithJson.json()
-        : JSON.parse(await file.text());
-
-    if (Array.isArray(parsed)) {
-      records = parsed as FigureDateWager[];
-    } else if (
-      parsed &&
-      typeof parsed === "object" &&
-      "LIST" in parsed &&
-      parsed.LIST &&
-      typeof parsed.LIST === "object" &&
-      "INFO" in parsed.LIST &&
-      Array.isArray((parsed.LIST as Record<string, unknown>).INFO)
-    ) {
-      records = (parsed.LIST as { INFO: FigureDateWager[] }).INFO;
-    } else if (
-      parsed &&
-      typeof parsed === "object" &&
-      "rows" in parsed &&
-      Array.isArray((parsed as Record<string, unknown>).rows)
-    ) {
-      records = (parsed as { rows: FigureDateWager[] }).rows;
-    }
-  } catch {
-    // If not single JSON, parse line-by-line JSONL from file text
-    const content = await file.text();
-    const lines = content.split("\n");
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        records.push(JSON.parse(trimmed));
-      } catch {
-        // ignore unparseable lines
-      }
-    }
-  }
-
-  for (const rec of records) {
-    const key = buildCompositeMatchKey(
-      String(rec.CustomerID || ""),
-      String(rec.AcceptedDateTime || ""),
-      Number(rec.AmountWagered || 0),
-      Number(rec.ToWinAmount || 0),
-      String(rec.Description || ""),
-    );
-    index.set(key, rec);
-  }
-
-  return index;
+  return indexFigureDateRows(parseFigureDateWagersText(await file.text()));
 }
 
 export async function runEnrichment(options: CliOptions): Promise<{
@@ -289,20 +238,9 @@ export async function runEnrichment(options: CliOptions): Promise<{
         continue;
       }
 
-      // Skip ALERT mirrors if VolumeAmount === 0 to avoid double counting
-      if (tickerRow.TicketWriter === "ALERT" && tickerRow.VolumeAmount === 0) {
-        continue;
-      }
+      if (isTickerAlertMirror(tickerRow)) continue;
 
-      const matchKey = buildCompositeMatchKey(
-        String(tickerRow.CustomerID || ""),
-        String(tickerRow.InsertDateTime || ""),
-        Number(tickerRow.AmountWagered || 0),
-        Number(tickerRow.ToWinAmount || 0),
-        String(tickerRow.ShortDesc || ""),
-      );
-
-      const figureRow = figureIndex.get(matchKey);
+      const figureRow = figureIndex.get(liveTickerMatchKey(tickerRow));
       if (figureRow) {
         matchedRows++;
         const enriched = enrichWagerRecord(tickerRow, figureRow);
