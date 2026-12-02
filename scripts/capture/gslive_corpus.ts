@@ -20,6 +20,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import {
   bootstrapGanchrowSession,
   type DateFilterBy,
+  isDateFilterBy,
 } from "../fetch-bet-tally.ts";
 import { captureWagersSnapshot } from "../gslive_wagers_by_state.ts";
 import {
@@ -67,7 +68,7 @@ function usage(): string {
     "  --hours <n>        Window length ending now (default 6)",
     "  --from <epoch>     Window start (overrides --hours)",
     "  --to <epoch>       Window end (default now)",
-    "  --date-filter-by   logTime | betTime | calcTime (default logTime)",
+    "  --date-filter-by   logTime (bet time) | calcTime (grade time) (default logTime)",
     "  --out <path>       Corpus path (default Scratch/security/corpus/gslive-betreport-latest.json)",
     "  --dry-run          Print the plan; no network, no writes",
     "  -h, --help         This text",
@@ -116,12 +117,8 @@ function parseOptions(argv: readonly string[]): Options {
         to = Number(value);
         break;
       case "--date-filter-by":
-        if (
-          value !== "logTime" &&
-          value !== "betTime" &&
-          value !== "calcTime"
-        ) {
-          throw new Error("--date-filter-by must be logTime|betTime|calcTime");
+        if (!isDateFilterBy(value)) {
+          throw new Error("--date-filter-by must be logTime|calcTime");
         }
         dateFilterBy = value;
         break;

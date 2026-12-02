@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ReportPlayerAnalysisRowRaw as RawPlayerAnalysisRow } from "./f402_report_player_analysis.ts";
 import { restrictGradedRowsToSummaryBook } from "./f402_population.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import {
   analyzeWeblogPatterns,
   parsePastedWeblogTable,
@@ -2052,8 +2053,8 @@ export function buildCcc88412DecisionInstrument(
           ? Number(next.BETPOINTS)
           : null;
       const lagSec = Math.round(
-        (Date.parse(String(next.POSTEDDATETIME).replace(" ", "T") + "Z") -
-          Date.parse(String(cccRow.POSTEDDATETIME).replace(" ", "T") + "Z")) /
+        (parseF402ServerTimestampMs(next.POSTEDDATETIME) -
+          parseF402ServerTimestampMs(cccRow.POSTEDDATETIME)) /
           1000,
       );
       const samePts = cccPts === nextPts;
@@ -2153,12 +2154,8 @@ export function buildCcc88412DecisionInstrument(
             .trim()
             .startsWith("AYM"),
         )!;
-        const cccTsMs = Date.parse(
-          String(cccRow.POSTEDDATETIME).replace(" ", "T") + "Z",
-        );
-        const aymTsMs = Date.parse(
-          String(aymRow.POSTEDDATETIME).replace(" ", "T") + "Z",
-        );
+        const cccTsMs = parseF402ServerTimestampMs(cccRow.POSTEDDATETIME);
+        const aymTsMs = parseF402ServerTimestampMs(aymRow.POSTEDDATETIME);
         const lagSec = Math.round((aymTsMs - cccTsMs) / 1000);
 
         const cccDesc = String(cccRow.DESCRIPTION ?? "").trim();
@@ -3271,9 +3268,7 @@ export function buildCcc88412DecisionInstrument(
   const cccDistinctTsMs = [
     ...new Set(
       cccRows
-        .map((r) =>
-          Date.parse(String(r.POSTEDDATETIME ?? "").replace(" ", "T") + "Z"),
-        )
+        .map((r) => parseF402ServerTimestampMs(r.POSTEDDATETIME))
         .filter((ms) => Number.isFinite(ms)),
     ),
   ].sort((a, b) => a - b);

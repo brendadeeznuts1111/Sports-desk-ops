@@ -26,6 +26,7 @@
  */
 
 import type { F402TickerRow } from "./f402_ingest.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { countShortDescLegs } from "./live_wagers.ts";
 
 /** The 11 bounded channel codes from the design note, plus the fail-closed `other`. */
@@ -448,10 +449,7 @@ export class Bridge3aTicketColumnStore {
       }
     }
 
-    const inserted = row.insertedAt.trim().replace(" ", "T");
-    const epoch = Date.parse(
-      /(?:Z|[+-]\d{2}:?\d{2})$/i.test(inserted) ? inserted : `${inserted}Z`,
-    );
+    const epoch = parseF402ServerTimestampMs(row.insertedAt);
     if (
       Number.isFinite(epoch) &&
       epoch > 0 &&

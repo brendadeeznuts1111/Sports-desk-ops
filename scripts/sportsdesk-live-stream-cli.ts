@@ -73,6 +73,7 @@ import {
   serializeDelayDodbin,
   STREAM_PROVENANCE_MASKS,
 } from "../lib/delay_dodbin_store.ts";
+import { isF402VipFlag } from "../lib/f402_vip_flag.ts";
 
 export interface LiveStreamDelayOptions {
   readonly evaluateDelays?: boolean | undefined;
@@ -284,7 +285,7 @@ async function emitSignals(
       const matchingEmissions = emissions.filter(
         (e) => e.triggerLogin.trim().toUpperCase() === login,
       );
-      const isVip = row.vip === "1" || row.vip === "Y";
+      const isVip = isF402VipFlag(row.vip);
       const hasTwin = matchingEmissions.some(
         (e) =>
           e.tier === "tier3_probe_hammer_syndicate" ||

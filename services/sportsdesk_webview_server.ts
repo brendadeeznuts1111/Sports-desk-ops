@@ -216,22 +216,22 @@ import {
   type LiveRefreshOptions,
   type LiveTickerServerOptions,
 } from "../lib/desk_live_reads.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
 
-/** `null` when the request comes from the same machine; otherwise the admin gate applies. */
-export function isLoopbackAddress(address: string | null | undefined): boolean {
-  if (address === null || address === undefined) return true; // no peer address: see Ingress
-  const normalized = address
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  if (normalized === "" || normalized === "localhost") return true;
-  if (normalized === "::1" || normalized === "::") return true;
-  if (normalized === "0:0:0:0:0:0:0:1") return true;
-  if (normalized.startsWith("::ffff:")) {
-    return isLoopbackAddress(normalized.slice("::ffff:".length));
-  }
-  return normalized.startsWith("127.");
-}
+/*
+ * Peer trust policy: `LoopbackAddress.isPeer` (`lib/loopback.ts`) is the only loopback check.
+ *
+ * It is fail-closed. The exact list is `127.0.0.1`, `::1` and `::ffff:127.0.0.1`, plus validated
+ * `127.0.0.0/8` and IPv4-mapped forms; a missing address, `""`, `"::"`, `0.0.0.0`, a malformed
+ * octet or an unrecognised string is NOT local. Treating "no address" as local would make every
+ * PII route public on any listener that cannot see its client (a unix socket behind Nginx, or a
+ * synthetic `fetch()` with no peer), so the gate falls through to the admin token instead.
+ * Peer addresses are exact socket facts: no trimming, no brackets, no hostnames. Header-derived
+ * hosts are never passed here; they use `LoopbackAddress.isHostname` / `isHostHeader` instead.
+ *
+ * The one ingress decision that is not a loopback fact, whether a proxied peer is trusted at all,
+ * stays in `peerIsTrusted` below and in `Ingress`.
+ */
 
 /**
  * How this process accepts connections, because that decides what a peer address can mean.
@@ -256,7 +256,7 @@ export function peerIsTrusted(
   ingress: Ingress,
 ): boolean {
   if (ingress.proxied) return ingress.trustProxy;
-  return isLoopbackAddress(address);
+  return LoopbackAddress.isPeer(address);
 }
 
 /**

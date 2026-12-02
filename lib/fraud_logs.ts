@@ -24,6 +24,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
 import { classifyIp, parseAccessMs } from "./f402_weblog.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 import { parseGsliveTimestampMs } from "./gslive_bet_event_log.ts";
 import {
   GSLIVE_WEBLOG_ARTIFACT_KIND,
@@ -1974,7 +1975,6 @@ function normalizeLiveWagers(raw: unknown): {
       nonEmptyText(row["CustomerID"]) ??
       nonEmptyText(row["CustomerId"]);
     if (accountId === null) continue;
-    const vipRaw = nonEmptyText(row["VIP"]);
     tickets.push({
       source: "f402_live_wagers",
       ticketId: finiteNumber(row["WagerNumber"])?.toString() ?? null,
@@ -1986,7 +1986,7 @@ function normalizeLiveWagers(raw: unknown): {
       toWinCents: finiteNumber(row["ToWinAmount"]),
       placedAtMs: ticketTimestamp(row["InsertDateTime"]),
       writer: nonEmptyText(row["TicketWriter"]),
-      vip: vipRaw !== null && vipRaw !== "0",
+      vip: isF402VipFlag(row["VIP"]),
       sport: null,
       subSport: nonEmptyText(row["SubSport"]) ?? nonEmptyText(row["subSport"]),
       period: nonEmptyText(row["Period"]) ?? nonEmptyText(row["period"]),
