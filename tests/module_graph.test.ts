@@ -6,7 +6,7 @@ import {
   formatMermaid,
   formatTree,
   parseCliArgs,
-} from "../scripts/module_graph";
+} from "../scripts/module-graph";
 
 describe("Module Graph CLI & Analyzer", () => {
   it("parses CLI flags correctly", () => {
@@ -131,7 +131,7 @@ describe("Module Graph CLI & Analyzer", () => {
     const cycles = detectCycles(
       mockNodes as unknown as Record<
         string,
-        import("../scripts/module_graph").ModuleNode
+        import("../scripts/module-graph").ModuleNode
       >,
     );
     expect(cycles.length).toBe(1);
