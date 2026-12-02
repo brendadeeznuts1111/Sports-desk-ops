@@ -38,37 +38,38 @@ Every navigation link, history push, `<head>` metadata mutation, server HTML rew
 ## 2. Visual Direction, Typography & Semantic Token Architecture
 
 ### 2.1 Aesthetic Persona
+
 **Quantitative Sportsbook & Syndicate Risk Terminal** — Engineered for zero-ambiguity legibility under high-velocity market steam. Combines a daylight-first ledger surface (`#F8FAFC` / `#FFFFFF`) with a low-glare carbon-slate dark mode (`#090D16` / `#0F172A`), separated by 1px structural hairlines (`--color-border`) instead of decorative drop shadows.
 
 ### 2.2 Font Stack & Typographic Scale
 
-| Token | Font Family | Weights | Tracking & Features | Assigned UI Role |
-| :--- | :--- | :--- | :--- | :--- |
-| `--font-display` | `'Plus Jakarta Sans'` | `600`, `700` | `-0.025em` | Workspace headers, modal titles, KPI hero numerals |
-| `--font-sans` | `'Inter'`, `'DM Sans'` | `400`, `500`, `600` | `-0.011em` | Navigation links, filter bars, form labels, runbook prose |
-| `--font-mono` | `'JetBrains Mono'` | `400`, `500`, `600`, `700` | `font-variant-numeric: tabular-nums` | ROT numbers (`#101`), American/Decimal odds (`-110` / `1.9091`), integer cents (`$18,500.00`), basis points (`+225 bps`), timestamps, entity IDs, keyboard shortcut chips |
+| Token            | Font Family            | Weights                    | Tracking & Features                  | Assigned UI Role                                                                                                                                                          |
+| :--------------- | :--------------------- | :------------------------- | :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--font-display` | `'Plus Jakarta Sans'`  | `600`, `700`               | `-0.025em`                           | Workspace headers, modal titles, KPI hero numerals                                                                                                                        |
+| `--font-sans`    | `'Inter'`, `'DM Sans'` | `400`, `500`, `600`        | `-0.011em`                           | Navigation links, filter bars, form labels, runbook prose                                                                                                                 |
+| `--font-mono`    | `'JetBrains Mono'`     | `400`, `500`, `600`, `700` | `font-variant-numeric: tabular-nums` | ROT numbers (`#101`), American/Decimal odds (`-110` / `1.9091`), integer cents (`$18,500.00`), basis points (`+225 bps`), timestamps, entity IDs, keyboard shortcut chips |
 
 ### 2.3 Semantic Color Tokens (`oklch`)
 
-| CSS Custom Property | Light Mode (`html[data-theme="light"]`) | Dark Mode (`html[data-theme="dark"]`) | Semantic Usage |
-| :--- | :--- | :--- | :--- |
-| `--color-surface` | `oklch(100% 0 0)` (`#FFFFFF`) | `oklch(19% 0.02 255)` (`#0F172A`) | Primary cards, tables, modals, sticky `TopBar` |
-| `--color-surface-alt` | `oklch(98.2% 0.004 248)` (`#F8FAFC`) | `oklch(14.5% 0.018 255)` (`#090D16`) | App canvas background, table header strips |
-| `--color-border` | `oklch(91.5% 0.008 248)` (`#E2E8F0`) | `oklch(28.5% 0.022 255)` (`#1E293B`) | 1px structural hairlines and cell dividers |
-| `--color-text` | `oklch(18.5% 0.025 255)` (`#0F172A`) | `oklch(95% 0.008 250)` (`#F1F5F9`) | Primary copy, team names, active prices |
-| `--color-text-muted` | `oklch(51% 0.022 255)` (`#64748B`) | `oklch(72% 0.016 250)` (`#94A3B8`) | Secondary metadata, column headers, inactive tabs |
-| `--color-primary` | `oklch(54% 0.21 260)` (`#2563EB`) | `oklch(68% 0.17 255)` (`#60A5FA`) | Active screen indicator, focus rings, primary CTAs |
-| `--color-success` | `oklch(52% 0.16 155)` (`#059669`) | `oklch(72% 0.16 155)` (`#34D399`) | Positive CLV, verified channels, healthy feeds |
-| `--color-warning` | `oklch(58% 0.16 68)` (`#D97706`) | `oklch(78% 0.15 75)` (`#FBBF24`) | Edge warnings, late window (`7s–60s`), unverified chats |
-| `--color-danger` | `oklch(55% 0.21 26)` (`#DC2626`) | `oklch(70% 0.19 25)` (`#F87171`) | Critical steam, twin confirms (`≤6s`), security holds |
+| CSS Custom Property   | Light Mode (`html[data-theme="light"]`) | Dark Mode (`html[data-theme="dark"]`) | Semantic Usage                                          |
+| :-------------------- | :-------------------------------------- | :------------------------------------ | :------------------------------------------------------ |
+| `--color-surface`     | `oklch(100% 0 0)` (`#FFFFFF`)           | `oklch(19% 0.02 255)` (`#0F172A`)     | Primary cards, tables, modals, sticky `TopBar`          |
+| `--color-surface-alt` | `oklch(98.2% 0.004 248)` (`#F8FAFC`)    | `oklch(14.5% 0.018 255)` (`#090D16`)  | App canvas background, table header strips              |
+| `--color-border`      | `oklch(91.5% 0.008 248)` (`#E2E8F0`)    | `oklch(28.5% 0.022 255)` (`#1E293B`)  | 1px structural hairlines and cell dividers              |
+| `--color-text`        | `oklch(18.5% 0.025 255)` (`#0F172A`)    | `oklch(95% 0.008 250)` (`#F1F5F9`)    | Primary copy, team names, active prices                 |
+| `--color-text-muted`  | `oklch(51% 0.022 255)` (`#64748B`)      | `oklch(72% 0.016 250)` (`#94A3B8`)    | Secondary metadata, column headers, inactive tabs       |
+| `--color-primary`     | `oklch(54% 0.21 260)` (`#2563EB`)       | `oklch(68% 0.17 255)` (`#60A5FA`)     | Active screen indicator, focus rings, primary CTAs      |
+| `--color-success`     | `oklch(52% 0.16 155)` (`#059669`)       | `oklch(72% 0.16 155)` (`#34D399`)     | Positive CLV, verified channels, healthy feeds          |
+| `--color-warning`     | `oklch(58% 0.16 68)` (`#D97706`)        | `oklch(78% 0.15 75)` (`#FBBF24`)      | Edge warnings, late window (`7s–60s`), unverified chats |
+| `--color-danger`      | `oklch(55% 0.21 26)` (`#DC2626`)        | `oklch(70% 0.19 25)` (`#F87171`)      | Critical steam, twin confirms (`≤6s`), security holds   |
 
 ### 2.4 Per-Screen Row Density & Table Alignment Rules
 
-| Density Mode | `--density-row-py` | `--density-row-px` | `--density-font-size` | `--density-meta-display` | Default Screens |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `compact` | `0.32rem` | `0.50rem` | `0.71875rem` (`11.5px`) | `none` | `grid`, `f402` |
-| `comfortable` | `0.65rem` | `0.75rem` | `0.75rem` (`12px`) | `none` | `desk`, `4c`, `performance`, `predictive`, `docs` |
-| `verbose` | `0.95rem` | `1.00rem` | `0.8125rem` (`13px`) | `block` | Operator opt-in (`Shift+2` / `Alt+6`) |
+| Density Mode  | `--density-row-py` | `--density-row-px` | `--density-font-size`   | `--density-meta-display` | Default Screens                                   |
+| :------------ | :----------------- | :----------------- | :---------------------- | :----------------------- | :------------------------------------------------ |
+| `compact`     | `0.32rem`          | `0.50rem`          | `0.71875rem` (`11.5px`) | `none`                   | `grid`, `f402`                                    |
+| `comfortable` | `0.65rem`          | `0.75rem`          | `0.75rem` (`12px`)      | `none`                   | `desk`, `4c`, `performance`, `predictive`, `docs` |
+| `verbose`     | `0.95rem`          | `1.00rem`          | `0.8125rem` (`13px`)    | `block`                  | Operator opt-in (`Shift+2` / `Alt+6`)             |
 
 - **Left-Aligned Columns**: Entity IDs (`SLIP-*`, `ACC-*`, `EVT-*`), ROT badges (`#101`), Team/Matchup names, Agent/Operator owners, and Status badges.
 - **Right-Aligned Tabular Columns (`text-right font-mono tabular-nums`)**: Stake (`Cents` / USD), To-Win, Net Profit, ROI %, Win-Loss-Push ratios, American/Decimal Odds, CLV (`bps`), Beat-Close %, Liquidity Depth, and Latency (`ms`).
@@ -85,66 +86,66 @@ BookDeskOps standardizes all documentation rendering (`DESIGN.md`, `AGENTS.md`, 
 
 ### Official Parser Options Matrix
 
-| Option Key | Type | Workbench Default | Effect on Output |
-| :--- | :--- | :--- | :--- |
-| `tables` | `boolean` | `true` | Parses GFM pipe tables (`<thead>`, `<tbody>`, `:---`, `:---:`, `---:`) with automatic `tabular-nums` on numeric cells |
-| `strikethrough` | `boolean` | `true` | Parses `~~strikethrough~~` into `<del>` elements |
-| `tasklists` | `boolean` | `true` | Parses `- [x]`, `- [ ]`, and `□` / `☑` into `<input type="checkbox" disabled>` task items |
-| `autolinks` | `boolean \| { url, www, email }` | `{ url: true, www: true, email: true }` | Automatically links bare `https://`, `www.`, and email addresses |
-| `headings` | `boolean \| { ids, autolink }` | `{ ids: true, autolink: true }` | Generates slugified `id="..."` attributes and `#` anchor links on `<h1>`–`<h6>` |
-| `latexMath` | `boolean` | `true` | Parses inline `$E = mc^2$` (`span.math-inline`) and display `$$...$$` (`div.math-display`) |
-| `collapseWhitespace` | `boolean` | `false` | Collapses consecutive non-semantic whitespace in text nodes |
-| `permissiveAtxHeaders` | `boolean` | `false` | Allows ATX headings without a space after `#` (`#Heading`) |
-| `wikiLinks` | `boolean` | `true` | Parses `[[Page]]` and `[[Target\|Label]]` internal documentation cross-links |
-| `underline` | `boolean` | `true` | Parses `__underline__` into `<u>` tags instead of `<strong>` |
-| `noIndentedCodeBlocks` | `boolean` | `false` | Disables 4-space indented code blocks (fenced ```` ``` ```` blocks only) |
-| `noHtmlBlocks` | `boolean` | `false` | Escapes raw block-level HTML tags |
-| `noHtmlSpans` | `boolean` | `false` | Escapes raw inline HTML spans |
-| `tagFilter` | `boolean` | `true` | Escapes dangerous raw GFM tags (`<script>`, `<iframe>`, `<style>`, `<textarea>`, `<title>`, `<xmp>`, `<plaintext>`) |
+| Option Key             | Type                             | Workbench Default                       | Effect on Output                                                                                                      |
+| :--------------------- | :------------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| `tables`               | `boolean`                        | `true`                                  | Parses GFM pipe tables (`<thead>`, `<tbody>`, `:---`, `:---:`, `---:`) with automatic `tabular-nums` on numeric cells |
+| `strikethrough`        | `boolean`                        | `true`                                  | Parses `~~strikethrough~~` into `<del>` elements                                                                      |
+| `tasklists`            | `boolean`                        | `true`                                  | Parses `- [x]`, `- [ ]`, and `□` / `☑` into `<input type="checkbox" disabled>` task items                             |
+| `autolinks`            | `boolean \| { url, www, email }` | `{ url: true, www: true, email: true }` | Automatically links bare `https://`, `www.`, and email addresses                                                      |
+| `headings`             | `boolean \| { ids, autolink }`   | `{ ids: true, autolink: true }`         | Generates slugified `id="..."` attributes and `#` anchor links on `<h1>`–`<h6>`                                       |
+| `latexMath`            | `boolean`                        | `true`                                  | Parses inline `$E = mc^2$` (`span.math-inline`) and display `$$...$$` (`div.math-display`)                            |
+| `collapseWhitespace`   | `boolean`                        | `false`                                 | Collapses consecutive non-semantic whitespace in text nodes                                                           |
+| `permissiveAtxHeaders` | `boolean`                        | `false`                                 | Allows ATX headings without a space after `#` (`#Heading`)                                                            |
+| `wikiLinks`            | `boolean`                        | `true`                                  | Parses `[[Page]]` and `[[Target\|Label]]` internal documentation cross-links                                          |
+| `underline`            | `boolean`                        | `true`                                  | Parses `__underline__` into `<u>` tags instead of `<strong>`                                                          |
+| `noIndentedCodeBlocks` | `boolean`                        | `false`                                 | Disables 4-space indented code blocks (fenced ` ``` ` blocks only)                                                    |
+| `noHtmlBlocks`         | `boolean`                        | `false`                                 | Escapes raw block-level HTML tags                                                                                     |
+| `noHtmlSpans`          | `boolean`                        | `false`                                 | Escapes raw inline HTML spans                                                                                         |
+| `tagFilter`            | `boolean`                        | `true`                                  | Escapes dangerous raw GFM tags (`<script>`, `<iframe>`, `<style>`, `<textarea>`, `<title>`, `<xmp>`, `<plaintext>`)   |
 
 ---
 
 ## 4. Domain 1 — Canonical Screen URLs, `URLPattern` Routes & `/og/:slug.jpg` Map
 
-| Screen ID | Query Route (`routeFor(id, 'query')`) | Path Route (`routeFor(id, 'path')`) | Canonical URL (`canonicalFor(id)`) | OG Image Slug (`ogImageFor(id)`) | Primary Key |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `desk` | `/desk` | `/desk` | `https://desk.bookdeskops.com/desk` | `/og/desk.jpg` | `1` |
-| `4c` | `/desk?screen=4c` | `/desk/4c` | `https://desk.bookdeskops.com/desk?screen=4c` | `/og/4c.jpg` | `2` / `B` |
-| `grid` | `/desk?screen=grid` | `/desk/grid` | `https://desk.bookdeskops.com/desk?screen=grid` | `/og/grid.jpg` | `3` / `G` |
-| `f402` | `/desk?screen=f402` | `/desk/f402` | `https://desk.bookdeskops.com/desk?screen=f402` | `/og/f402.jpg` | `4` / `F` |
-| `accounts` | `/desk?screen=accounts` | `/desk/accounts` | `https://desk.bookdeskops.com/desk?screen=accounts` | `/og/accounts.jpg` | `5` |
-| `positions` | `/desk?screen=positions` | `/desk/positions` | `https://desk.bookdeskops.com/desk?screen=positions` | `/og/positions.jpg` | `6` |
-| `patterns` | `/desk?screen=patterns` | `/desk/patterns` | `https://desk.bookdeskops.com/desk?screen=patterns` | `/og/patterns.jpg` | `7` |
-| `alerts` | `/desk?screen=alerts` | `/desk/alerts` | `https://desk.bookdeskops.com/desk?screen=alerts` | `/og/alerts.jpg` | `8` |
-| `security` | `/desk?screen=security` | `/desk/security` | `https://desk.bookdeskops.com/desk?screen=security` | `/og/security.jpg` | `9` |
-| `overview` | `/desk?screen=overview` | `/desk/overview` | `https://desk.bookdeskops.com/desk?screen=overview` | `/og/overview.jpg` | `0` |
-| `performance` | `/desk?screen=performance` | `/desk/performance` | `https://desk.bookdeskops.com/desk?screen=performance` | `/og/performance.jpg` | `Y` |
-| `predictive` | `/desk?screen=predictive` | `/desk/predictive` | `https://desk.bookdeskops.com/desk?screen=predictive` | `/og/predictive.jpg` | `P` |
-| `connections` | `/desk?screen=connections` | `/desk/connections` | `https://desk.bookdeskops.com/desk?screen=connections` | `/og/connections.jpg` | `C` |
-| `logs` | `/desk?screen=logs` | `/desk/logs` | `https://desk.bookdeskops.com/desk?screen=logs` | `/og/logs.jpg` | `L` |
-| `docs` | `/desk?screen=docs` | `/desk/docs` | `https://desk.bookdeskops.com/desk?screen=docs` | `/og/docs.jpg` | `M` |
-| `config` | `/desk?screen=config` | `/desk/config` | `https://desk.bookdeskops.com/desk?screen=config` | `/og/config.jpg` | `Mod+,` |
-| `admin4c` | `/desk?screen=admin4c` | `/desk/admin4c` | `https://desk.bookdeskops.com/desk?screen=admin4c` | `/og/admin4c.jpg` | — |
+| Screen ID     | Query Route (`routeFor(id, 'query')`) | Path Route (`routeFor(id, 'path')`) | Canonical URL (`canonicalFor(id)`)                     | OG Image Slug (`ogImageFor(id)`) | Primary Key |
+| :------------ | :------------------------------------ | :---------------------------------- | :----------------------------------------------------- | :------------------------------- | :---------- |
+| `desk`        | `/desk`                               | `/desk`                             | `https://desk.bookdeskops.com/desk`                    | `/og/desk.jpg`                   | `1`         |
+| `4c`          | `/desk?screen=4c`                     | `/desk/4c`                          | `https://desk.bookdeskops.com/desk?screen=4c`          | `/og/4c.jpg`                     | `2` / `B`   |
+| `grid`        | `/desk?screen=grid`                   | `/desk/grid`                        | `https://desk.bookdeskops.com/desk?screen=grid`        | `/og/grid.jpg`                   | `3` / `G`   |
+| `f402`        | `/desk?screen=f402`                   | `/desk/f402`                        | `https://desk.bookdeskops.com/desk?screen=f402`        | `/og/f402.jpg`                   | `4` / `F`   |
+| `accounts`    | `/desk?screen=accounts`               | `/desk/accounts`                    | `https://desk.bookdeskops.com/desk?screen=accounts`    | `/og/accounts.jpg`               | `5`         |
+| `positions`   | `/desk?screen=positions`              | `/desk/positions`                   | `https://desk.bookdeskops.com/desk?screen=positions`   | `/og/positions.jpg`              | `6`         |
+| `patterns`    | `/desk?screen=patterns`               | `/desk/patterns`                    | `https://desk.bookdeskops.com/desk?screen=patterns`    | `/og/patterns.jpg`               | `7`         |
+| `alerts`      | `/desk?screen=alerts`                 | `/desk/alerts`                      | `https://desk.bookdeskops.com/desk?screen=alerts`      | `/og/alerts.jpg`                 | `8`         |
+| `security`    | `/desk?screen=security`               | `/desk/security`                    | `https://desk.bookdeskops.com/desk?screen=security`    | `/og/security.jpg`               | `9`         |
+| `overview`    | `/desk?screen=overview`               | `/desk/overview`                    | `https://desk.bookdeskops.com/desk?screen=overview`    | `/og/overview.jpg`               | `0`         |
+| `performance` | `/desk?screen=performance`            | `/desk/performance`                 | `https://desk.bookdeskops.com/desk?screen=performance` | `/og/performance.jpg`            | `Y`         |
+| `predictive`  | `/desk?screen=predictive`             | `/desk/predictive`                  | `https://desk.bookdeskops.com/desk?screen=predictive`  | `/og/predictive.jpg`             | `P`         |
+| `connections` | `/desk?screen=connections`            | `/desk/connections`                 | `https://desk.bookdeskops.com/desk?screen=connections` | `/og/connections.jpg`            | `C`         |
+| `logs`        | `/desk?screen=logs`                   | `/desk/logs`                        | `https://desk.bookdeskops.com/desk?screen=logs`        | `/og/logs.jpg`                   | `L`         |
+| `docs`        | `/desk?screen=docs`                   | `/desk/docs`                        | `https://desk.bookdeskops.com/desk?screen=docs`        | `/og/docs.jpg`                   | `M`         |
+| `config`      | `/desk?screen=config`                 | `/desk/config`                      | `https://desk.bookdeskops.com/desk?screen=config`      | `/og/config.jpg`                 | `Mod+,`     |
+| `admin4c`     | `/desk?screen=admin4c`                | `/desk/admin4c`                     | `https://desk.bookdeskops.com/desk?screen=admin4c`     | `/og/admin4c.jpg`                | —           |
 
 ---
 
 ## 5. Domain 2 — Conflict-Free 3-Tier Keyboard Shortcut Registry (`src/utils/shortcuts.ts`)
 
-| Tier | Shortcut ID | Default Key | Target / Action | Scope |
-| :--- | :--- | :--- | :--- | :--- |
-| **Tier 1 · Screens** | `nav.desk` .. `nav.overview` | `1`–`9`, `0` | Direct navigation to primary desk & data screens | `desk` |
-| **Tier 2 · Quick Actions** | `nav.performance` | `Y` | Open Performance Analytics & Sharp Customer DB (`?screen=performance`) | `global` |
-| **Tier 2 · Quick Actions** | `nav.predictive` | `P` | Toggle / Open Predictive Alpha & DaaS Workbench (`?screen=predictive`) | `global` |
-| **Tier 2 · Quick Actions** | `nav.connections` | `C` | Open Connections, Endpoints & Telemetry Hub (`?screen=connections`) | `global` |
-| **Tier 2 · Quick Actions** | `nav.logs` | `L` | Open Immutable Activity & Security Logs (`?screen=logs`) | `global` |
-| **Tier 2 · Quick Actions** | `nav.docs` | `M` | Open DESIGN.md, `Bun.markdown` Workbench & API Registry (`?screen=docs`) | `global` |
-| **Tier 2 · Quick Actions** | `action.board4c` / `grid` / `f402` | `B`, `G`, `F` | Quick jump to 4C Board, Odds Grid, or Fantasy402 Tape | `global` |
-| **Tier 2 · Quick Actions** | `action.review` / `telegram` / `devig` | `R`, `T`, `D` | Open Sharp Review (`?open=review`), Telegram Hub (`?open=telegram`), or Devig (`?open=devig`) | `global` |
-| **Tier 2 · Quick Actions** | `timeline.nextRow` / `prevRow` / `expandRow` | `j`, `k`, `Enter` | Navigate and expand rows in `/desk` timeline | `timeline` |
-| **Tier 2 · Quick Actions** | `global.escape` / `global.help` | `Escape`, `?` | Close active modal / return to `/desk` / open Shortcut Reference (`?open=keys`) | `global` |
-| **Tier 3 · Modifiers** | `combo.commandPalette` / `shortcutHints` | `Mod+K`, `Mod+/` | Open fuzzy-search Command Palette / reveal inline shortcut chips | `global` |
-| **Tier 3 · Modifiers** | `combo.cycleTheme` .. `cycleRotation` | `Shift+1`..`Shift+4` | Cycle Theme, Row Density, Name Length, Rotation Display | `global` |
-| **Tier 3 · Modifiers** | `combo.filterNFL` .. `filterNHL` | `Alt+1`..`Alt+4` | Filter `/desk` and boards by Sport (`NFL`, `NBA`, `MLB`, `NHL`) | `global` |
+| Tier                       | Shortcut ID                                  | Default Key          | Target / Action                                                                               | Scope      |
+| :------------------------- | :------------------------------------------- | :------------------- | :-------------------------------------------------------------------------------------------- | :--------- |
+| **Tier 1 · Screens**       | `nav.desk` .. `nav.overview`                 | `1`–`9`, `0`         | Direct navigation to primary desk & data screens                                              | `desk`     |
+| **Tier 2 · Quick Actions** | `nav.performance`                            | `Y`                  | Open Performance Analytics & Sharp Customer DB (`?screen=performance`)                        | `global`   |
+| **Tier 2 · Quick Actions** | `nav.predictive`                             | `P`                  | Toggle / Open Predictive Alpha & DaaS Workbench (`?screen=predictive`)                        | `global`   |
+| **Tier 2 · Quick Actions** | `nav.connections`                            | `C`                  | Open Connections, Endpoints & Telemetry Hub (`?screen=connections`)                           | `global`   |
+| **Tier 2 · Quick Actions** | `nav.logs`                                   | `L`                  | Open Immutable Activity & Security Logs (`?screen=logs`)                                      | `global`   |
+| **Tier 2 · Quick Actions** | `nav.docs`                                   | `M`                  | Open DESIGN.md, `Bun.markdown` Workbench & API Registry (`?screen=docs`)                      | `global`   |
+| **Tier 2 · Quick Actions** | `action.board4c` / `grid` / `f402`           | `B`, `G`, `F`        | Quick jump to 4C Board, Odds Grid, or Fantasy402 Tape                                         | `global`   |
+| **Tier 2 · Quick Actions** | `action.review` / `telegram` / `devig`       | `R`, `T`, `D`        | Open Sharp Review (`?open=review`), Telegram Hub (`?open=telegram`), or Devig (`?open=devig`) | `global`   |
+| **Tier 2 · Quick Actions** | `timeline.nextRow` / `prevRow` / `expandRow` | `j`, `k`, `Enter`    | Navigate and expand rows in `/desk` timeline                                                  | `timeline` |
+| **Tier 2 · Quick Actions** | `global.escape` / `global.help`              | `Escape`, `?`        | Close active modal / return to `/desk` / open Shortcut Reference (`?open=keys`)               | `global`   |
+| **Tier 3 · Modifiers**     | `combo.commandPalette` / `shortcutHints`     | `Mod+K`, `Mod+/`     | Open fuzzy-search Command Palette / reveal inline shortcut chips                              | `global`   |
+| **Tier 3 · Modifiers**     | `combo.cycleTheme` .. `cycleRotation`        | `Shift+1`..`Shift+4` | Cycle Theme, Row Density, Name Length, Rotation Display                                       | `global`   |
+| **Tier 3 · Modifiers**     | `combo.filterNFL` .. `filterNHL`             | `Alt+1`..`Alt+4`     | Filter `/desk` and boards by Sport (`NFL`, `NBA`, `MLB`, `NHL`)                               | `global`   |
 
 ---
 
@@ -152,50 +153,51 @@ BookDeskOps standardizes all documentation rendering (`DESIGN.md`, `AGENTS.md`, 
 
 ### 6.1 Downline Agents (`AGT-*`) vs. Internal House Desk Operators (`OP-*`)
 
-| Entity ID | Handle / Name | Role / Classification | Authority / Credit Cap |
-| :--- | :--- | :--- | :--- |
-| `AGT-01` | `AGT-BILLY666` | Master Sheet Downline Agent | `$2,500,000` credit cap (`149,263` indexed wagers) |
-| `AGT-02` | `AGT-VEGAS_MAIN` | Syndicate Sheet Downline Agent | `$1,800,000` credit cap |
-| `AGT-03` | `AGT-MARCO_EAST` | Regional Downline Agent | `$950,000` credit cap |
-| `OP-01` | `M. Vance` | Head of Trading & Risk (`MOD_MARKET_BOARD`, `MOD_WAGER_INTAKE`) | `$100,000` single-slip approval |
-| `OP-02` | `E. Rostova` | Quantitative Lead (`MOD_RISK_POSITIONS`, `MOD_ACCOUNT_IDENTITY`) | `$75,000` single-slip approval |
-| `OP-03` | `S. Takahashi` | Security & Syndicate Forensics (`MOD_SECURITY_SIGNALS`) | `$50,000` single-slip approval |
-| `OP-04` | `D. Kowalski` | Live In-Play Trader (`MOD_WAGER_INTAKE`) | `$50,000` single-slip approval |
-| `OP-05` | `C. Lin` | Feed & Microstructure Engineer (`MOD_FEED_PRICING`) | `$35,000` single-slip approval |
+| Entity ID | Handle / Name    | Role / Classification                                            | Authority / Credit Cap                             |
+| :-------- | :--------------- | :--------------------------------------------------------------- | :------------------------------------------------- |
+| `AGT-01`  | `AGT-BILLY666`   | Master Sheet Downline Agent                                      | `$2,500,000` credit cap (`149,263` indexed wagers) |
+| `AGT-02`  | `AGT-VEGAS_MAIN` | Syndicate Sheet Downline Agent                                   | `$1,800,000` credit cap                            |
+| `AGT-03`  | `AGT-MARCO_EAST` | Regional Downline Agent                                          | `$950,000` credit cap                              |
+| `OP-01`   | `M. Vance`       | Head of Trading & Risk (`MOD_MARKET_BOARD`, `MOD_WAGER_INTAKE`)  | `$100,000` single-slip approval                    |
+| `OP-02`   | `E. Rostova`     | Quantitative Lead (`MOD_RISK_POSITIONS`, `MOD_ACCOUNT_IDENTITY`) | `$75,000` single-slip approval                     |
+| `OP-03`   | `S. Takahashi`   | Security & Syndicate Forensics (`MOD_SECURITY_SIGNALS`)          | `$50,000` single-slip approval                     |
+| `OP-04`   | `D. Kowalski`    | Live In-Play Trader (`MOD_WAGER_INTAKE`)                         | `$50,000` single-slip approval                     |
+| `OP-05`   | `C. Lin`         | Feed & Microstructure Engineer (`MOD_FEED_PRICING`)              | `$35,000` single-slip approval                     |
 
 ### 6.2 Telegram Bot API 9.x (`@BookDeskOpsMain_bot`) Supergroup & Topic Map
 
-| Risk Category | Supergroup ID | Channel Title | Forum `message_thread_id` | Score Band |
-| :--- | :--- | :--- | :--- | :--- |
-| `CRITICAL_BOT_ATO` | `-1001984421001` | `BookDeskOps · Critical Bot & ATO Intercepts` | `401` (`#critical-bot-ato`) | `80–100` |
-| `HIGH_SYNDICATE_VELOCITY` | `-1001984421002` | `BookDeskOps · High Syndicate & Steam Velocity` | `402` (`#syndicate-steam`) | `60–79` |
-| `MODERATE_WATCH` | `-1001984421003` | `BookDeskOps · Moderate Watch & Prop Snipers` | `403` (`#moderate-watch`) | `35–59` |
-| `LOW_ORGANIC_HUMAN` | `-1001984421004` | `BookDeskOps · Organic Retail & VIP Flow` | `404` (`#organic-flow`) | `0–34` |
+| Risk Category             | Supergroup ID    | Channel Title                                   | Forum `message_thread_id`   | Score Band |
+| :------------------------ | :--------------- | :---------------------------------------------- | :-------------------------- | :--------- |
+| `CRITICAL_BOT_ATO`        | `-1001984421001` | `BookDeskOps · Critical Bot & ATO Intercepts`   | `401` (`#critical-bot-ato`) | `80–100`   |
+| `HIGH_SYNDICATE_VELOCITY` | `-1001984421002` | `BookDeskOps · High Syndicate & Steam Velocity` | `402` (`#syndicate-steam`)  | `60–79`    |
+| `MODERATE_WATCH`          | `-1001984421003` | `BookDeskOps · Moderate Watch & Prop Snipers`   | `403` (`#moderate-watch`)   | `35–59`    |
+| `LOW_ORGANIC_HUMAN`       | `-1001984421004` | `BookDeskOps · Organic Retail & VIP Flow`       | `404` (`#organic-flow`)     | `0–34`     |
 
 ---
 
 ## 7. Domain 4 & 5 — Server Endpoints, `sportsbook-mcp` Tools (11 Tools + 7 Resources), Environment & Storage Keys
 
 ### 7.1 Environment Variables (`.env.example`) & `localStorage` Keys
+
 - **Server-Only Secrets (`lib/env.ts`)**: `GEMINI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `FOURCODDS_SESSION_TOKEN`, `FANTASY402_SESSION_COOKIE`, `SESSION_SECRET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TURNSTILE_SECRET_KEY`.
 - **Client `localStorage` Keys**: `theme`, `bookdeskops.shortcuts.v1`, `bookdeskops.pref.nameLength.<screen>`, `bookdeskops.pref.density.<screen>`, `bookdeskops.pref.rotationMode`, `bookdeskops_slips_v1`, `bookdeskops_sources_v1`, `bookdeskops_roster_v1`, `bookdeskops_logs_v1`, `bookdeskops_rules_v1`, `bookdeskops_tiers_v1`, `bookdeskops_accounts_v2`, `bookdeskops_turnins_v3`, `bookdeskops_algopicks_v2`.
 
 ### 7.2 Fantasy402 `sportsbook-mcp` Server (`lib/sportsbook-mcp.ts`) — Complete Tool & Resource Matrix
 
-| Tool / Resource URI | Category | Required Scope | Input Schema / Safety Guardrail | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| `f402_get_weekly_figures` | `READ_TOOL` | `f402:read` | `{ agent?: "BILLY666"\|"MARCO_EAST"\|"VEGAS_MAIN"\|"ALL", weekOffset?: 0\|-1, timezone?: 0..3 }` | Weekly & Mon–Sun daily agent figures, carry-over, makeup, pending exposure & net settlement |
-| `f402_get_pending_wagers` | `READ_TOOL` | `f402:read` | `{ agent?, customer?, league?, wagerType?, segment?, minRiskUsd?, limit?: 25 }` | Live pending wagers & `getBetTicker` spool filtered by agent, customer, sport, or sharp segment |
-| `f402_get_player_profile` | `READ_TOOL` | `accounts:read` | `{ customer: string }` | Comprehensive player profile: sharp score, 24h/lifetime ROI & CLV, beat-close %, parlay %, shared IP |
-| `f402_get_player_limits` | `READ_TOOL` | `accounts:read` | `{ customer?: string ("ALL" default) }` | Player credit limit, temp credit, max straight/parlay/teaser/live caps & live bet delay timer (`0–30s`) |
-| `f402_get_transactions` | `READ_TOOL` | `f402:read` | `{ customer?, agent?, type?, limit?: 20 }` | Cashier & ledger transactions (`DEPOSIT`, `WITHDRAWAL`, `CREDIT_ADJUSTMENT`, `FREE_PLAY`, `WEEKLY_SETTLE`) |
-| `f402_get_ip_report` | `READ_TOOL` | `security:forensics` | `{ customer?, ip?, onlyShared?: boolean }` | Shared IP clusters across accounts, login frequency, session IDs & twin-confirm wager gaps |
-| `f402_get_session_status` | `READ_TOOL` | `system:telemetry` | `{ checkUpstream?: boolean }` | Fantasy402 Manager `v1.0.270` session health, `?bust=1.0.270`, `.content-page-out` / `#msg-session` |
-| `f402_update_player_limits` | `GUARDED_WRITE` | `f402:write:guarded` | `dryRun: true` default · `confirmWrite: true` required · Max `$50,000` credit · `0–30s` delay · `reason >= 6` | Updates player credit limit, max straight/parlay wager, or live delay; appends to `f402://audit/write-log` |
-| `f402_set_player_status` | `GUARDED_WRITE` | `f402:write:guarded` | `dryRun: true` default · `confirmWrite: true` required · `ACTIVE \| SUSPENDED \| READ_ONLY_HOLD` | Sets player account status or sharp classification override (`PROMOTE`, `DEMOTE`, `CLEAR`) |
-| `f402_post_credit_adjustment` | `GUARDED_WRITE` | `f402:write:guarded` | `dryRun: true` default · `confirmWrite: true` required · Hard `±$5,000` cap · `idempotencyKey` required | Posts bounded balance or free-play adjustment (`CREDIT_ADJUSTMENT` or `FREE_PLAY`) |
-| `f402_grade_or_flag_wager` | `GUARDED_WRITE` | `f402:write:guarded` | `dryRun: true` default · `confirmWrite: true` required · `HIT\|CONFIRM\|LATE\|ORPHAN\|SHAREDIP\|OFFMKT` | Attaches operator surveillance flag or updates sharp grade (`A..F`) on a pending ticket |
-| `f402://dashboard/config` .. `f402://audit/write-log` | `MCP_RESOURCE` | `f402:read` / `f402:write:guarded` | 7 JSON Resources + 4 Prompts (`sharp-action-triage`, `weekly-agent-settlement-audit`, `ip-syndicate-investigation`, `player-limit-review`) | Full STDIO (`bun run mcp:sportsbook`) and HTTP (`POST /api/mcp/sportsbook/call`) resource & prompt catalog |
+| Tool / Resource URI                                   | Category        | Required Scope                     | Input Schema / Safety Guardrail                                                                                                            | Description                                                                                                |
+| :---------------------------------------------------- | :-------------- | :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `f402_get_weekly_figures`                             | `READ_TOOL`     | `f402:read`                        | `{ agent?: "BILLY666"\|"MARCO_EAST"\|"VEGAS_MAIN"\|"ALL", weekOffset?: 0\|-1, timezone?: 0..3 }`                                           | Weekly & Mon–Sun daily agent figures, carry-over, makeup, pending exposure & net settlement                |
+| `f402_get_pending_wagers`                             | `READ_TOOL`     | `f402:read`                        | `{ agent?, customer?, league?, wagerType?, segment?, minRiskUsd?, limit?: 25 }`                                                            | Live pending wagers & `getBetTicker` spool filtered by agent, customer, sport, or sharp segment            |
+| `f402_get_player_profile`                             | `READ_TOOL`     | `accounts:read`                    | `{ customer: string }`                                                                                                                     | Comprehensive player profile: sharp score, 24h/lifetime ROI & CLV, beat-close %, parlay %, shared IP       |
+| `f402_get_player_limits`                              | `READ_TOOL`     | `accounts:read`                    | `{ customer?: string ("ALL" default) }`                                                                                                    | Player credit limit, temp credit, max straight/parlay/teaser/live caps & live bet delay timer (`0–30s`)    |
+| `f402_get_transactions`                               | `READ_TOOL`     | `f402:read`                        | `{ customer?, agent?, type?, limit?: 20 }`                                                                                                 | Cashier & ledger transactions (`DEPOSIT`, `WITHDRAWAL`, `CREDIT_ADJUSTMENT`, `FREE_PLAY`, `WEEKLY_SETTLE`) |
+| `f402_get_ip_report`                                  | `READ_TOOL`     | `security:forensics`               | `{ customer?, ip?, onlyShared?: boolean }`                                                                                                 | Shared IP clusters across accounts, login frequency, session IDs & twin-confirm wager gaps                 |
+| `f402_get_session_status`                             | `READ_TOOL`     | `system:telemetry`                 | `{ checkUpstream?: boolean }`                                                                                                              | Fantasy402 Manager `v1.0.270` session health, `?bust=1.0.270`, `.content-page-out` / `#msg-session`        |
+| `f402_update_player_limits`                           | `GUARDED_WRITE` | `f402:write:guarded`               | `dryRun: true` default · `confirmWrite: true` required · Max `$50,000` credit · `0–30s` delay · `reason >= 6`                              | Updates player credit limit, max straight/parlay wager, or live delay; appends to `f402://audit/write-log` |
+| `f402_set_player_status`                              | `GUARDED_WRITE` | `f402:write:guarded`               | `dryRun: true` default · `confirmWrite: true` required · `ACTIVE \| SUSPENDED \| READ_ONLY_HOLD`                                           | Sets player account status or sharp classification override (`PROMOTE`, `DEMOTE`, `CLEAR`)                 |
+| `f402_post_credit_adjustment`                         | `GUARDED_WRITE` | `f402:write:guarded`               | `dryRun: true` default · `confirmWrite: true` required · Hard `±$5,000` cap · `idempotencyKey` required                                    | Posts bounded balance or free-play adjustment (`CREDIT_ADJUSTMENT` or `FREE_PLAY`)                         |
+| `f402_grade_or_flag_wager`                            | `GUARDED_WRITE` | `f402:write:guarded`               | `dryRun: true` default · `confirmWrite: true` required · `HIT\|CONFIRM\|LATE\|ORPHAN\|SHAREDIP\|OFFMKT`                                    | Attaches operator surveillance flag or updates sharp grade (`A..F`) on a pending ticket                    |
+| `f402://dashboard/config` .. `f402://audit/write-log` | `MCP_RESOURCE`  | `f402:read` / `f402:write:guarded` | 7 JSON Resources + 4 Prompts (`sharp-action-triage`, `weekly-agent-settlement-audit`, `ip-syndicate-investigation`, `player-limit-review`) | Full STDIO (`bun run mcp:sportsbook`) and HTTP (`POST /api/mcp/sportsbook/call`) resource & prompt catalog |
 
 ---
 
@@ -230,9 +232,6 @@ BookDeskOps standardizes all documentation rendering (`DESIGN.md`, `AGENTS.md`, 
    - Renders `data-testid="header-system-health-indicator"` with a dual-layer pulsing dot (`data-testid="header-system-health-pulsing-dot"`, `animate-ping` + solid indicator) in `<header>` and mobile `<nav>`, displaying live SSE connection state (`LIVE FEEDS`, `SYNCING`, `FEED STALE`), active source ratio (`4/4`), and average feed latency (`ms`).
 4. **Footer `Bun.write` + `Bun.XML.parse(xml, options)` + `Bun.Image.metadata()` Strip (`src/App.tsx`)**:
    - Renders `data-testid="footer-bun-write-xml-image-metadata"` inside `footer > div > div:nth-of-type(3)` with live metrics for `Bun.write(dest, data, { createPath: true, mode: 0o644, type: "application/xml" })`, `Bun.XML.parse(xml, { compact: true, attributeNamePrefix: "@", textNodeName: "#text", trimValues: true })`, and `Bun.Image` (`backend: "bun"`, `1200×630 sRGB`, `17 /og/:screen.jpg` social cards).
-
-
-
 
 ---
 
@@ -344,65 +343,66 @@ BookDeskOps standardizes all documentation rendering (`DESIGN.md`, `AGENTS.md`, 
 
 The documentation and reference table architecture is anchored to terms Bun actually uses across its documentation and the `bun.com/reference` page:
 
-| Old column | New column | Bun source for the term |
-| :--- | :--- | :--- |
-| Concern | **Behavior** | Bun docs describe runtime **behavior** (e.g. “.env loading behavior”) |
-| Bun-native solution | **Symbol** | Reference page: “**Symbols** are colour-coded by kind” — each API entry is a symbol |
-| File | **File** | Universal — unchanged |
-| Location | **Section** | Bun docs use **sections** (`[env]`, `[define]`, `#precedence`); works for source files too (`getPort()`, top-level) |
-| Kind | **Kind** | Exact term from the reference page — no change |
-| Symbol (glyph) | **Glyph** | The visual marker; frees **Symbol** for the API entry |
-| Color in | **Input** | `Bun.color(input, outputFormat)` — first argument |
-| Color out | **Format** | `Bun.color(input, outputFormat)` — second argument (`outputFormat`) |
-| Src | **Ref** | Standard citation shorthand; matches `[19]` style |
+| Old column          | New column   | Bun source for the term                                                                                             |
+| :------------------ | :----------- | :------------------------------------------------------------------------------------------------------------------ |
+| Concern             | **Behavior** | Bun docs describe runtime **behavior** (e.g. “.env loading behavior”)                                               |
+| Bun-native solution | **Symbol**   | Reference page: “**Symbols** are colour-coded by kind” — each API entry is a symbol                                 |
+| File                | **File**     | Universal — unchanged                                                                                               |
+| Location            | **Section**  | Bun docs use **sections** (`[env]`, `[define]`, `#precedence`); works for source files too (`getPort()`, top-level) |
+| Kind                | **Kind**     | Exact term from the reference page — no change                                                                      |
+| Symbol (glyph)      | **Glyph**    | The visual marker; frees **Symbol** for the API entry                                                               |
+| Color in            | **Input**    | `Bun.color(input, outputFormat)` — first argument                                                                   |
+| Color out           | **Format**   | `Bun.color(input, outputFormat)` — second argument (`outputFormat`)                                                 |
+| Src                 | **Ref**      | Standard citation shorthand; matches `[19]` style                                                                   |
 
 **Net effect:** Two column names now come verbatim from the reference page (`Symbol`, `Kind`), two come from `Bun.color`’s signature (`Input`, `Format`), and `Section` mirrors how Bun docs anchor to specific parts of a file or page.
 
 **Refactored Column Set:**
+
 ```
 Behavior · Symbol · File · Section · Kind · Glyph · Input · Format · Ref
 ```
 
 ### 16.2 Sample — §5 Runtime Utilities (Refactored)
 
-| Behavior | Symbol | File | Section | Kind | Glyph | Input | Format | Ref |
-| :--- | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
-| API index | `bun.com/reference` | browser / editor | site | namespace | ŋ | `\x1b[90m` | gray | [19] |
-| Runtime version | `Bun.version` | `src/runtime-check.ts` | top-level | property | ∴ | `\x1b[35m` | magenta | [4] |
-| Entry-point detect | `Bun.main` | CLI / guardrail | top-level | property | ∴ | `\x1b[35m` | magenta | [4] |
-| Resolve binary | `Bun.which("git")` | guardrail / utils | call site | function | ƒ | `\x1b[36m` | cyan | [4] |
-| Env alias | `Bun.env` === `process.env` | whole project | access site | object | ⬢ | `\x1b[37m` | white | [7] |
-| Color conversion | `Bun.color(input, outputFormat)` | `scripts/lib/report.ts` | call site | function | ƒ | `\x1b[36m` | cyan | [20] |
+| Behavior           | Symbol                           | File                    | Section     | Kind      | Glyph | Input      | Format  | Ref  |
+| :----------------- | :------------------------------- | :---------------------- | :---------- | :-------- | :---: | :--------- | :------ | :--- |
+| API index          | `bun.com/reference`              | browser / editor        | site        | namespace |   ŋ   | `\x1b[90m` | gray    | [19] |
+| Runtime version    | `Bun.version`                    | `src/runtime-check.ts`  | top-level   | property  |   ∴   | `\x1b[35m` | magenta | [4]  |
+| Entry-point detect | `Bun.main`                       | CLI / guardrail         | top-level   | property  |   ∴   | `\x1b[35m` | magenta | [4]  |
+| Resolve binary     | `Bun.which("git")`               | guardrail / utils       | call site   | function  |   ƒ   | `\x1b[36m` | cyan    | [4]  |
+| Env alias          | `Bun.env` === `process.env`      | whole project           | access site | object    |   ⬢   | `\x1b[37m` | white   | [7]  |
+| Color conversion   | `Bun.color(input, outputFormat)` | `scripts/lib/report.ts` | call site   | function  |   ƒ   | `\x1b[36m` | cyan    | [20] |
 
 ### 16.3 Sample — §3 Environment Variables (Refactored)
 
-| Behavior | Symbol | File | Section | Kind | Glyph | Input | Format | Ref |
-| :--- | :--- | :--- | :--- | :--- | :---: | :--- | :--- | :--- |
-| Read env (canonical) | `Bun.env.VAR` | whole project | access site | object | ⬢ | `\x1b[37m` | white | [7] |
-| TS typing | `declare module "bun" { interface Env {} }` | `env.d.ts` | `interface Env` | interface | ⬡ | `\x1b[34m` | blue | [9] |
-| `.env` precedence | `.env` → `.[NODE_ENV]` → `.local` → shell | runtime | n/a | configuration | ⚙ | `\x1b[33m` | yellow | [10] |
-| Disable auto-load | `--no-env-file` / `env = false` | CLI / `bunfig.toml` | flags / `[env]` | configuration | ⚙ | `\x1b[33m` | yellow | [11][6] |
-| Pipe secrets | `--env-file=<(script)` | CI/CD | invocation | configuration | ⚙ | `\x1b[33m` | yellow | [21] |
-| Respect `NO_COLOR` | check before `Bun.color(..., "ansi")` | `scripts/lib/report.ts` | `fail()` | function | ƒ | `\x1b[36m` | cyan | [21] |
+| Behavior             | Symbol                                      | File                    | Section         | Kind          | Glyph | Input      | Format | Ref     |
+| :------------------- | :------------------------------------------ | :---------------------- | :-------------- | :------------ | :---: | :--------- | :----- | :------ |
+| Read env (canonical) | `Bun.env.VAR`                               | whole project           | access site     | object        |   ⬢   | `\x1b[37m` | white  | [7]     |
+| TS typing            | `declare module "bun" { interface Env {} }` | `env.d.ts`              | `interface Env` | interface     |   ⬡   | `\x1b[34m` | blue   | [9]     |
+| `.env` precedence    | `.env` → `.[NODE_ENV]` → `.local` → shell   | runtime                 | n/a             | configuration |   ⚙   | `\x1b[33m` | yellow | [10]    |
+| Disable auto-load    | `--no-env-file` / `env = false`             | CLI / `bunfig.toml`     | flags / `[env]` | configuration |   ⚙   | `\x1b[33m` | yellow | [11][6] |
+| Pipe secrets         | `--env-file=<(script)`                      | CI/CD                   | invocation      | configuration |   ⚙   | `\x1b[33m` | yellow | [21]    |
+| Respect `NO_COLOR`   | check before `Bun.color(..., "ansi")`       | `scripts/lib/report.ts` | `fail()`        | function      |   ƒ   | `\x1b[36m` | cyan   | [21]    |
 
 ### 16.4 Updated Kind Legend (Column Names Aligned)
 
-| Kind | Glyph | Input | Format | Reference page |
-| :--- | :---: | :--- | :--- | :--- |
-| class | ◆ | `\x1b[36m` | cyan `#00BCD4` | — |
-| function | ƒ | `\x1b[36m` | cyan `#00BCD4` | `/bun/color` |
-| method | ⌁ | `\x1b[36m` | cyan `#00BCD4` | — |
-| variable | ν | `\x1b[35m` | magenta `#E91E63` | — |
-| property | ∴ | `\x1b[35m` | magenta `#E91E63` | — |
-| interface | ⬡ | `\x1b[34m` | blue `#2196F3` | — |
-| type | τ | `\x1b[34m` | blue `#2196F3` | — |
-| namespace | ŋ | `\x1b[90m` | gray `#9E9E9E` | — |
-| object | ⬢ | `\x1b[37m` | white `#FFFFFF` | — |
-| configuration | ⚙ | `\x1b[33m` | yellow `#FFC107` | — |
+| Kind          | Glyph | Input      | Format            | Reference page |
+| :------------ | :---: | :--------- | :---------------- | :------------- |
+| class         |   ◆   | `\x1b[36m` | cyan `#00BCD4`    | —              |
+| function      |   ƒ   | `\x1b[36m` | cyan `#00BCD4`    | `/bun/color`   |
+| method        |   ⌁   | `\x1b[36m` | cyan `#00BCD4`    | —              |
+| variable      |   ν   | `\x1b[35m` | magenta `#E91E63` | —              |
+| property      |   ∴   | `\x1b[35m` | magenta `#E91E63` | —              |
+| interface     |   ⬡   | `\x1b[34m` | blue `#2196F3`    | —              |
+| type          |   τ   | `\x1b[34m` | blue `#2196F3`    | —              |
+| namespace     |   ŋ   | `\x1b[90m` | gray `#9E9E9E`    | —              |
+| object        |   ⬢   | `\x1b[37m` | white `#FFFFFF`   | —              |
+| configuration |   ⚙   | `\x1b[33m` | yellow `#FFC107`  | —              |
 
 ### 16.5 Notes on the `Format` Column
 
-`Format` holds the **CSS-side representation** (name + approximate hex). It is *not* produced by `Bun.color(ANSI, "css")` — that call returns `null` because ANSI is not a CSS input. To reproduce a value:
+`Format` holds the **CSS-side representation** (name + approximate hex). It is _not_ produced by `Bun.color(ANSI, "css")` — that call returns `null` because ANSI is not a CSS input. To reproduce a value:
 
 ```ts
 // ANSI → RGB → CSS (manual decode, then Bun.color)
@@ -416,5 +416,3 @@ So `Format` values are documentation approximations; the guardrail’s own outpu
 Unchanged — [4] Runtime utilities · [6] `bunfig.toml` · [7] Environment variables · [9] Env typing · [10] `.env` precedence · [11] `--env-file` · [19] Bun API Reference · [20] `Bun.color` · [21] Environment Variables docs.
 
 **Summary of renames:** `Concern→Behavior`, `Bun-native solution→Symbol`, `Location→Section`, `Symbol→Glyph`, `Color in→Input`, `Color out→Format`, `Src→Ref`. `File` and `Kind` stay — `Kind` is the exact reference-page term, and `File` has no Bun equivalent.
-
-
