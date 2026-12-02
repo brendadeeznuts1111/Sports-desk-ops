@@ -16,7 +16,7 @@ import {
   type BuildTarget,
   type Feature,
 } from "../types/features.ts";
-import { runBunBuild } from "./build.ts";
+import { buildConstantDefines, runBunBuild } from "./build.ts";
 import { slabConfigGuard } from "./build_plugins/slab_config_guard.ts";
 
 export interface DashboardBuildOptions {
@@ -94,6 +94,7 @@ export async function buildEnhancedDashboard(
     minify,
     sourcemap: target === "prod" ? "external" : "inline",
     define: {
+      ...buildConstantDefines(target),
       __DASHBOARD_BUILD_TARGET__: JSON.stringify(target),
       __DASHBOARD_BUILD_TIME__: JSON.stringify(builtAt),
       __DASHBOARD_BUILD_COMMIT__: JSON.stringify(resolveGitCommit()),
@@ -199,6 +200,7 @@ export async function computeDashboardDceMatrix(): Promise<
         target: "browser",
         features: feats,
         minify: t === "prod",
+        define: buildConstantDefines(t),
         metafile: true,
       });
       if (!build.success) {
