@@ -92,6 +92,14 @@ export interface RegistryManifest {
     owner_id?: string;
   }[];
   readonly tokens: {
+    readonly themes: {
+      readonly dark: "shipped";
+      readonly light: "planned" | "opt-in" | "shipped";
+    };
+    /** Selector that activates the generated light overrides. */
+    readonly light_selector: string;
+    /** Prefixes nothing may use (spec 8.2: `--sdo-`/`--bdo-`). */
+    readonly forbidden_prefixes: readonly string[];
     readonly roles: readonly { role: string; token: string }[];
     readonly legacy_unprefixed_aliases: readonly string[];
   };
@@ -117,6 +125,12 @@ export interface RegistryFacts {
   readonly readLocal: (path: string) => string | undefined;
   /** Imports a `reuse` component may have, as module specifiers. */
   readonly reuseAllowedImports: readonly string[];
+  /** Tokens overridden by the generated light theme (`LIGHT_THEME_OVERRIDES`). */
+  readonly lightOverrides: readonly string[];
+  /** Alias name → the token it points at (aliases follow their target's override). */
+  readonly aliasTargets: Readonly<Record<string, string>>;
+  /** Generated light-theme selector (`LIGHT_THEME_SELECTOR`), if any. */
+  readonly lightSelector: string | undefined;
 }
 
 const RAW_HEX = /#[0-9a-f]{6}(?:[0-9a-f]{2})?(?![\w-])/giu;
@@ -193,6 +207,48 @@ export function validateRegistrySemantics(
   for (const a of unprefixedAliases) {
     if (facts.canonicalTokens.includes(a))
       errors.push(`alias ${a} shadows a canonical token`);
+  }
+
+  // Forbidden prefixes: no owner, generated token or alias may use them.
+  const forbidden = m.tokens.forbidden_prefixes;
+  for (const o of m.owners) {
+    if (forbidden.includes(o.css_prefix))
+      errors.push(`owners: ${o.id} uses forbidden prefix ${o.css_prefix}`);
+  }
+  for (const name of new Set([
+    ...facts.canonicalTokens,
+    ...facts.scaleTokens,
+    ...facts.aliases,
+  ])) {
+    const hit = forbidden.find((p) => name.startsWith(p));
+    if (hit) errors.push(`token ${name} uses forbidden prefix ${hit}`);
+  }
+
+  // Light theme: manifest state matches what the generator emitted; colour roles covered.
+  const lightOverrides = new Set(facts.lightOverrides);
+  if (m.tokens.themes.light === "planned") {
+    if (lightOverrides.size > 0)
+      errors.push(
+        "tokens.themes.light is planned but the generator emits light overrides",
+      );
+  } else {
+    if (lightOverrides.size === 0)
+      errors.push(
+        `tokens.themes.light is ${m.tokens.themes.light} but no light overrides are generated`,
+      );
+    if (m.tokens.light_selector !== facts.lightSelector)
+      errors.push(
+        `tokens.light_selector ${m.tokens.light_selector} != generated ${String(facts.lightSelector)}`,
+      );
+    const scale = new Set(facts.scaleTokens);
+    for (const r of m.tokens.roles) {
+      const target = facts.aliasTargets[r.token];
+      const covered =
+        lightOverrides.has(r.token) ||
+        (target !== undefined && lightOverrides.has(target));
+      if (!scale.has(r.token) && !covered)
+        errors.push(`role ${r.role} -> ${r.token} has no light override`);
+    }
   }
 
   // Semantic roles resolve to generated tokens; role names unique.

@@ -37,7 +37,7 @@
       "observed": {
         "entry": "src/dashboard/index.tsx createRoot; static/*.html are snapshots; lib/markdown_react_ssr.ts renderToString only"
       },
-      "note": "No hydrateRoot anywhere. hydration.ts is data-feed normalisation, not React hydration."
+      "note": "No hydrateRoot anywhere. hydration.ts is data-feed normalisation, not React hydration. Light theme is generated ([themes.light] in tokens.toml) and opt-in via data-theme=\"light\" on <html>; nothing sets it yet, so the dashboard still renders dark only."
     },
     {
       "repo": "bw496915-cmyk/document-proxy",
@@ -68,83 +68,70 @@
   "tokens": {
     "themes": {
       "dark": "shipped",
-      "light": "planned"
+      "light": "opt-in"
     },
+    "light_selector": ":root[data-theme=\"light\"]",
+    "forbidden_prefixes": ["--sdo-", "--bdo-"],
     "roles": [
       {
         "role": "surface.bg",
-        "token": "--sd-surface-bg",
-        "light": null
+        "token": "--sd-surface-bg"
       },
       {
         "role": "surface.card",
-        "token": "--sd-surface-card",
-        "light": null
+        "token": "--sd-surface-card"
       },
       {
         "role": "surface.cli",
-        "token": "--sd-surface-cli",
-        "light": null
+        "token": "--sd-surface-cli"
       },
       {
         "role": "surface.border",
-        "token": "--sd-surface-border",
-        "light": null
+        "token": "--sd-surface-border"
       },
       {
         "role": "text.primary",
-        "token": "--sd-text-primary",
-        "light": null
+        "token": "--sd-text-primary"
       },
       {
         "role": "text.secondary",
-        "token": "--sd-text-secondary",
-        "light": null
+        "token": "--sd-text-secondary"
       },
       {
         "role": "text.muted",
-        "token": "--sd-text-muted",
-        "light": null
+        "token": "--sd-text-muted"
       },
       {
         "role": "state.ok",
-        "token": "--sd-state-ok",
-        "light": null
+        "token": "--sd-state-ok"
       },
       {
         "role": "state.warn",
-        "token": "--sd-state-warn",
-        "light": null
+        "token": "--sd-state-warn"
       },
       {
         "role": "state.danger",
-        "token": "--sd-state-danger",
-        "light": null
+        "token": "--sd-state-danger"
       },
       {
         "role": "state.info",
-        "token": "--sd-state-info",
-        "light": null
+        "token": "--sd-state-info"
       },
       {
         "role": "state.accent",
-        "token": "--sd-state-accent",
-        "light": null
+        "token": "--sd-state-accent"
       },
       {
         "role": "focus.ring",
-        "token": "--sd-focus-ring",
-        "light": null
+        "token": "--sd-focus-ring"
       },
       {
         "role": "font.sans",
-        "token": "--sd-font-sans",
-        "light": null
+        "token": "--sd-font-sans"
       },
       {
         "role": "font.mono",
-        "token": "--sd-font-mono",
-        "light": null
+        "token": "--sd-font-mono"
       }
     ],
     "legacy_unprefixed_aliases": [
@@ -216,13 +203,22 @@
       "rationale": "Props-driven modal with no effects or network; tokens only."
     },
     {
+      "id": "sd.primitive.style-primitives",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/style_primitives.ts",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "none",
+      "rationale": "Token-only style primitives: token(), tint() (color-mix of a token, theme-following), hairline(), SURFACES/surface(), TONES/toneChip(), toggleChip(). No hex, rgba, effects or network; imports only react types."
+    },
+    {
       "id": "sd.style.dashboard-styles",
       "repo": "bw496915-cmyk/Sports-desk-ops",
       "source": "packages/ui/src/dashboard_styles.ts",
       "disposition": "regenerate",
       "scope": "domain",
       "hydration": "none",
-      "rationale": "1069 lines of inline style objects and tone maps. Regenerate as registry-driven classes (card, badge, table, chip) so panels stop carrying per-element style={}."
+      "rationale": "Colours are now var(--sd-*) tokens or tint()s of them (zero hex/rgba), surfaces and tone chips come from sd.primitive.style-primitives, and byte-identical bags are defined once; dark output is pinned by tests/fixtures/dashboard_styles_dark_resolved.json. Still regenerate: move the inline objects to registry classes, and wagerBadge still returns contract-owned hex from @sportsdesk-ops/contracts."
     },
     {
       "id": "sd.shell.app",
@@ -461,7 +457,7 @@
   ],
   "publish": {
     "status": "workspace-only",
-    "package": "@sportsdesk-ops/ui",
+    "packages": ["@sportsdesk-ops/tokens", "@sportsdesk-ops/ui"],
     "artifacts": [
       "design/tokens.toml",
       "design/registry.json",
@@ -472,7 +468,7 @@
     "steps": [
       "Source of truth is design/tokens.toml in Sports-desk-ops; run bun run gen:tokens and gen:tokens:gate.",
       "Run bun run check:design-registry to validate the manifest, prefixes, IDs and reuse rules.",
-      "Publish the artifacts as a versioned package (name and registry to be chosen by the owner); packages/ui is currently private and workspace-only.",
+      "Publish the artifacts as versioned @sportsdesk-ops/tokens (TOML, generated CSS, generated registry module) and @sportsdesk-ops/ui packages (registry to be chosen by the owner); packages/ui is currently private and workspace-only.",
       "document-proxy and scratch-ui pin that version and import tokens.generated.css; they keep no copy of tokens.toml, packages/ui or design/."
     ]
   }

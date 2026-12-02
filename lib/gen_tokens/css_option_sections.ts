@@ -247,3 +247,25 @@ function renderWrappedDeclaration(name: string, value: string): string {
   lines.push(line);
   return `  ${name}:\n${lines.join("\n")}\n`;
 }
+
+/** Selector for the opt-in light theme; the dark `:root` stays the default. */
+export const LIGHT_THEME_SELECTOR = ':root[data-theme="light"]';
+
+/**
+ * `[themes.light]` as an opt-in override block. Every value is a palette primitive, so
+ * the block introduces no colour of its own; aliases follow their targets for free.
+ */
+export function renderLightTheme(
+  light: Readonly<Record<string, string>> | undefined,
+): string {
+  if (light === undefined || Object.keys(light).length === 0) return "";
+  let css =
+    '/* Theme: light (themes.light). Opt-in via <html data-theme="light">; dark :root stays the default. */\n';
+  css += `${LIGHT_THEME_SELECTOR} {\n`;
+  css += "  color-scheme: light;\n";
+  for (const [token, target] of Object.entries(light)) {
+    css += `  ${token}: var(${target});\n`;
+  }
+  css += "}\n";
+  return css;
+}

@@ -114,7 +114,7 @@ describe("1. Single Source of Truth & Zero-Drift Regeneration", () => {
       await import("../lib/gen_tokens/tokens_ssot.ts");
     const ssot = parseTokensToml(tomlText);
 
-    expect(ssot.meta.version).toBe("1.6.0");
+    expect(ssot.meta.version).toBe("1.7.0");
     expect(ssot.meta.schema).toBe("sportsdesk-tokens/v1");
 
     const surfaces = ssot.surfaces;
@@ -777,11 +777,20 @@ describe("5. Dead-Token & Bi-Directional Reference Consistency", () => {
       resolve(rootDir, "src/dashboard/tokens.generated.css"),
     ).text();
 
-    const emitted = [
-      ...css.matchAll(
-        /^\s*(--[a-z0-9][a-z0-9-]*):\s*var\((--[a-z0-9][a-z0-9-]*)\);/gm,
-      ),
-    ].map((match) => `${match[1]} -> ${match[2]}`);
+    // Default (dark) layer = everything before the opt-in light-theme block.
+    const [defaultCss = "", lightCss = ""] = css.split(
+      ':root[data-theme="light"]',
+    );
+    const varDecls = (text: string) =>
+      [
+        ...text.matchAll(
+          /^\s*(--[a-z0-9][a-z0-9-]*):\s*var\((--[a-z0-9][a-z0-9-]*)\);/gm,
+        ),
+      ].map((match) => `${match[1]} -> ${match[2]}`);
+    const emitted = varDecls(defaultCss);
+    expect(varDecls(lightCss)).toEqual(
+      Object.entries(ssot.themes?.light ?? {}).map(([t, v]) => `${t} -> ${v}`),
+    );
     const expected = [
       ...ssot.aliases.legacy,
       ...ssot.aliases.dashboard,

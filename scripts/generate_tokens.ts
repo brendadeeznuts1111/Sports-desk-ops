@@ -28,11 +28,13 @@ import { DOMAIN_BRANDED_PREAMBLE } from "../lib/gen_tokens/domain_branded_preamb
 import { DOMAIN_BRANDED_TRANSPORT } from "../lib/gen_tokens/domain_branded_transport.ts";
 import { renderDomainBrandedSection7 } from "../lib/gen_tokens/domain_branded_section7.ts";
 import {
+  LIGHT_THEME_SELECTOR,
   renderAccessibilityMedia,
   renderCasHoudiniProperties,
   renderCasVars,
   renderDesignScaleVars,
   renderLayoutMotionVars,
+  renderLightTheme,
   renderPaletteHoudiniProperties,
   paletteTokens,
 } from "../lib/gen_tokens/css_option_sections.ts";
@@ -262,6 +264,8 @@ function generateStandaloneDashboardTokensCss(): string {
   css += `}\n`;
   const accessibilityCss = renderAccessibilityMedia(accessibilityAliases);
   if (accessibilityCss.length > 0) css += `\n${accessibilityCss}`;
+  const lightThemeCss = renderLightTheme(ssot.themes?.light);
+  if (lightThemeCss.length > 0) css += `\n${lightThemeCss}`;
   return css;
 }
 
@@ -306,6 +310,12 @@ emitRepoFile(
       .join("")
       .split("\n")
       .filter((line) => line.length > 0),
+    lightTheme: {
+      selector: LIGHT_THEME_SELECTOR,
+      overrides: Object.entries(ssot.themes?.light ?? {}).map(
+        ([token, target]) => ({ token, target }),
+      ),
+    },
   }),
 );
 console.log(`[gen:tokens] Emitted updated ${registryRelPath}`);
