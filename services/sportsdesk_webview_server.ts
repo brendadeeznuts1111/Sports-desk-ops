@@ -6139,6 +6139,11 @@ function withMcpEndpoint(
   return async (req: Request) => {
     const url = new URL(req.url);
     const pathname = url.pathname;
+    if (pathname === "/.well-known/mcp.json") {
+      const { SportsdeskMcpDiscovery } =
+        await import("../lib/sportsdesk_mcp_server.ts");
+      return SportsdeskMcpDiscovery.respond(req);
+    }
     if (
       pathname === "/mcp" &&
       url.searchParams.get("trigger_error") !== "non_error"
