@@ -25,6 +25,20 @@ import {
   overlayPathFor,
 } from "../lib/watchlist_account_overlay.ts";
 import { getUnifiedWatchlistRegistry } from "../lib/gslive_manager_watchlist.ts";
+import {
+  syntheticWatchlistEnv,
+  useSyntheticWatchlist,
+} from "./helpers/synthetic_watchlist.ts";
+
+// Issue #304: the base roster is a configured source; these tests use the synthetic fixture,
+// whose first entry stands in for the "built-in" account the old source literal provided.
+useSyntheticWatchlist();
+const BUILT_IN = (() => {
+  const first = getUnifiedWatchlistRegistry()[0];
+  if (first === undefined)
+    throw new Error("synthetic watchlist fixture is empty");
+  return first;
+})();
 
 const CLI_PATH = join(import.meta.dir, "..", "cli", "watchlist_autobet_cli.ts");
 const BASE_CONFIG = {
@@ -85,6 +99,7 @@ function runCli(root: string, args: readonly string[]): CliResult {
       "--now",
       "2026-11-05T01:00:00.000Z",
     ],
+    env: syntheticWatchlistEnv(), // issue #304: configured roster
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -242,8 +257,8 @@ describe("watchlist account overlay: add/remove", () => {
     const root = makeTemporaryRoot();
     await expect(
       addWatchlistAccount(root, {
-        login: "BGD101",
-        agentId: "BIGDAD",
+        login: BUILT_IN.customerLogin,
+        agentId: BUILT_IN.agentId,
         actor: "operator",
       }),
     ).rejects.toMatchObject({ code: "account_exists" });
@@ -267,7 +282,9 @@ describe("watchlist account overlay: add/remove", () => {
 
   test("refuses to remove a built-in account", async () => {
     const root = makeTemporaryRoot();
-    await expect(removeWatchlistAccount(root, "BGD101")).rejects.toMatchObject({
+    await expect(
+      removeWatchlistAccount(root, BUILT_IN.customerLogin),
+    ).rejects.toMatchObject({
       code: "account_read_only",
     });
   });
@@ -328,7 +345,7 @@ describe("watchlist account overlay: registry merge", () => {
     const base = getUnifiedWatchlistRegistry();
     const merged = mergeWatchlistRegistry(base, [
       {
-        login: "BGD101",
+        login: BUILT_IN.customerLogin,
         agentId: "OVERLAY_AGENT",
         sourceCategory: "INTERNAL_F402_SHARP",
         archetype: "overlay override",
@@ -337,7 +354,9 @@ describe("watchlist account overlay: registry merge", () => {
         note: "",
       },
     ]);
-    const entry = merged.find((row) => row.customerLogin === "BGD101");
+    const entry = merged.find(
+      (row) => row.customerLogin === BUILT_IN.customerLogin,
+    );
     expect(entry?.agentId).toBe("OVERLAY_AGENT");
     expect(merged).toHaveLength(base.length);
   });
@@ -442,7 +461,7 @@ describe("watchlist account overlay: CLI", () => {
     const result = runCli(root, [
       "accounts",
       "remove",
-      "BGD101",
+      BUILT_IN.customerLogin,
       "--actor",
       "operator",
     ]);

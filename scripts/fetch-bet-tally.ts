@@ -35,6 +35,8 @@ import {
 import { z } from "zod";
 import { argv, env, write } from "bun";
 
+import { assertManagerRequestAllowed } from "../lib/manager_tools_allowlist.ts";
+
 export const AJAX_URL =
   "https://plive.sportswidgets.pro/manager-tools/ajax.php";
 
@@ -411,7 +413,10 @@ async function postBetReport(opts: {
   };
   if (opts.sessionGate !== "") headers["x-gs-session"] = opts.sessionGate;
 
-  const response = await opts.fetchImpl(opts.url ?? AJAX_URL, {
+  const url = opts.url ?? AJAX_URL;
+  // Read-only allow-list before the request leaves the process: only action "getBetReport".
+  assertManagerRequestAllowed({ method: "POST", url, body: opts.payload });
+  const response = await opts.fetchImpl(url, {
     method: "POST",
     headers,
     body: JSON.stringify(opts.payload),
@@ -581,6 +586,13 @@ export interface BootstrapSessionOptions {
 export async function bootstrapGanchrowSession(
   opts: BootstrapSessionOptions,
 ): Promise<string> {
+  // Session probe only; a credential body would be refused by the allow-list.
+  const probeBody = { checkSession: true } as const;
+  assertManagerRequestAllowed({
+    method: "POST",
+    url: SIGNIN_URL,
+    body: probeBody,
+  });
   const response = await (opts.fetchImpl ?? fetch)(SIGNIN_URL, {
     method: "POST",
     headers: {
@@ -590,7 +602,7 @@ export async function bootstrapGanchrowSession(
       referer: "https://plive.sportswidgets.pro/manager-tools/",
       "user-agent": USER_AGENT,
     },
-    body: JSON.stringify({ checkSession: true }),
+    body: JSON.stringify(probeBody),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
   });
   const contentType = response.headers.get("content-type") ?? "";

@@ -9,6 +9,7 @@ import {
   parseWagerShortDesc,
 } from "../lib/watchlist_signal_engine.ts";
 import { getUnifiedWatchlistRegistry } from "../lib/gslive_manager_watchlist.ts";
+import { useSyntheticWatchlist } from "./helpers/synthetic_watchlist.ts";
 
 /**
  * Signal derivation, driven by crafted inputs so every rule (parsing, aggregation, provenance,
@@ -16,6 +17,8 @@ import { getUnifiedWatchlistRegistry } from "../lib/gslive_manager_watchlist.ts"
  */
 
 const NOW = new Date("2026-11-04T12:00:00.000Z");
+// Issue #304: the roster is a configured source, not a source literal; use the synthetic one.
+useSyntheticWatchlist();
 const REGISTRY = getUnifiedWatchlistRegistry();
 function accountAt(index: number): (typeof REGISTRY)[number] {
   const entry = REGISTRY[index];

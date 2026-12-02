@@ -15,7 +15,8 @@ export const GSLIVE_REPORTS_BASE =
   "https://plive.sportswidgets.pro/manager-tools/reports/";
 
 import { useColor } from "./ansi_color.ts";
-import { GSLIVE_PARTNER_ID } from "./gslive_manager_watchlist.ts";
+import { assertManagerRequestAllowed } from "./manager_tools_allowlist.ts";
+import { resolveManagerPartnerId } from "./manager_tools_config.ts";
 
 /** Single ordered endpoint list; probes and tests derive from this, not a copied literal. */
 export const MANAGER_ENDPOINT_KINDS = [
@@ -27,8 +28,6 @@ export const MANAGER_ENDPOINT_KINDS = [
   "open-bet-report",
   "bettor-report",
 ] as const satisfies readonly GsliveManagerEndpointKind[];
-
-export const DEFAULT_MANAGER_PARTNER_ID = Number(GSLIVE_PARTNER_ID);
 
 export const GSLIVE_REPORT_PERIODS_URL =
   "https://plive.sportswidgets.pro/manager-tools/reports/periods/index.php";
@@ -93,13 +92,15 @@ export function defaultManagerWindow(
 export function managerReportUrl(
   kind: Exclude<GsliveManagerEndpointKind, "live-data" | "periods">,
   window: GsliveManagerWindow,
-  partnerId = DEFAULT_MANAGER_PARTNER_ID,
+  /** Explicit partner id; otherwise `GSLIVE_PARTNER_ID` (throws `ManagerPartnerIdMissingError`). */
+  partnerId?: number,
 ): string {
+  const resolvedPartnerId = resolveManagerPartnerId({ partnerId });
   const url = new URL(GSLIVE_REPORTS_BASE);
   url.searchParams.set("from", String(window.fromEpochSec));
   url.searchParams.set("to", String(window.toEpochSec));
   url.searchParams.set("kind", kind);
-  url.searchParams.set("partnerId", String(partnerId));
+  url.searchParams.set("partnerId", String(resolvedPartnerId));
   return url.toString();
 }
 
@@ -291,11 +292,9 @@ export async function probeManagerEndpoint(
       ? GSLIVE_LIVE_DATA_URL
       : kind === "periods"
         ? GSLIVE_REPORT_PERIODS_URL
-        : managerReportUrl(
-            kind,
-            window,
-            options.partnerId ?? DEFAULT_MANAGER_PARTNER_ID,
-          );
+        : managerReportUrl(kind, window, options.partnerId);
+  // Read-only allow-list before any network I/O; a refusal throws, it is not "unreachable".
+  assertManagerRequestAllowed({ method: "GET", url });
   const headers: Record<string, string> = {
     accept: "application/json",
     referer: "https://plive.sportswidgets.pro/manager-tools/",
@@ -388,6 +387,10 @@ export async function fetchReportPeriods(options: {
   if ((options.xGsSession ?? "").trim() !== "") {
     headers["x-gs-session"] = options.xGsSession as string;
   }
+  assertManagerRequestAllowed({
+    method: "GET",
+    url: GSLIVE_REPORT_PERIODS_URL,
+  });
   const response = await (options.fetchImpl ?? fetch)(
     GSLIVE_REPORT_PERIODS_URL,
     {
