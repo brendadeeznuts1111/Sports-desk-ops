@@ -13,17 +13,23 @@
  * The links file is the only network-derived input, refreshed deliberately, so the
  * catalog can be regenerated or verified from a clean checkout without touching bun.com.
  */
+import { writeSync } from "node:fs";
 import path from "node:path";
 import {
+  ABSENT_DOM_GLOBALS,
   BUN_SHAPES,
   BUN_SHAPE_PINS,
   BUN_SUBMODULE_SHAPES,
+  BUN_WEB_GLOBAL_SHAPES,
+  PROTOTYPE_SNAPSHOT_EXCLUDED,
   RUNTIME_ONLY_SHAPES,
   SHAPE_SECTIONS,
   VOLATILE_SHAPES,
+  WEB_GLOBAL_SECTIONS,
   listBunShapeScannedFiles,
   scanBunShapeSource,
   surfaceMembers,
+  surfacePrototypeMembers,
 } from "../lib/bun_shapes.ts";
 
 export const SHAPE_CATALOG_PATH =
@@ -50,7 +56,7 @@ const sectionInvariants: Record<string, string[]> = {
     "`Bun.argv` is an array, `Bun.env` an object, `Bun.main` a string — `proc.shell`.",
     "`Bun.stdin` / `Bun.stdout` are Blob-like with `text()`; nothing here reads them — `proc.stdio`.",
     "`Bun.nanoseconds()` is a monotonic, process-relative counter (within 50 ms of `process.uptime()`), and `Bun.sleepSync(5)` blocks for at least 5 ms — `proc.timing`.",
-    '`Bun.spawnSync(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.',
+    '`spawnSyncBounded(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.',
     '`Bun.which` honours a `PATH` override; `Bun.resolveSync` resolves against a directory; `Bun.fileURLToPath("file:///tmp/x.ts")` → `/tmp/x.ts`; `Bun.openInEditor` is a 1-arity function — `proc.paths`.',
     "`Bun.Terminal` is a constructor; `Bun.FileSink` has no runtime value — `proc.terminal`.",
   ],
@@ -171,12 +177,27 @@ function link(
 export async function renderBunShapeContractsCatalog(
   root: string = process.cwd(),
 ): Promise<{ readonly markdown: string; readonly okLinks: number }> {
+  const traceCatalog = process.env.SPORTSDESK_TRACE_CATALOG === "1";
+  if (traceCatalog) {
+    writeSync(
+      2,
+      `\ncatalog-process pid=${process.pid} revision=${Bun.revision}\n`,
+    );
+  }
   const files = await listBunShapeScannedFiles(root);
+  let parsedFiles = 0;
   const perShape = new Map<string, Map<string, number>>();
   const perSubmodule = new Map<string, Map<string, number>>();
+  const perWebGlobal = new Map<string, Map<string, number>>();
   for (const file of files) {
     const text = await Bun.file(path.join(root, file)).text();
-    const { hits, submodules } = scanBunShapeSource(file, text);
+    const { hits, submodules, webGlobals } = scanBunShapeSource(file, text);
+    if (traceCatalog) {
+      writeSync(
+        2,
+        `\ncatalog-parsed ${++parsedFiles} pid=${process.pid} wall_ms=${Date.now()}\n`,
+      );
+    }
     for (const [hit, count] of hits) {
       const m = perShape.get(hit) ?? new Map<string, number>();
       m.set(file, (m.get(file) ?? 0) + count);
@@ -186,6 +207,11 @@ export async function renderBunShapeContractsCatalog(
       const m = perSubmodule.get(subKey) ?? new Map<string, number>();
       m.set(file, (m.get(file) ?? 0) + count);
       perSubmodule.set(subKey, m);
+    }
+    for (const [globalName, count] of webGlobals) {
+      const m = perWebGlobal.get(globalName) ?? new Map<string, number>();
+      m.set(file, (m.get(file) ?? 0) + count);
+      perWebGlobal.set(globalName, m);
     }
   }
 
@@ -268,6 +294,14 @@ export async function renderBunShapeContractsCatalog(
               `- **Members (${members.length}):** ${members.length <= 12 ? members.map((m) => `\`${m}\``).join(", ") : "snapshot in tests/bun_shape_members.json"}`,
             );
           }
+          const prototypeMembers = PROTOTYPE_SNAPSHOT_EXCLUDED.has(shape.name)
+            ? []
+            : surfacePrototypeMembers(value);
+          if (prototypeMembers.length > 0) {
+            out.push(
+              `- **Instance members (${prototypeMembers.length}):** ${prototypeMembers.length <= 12 ? prototypeMembers.map((m) => `\`${m}\``).join(", ") : "snapshot in tests/bun_shape_members.json"}`,
+            );
+          }
         }
       }
       out.push(
@@ -296,6 +330,91 @@ export async function renderBunShapeContractsCatalog(
     out.push(
       `- **\`${sub.module}\` → \`${sub.name}\`** (${kindLabel}) — here: ${top.length === 0 ? "no call site" : top.join(", ")} · evidence: ${sub.evidence.map((e) => `\`${e}\``).join(", ")}`,
     );
+  }
+
+  out.push("");
+  out.push(`## Window-adjacent Web globals (\`globalThis\`)`);
+  out.push("");
+  out.push(
+    `Bun implements a broad subset of the browser \`Window\` surface as true globals on \`globalThis\` — no import required, and no DOM (\`${ABSENT_DOM_GLOBALS.join("`, `")}\` are strictly \`undefined\` in server/CLI runtimes). Each entry below is checked at runtime against \`Bun ${BUN_SHAPE_PINS.bunVersion}\`, and non-empty static member sets are snapshotted under \`webGlobals\` in \`tests/bun_shape_members.json\`.`,
+  );
+  out.push("");
+  out.push(
+    `- **No DOM:** \`window\` and \`document\` are absent; use \`globalThis\` or bare constructors.`,
+  );
+  out.push(
+    `- **\`Bun.file(url)\` scheme boundary (measured on \`${BUN_SHAPE_PINS.bunVersion}\`):** string \`Bun.file("s3://bucket/key")\` and \`Bun.s3.file(...)\` return an \`S3File\`, whereas passing a \`URL\` instance accepts \`file:\` only (\`new URL("s3://...")\` throws \`ERR_INVALID_URL_SCHEME\`) and ignores query strings such as \`?mode=ro\`.`,
+  );
+  out.push(
+    `- **Path ↔ URL conversion:** use \`Bun.pathToFileURL\` / \`Bun.fileURLToPath\` (or \`node:url\`).`,
+  );
+  out.push("");
+
+  const g = globalThis as Record<string, unknown>;
+  const headers = [
+    "Global",
+    "Category",
+    "Topic",
+    "`typeof`",
+    "Static members",
+    "Prototype members",
+    "Here",
+    "Notes",
+  ];
+  const rows: string[][] = [];
+  for (const entry of BUN_WEB_GLOBAL_SHAPES) {
+    const title = WEB_GLOBAL_SECTIONS[entry.category];
+    const val = g[entry.name];
+    const isGlobalAlias = val === globalThis;
+    const statics =
+      !isGlobalAlias &&
+      (typeof val === "object" || typeof val === "function") &&
+      val !== null
+        ? surfaceMembers(val)
+        : [];
+    const protos = isGlobalAlias ? [] : surfacePrototypeMembers(val);
+    const staticCell = isGlobalAlias
+      ? "`globalThis` alias"
+      : statics.length === 0
+        ? "—"
+        : statics.length <= 5
+          ? statics.map((m) => `\`${m}\``).join(", ")
+          : `${statics.length} (snapshot)`;
+    const protoCell =
+      protos.length === 0
+        ? "—"
+        : protos.length <= 5
+          ? protos.map((m) => `\`${m}\``).join(", ")
+          : `${protos.length} (snapshot)`;
+    const filesForGlobal = [
+      ...(perWebGlobal.get(entry.name) ?? new Map()),
+    ].sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]));
+    const top = filesForGlobal.slice(0, 2).map(([f]) => `\`${f}\``);
+    const hereCell =
+      top.length === 0
+        ? "declared-only"
+        : `${top.join(", ")}${filesForGlobal.length > 2 ? ` (+${filesForGlobal.length - 2})` : ""}`;
+    const noteCell = (entry.note ?? "—").replaceAll("|", "\\|");
+    rows.push([
+      `\`${entry.name}\``,
+      title,
+      entry.topic,
+      `\`${entry.expectedTypeof}\``,
+      staticCell,
+      protoCell,
+      hereCell,
+      noteCell,
+    ]);
+  }
+  const widths = headers.map((header, idx) =>
+    Math.max(header.length, 3, ...rows.map((r) => (r[idx] ?? "").length)),
+  );
+  const padRow = (cells: readonly string[]): string =>
+    `| ${cells.map((c, idx) => c.padEnd(widths[idx] ?? 3)).join(" | ")} |`;
+  out.push(padRow(headers));
+  out.push(`| ${widths.map((w) => "-".repeat(w)).join(" | ")} |`);
+  for (const row of rows) {
+    out.push(padRow(row));
   }
 
   const okLinks = [...permalinks.values()].filter((s) => s === 200).length;

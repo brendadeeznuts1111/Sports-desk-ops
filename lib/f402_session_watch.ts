@@ -22,6 +22,12 @@ export interface SessionWatchTick {
   readonly reason: string | null;
   readonly ok: boolean | null;
   readonly error: string | null;
+  /** Classifier for a failed login child (`mintFailure` in the journal); never raw stderr. */
+  readonly mintFailure?: string | null;
+  /** Which mechanism ran (`renew-token` | `login`), when the journal recorded it. */
+  readonly method?: string | null;
+  /** Classifier for a failed `renewToken` attempt before the login fallback. */
+  readonly renewError?: string | null;
   readonly observedAtMs: number | null;
 }
 
@@ -68,10 +74,18 @@ export function parseWatchTick(line: string): SessionWatchTick | null {
     return null;
   const record = raw as Record<string, unknown>;
   if (record.kind !== WATCH_TICK_KIND) return null;
+  const mintFailure =
+    typeof record.mintFailure === "string" ? record.mintFailure : null;
+  const method = typeof record.method === "string" ? record.method : null;
+  const renewError =
+    typeof record.renewError === "string" ? record.renewError : null;
   return {
     reason: typeof record.reason === "string" ? record.reason : null,
     ok: typeof record.ok === "boolean" ? record.ok : null,
     error: typeof record.error === "string" ? record.error : null,
+    ...(mintFailure === null ? {} : { mintFailure }),
+    ...(method === null ? {} : { method }),
+    ...(renewError === null ? {} : { renewError }),
     observedAtMs:
       typeof record.observedAtMs === "number" ? record.observedAtMs : null,
   };
@@ -101,7 +115,7 @@ export function evaluateSessionWatch(
   const lastText =
     last === null
       ? "no tick line"
-      : `reason=${last.reason ?? "?"} ok=${last.ok ?? "?"}${last.error === null ? "" : ` error=${last.error}`}`;
+      : `reason=${last.reason ?? "?"} ok=${last.ok ?? "?"}${last.error === null ? "" : ` error=${last.error}`}${typeof last.mintFailure === "string" ? ` mintFailure=${last.mintFailure}` : ""}`;
   const base = `journal: ${input.journalPath}; age: ${formatAge(ageMinutes)} min (threshold ${maxAge}); last: ${lastText}`;
   const verdict = (
     status: "ok" | "alert",

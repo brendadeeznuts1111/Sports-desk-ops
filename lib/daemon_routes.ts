@@ -263,6 +263,14 @@ export const DAEMON_ROUTES: readonly DaemonRoute[] = [
     surface: "surface.daemon-dashboard",
   }),
   defineRoute({
+    path: "/api/xml-odds/soa",
+    method: "GET",
+    guard: "none",
+    // Event ids and packed taxonomy/line codes parsed from the published R2 chunk; no account.
+    dataClass: "aggregate",
+    surface: "surface.daemon-dashboard",
+  }),
+  defineRoute({
     path: "/api/live-bets",
     method: "ANY",
     guard: "pii",
@@ -491,6 +499,41 @@ export const DAEMON_ROUTES: readonly DaemonRoute[] = [
     guard: "pii",
     dataClass: "customer-identifying",
     surface: null,
+  }),
+  defineRoute({
+    path: "/healthz",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/ready",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/version",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/config",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/admin/reload-static",
+    method: "POST",
+    guard: "admin",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
   }),
   defineRoute({
     path: "/health",
