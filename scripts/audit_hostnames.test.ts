@@ -7,7 +7,7 @@ import {
 import { REPORT_PENDING_URL } from "../lib/f402_live_pending.ts";
 import { F402_TICKER_URL } from "../lib/f402_live_ticker.ts";
 import { AUDITED_ENDPOINTS_CACHE } from "../lib/hostname_surface_audit.ts";
-import { PPM_FEED_URL } from "../lib/ppm_socket_feed.ts";
+import { PPM_FEED_URL, PPM_STAGING_FEED_URL } from "../lib/ppm_socket_feed.ts";
 import {
   auditRepositoryHostnames,
   bump,
@@ -149,6 +149,10 @@ describe("scripts/audit_hostnames", () => {
     expect(hostname).toBe("pandora.ganchrow.com");
     expect(classifyHostname(hostname).role).toBe("source");
     expect(classifyHostname(hostname).venueId).toBe("gslive_partner118");
+    const staging = new URL(PPM_STAGING_FEED_URL).hostname;
+    expect(staging).toBe("spandora.ganchrow.com");
+    expect(classifyHostname(staging).role).toBe("vendor");
+    expect(classifyHostname(staging).venueId).toBeNull();
   });
 
   test("classifyHostname covers all three Fantasy402 hosts behind /cloud/api/Manager/*", () => {
