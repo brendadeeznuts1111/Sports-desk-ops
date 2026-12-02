@@ -29,7 +29,7 @@ export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_KEEP_RUNS = 20;
 export const DEFAULT_LOOKBACK_DAYS = 7;
 
-const dateFilterSchema = z.enum(["calcTime", "betTime", "logTime"]);
+const dateFilterSchema = z.enum(["calcTime", "logTime"]);
 
 export const wagersCaptureConfigSchema = z
   .object({
