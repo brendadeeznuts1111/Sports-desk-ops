@@ -17,6 +17,7 @@ import type {
   TierStyleConfig,
 } from "../types.ts";
 import { AlertAuditDetail } from "./AlertAuditDetail.tsx";
+import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
 
 export interface AlertsTabPanelProps {
   readonly alertToast: AlertToastState | null;
@@ -114,7 +115,7 @@ export function AlertsTabPanel({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+    <div style={flexColumn("20px")}>
       {/* Alert Toast Notification Banner */}
       {alertToast && (
         <div
@@ -123,10 +124,10 @@ export function AlertsTabPanel({
             borderRadius: "8px",
             background:
               alertToast.type === "success"
-                ? "rgba(34, 197, 94, 0.15)"
+                ? tint("--sd-palette-green-500", 15)
                 : alertToast.type === "error"
-                  ? "rgba(239, 68, 68, 0.15)"
-                  : "rgba(56, 189, 248, 0.15)",
+                  ? tint("--sd-palette-red-500", 15)
+                  : tint("--sd-state-accent", 15),
             border: `1px solid ${
               alertToast.type === "success"
                 ? "var(--sd-palette-green-500)"
@@ -255,14 +256,7 @@ export function AlertsTabPanel({
           ))}
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            gap: "8px",
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
+        <div style={flexRow("8px", { wrap: true, center: true })}>
           <input
             type="search"
             data-alert-search="true"
@@ -288,7 +282,7 @@ export function AlertsTabPanel({
               borderRadius: "6px",
               fontSize: "12px",
               fontWeight: 600,
-              background: "rgba(56, 189, 248, 0.15)",
+              background: tint("--sd-state-accent", 15),
               border: "1px solid var(--sd-state-accent)",
               color: "var(--sd-state-accent)",
               cursor: "pointer",
@@ -322,7 +316,7 @@ export function AlertsTabPanel({
               borderRadius: "6px",
               fontSize: "12px",
               fontWeight: 600,
-              background: "rgba(168, 85, 247, 0.15)",
+              background: tint("--sd-palette-purple-500", 15),
               border: "1px solid var(--sd-palette-purple-500)",
               color: "var(--sd-palette-purple-400)",
               cursor: "pointer",
@@ -339,17 +333,8 @@ export function AlertsTabPanel({
           <h3 style={styles.tableTitle}>
             🚨 Surveillance Alert Audit Stream & Dead-Letter Management
           </h3>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              flexWrap: "wrap",
-            }}
-          >
-            <span
-              style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
-            >
+          <div style={flexRow("10px", { wrap: true, center: true })}>
+            <span style={textTone("--sd-palette-slate-500", "11px")}>
               Showing {visibleRecords.length}/{alertRecords.length}
               {visibleCounts.dead > 0 ? ` · ${visibleCounts.dead} dead` : ""} ·
               durable JSONL audit log · replay lineage via retriedFrom
@@ -369,8 +354,8 @@ export function AlertsTabPanel({
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                backgroundColor: "rgba(34, 197, 94, 0.12)",
-                border: "1px solid rgba(34, 197, 94, 0.38)",
+                backgroundColor: tint("--sd-palette-green-500", 12),
+                border: `1px solid ${tint("--sd-palette-green-500", 38)}`,
                 color:
                   visibleRecords.length === 0
                     ? "var(--sd-palette-slate-600)"
@@ -454,7 +439,7 @@ export function AlertsTabPanel({
                         style={{
                           borderBottom: "1px solid var(--sd-palette-slate-800)",
                           background: isDead
-                            ? "rgba(239, 68, 68, 0.06)"
+                            ? tint("--sd-palette-red-500", 6)
                             : "transparent",
                         }}
                       >
@@ -491,18 +476,15 @@ export function AlertsTabPanel({
                             </button>
                             <div>
                               <div
-                                style={{
-                                  fontSize: "12px",
-                                  color: "var(--sd-text-primary)",
-                                }}
+                                style={textTone("--sd-text-primary", "12px")}
                               >
                                 {new Date(alert.createdAt).toLocaleTimeString()}
                               </div>
                               <div
-                                style={{
-                                  fontSize: "10px",
-                                  color: "var(--sd-palette-slate-500)",
-                                }}
+                                style={textTone(
+                                  "--sd-palette-slate-500",
+                                  "10px",
+                                )}
                                 data-alert-age="true"
                               >
                                 {formatRelativeAge(
@@ -528,12 +510,12 @@ export function AlertsTabPanel({
                               fontSize: "10px",
                               fontWeight: 700,
                               background: isDead
-                                ? "rgba(239, 68, 68, 0.2)"
+                                ? tint("--sd-palette-red-500", 20)
                                 : isQueued
-                                  ? "rgba(245, 158, 11, 0.2)"
+                                  ? tint("--sd-state-warn", 20)
                                   : isDelivered
-                                    ? "rgba(34, 197, 94, 0.2)"
-                                    : "rgba(168, 85, 247, 0.2)",
+                                    ? tint("--sd-palette-green-500", 20)
+                                    : tint("--sd-palette-purple-500", 20),
                               color: isDead
                                 ? "var(--sd-palette-red-400)"
                                 : isQueued
@@ -570,10 +552,7 @@ export function AlertsTabPanel({
                           </span>
                           {alert.retriedFrom && (
                             <div
-                              style={{
-                                fontSize: "9px",
-                                color: "var(--sd-palette-slate-500)",
-                              }}
+                              style={textTone("--sd-palette-slate-500", "9px")}
                               title={`Retried from prior delivery: ${alert.retriedFrom}`}
                             >
                               ↳ retried from {alert.retriedFrom.slice(0, 6)}
@@ -593,10 +572,11 @@ export function AlertsTabPanel({
                         </td>
                         <td style={styles.td}>
                           <span
-                            style={{
-                              fontWeight: 600,
-                              color: "var(--sd-text-primary)",
-                            }}
+                            style={textTone(
+                              "--sd-text-primary",
+                              undefined,
+                              600,
+                            )}
                           >
                             {alert.payload.customerId}
                           </span>
@@ -617,10 +597,11 @@ export function AlertsTabPanel({
                         </td>
                         <td style={styles.td}>
                           <div
-                            style={{
-                              fontWeight: 600,
-                              color: "var(--sd-text-primary)",
-                            }}
+                            style={textTone(
+                              "--sd-text-primary",
+                              undefined,
+                              600,
+                            )}
                           >
                             ${alert.payload.amountUsd?.toLocaleString() ?? "—"}
                           </div>
@@ -637,12 +618,7 @@ export function AlertsTabPanel({
                           </div>
                         </td>
                         <td style={styles.td}>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: "var(--sd-text-muted)",
-                            }}
-                          >
+                          <span style={textTone("--sd-text-muted", "11px")}>
                             {alert.attempts ?? 1} / 5
                           </span>
                         </td>
@@ -661,10 +637,10 @@ export function AlertsTabPanel({
                             </div>
                           ) : isAcked ? (
                             <div
-                              style={{
-                                fontSize: "11px",
-                                color: "var(--sd-palette-purple-400)",
-                              }}
+                              style={textTone(
+                                "--sd-palette-purple-400",
+                                "11px",
+                              )}
                             >
                               ✓ Acked by {alert.acknowledgedBy ?? "operator"}
                               {alert.acknowledgedNotes
@@ -672,27 +648,17 @@ export function AlertsTabPanel({
                                 : ""}
                             </div>
                           ) : isDelivered ? (
-                            <div
-                              style={{
-                                fontSize: "11px",
-                                color: "var(--sd-state-ok)",
-                              }}
-                            >
+                            <div style={textTone("--sd-state-ok", "11px")}>
                               📬 Delivered (Msg #{alert.messageId ?? "sent"})
                             </div>
                           ) : (
-                            <div
-                              style={{
-                                fontSize: "11px",
-                                color: "var(--sd-state-accent)",
-                              }}
-                            >
+                            <div style={textTone("--sd-state-accent", "11px")}>
                               ⏳ {alert.payload.directive ?? "Pending sweep"}
                             </div>
                           )}
                         </td>
                         <td style={styles.td}>
-                          <div style={{ display: "flex", gap: "6px" }}>
+                          <div style={flexRow("6px")}>
                             {isDead && (
                               <>
                                 <button
@@ -703,7 +669,10 @@ export function AlertsTabPanel({
                                     borderRadius: "4px",
                                     fontSize: "11px",
                                     fontWeight: 600,
-                                    background: "rgba(168, 85, 247, 0.2)",
+                                    background: tint(
+                                      "--sd-palette-purple-500",
+                                      20,
+                                    ),
                                     border:
                                       "1px solid var(--sd-palette-purple-500)",
                                     color: "var(--sd-palette-purple-400)",
@@ -721,7 +690,7 @@ export function AlertsTabPanel({
                                     borderRadius: "4px",
                                     fontSize: "11px",
                                     fontWeight: 600,
-                                    background: "rgba(56, 189, 248, 0.2)",
+                                    background: tint("--sd-state-accent", 20),
                                     border: "1px solid var(--sd-state-accent)",
                                     color: "var(--sd-state-accent)",
                                     cursor: "pointer",
@@ -765,7 +734,7 @@ export function AlertsTabPanel({
                                   borderRadius: "4px",
                                   fontSize: "11px",
                                   fontWeight: 600,
-                                  background: "rgba(56, 189, 248, 0.15)",
+                                  background: tint("--sd-state-accent", 15),
                                   border: "1px solid var(--sd-state-accent)",
                                   color: "var(--sd-state-accent)",
                                   cursor: "pointer",
@@ -775,12 +744,7 @@ export function AlertsTabPanel({
                               </button>
                             )}
                             {isDelivered && (
-                              <span
-                                style={{
-                                  fontSize: "11px",
-                                  color: "var(--sd-state-ok)",
-                                }}
-                              >
+                              <span style={textTone("--sd-state-ok", "11px")}>
                                 ✓ Sent
                               </span>
                             )}
@@ -798,7 +762,10 @@ export function AlertsTabPanel({
                               padding: "0 12px",
                               borderBottom:
                                 "1px solid var(--sd-palette-slate-800)",
-                              backgroundColor: "rgba(2, 6, 23, 0.55)",
+                              backgroundColor: tint(
+                                "--sd-palette-slate-950",
+                                55,
+                              ),
                             }}
                           >
                             <AlertAuditDetail alert={alert} now={now} />
@@ -818,8 +785,11 @@ export function AlertsTabPanel({
                                   borderRadius: "4px",
                                   fontSize: "11px",
                                   fontWeight: 600,
-                                  background: "rgba(34, 197, 94, 0.12)",
-                                  border: "1px solid rgba(34, 197, 94, 0.38)",
+                                  background: tint(
+                                    "--sd-palette-green-500",
+                                    12,
+                                  ),
+                                  border: `1px solid ${tint("--sd-palette-green-500", 38)}`,
                                   color: "var(--sd-state-ok)",
                                   cursor: "pointer",
                                 }}

@@ -1,6 +1,6 @@
 /**
  * @file src/dashboard/tokens.generated.css
- * @description Generated from design/tokens.toml (v1.7.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.8.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
@@ -609,6 +609,54 @@
   initial-value: #00f0ff;
 }
 
+@property --sd-palette-yellow-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eab308;
+}
+
+@property --sd-palette-purple-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d8b4fe;
+}
+
+@property --sd-palette-indigo-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #818cf8;
+}
+
+@property --sd-palette-indigo-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6366f1;
+}
+
+@property --sd-palette-emerald-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #064e3b;
+}
+
+@property --sd-palette-red-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7f1d1d;
+}
+
+@property --sd-palette-amber-950 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #451a03;
+}
+
+@property --sd-palette-gray-950 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #030712;
+}
+
 @property --sd-palette-slate-950 {
   syntax: "<color>";
   inherits: true;
@@ -788,7 +836,7 @@
    ========================================================================== */
 :root {
   color-scheme: dark;
-  /* Generated from tokens.toml (v1.7.0) */
+  /* Generated from tokens.toml (v1.8.0) */
   --sd-surface-bg: #070b14;
   --sd-surface-cli: #04070e;
   --sd-surface-card: #0b1120;
@@ -879,6 +927,14 @@
   --sd-palette-black: #000000;
   --sd-palette-ink-436: #0b0f19;
   --sd-palette-cyan-glow: #00f0ff;
+  --sd-palette-yellow-500: #eab308;
+  --sd-palette-purple-300: #d8b4fe;
+  --sd-palette-indigo-400: #818cf8;
+  --sd-palette-indigo-500: #6366f1;
+  --sd-palette-emerald-900: #064e3b;
+  --sd-palette-red-900: #7f1d1d;
+  --sd-palette-amber-950: #451a03;
+  --sd-palette-gray-950: #030712;
   --sd-palette-slate-950: #020617;
   --sd-palette-gray-50: #f9fafb;
   --sd-palette-gray-100: #f3f4f6;

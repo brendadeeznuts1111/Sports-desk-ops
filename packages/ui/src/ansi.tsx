@@ -5,6 +5,7 @@
 
 import React from "react";
 import { rewriteBrokenDeskUrl } from "./links.ts";
+import { tint } from "./style_primitives.ts";
 
 export interface AnsiSegment {
   readonly text: string;
@@ -39,12 +40,12 @@ const ANSI_COLOR_MAP: Record<number, string> = {
 
 const ANSI_BG_MAP: Record<number, string> = {
   40: "var(--sd-palette-slate-900)",
-  41: "rgba(239, 68, 68, 0.2)",
-  42: "rgba(34, 197, 94, 0.2)",
-  43: "rgba(245, 158, 11, 0.2)",
-  44: "rgba(59, 130, 246, 0.2)",
-  45: "rgba(168, 85, 247, 0.2)",
-  46: "rgba(6, 182, 212, 0.2)",
+  41: tint("--sd-palette-red-500", 20),
+  42: tint("--sd-palette-green-500", 20),
+  43: tint("--sd-state-warn", 20),
+  44: tint("--sd-palette-blue-500", 20),
+  45: tint("--sd-palette-purple-500", 20),
+  46: tint("--sd-palette-cyan-500", 20),
   47: "var(--sd-palette-slate-200)",
   100: "var(--sd-palette-slate-800)",
 };

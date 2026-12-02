@@ -23,7 +23,7 @@ if an alias targets an unknown token, shadows a canonical token, is defined twic
 `legacy_token_name` is missing/mismatched here.
 
 The drawer's **Copy registry** action rebuilds the served `:root` from the generated registry
-(119 canonical tokens incl. 78 palette primitives + 45 aliases + font/z-index scales at v1.7.0,
+(127 canonical tokens incl. 86 palette primitives + 45 aliases + font/z-index scales at v1.8.0,
 plus the 72 light-theme overrides); a test compares it to `tokens.generated.css`, so the copied
 block and the page cannot diverge.
 
@@ -33,6 +33,13 @@ Dark is the default and is untouched by the light theme: `[themes.light]` only e
 `:root[data-theme="light"]` block (`color-scheme: light` + `--sd-token: var(--sd-palette-…)`), with
 no `prefers-color-scheme` switch. Set `data-theme="light"` on `<html>` to opt in; no component
 changes are needed because components read semantic tokens.
+
+The dashboard header's theme toggle (`sd.panel.theme-toggle`, `packages/ui/src/panels/ThemeToggle.tsx`)
+does that for operators. `sd.primitive.theme-preference` (`packages/ui/src/theme.ts`) persists the
+choice in `localStorage["sd-theme"]` (`"dark"` | `"light"`) and `src/dashboard/index.tsx` applies it
+before first paint. With nothing stored (or an invalid value, or storage that is missing or throws)
+the DOM is left alone, so the dark default renders exactly as before
+(`tests/theme_toggle.test.tsx`).
 
 - Values must be `--sd-palette-*` primitives (the palette stays the only tier holding hex).
 - `gen:tokens` fails (`ERR_TOKEN_THEME_*`) on an unknown theme or token, a non-palette value, an
@@ -61,9 +68,13 @@ token).
   are `[aliases.dashboard]` entries pointing at semantic or palette tokens. Prefer semantic tokens;
   reach for a palette primitive only when no semantic role fits.
 - Inline style objects in `packages/ui` compose `packages/ui/src/style_primitives.ts`
-  (`token()`, `tint()` = `color-mix()` of a token, `hairline()`, `SURFACES`, `TONES`), never raw
-  `rgba()`. `dashboard_styles.ts` is built on them (`tests/dashboard_styles_registry.test.ts`:
-  dark parity with #548, zero raw colours, no duplicate bags, rgba ratchet for other files).
+  (`token()`, `tint()` = `color-mix()` of a token, `hairline()`, `SURFACES`, `TONES`, and the
+  `textTone()` / `flexRow()` / `flexColumn()` layout bags), never raw `rgba()`.
+  `dashboard_styles.ts` is built on them (`tests/dashboard_styles_registry.test.ts`: dark parity
+  with #548, zero raw colours, no duplicate bags). `packages/ui` as a whole holds **zero**
+  `rgb()/rgba()/hsl()` literals (TS, TSX and CSS; `tests/ui_rgba_zero.test.ts`); CSS uses the
+  same `color-mix(in srgb, var(--sd-…) p%, transparent)` that `tint()` emits, and
+  `tests/fixtures/ui_rgba_tint_map.json` pins each migrated rgb to its token's dark value.
 
 ## Cross-repo registry manifest
 

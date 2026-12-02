@@ -26,7 +26,11 @@
 }
 
 .sd-page-btn:not(:disabled):hover {
-  border-color: rgba(56, 189, 248, 0.5) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 50%,
+    transparent
+  ) !important;
   color: var(--sd-state-accent) !important;
 }
 
@@ -53,30 +57,52 @@
 }
 
 .sd-tab-btn:hover {
-  border-color: rgba(56, 189, 248, 0.4) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 40%,
+    transparent
+  ) !important;
   color: var(--sd-text-hover) !important;
-  background-color: rgba(30, 41, 59, 0.9) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-border-subtle) 90%,
+    transparent
+  ) !important;
 }
 
 .sd-tab-btn[aria-pressed="true"]:hover {
-  border-color: rgba(56, 189, 248, 0.7) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 70%,
+    transparent
+  ) !important;
   color: var(--sd-state-accent) !important;
-  background-color: rgba(56, 189, 248, 0.22) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 22%,
+    transparent
+  ) !important;
 }
 
 button.sd-kpi-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45) !important;
+  box-shadow: 0 6px 18px
+    color-mix(in srgb, var(--sd-palette-slate-950) 45%, transparent) !important;
 }
 
 .sd-filter-pill:hover {
-  border-color: rgba(56, 189, 248, 0.45) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 45%,
+    transparent
+  ) !important;
   color: var(--sd-text-hover) !important;
 }
 
 .sd-search-input:focus {
   border-color: var(--sd-state-accent) !important;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--sd-state-accent) 18%, transparent);
 }
 
 .sd-telemetry-btn,
@@ -94,8 +120,16 @@ button.sd-kpi-card:hover {
 
 .sd-telemetry-link:hover,
 .sd-footer-link:hover {
-  border-color: rgba(56, 189, 248, 0.55) !important;
-  background-color: rgba(56, 189, 248, 0.16) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 55%,
+    transparent
+  ) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 16%,
+    transparent
+  ) !important;
   color: var(--sd-accent-soft) !important;
 }
 
@@ -151,7 +185,7 @@ button.sd-kpi-card:hover {
 
 .sd-terminal-output a:hover {
   color: var(--sd-accent-link-hover) !important;
-  background-color: rgba(56, 189, 248, 0.12);
+  background-color: color-mix(in srgb, var(--sd-state-accent) 12%, transparent);
 }
 
 /* ── Framed table: enables sticky header + frozen directive column ── */
@@ -193,7 +227,8 @@ button.sd-kpi-card:hover {
     background: var(--sd-surface-card);
     background-clip: padding-box;
     box-shadow:
-      -6px 0 14px rgba(2, 6, 23, 0.55),
+      -6px 0 14px
+        color-mix(in srgb, var(--sd-palette-slate-950) 55%, transparent),
       -1px 0 0 var(--sd-border-subtle);
   }
   thead th.directive {
@@ -321,11 +356,13 @@ button.sd-kpi-card:hover {
   0%,
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.6);
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--sd-risk-exposure) 60%, transparent);
   }
   50% {
     transform: scale(1.08);
-    box-shadow: 0 0 0 4px rgba(248, 113, 113, 0);
+    box-shadow: 0 0 0 4px
+      color-mix(in srgb, var(--sd-risk-exposure) 0%, transparent);
   }
 }
 

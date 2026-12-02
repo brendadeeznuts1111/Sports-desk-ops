@@ -1,5 +1,6 @@
 import React from "react";
 import { DASHBOARD_TAB_SPECS } from "./types.ts";
+import { tint } from "./style_primitives.ts";
 
 export interface ErrorBoundaryProps {
   readonly children: React.ReactNode;
@@ -100,14 +101,14 @@ export class ErrorBoundary extends React.Component<
         data-error-boundary="true"
         style={{
           backgroundColor: "var(--sd-palette-slate-900)",
-          border: "1px solid rgba(248, 113, 113, 0.45)",
+          border: `1px solid ${tint("--sd-risk-exposure", 45)}`,
           borderRadius: "10px",
           padding: "20px 24px",
           color: "var(--sd-text-primary)",
           display: "flex",
           flexDirection: "column",
           gap: "14px",
-          boxShadow: "0 10px 28px rgba(2, 6, 23, 0.45)",
+          boxShadow: `0 10px 28px ${tint("--sd-palette-slate-950", 45)}`,
         }}
       >
         <div
@@ -141,8 +142,8 @@ export class ErrorBoundary extends React.Component<
                 style={{
                   padding: "2px 8px",
                   borderRadius: "999px",
-                  border: "1px solid rgba(56, 189, 248, 0.35)",
-                  backgroundColor: "rgba(56, 189, 248, 0.12)",
+                  border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                  backgroundColor: tint("--sd-state-accent", 12),
                   color: "var(--sd-palette-sky-300)",
                   fontSize: "11px",
                   fontWeight: 600,
@@ -157,8 +158,8 @@ export class ErrorBoundary extends React.Component<
             style={{
               padding: "2px 8px",
               borderRadius: "999px",
-              border: "1px solid rgba(245, 158, 11, 0.35)",
-              backgroundColor: "rgba(245, 158, 11, 0.12)",
+              border: `1px solid ${tint("--sd-state-warn", 35)}`,
+              backgroundColor: tint("--sd-state-warn", 12),
               color: "var(--sd-palette-amber-400)",
               fontSize: "11px",
               fontWeight: 600,
@@ -233,7 +234,7 @@ export class ErrorBoundary extends React.Component<
               padding: "6px 12px",
               borderRadius: "6px",
               border: "1px solid var(--sd-state-accent)",
-              backgroundColor: "rgba(56, 189, 248, 0.16)",
+              backgroundColor: tint("--sd-state-accent", 16),
               color: "var(--sd-palette-sky-100)",
               fontSize: "12px",
               fontWeight: 600,

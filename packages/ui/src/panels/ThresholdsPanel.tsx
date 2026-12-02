@@ -10,6 +10,7 @@ import {
   dashboardApiUrl,
 } from "../config/dashboard.ts";
 import { styles } from "../dashboard_styles.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface ThresholdsPanelProps {
   /** Optional live feed update ISO timestamp used for SLA freshness calculation. */
@@ -104,23 +105,23 @@ export function ThresholdsPanel({
       ? {
           accent: "var(--sd-palette-red-500)",
           fg: "var(--sd-palette-red-300)",
-          bg: "rgba(239, 68, 68, 0.16)",
-          border: "rgba(248, 113, 113, 0.45)",
+          bg: tint("--sd-palette-red-500", 16),
+          border: tint("--sd-risk-exposure", 45),
           label: "CRITICAL",
         }
       : freshness.state === "stale"
         ? {
             accent: "var(--sd-state-warn)",
             fg: "var(--sd-palette-amber-400)",
-            bg: "rgba(245, 158, 11, 0.16)",
-            border: "rgba(251, 191, 36, 0.4)",
+            bg: tint("--sd-state-warn", 16),
+            border: tint("--sd-risk-watch", 40),
             label: "STALE",
           }
         : {
             accent: "var(--sd-palette-emerald-500)",
             fg: "var(--sd-palette-emerald-400)",
-            bg: "rgba(16, 185, 129, 0.14)",
-            border: "rgba(52, 211, 153, 0.4)",
+            bg: tint("--sd-palette-emerald-500", 14),
+            border: tint("--sd-sla-fresh", 40),
             label: "FRESH",
           };
 
@@ -250,12 +251,12 @@ export function ThresholdsPanel({
                   padding: "1px 7px",
                   borderRadius: "999px",
                   backgroundColor: isPrimary
-                    ? "rgba(56, 189, 248, 0.14)"
-                    : "rgba(30, 41, 59, 0.55)",
+                    ? tint("--sd-state-accent", 14)
+                    : tint("--sd-border-subtle", 55),
                   border: `1px solid ${
                     isPrimary
-                      ? "rgba(56, 189, 248, 0.35)"
-                      : "rgba(100, 116, 139, 0.35)"
+                      ? tint("--sd-state-accent", 35)
+                      : tint("--sd-text-subtle", 35)
                   }`,
                   color: isPrimary
                     ? "var(--sd-palette-slate-200)"
@@ -290,11 +291,11 @@ export function ThresholdsPanel({
             style={{
               padding: "3px 8px",
               borderRadius: "4px",
-              backgroundColor: "rgba(56, 189, 248, 0.1)",
+              backgroundColor: tint("--sd-state-accent", 10),
               color: "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
-              border: "1px solid rgba(56, 189, 248, 0.3)",
+              border: `1px solid ${tint("--sd-state-accent", 30)}`,
               cursor: "pointer",
             }}
           >

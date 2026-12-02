@@ -4,6 +4,7 @@
  * component IDs, CSS custom-property prefixes, hydration boundaries and reuse rules.
  * Pure functions over parsed data; scripts/check_design_registry.ts supplies the files.
  */
+import { posix } from "node:path";
 
 type Json = unknown;
 type Schema = {
@@ -266,6 +267,16 @@ export function validateRegistrySemantics(
   }
 
   // Components: unique IDs, ID namespace matches the owning repo's owner id, reuse rules.
+  // A `reuse` component may also import another local `reuse` component's source
+  // (e.g. a panel built on sd.primitive.style-primitives): reuse composes, never leaks.
+  const reuseSources = new Set(
+    m.components
+      .filter((c) => c.repo === facts.localRepo && c.disposition === "reuse")
+      .map((c) => c.source),
+  );
+  const importsReuseSource = (from: string, spec: string): boolean =>
+    spec.startsWith(".") &&
+    reuseSources.has(posix.normalize(posix.join(posix.dirname(from), spec)));
   const ids = new Set<string>();
   for (const comp of m.components) {
     if (ids.has(comp.id)) errors.push(`components: duplicate id ${comp.id}`);
@@ -292,7 +303,10 @@ export function validateRegistrySemantics(
       if (NETWORK_OR_EFFECT.test(code))
         errors.push(`reuse ${comp.id}: contains effects or network access`);
       for (const mm of code.matchAll(/from\s+"([^"]+)"/gu)) {
-        if (!facts.reuseAllowedImports.includes(mm[1]!))
+        if (
+          !facts.reuseAllowedImports.includes(mm[1]!) &&
+          !importsReuseSource(comp.source, mm[1]!)
+        )
           errors.push(
             `reuse ${comp.id}: import "${mm[1]}" is not allowed for verbatim reuse`,
           );

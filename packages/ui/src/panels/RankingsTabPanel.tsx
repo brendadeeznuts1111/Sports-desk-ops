@@ -7,6 +7,7 @@ import {
 import { getLocalAgentHref, getLocalCustomerHref } from "../links.ts";
 import type { RankingsFilter } from "../types.ts";
 import { PopulationStrip } from "./PopulationStrip.tsx";
+import { tint } from "../style_primitives.ts";
 
 export type RankingsSourceStatus = "pending" | "ready" | "unavailable";
 
@@ -119,11 +120,11 @@ function RankingsSourceNotice({
         padding: "10px 14px",
         borderRadius: "8px",
         backgroundColor: unavailable
-          ? "rgba(239, 68, 68, 0.14)"
-          : "rgba(56, 189, 248, 0.12)",
+          ? tint("--sd-palette-red-500", 14)
+          : tint("--sd-state-accent", 12),
         border: unavailable
-          ? "1px solid rgba(239, 68, 68, 0.4)"
-          : "1px solid rgba(56, 189, 248, 0.35)",
+          ? `1px solid ${tint("--sd-palette-red-500", 40)}`
+          : `1px solid ${tint("--sd-state-accent", 35)}`,
         color: unavailable
           ? "var(--sd-palette-red-300)"
           : "var(--sd-palette-sky-300)",
@@ -465,7 +466,7 @@ export function RankingsTabPanel({
                               fontSize: "9px",
                               padding: "1px 5px",
                               borderRadius: "3px",
-                              backgroundColor: "rgba(239, 68, 68, 0.2)",
+                              backgroundColor: tint("--sd-palette-red-500", 20),
                               border: "1px solid var(--sd-palette-red-500)",
                               color: "var(--sd-palette-red-500)",
                               fontWeight: 700,

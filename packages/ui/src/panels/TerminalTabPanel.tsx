@@ -11,13 +11,14 @@ import {
   terminalTranscriptFilename,
 } from "../terminal_transcript.ts";
 import type { TerminalCategory, TerminalHistoryEntry } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 /** Output longer than this collapses to a preview so one verbose command cannot bury the log. */
 const TERMINAL_OUTPUT_PREVIEW_LINES = 40;
 
 const ENTRY_ACTION_STYLE: React.CSSProperties = {
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  border: "1px solid rgba(51, 65, 85, 0.7)",
+  backgroundColor: tint("--sd-surface-chip", 60),
+  border: `1px solid ${tint("--sd-border-emphasis", 70)}`,
   borderRadius: "4px",
   color: "var(--sd-text-muted)",
   cursor: "pointer",
@@ -314,8 +315,8 @@ export function TerminalTabPanel({
               fontSize: "11px",
               ...(wrapLines
                 ? {
-                    backgroundColor: "rgba(56, 189, 248, 0.16)",
-                    border: "1px solid rgba(56, 189, 248, 0.45)",
+                    backgroundColor: tint("--sd-state-accent", 16),
+                    border: `1px solid ${tint("--sd-state-accent", 45)}`,
                     color: "var(--sd-palette-sky-300)",
                   }
                 : {}),
@@ -503,13 +504,13 @@ export function TerminalTabPanel({
                     borderRadius: "4px",
                     border: `1px solid ${
                       item.exitCode === 0
-                        ? "rgba(74, 222, 128, 0.35)"
-                        : "rgba(248, 113, 113, 0.35)"
+                        ? tint("--sd-state-ok", 35)
+                        : tint("--sd-risk-exposure", 35)
                     }`,
                     backgroundColor:
                       item.exitCode === 0
-                        ? "rgba(34, 197, 94, 0.12)"
-                        : "rgba(239, 68, 68, 0.14)",
+                        ? tint("--sd-palette-green-500", 12)
+                        : tint("--sd-palette-red-500", 14),
                     color:
                       item.exitCode === 0
                         ? "var(--sd-state-ok)"
@@ -581,8 +582,8 @@ export function TerminalTabPanel({
                 <div
                   style={{
                     padding: "6px 12px 10px",
-                    borderTop: "1px solid rgba(30, 41, 59, 0.6)",
-                    backgroundColor: "rgba(15, 23, 42, 0.45)",
+                    borderTop: `1px solid ${tint("--sd-border-subtle", 60)}`,
+                    backgroundColor: tint("--sd-surface-chip", 45),
                   }}
                 >
                   <button
@@ -590,8 +591,8 @@ export function TerminalTabPanel({
                     style={{
                       padding: "4px 10px",
                       borderRadius: "5px",
-                      border: "1px solid rgba(56, 189, 248, 0.35)",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
+                      border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                      backgroundColor: tint("--sd-state-accent", 12),
                       color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
@@ -647,8 +648,8 @@ export function TerminalTabPanel({
               display: "block",
               padding: "4px 10px",
               borderRadius: "6px",
-              border: "1px solid rgba(56, 189, 248, 0.4)",
-              backgroundColor: "rgba(56, 189, 248, 0.16)",
+              border: `1px solid ${tint("--sd-state-accent", 40)}`,
+              backgroundColor: tint("--sd-state-accent", 16),
               color: "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,

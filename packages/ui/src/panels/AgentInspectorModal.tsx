@@ -4,6 +4,7 @@ import { styles } from "../dashboard_styles.ts";
 import { getLocalAgentHref } from "../links.ts";
 import type { AgentDetailApiResponse } from "../types.ts";
 import { trackedFetch } from "../api_usage.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface AgentInspectorModalProps {
   readonly agentId: string;
@@ -57,7 +58,7 @@ export function AgentInspectorModal({
         position: "fixed",
         inset: 0,
         zIndex: 1200,
-        backgroundColor: "rgba(2, 6, 23, 0.78)",
+        backgroundColor: tint("--sd-palette-slate-950", 78),
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -123,8 +124,8 @@ export function AgentInspectorModal({
                 padding: "5px 10px",
                 fontSize: "12px",
                 textDecoration: "none",
-                backgroundColor: "rgba(56, 189, 248, 0.12)",
-                border: "1px solid rgba(56, 189, 248, 0.35)",
+                backgroundColor: tint("--sd-state-accent", 12),
+                border: `1px solid ${tint("--sd-state-accent", 35)}`,
                 color: "var(--sd-state-accent)",
               }}
             >
@@ -171,7 +172,7 @@ export function AgentInspectorModal({
                   gap: "10px",
                   padding: "12px",
                   borderRadius: "8px",
-                  backgroundColor: "rgba(30, 41, 59, 0.85)",
+                  backgroundColor: tint("--sd-border-subtle", 85),
                   border: detail.conduit30d.isProxyConduit
                     ? "1px solid var(--sd-state-warn)"
                     : "1px solid var(--sd-palette-slate-700)",

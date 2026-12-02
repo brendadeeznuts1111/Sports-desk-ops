@@ -33,7 +33,12 @@ import {
 } from "../packages/ui/src/panels/index.tsx";
 import { DASHBOARD_META } from "../packages/ui/src/config/dashboard.ts";
 import { deriveLiveFormulaCohortKpiCards } from "../packages/ui/src/hydration.ts";
+import { tint } from "../packages/ui/src/style_primitives.ts";
 import { TERMINAL_WELCOME_HELP_STDOUT } from "../packages/ui/src/terminal_catalog.ts";
+import {
+  darkRootTokens,
+  resolveDarkValue,
+} from "./helpers/dark_style_resolver.ts";
 import type {
   LiveWager,
   TerminalHistoryEntry,
@@ -54,6 +59,15 @@ import {
   FIXTURE_PROFILE_CUSTOMERS,
   FIXTURE_RANKINGS,
 } from "./fixtures/dashboard_ui_fixtures.ts";
+
+/** Translucent accent pill fill: a theme-following tint(), rgba(56, 189, 248, 0.12) in dark. */
+const ACCENT_PILL_BG = tint("--sd-state-accent", 12);
+const DARK_TOKENS = darkRootTokens(
+  readFileSync(
+    resolve(import.meta.dir, "../src/dashboard/tokens.generated.css"),
+    "utf8",
+  ),
+);
 
 describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () => {
   test("App renders orchestrator header, tabs, and customer panel without runtime error", () => {
@@ -1840,7 +1854,10 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(degradedR2Html).toContain("F402 session expired");
     expect(degradedR2Html).not.toContain("Offline");
     expect(degradedR2Html).toContain(
-      'href="/live-bets" target="_blank" rel="noreferrer" style="padding:4px 10px;border-radius:6px;background-color:rgba(56, 189, 248, 0.12);color:var(--sd-state-accent)',
+      `href="/live-bets" target="_blank" rel="noreferrer" style="padding:4px 10px;border-radius:6px;background-color:${ACCENT_PILL_BG};color:var(--sd-state-accent)`,
+    );
+    expect(resolveDarkValue(ACCENT_PILL_BG, DARK_TOKENS)).toBe(
+      "rgba(56, 189, 248, 0.12)",
     );
     expect(degradedR2Html).toContain("📈 Live Bets / Scoreboard ↗");
     expect(degradedR2Html).toContain("🕸️ Hierarchy Graph ↗");
@@ -2556,7 +2573,10 @@ describe("UI style polish, contrast & responsive strip ergonomics", () => {
       }),
     );
     expect(html).toContain("Open Standalone /agent/NOLAWOLF ↗");
-    expect(html).toContain("background-color:rgba(56, 189, 248, 0.12)");
+    expect(html).toContain(`background-color:${ACCENT_PILL_BG}`);
+    expect(resolveDarkValue(ACCENT_PILL_BG, DARK_TOKENS)).toBe(
+      "rgba(56, 189, 248, 0.12)",
+    );
     expect(html).not.toContain(
       "background-color:var(--sd-state-accent);color:var(--sd-state-accent)",
     );

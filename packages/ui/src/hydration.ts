@@ -25,6 +25,7 @@ import type {
   ShowcaseCustomer,
   TierStyleConfig,
 } from "./types.ts";
+import { tint } from "./style_primitives.ts";
 
 export const PENDING_WAGERS_PROVENANCE: DashboardSourceProvenance = {
   kind: "pending",
@@ -189,8 +190,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: `● LIVE CAPTURE${suffix}`,
         fg: "var(--sd-state-ok)",
-        bg: "rgba(34, 197, 94, 0.14)",
-        border: "rgba(34, 197, 94, 0.4)",
+        bg: tint("--sd-palette-green-500", 14),
+        border: tint("--sd-palette-green-500", 40),
         isLive: true,
         detail,
       };
@@ -198,8 +199,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: `● LOCAL CAPTURE${suffix}`,
         fg: "var(--sd-state-ok)",
-        bg: "rgba(34, 197, 94, 0.14)",
-        border: "rgba(34, 197, 94, 0.4)",
+        bg: tint("--sd-palette-green-500", 14),
+        border: tint("--sd-palette-green-500", 40),
         isLive: false,
         detail,
       };
@@ -207,8 +208,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: `◐ FIXTURE [not live]${suffix}`,
         fg: "var(--sd-palette-amber-400)",
-        bg: "rgba(245, 158, 11, 0.14)",
-        border: "rgba(245, 158, 11, 0.4)",
+        bg: tint("--sd-state-warn", 14),
+        border: tint("--sd-state-warn", 40),
         isLive: false,
         detail,
       };
@@ -217,8 +218,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: `◌ SHOWCASE [not live]${suffix}`,
         fg: "var(--sd-palette-orange-400)",
-        bg: "rgba(251, 146, 60, 0.14)",
-        border: "rgba(251, 146, 60, 0.4)",
+        bg: tint("--sd-risk-elevated", 14),
+        border: tint("--sd-risk-elevated", 40),
         isLive: false,
         detail,
       };
@@ -226,8 +227,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: "⋯ PENDING",
         fg: "var(--sd-state-accent)",
-        bg: "rgba(56, 189, 248, 0.14)",
-        border: "rgba(56, 189, 248, 0.35)",
+        bg: tint("--sd-state-accent", 14),
+        border: tint("--sd-state-accent", 35),
         isLive: false,
         detail,
       };
@@ -235,8 +236,8 @@ export function formatProvenanceBadge(
       return {
         badgeText: "✕ UNAVAILABLE",
         fg: "var(--sd-palette-red-400)",
-        bg: "rgba(239, 68, 68, 0.15)",
-        border: "rgba(239, 68, 68, 0.45)",
+        bg: tint("--sd-palette-red-500", 15),
+        border: tint("--sd-palette-red-500", 45),
         isLive: false,
         detail,
       };

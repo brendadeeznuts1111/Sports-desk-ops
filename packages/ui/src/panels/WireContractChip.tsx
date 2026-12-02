@@ -1,5 +1,6 @@
 import type React from "react";
 import type { WagersWireContractSummary } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface WireContractChipProps {
   readonly summary: WagersWireContractSummary | null;
@@ -59,10 +60,10 @@ export function WireContractChip({
               ? "var(--sd-palette-emerald-300)"
               : "var(--sd-palette-red-300)",
             backgroundColor: ok
-              ? "rgba(16, 185, 129, 0.14)"
-              : "rgba(239, 68, 68, 0.16)",
+              ? tint("--sd-palette-emerald-500", 14)
+              : tint("--sd-palette-red-500", 16),
             border: `1px solid ${
-              ok ? "rgba(52, 211, 153, 0.4)" : "rgba(248, 113, 113, 0.45)"
+              ok ? tint("--sd-sla-fresh", 40) : tint("--sd-risk-exposure", 45)
             }`,
           }}
         >
@@ -80,7 +81,7 @@ export function WireContractChip({
             borderRadius: "8px",
             backgroundColor: "var(--sd-palette-ink-549)",
             border: "1px solid var(--sd-palette-slate-800)",
-            boxShadow: "0 12px 28px rgba(2, 6, 23, 0.55)",
+            boxShadow: `0 12px 28px ${tint("--sd-palette-slate-950", 55)}`,
             fontSize: "11px",
             color: "var(--sd-text-secondary)",
             lineHeight: 1.5,

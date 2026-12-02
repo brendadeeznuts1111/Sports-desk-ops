@@ -5,7 +5,7 @@
 
 [meta]
 schema = "sportsdesk-tokens/v1"
-version = "1.7.0"
+version = "1.8.0"
 author = "bw496915-cmyk"
 updated_at = "2026-11-18T00:00:00Z" # quoted ISO-8601 — avoids Temporal.* in browser bundles
 
@@ -106,6 +106,17 @@ pulse_critical_period_ms = 1600
 "black" = "#000000"
 "ink-436" = "#0b0f19"
 "cyan-glow" = "#00f0ff"
+
+# Translucent-tint primitives: packages/ui panels tint() these (Round 4 rgba() -> 0).
+# Tailwind names and values; each was previously an inline rgba() literal.
+"yellow-500" = "#eab308"
+"purple-300" = "#d8b4fe"
+"indigo-400" = "#818cf8"
+"indigo-500" = "#6366f1"
+"emerald-900" = "#064e3b"
+"red-900" = "#7f1d1d"
+"amber-950" = "#451a03"
+"gray-950" = "#030712"
 
 # Light-theme primitives (only referenced by [themes.light]; Tailwind names and values).
 "slate-950" = "#020617"

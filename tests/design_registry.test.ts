@@ -197,6 +197,67 @@ describe("design registry manifest", () => {
     expect(errs).toContain('import "../lib/other.ts" is not allowed');
   });
 
+  test("a reuse component may import another local reuse component, never a regenerate one", () => {
+    const m = mini();
+    m.components = [
+      {
+        id: "sd.panel.toggle",
+        repo: LOCAL_REPO,
+        source: "ui/panels/Toggle.tsx",
+        disposition: "reuse",
+        scope: "shared",
+      },
+      {
+        id: "sd.primitive.prims",
+        repo: LOCAL_REPO,
+        source: "ui/prims.ts",
+        disposition: "reuse",
+        scope: "shared",
+      },
+      {
+        id: "sd.style.big",
+        repo: LOCAL_REPO,
+        source: "ui/big.ts",
+        disposition: "regenerate",
+        scope: "domain",
+      },
+    ];
+    const files: Record<string, string> = {
+      "ui/panels/Toggle.tsx": `import { a } from "../prims.ts";`,
+      "ui/prims.ts": `export const a = 1;`,
+      "ui/big.ts": `export const b = 1;`,
+    };
+    const ok = facts({ readLocal: (p) => files[p] });
+    expect(validateRegistrySemantics(m, ok)).toEqual([]);
+    files["ui/panels/Toggle.tsx"] = `import { b } from "../big.ts";`;
+    expect(validateRegistrySemantics(m, ok).join("\n")).toContain(
+      'reuse sd.panel.toggle: import "../big.ts" is not allowed',
+    );
+    files["ui/panels/Toggle.tsx"] =
+      `import { a } from "../../elsewhere/prims.ts";`;
+    expect(validateRegistrySemantics(m, ok).join("\n")).toContain(
+      "is not allowed for verbatim reuse",
+    );
+  });
+
+  test("registry.json registers the Round 4 theme toggle and preference as reuse", () => {
+    const m = manifest() as unknown as RegistryManifest;
+    const byId = new Map(m.components.map((c) => [c.id, c]));
+    expect(byId.get("sd.panel.theme-toggle")).toMatchObject({
+      source: "packages/ui/src/panels/ThemeToggle.tsx",
+      disposition: "reuse",
+      scope: "shared",
+    });
+    expect(byId.get("sd.primitive.theme-preference")).toMatchObject({
+      source: "packages/ui/src/theme.ts",
+      disposition: "reuse",
+    });
+    const sdo = (
+      m as unknown as { consumers: { repo: string; theme: string }[] }
+    ).consumers.find((c) => c.repo === LOCAL_REPO);
+    expect(sdo?.theme).toBe("light-dark");
+  });
+
   test("regenerate components are exempt from reuse rules but must still exist", () => {
     const m = mini();
     m.components[0]!.disposition = "regenerate";

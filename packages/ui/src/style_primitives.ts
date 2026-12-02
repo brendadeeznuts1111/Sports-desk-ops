@@ -103,3 +103,37 @@ export function toggleChip(active: boolean): React.CSSProperties {
     border: hairline(active ? "--sd-state-accent" : "--sd-border-subtle"),
   };
 }
+
+/**
+ * Token text colour with optional size and weight: the most duplicated inline bag in
+ * the panels (`{ color: "var(--sd-text-muted)", fontSize: "11px" }` and friends).
+ */
+export function textTone(
+  color: SdToken,
+  fontSize?: string,
+  fontWeight?: number,
+): React.CSSProperties {
+  return {
+    color: token(color),
+    ...(fontSize === undefined ? {} : { fontSize }),
+    ...(fontWeight === undefined ? {} : { fontWeight }),
+  };
+}
+
+/** Flex row layout: `display: flex` + gap, optionally wrapping and/or centre-aligned. */
+export function flexRow(
+  gap: string,
+  opts: { readonly wrap?: boolean; readonly center?: boolean } = {},
+): React.CSSProperties {
+  return {
+    display: "flex",
+    ...(opts.center === true ? { alignItems: "center" } : {}),
+    ...(opts.wrap === true ? { flexWrap: "wrap" } : {}),
+    gap,
+  };
+}
+
+/** Flex column layout with a gap. */
+export function flexColumn(gap: string): React.CSSProperties {
+  return { display: "flex", flexDirection: "column", gap };
+}

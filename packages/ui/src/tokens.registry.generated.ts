@@ -1,11 +1,11 @@
 /**
  * @file packages/ui/src/tokens.registry.generated.ts
- * @description Generated from design/tokens.toml (v1.7.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.8.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
 /** tokens.toml SSOT version this module was generated from. */
-export const TOKENS_TOML_VERSION = "1.7.0" as const;
+export const TOKENS_TOML_VERSION = "1.8.0" as const;
 
 export type GeneratedTokenGroup =
   "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
@@ -120,6 +120,14 @@ export const CANONICAL_TOKENS: readonly GeneratedToken[] = [
   { token: "--sd-palette-black", hex: "#000000", group: "palette" },
   { token: "--sd-palette-ink-436", hex: "#0b0f19", group: "palette" },
   { token: "--sd-palette-cyan-glow", hex: "#00f0ff", group: "palette" },
+  { token: "--sd-palette-yellow-500", hex: "#eab308", group: "palette" },
+  { token: "--sd-palette-purple-300", hex: "#d8b4fe", group: "palette" },
+  { token: "--sd-palette-indigo-400", hex: "#818cf8", group: "palette" },
+  { token: "--sd-palette-indigo-500", hex: "#6366f1", group: "palette" },
+  { token: "--sd-palette-emerald-900", hex: "#064e3b", group: "palette" },
+  { token: "--sd-palette-red-900", hex: "#7f1d1d", group: "palette" },
+  { token: "--sd-palette-amber-950", hex: "#451a03", group: "palette" },
+  { token: "--sd-palette-gray-950", hex: "#030712", group: "palette" },
   { token: "--sd-palette-slate-950", hex: "#020617", group: "palette" },
   { token: "--sd-palette-gray-50", hex: "#f9fafb", group: "palette" },
   { token: "--sd-palette-gray-100", hex: "#f3f4f6", group: "palette" },

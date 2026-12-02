@@ -19,6 +19,7 @@ import {
   type GsliveGameRow,
   type GsliveGameSortKey,
 } from "../gslive_game_log.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface GsliveGameLogSectionProps {
   readonly games: readonly GsliveGameRow[];
@@ -39,7 +40,7 @@ export interface GsliveGameLogSectionProps {
 
 const CELL: React.CSSProperties = {
   padding: "4px 8px",
-  borderBottom: "1px solid rgba(148, 163, 184, 0.12)",
+  borderBottom: `1px solid ${tint("--sd-text-muted", 12)}`,
   whiteSpace: "nowrap",
   fontSize: "11px",
 };
@@ -206,9 +207,9 @@ export function GsliveGameLogSection({
       <div
         data-gslive-game-log="true"
         style={{
-          border: "1px solid rgba(56, 189, 248, 0.25)",
+          border: `1px solid ${tint("--sd-state-accent", 25)}`,
           borderRadius: "8px",
-          backgroundColor: "rgba(15, 23, 42, 0.75)",
+          backgroundColor: tint("--sd-surface-chip", 75),
           overflow: "hidden",
         }}
       >
@@ -272,7 +273,7 @@ export function GsliveGameLogSection({
               }
               style={{
                 background: "none",
-                border: "1px solid rgba(148, 163, 184, 0.35)",
+                border: `1px solid ${tint("--sd-text-muted", 35)}`,
                 borderRadius: "4px",
                 color: paused ? "var(--sd-state-warn)" : "var(--sd-text-muted)",
                 fontSize: "9px",
@@ -296,7 +297,7 @@ export function GsliveGameLogSection({
               title="Copy the game log as CSV"
               style={{
                 background: "none",
-                border: "1px solid rgba(56, 189, 248, 0.35)",
+                border: `1px solid ${tint("--sd-state-accent", 35)}`,
                 borderRadius: "4px",
                 color:
                   copyState === "game"
@@ -385,7 +386,7 @@ export function GsliveGameLogSection({
                       style={{
                         cursor: "pointer",
                         backgroundColor: isSelected
-                          ? "rgba(56, 189, 248, 0.14)"
+                          ? tint("--sd-state-accent", 14)
                           : undefined,
                       }}
                       title={`${game.gameKey} · ${game.tickets} ticket(s) · ${alertSummary(game.alertCounts)}`}
@@ -465,9 +466,9 @@ export function GsliveGameLogSection({
       <div
         data-gslive-event-log="true"
         style={{
-          border: "1px solid rgba(148, 163, 184, 0.25)",
+          border: `1px solid ${tint("--sd-text-muted", 25)}`,
           borderRadius: "8px",
-          backgroundColor: "rgba(15, 23, 42, 0.75)",
+          backgroundColor: tint("--sd-surface-chip", 75),
           overflow: "hidden",
         }}
       >
@@ -505,11 +506,11 @@ export function GsliveGameLogSection({
                   cursor: "pointer",
                   border:
                     eventFilter === filter.id
-                      ? "1px solid rgba(56, 189, 248, 0.55)"
-                      : "1px solid rgba(148, 163, 184, 0.25)",
+                      ? `1px solid ${tint("--sd-state-accent", 55)}`
+                      : `1px solid ${tint("--sd-text-muted", 25)}`,
                   backgroundColor:
                     eventFilter === filter.id
-                      ? "rgba(56, 189, 248, 0.16)"
+                      ? tint("--sd-state-accent", 16)
                       : "transparent",
                   color:
                     eventFilter === filter.id
@@ -527,7 +528,7 @@ export function GsliveGameLogSection({
               title="Copy the filtered event log as CSV"
               style={{
                 background: "none",
-                border: "1px solid rgba(56, 189, 248, 0.35)",
+                border: `1px solid ${tint("--sd-state-accent", 35)}`,
                 borderRadius: "4px",
                 color:
                   copyState === "events"
@@ -586,10 +587,10 @@ export function GsliveGameLogSection({
                     gap: "8px",
                     alignItems: "baseline",
                     padding: "4px 10px",
-                    borderBottom: "1px solid rgba(148, 163, 184, 0.12)",
+                    borderBottom: `1px solid ${tint("--sd-text-muted", 12)}`,
                     fontSize: "11px",
                     backgroundColor: newTicketIds?.has(event.ticketId)
-                      ? "rgba(74, 222, 128, 0.10)"
+                      ? tint("--sd-state-ok", 10)
                       : "transparent",
                   }}
                 >
@@ -617,9 +618,9 @@ export function GsliveGameLogSection({
                     font: "inherit",
                     padding: "4px 10px",
                     border: "none",
-                    borderBottom: "1px solid rgba(148, 163, 184, 0.12)",
+                    borderBottom: `1px solid ${tint("--sd-text-muted", 12)}`,
                     backgroundColor: newTicketIds?.has(event.ticketId)
-                      ? "rgba(74, 222, 128, 0.10)"
+                      ? tint("--sd-state-ok", 10)
                       : "transparent",
                     color: "inherit",
                     cursor: "pointer",

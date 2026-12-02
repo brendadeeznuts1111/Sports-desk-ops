@@ -1,6 +1,7 @@
 import type React from "react";
 import { formatRelativeAge } from "../relative_time.ts";
 import type { DashboardAlertRecord } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface AlertAuditDetailProps {
   readonly alert: DashboardAlertRecord;
@@ -48,7 +49,7 @@ function card(): React.CSSProperties {
     padding: "10px 12px",
     borderRadius: "6px",
     border: "1px solid var(--sd-palette-slate-800)",
-    backgroundColor: "rgba(2, 6, 23, 0.55)",
+    backgroundColor: tint("--sd-palette-slate-950", 55),
   };
 }
 

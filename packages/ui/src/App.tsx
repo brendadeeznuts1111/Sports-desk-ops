@@ -48,6 +48,7 @@ import {
   ShiftHandoffModal,
   SurveillanceTabPanel,
   TerminalTabPanel,
+  ThemeToggle,
 } from "./panels/index.tsx";
 import {
   debugDashboardTrace,
@@ -135,6 +136,7 @@ import {
   type WagerSortField,
   type WagersWireContractSummary,
 } from "./types.ts";
+import { flexRow, textTone, tint } from "./style_primitives.ts";
 
 export * from "./types.ts";
 export { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -2139,31 +2141,31 @@ export function App(): React.ReactElement {
     daemonState === "online"
       ? {
           color: "var(--sd-state-ok)",
-          border: "rgba(74, 222, 128, 0.35)",
-          bg: "rgba(34, 197, 94, 0.1)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
           label: `● API :4020 (${daemonLatency}ms)`,
           title: `SportsDesk Daemon :4020 online (${daemonLatency}ms) · Click to inspect Daemon & R2 diagnostics`,
         }
       : daemonState === "degraded"
         ? {
             color: "var(--sd-palette-amber-400)",
-            border: "rgba(245, 158, 11, 0.45)",
-            bg: "rgba(245, 158, 11, 0.12)",
+            border: tint("--sd-state-warn", 45),
+            bg: tint("--sd-state-warn", 12),
             label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"}${daemonCause ? ` · ${daemonCause}` : ""} (${daemonLatency}ms)`,
             title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""} · Click to inspect Daemon & R2 diagnostics`,
           }
         : daemonState === "offline"
           ? {
               color: "var(--sd-palette-amber-400)",
-              border: "rgba(245, 158, 11, 0.35)",
-              bg: "rgba(245, 158, 11, 0.08)",
+              border: tint("--sd-state-warn", 35),
+              bg: tint("--sd-state-warn", 8),
               label: `○ API :4020 Offline${daemonCause ? ` · ${daemonCause}` : ""}`,
               title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"}) · Click to inspect Daemon & R2 diagnostics`,
             }
           : {
               color: "var(--sd-text-muted)",
-              border: "rgba(148, 163, 184, 0.3)",
-              bg: "rgba(15, 23, 42, 0.85)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
               label: "◌ API :4020 Probing...",
               title:
                 "SportsDesk Daemon :4020 probing... · Click to inspect Daemon & R2 diagnostics",
@@ -2172,25 +2174,25 @@ export function App(): React.ReactElement {
     r2PipelineData?.overallStatus === "fresh"
       ? {
           color: "var(--sd-state-ok)",
-          border: "rgba(74, 222, 128, 0.35)",
-          bg: "rgba(34, 197, 94, 0.1)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
         }
       : r2PipelineData?.overallStatus === "stale"
         ? {
             color: "var(--sd-palette-amber-400)",
-            border: "rgba(245, 158, 11, 0.4)",
-            bg: "rgba(245, 158, 11, 0.1)",
+            border: tint("--sd-state-warn", 40),
+            bg: tint("--sd-state-warn", 10),
           }
         : r2PipelineData
           ? {
               color: "var(--sd-palette-red-400)",
-              border: "rgba(248, 113, 113, 0.4)",
-              bg: "rgba(239, 68, 68, 0.1)",
+              border: tint("--sd-risk-exposure", 40),
+              bg: tint("--sd-palette-red-500", 10),
             }
           : {
               color: "var(--sd-text-muted)",
-              border: "rgba(148, 163, 184, 0.3)",
-              bg: "rgba(15, 23, 42, 0.85)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
             };
   const footerTs = formatFooterTimestamp(data?.updatedAt);
 
@@ -2212,20 +2214,20 @@ export function App(): React.ReactElement {
   const systemHealthUi = isHealthError
     ? {
         border: "var(--sd-palette-red-500)",
-        bg: "rgba(239, 68, 68, 0.15)",
+        bg: tint("--sd-palette-red-500", 15),
         color: "var(--sd-palette-red-400)",
         label: alertsStatus === "degraded" ? "🚨 DEGRADED" : "🚨 AUTH DOWN",
       }
     : isHealthWarn
       ? {
           border: "var(--sd-state-warn)",
-          bg: "rgba(245, 158, 11, 0.15)",
+          bg: tint("--sd-state-warn", 15),
           color: "var(--sd-palette-amber-400)",
           label: alertsStatus === "warning" ? "⚠️ WARNING" : "⚠️ DEGRADED",
         }
       : {
           border: "var(--sd-palette-green-500)",
-          bg: "rgba(34, 197, 94, 0.15)",
+          bg: tint("--sd-palette-green-500", 15),
           color: "var(--sd-state-ok)",
           label: "● System OK",
         };
@@ -2281,6 +2283,7 @@ export function App(): React.ReactElement {
             ))}
           </nav>
           <div className="sd-header-status">
+            <ThemeToggle />
             <span
               style={styles.badge(connected)}
               title={connected ? "Live Hot-Reload Connected" : "Disconnected"}
@@ -2311,8 +2314,8 @@ export function App(): React.ReactElement {
               data-local-spa-pill="true"
               style={styles.telemetryPill(
                 "var(--sd-state-accent)",
-                "rgba(56, 189, 248, 0.35)",
-                "rgba(56, 189, 248, 0.1)",
+                tint("--sd-state-accent", 35),
+                tint("--sd-state-accent", 10),
               )}
             >
               ● Local :{localPort} SPA
@@ -2409,8 +2412,8 @@ export function App(): React.ReactElement {
             <span
               style={styles.telemetryPill(
                 "var(--sd-palette-amber-400)",
-                "rgba(245, 158, 11, 0.35)",
-                "rgba(245, 158, 11, 0.1)",
+                tint("--sd-state-warn", 35),
+                tint("--sd-state-warn", 10),
               )}
               title="autoExecute: false invariant active — human operator confirmation required"
             >
@@ -2421,7 +2424,7 @@ export function App(): React.ReactElement {
                 style={{
                   ...styles.telemetryPill(
                     "var(--sd-text-primary)",
-                    "rgba(51, 65, 85, 0.85)",
+                    tint("--sd-border-emphasis", 85),
                     "var(--sd-palette-slate-900)",
                   ),
                   fontFamily: "var(--sd-font-mono)",
@@ -2460,9 +2463,7 @@ export function App(): React.ReactElement {
             >
               <span>{systemHealthUi.label}</span>
               {healthData?.alerts && (
-                <span
-                  style={{ color: "var(--sd-text-muted)", fontSize: "10px" }}
-                >
+                <span style={textTone("--sd-text-muted", "10px")}>
                   (DLQ: {healthData.alerts.dead} · Backlog:{" "}
                   {healthData.alerts.backlog})
                 </span>
@@ -2766,14 +2767,7 @@ export function App(): React.ReactElement {
           color: "var(--sd-text-secondary)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "8px 12px",
-          }}
-        >
+        <div style={flexRow("8px 12px", { wrap: true, center: true })}>
           <span
             style={{
               fontWeight: 700,
@@ -2792,11 +2786,11 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "1px solid rgba(251, 191, 36, 0.45)"
-                : "1px solid rgba(56, 189, 248, 0.35)",
+                ? `1px solid ${tint("--sd-risk-watch", 45)}`
+                : `1px solid ${tint("--sd-state-accent", 35)}`,
               backgroundColor: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "rgba(251, 191, 36, 0.14)"
-                : "rgba(56, 189, 248, 0.1)",
+                ? tint("--sd-risk-watch", 14)
+                : tint("--sd-state-accent", 10),
               color: shadowSliceHasTapeFocus(activeShadowSlice)
                 ? "var(--sd-palette-amber-200)"
                 : "var(--sd-palette-sky-300)",
@@ -2847,8 +2841,8 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(234, 179, 8, 0.4)",
-              backgroundColor: "rgba(234, 179, 8, 0.12)",
+              border: `1px solid ${tint("--sd-palette-yellow-500", 40)}`,
+              backgroundColor: tint("--sd-palette-yellow-500", 12),
               color: "var(--sd-palette-yellow-400)",
               fontSize: "11px",
               fontWeight: 600,
@@ -2870,8 +2864,8 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.1)",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 10),
               color: "var(--sd-palette-slate-200)",
               fontSize: "11px",
               fontWeight: 600,
@@ -2889,8 +2883,8 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(56, 189, 248, 0.35)",
-              backgroundColor: "rgba(56, 189, 248, 0.1)",
+              border: `1px solid ${tint("--sd-state-accent", 35)}`,
+              backgroundColor: tint("--sd-state-accent", 10),
               color: "var(--sd-state-accent)",
               fontSize: "11px",
               fontWeight: 600,
@@ -2916,16 +2910,16 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: quickJumpNcaabActive
                 ? "1px solid #fbbf24"
-                : "1px solid rgba(245, 158, 11, 0.35)",
+                : `1px solid ${tint("--sd-state-warn", 35)}`,
               backgroundColor: quickJumpNcaabActive
-                ? "rgba(245, 158, 11, 0.26)"
-                : "rgba(245, 158, 11, 0.12)",
+                ? tint("--sd-state-warn", 26)
+                : tint("--sd-state-warn", 12),
               color: "#fbbf24",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpNcaabActive
-                ? "0 0 0 1px rgba(251, 191, 36, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-risk-watch", 35)}`
                 : undefined,
             }}
             title="Filter Live Wagers to College Basketball (NCAAB 1H & Game)"
@@ -2974,16 +2968,16 @@ export function App(): React.ReactElement {
                   borderRadius: "999px",
                   border: channelActive
                     ? "1px solid #d8b4fe"
-                    : "1px solid rgba(192, 132, 252, 0.35)",
+                    : `1px solid ${tint("--sd-palette-purple-400", 35)}`,
                   backgroundColor: channelActive
-                    ? "rgba(192, 132, 252, 0.26)"
-                    : "rgba(192, 132, 252, 0.12)",
+                    ? tint("--sd-palette-purple-400", 26)
+                    : tint("--sd-palette-purple-400", 12),
                   color: "#d8b4fe",
                   fontSize: "11px",
                   fontWeight: 600,
                   cursor: "pointer",
                   boxShadow: channelActive
-                    ? "0 0 0 1px rgba(216, 180, 254, 0.35)"
+                    ? `0 0 0 1px ${tint("--sd-palette-purple-300", 35)}`
                     : undefined,
                 }}
                 title={channel.title}
@@ -3005,16 +2999,16 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: quickJumpAuditActive
                 ? "1px solid #4ade80"
-                : "1px solid rgba(34, 197, 94, 0.38)",
+                : `1px solid ${tint("--sd-palette-green-500", 38)}`,
               backgroundColor: quickJumpAuditActive
-                ? "rgba(34, 197, 94, 0.26)"
-                : "rgba(34, 197, 94, 0.12)",
+                ? tint("--sd-palette-green-500", 26)
+                : tint("--sd-palette-green-500", 12),
               color: "#4ade80",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpAuditActive
-                ? "0 0 0 1px rgba(74, 222, 128, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-state-ok", 35)}`
                 : undefined,
             }}
             title="Inspect BRT106 (BGMASTER / BILLY666) 3-endpoint portal & figureDate reconciliation"
@@ -3089,8 +3083,8 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.12)",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 12),
               color: "#cbd5e1",
               fontSize: "11px",
               fontWeight: 600,
