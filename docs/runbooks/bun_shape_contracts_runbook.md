@@ -354,7 +354,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/markdown)
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (4):** `ansi`, `html`, `react`, `render`
-- **Here:** `lib/token_automation.ts`, `lib/cli_markdown_renderer.ts`
+- **Here:** `lib/token_automation.ts`, `lib/bun_reference_anchors.ts`
 - **Evidence:** `surface:markdown`, `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/ansi_markdown_theme.test.ts` · deep dive: [§12](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.sliceAnsi

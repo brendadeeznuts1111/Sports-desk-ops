@@ -526,6 +526,8 @@ export function scanBunShapeSource(
   const elementAccess: string[] = [];
   const bump = (name: string): void => {
     if (name === "default" || name === "__esModule") return;
+    // Type-only and shimmed in types/bun-int32.d.ts: no runtime member, no shape to snapshot.
+    if (BunModuleBindings.SHIM_TYPES.has(name)) return;
     hits.set(name, (hits.get(name) ?? 0) + 1);
   };
   const bumpSubmodule = (mod: string, name: string): void => {
