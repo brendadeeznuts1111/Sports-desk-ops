@@ -774,6 +774,67 @@ Measured on the pinned `Bun 1.4.5+a7733435c`:
 - **Evidence:** [`tests/bun_file_blob_contract.test.ts`](../tests/bun_file_blob_contract.test.ts),
   [`tests/bun_capabilities.test.ts`](../tests/bun_capabilities.test.ts).
 
+## `"bun"` module types — "Types 82" (measured 2026-12-02)
+
+The [`bun` module reference](https://bun.com/reference/bun) lists **82** type aliases (Functions 49,
+Classes 28, Interfaces 124, Types 82, Variables 22, Namespaces 26 on `oven-sh/bun` `main`). The
+pinned `@types/bun@1.4.5` (`bun-types@1.4.5`) is older than that page, so the two are tracked
+separately in `BunModuleBindings` ([`lib/bun_module_bindings.ts`](../lib/bun_module_bindings.ts):
+`UPSTREAM_TYPES`, `UPSTREAM_ONLY_TYPES`, `INSTALLED_ONLY_TYPES`, `ADOPTED_TYPES`) and re-derived from
+the installed `declare module "bun"` blocks by the TypeScript checker in
+[`tests/bun_module_types.test.ts`](../tests/bun_module_types.test.ts). A bump of `@types/bun` that
+adds or removes an alias fails that test instead of leaving this section stale.
+
+- **Installed (80 of 82):** `$`, `ArchiveCompression`, `ArchiveInput`, `ArrayBufferView`, `ArrayType`, `BeforeExitListener`, `BinaryType`, `BlobOrStringOrBuffer`, `BlobPart`, `BodyInit`, `BufferSource`, `BunLockFile`, `BunLockFileBasePackageInfo`, `BunLockFilePackageArray`, `BunLockFilePackageInfo`, `BunLockFileWorkspacePackage`, `ColorInput`, `CompressionFormat`, `CookieSameSite`, `CronWithAutocomplete`, `CSRFAlgorithm`, `DigestEncoding`, `DisconnectListener`, `DOMHighResTimeStamp`, `Encoding`, `EventListenerOrEventListenerObject`, `ExitListener`, `FetchProxyOption`, `FFIFunctionCallable`, `FormDataEntryValue`, `HeadersInit`, `HMREvent`, `HMREventNames`, `ImportKind`, `JavaScriptLoader`, `Loader`, `MacroMap`, `MaybePromise`, `MessageEvent`, `MessageEventSource`, `MessageListener`, `MultipleResolveType`, `NullSubprocess`, `NullSyncSubprocess`, `OnBeforeParseCallback`, `OnEndCallback`, `OnLoadCallback`, `OnLoadResult`, `OnResolveCallback`, `OnStartCallback`, `PathLike`, `PipedSubprocess`, `ReadableStreamController`, `ReadableStreamDefaultReadResult`, `ReadableStreamReader`, `ReadableSubprocess`, `ReadableSyncSubprocess`, `RejectionHandledListener`, `ServerWebSocketSendStatus`, `ShellExpression`, `SignalsListener`, `StringLike`, `StringOrBuffer`, `SupportedCryptoAlgorithms`, `Target`, `TimerHandler`, `Transferable`, `UncaughtExceptionOrigin`, `WarningListener`, `WebSocketCompressor`, `WebSocketOptions`, `WebSocketOptionsCompression`, `WebSocketOptionsHeaders`, `WebSocketOptionsProtocolsOrProtocol`, `WebSocketOptionsProxy`, `WebSocketOptionsTLS`, `WebSocketReadyState`, `WorkerType`, `WritableSubprocess`, `XMLHttpRequestBodyInit`
+- **Upstream-only (2 of 82):** `AotReport`, `int32` — neither is exported by `@types/bun@1.4.5`.
+  `AotReport` is the `aotExplain` build option's report names (`bun.d.ts` on `main`,
+  `type AotReport = "text" | "json" | "guards" | …`); it is **not** shimmed, because nothing here uses it,
+  and `import type { AotReport } from "bun"` fails `bun check` until the pin exports it. `int32` is
+  shimmed locally in [`types/bun-int32.d.ts`](../types/bun-int32.d.ts) (see
+  [`engineering-standards.md`](./engineering-standards.md)).
+- **Installed but not on the page's Types list (13):** `Platform`, `Architecture`, `UncaughtExceptionListener`, `UnhandledRejectionListener`, `MultipleResolveListener`, `ServeOptions`, `SQLQuery`, `SQLTransactionContextCallback`, `SQLSavepointContextCallback`, `SQLOptions`, `Errorlike`, `ShellFunction`, `ReadableIO`. They are exported by the
+  installed `declare module "bun"` today (deprecated names, SQL and shell helper types, process-event
+  listener aliases), so the 82 is a floor for the installed side, not its size: `@types/bun@1.4.5`
+  exports **93** type aliases in total.
+
+The `"bun"` module's aliases erase at compile time, so the shape scanner
+([`lib/bun_shapes.ts`](../lib/bun_shapes.ts)) records an `import type { X } from "bun"` as a named
+member but never as a runtime read; `SHIM_TYPES` (`int32`) is the one name it skips outright.
+
+### Sleeper types this repo now imports
+
+| Type                                           | Where                                                                                                | What it replaced                                                                                                                                                                            |
+| :--------------------------------------------- | :--------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ServerWebSocketSendStatus` (`number`)         | [`lib/ws_send_status.ts`](../lib/ws_send_status.ts) (`WsSendStatus`), the NSH codec, token-watch hub | Bare `number` results and hand-written `=== -1` / `=== 0` ladders. `> 0` is sent, `-1` is backpressure (queued), `0` is dropped, **and** a delivered empty payload, which the caller names. |
+| `CompressionFormat`                            | [`lib/compression_stream.ts`](../lib/compression_stream.ts) (`StreamCompression`), `DeskCompression` | A copied `"gzip" \| … \| "zstd"` union and `as never` casts on `DecompressionStream` / `CompressionStream` constructors.                                                                    |
+| `ReadableSubprocess`, `ReadableSyncSubprocess` | [`lib/spawn_output.ts`](../lib/spawn_output.ts) (`SpawnOutput`), `bun_compile`, `bridge_rollup_cron` | `proc.stdout?.toString() ?? ""`, `proc.stdout!.text()` and a hand-rolled child type with nullable pipes.                                                                                    |
+| `BufferSource`                                 | `StreamCompression` stream parameters                                                                | The stream constructors' writable side is `WritableStream<BufferSource>`; a `ReadableStream<Uint8Array>` parameter does not type-check against it.                                          |
+
+Measured on stable Bun `1.4.5+a7733435c`:
+
+- **`CompressionStream("zstd")` / `("brotli")` work at runtime and are typed.** The constructors take
+  `Bun.CompressionFormat` and Bun's `{ highWaterMark?, level? }` strategy (`level` 1–22 for zstd, 0–11
+  for brotli, 0–9 for the zlib formats). Output is a real stream: the first compressed chunk is
+  readable after one input chunk, with the source still producing. A frame written by the stream is a
+  standard zstd frame for `Bun.zstdDecompress`, and `Bun.zstdCompress` output decodes through
+  `DecompressionStream("zstd")`. `CaptureEnvelopePack.writeFile` (`--zstd-out` in
+  `scripts/capture/f402_hierarchy_probe.ts`) streams to disk this way.
+- **What stays buffered, on purpose.** `Bun.gzipSync` / `Bun.zstdCompressSync` (`scripts/build_dashboard.ts`
+  writes `.zst` and `.gz` next to each artifact and needs the sizes synchronously);
+  `Bun.Archive` (`ArchiveCompression` is `"gzip"` only and `archive.bytes()` returns the whole archive,
+  so `lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz` wire format);
+  `compressDeskPayload`, which returns bytes by contract.
+- **`ServerWebSocketSendStatus` is just `number`.** The type documents the contract and does not
+  narrow it, so the classification lives in `WsSendStatus.classify`. Against a real `Bun.serve`
+  socket: a 5-byte frame returns `5`, an empty frame `0`, a 32 MiB frame `-1`, the next frame past the
+  default 16 MiB `backpressureLimit` `0`, and any frame after `close()` `0`
+  (`tests/ws_send_status.test.ts`).
+- **`ReadableSubprocess` is `Subprocess<any, "pipe", "pipe">`; `ReadableSyncSubprocess` is
+  `SyncSubprocess<"pipe", "pipe">`.** `Bun.spawn` / `Bun.spawnSync` already infer piped output when
+  `stdout` / `stderr` are `"pipe"` (and `Bun.spawnSync` pipes by default), so the guards removed here were
+  dead under strict TS; the annotation makes a child without piped output a compile error at the
+  wrapper instead of an empty string at runtime.
+
 ## Upstream doc commit pins
 
 | Pin                                                                                                                      | Tree                               | Use                                                                       |

@@ -40,6 +40,151 @@ export class BunModuleBindings {
    * `@types/bun` exports it and the shim is deleted.
    */
   static readonly SHIM_TYPES: ReadonlySet<string> = new Set(["int32"]);
+
+  /**
+   * The `"bun"` module's type aliases as bun.com/reference/bun lists them ("Types 82", the
+   * `oven-sh/bun` `main` reference page, page order). `$` is the Bun Shell function type.
+   * Eighty of the 82 are exported by the pinned `@types/bun@1.4.5`; the other two are
+   * {@link UPSTREAM_ONLY_TYPES}. `tests/bun_module_types.test.ts` re-derives the installed side from
+   * `declare module "bun"` with the TypeScript checker, so a bump that adds or removes an alias fails
+   * there instead of leaving this list quietly stale.
+   */
+  static readonly UPSTREAM_TYPES: readonly string[] = [
+    "$",
+    "AotReport",
+    "ArchiveCompression",
+    "ArchiveInput",
+    "ArrayBufferView",
+    "ArrayType",
+    "BeforeExitListener",
+    "BinaryType",
+    "BlobOrStringOrBuffer",
+    "BlobPart",
+    "BodyInit",
+    "BufferSource",
+    "BunLockFile",
+    "BunLockFileBasePackageInfo",
+    "BunLockFilePackageArray",
+    "BunLockFilePackageInfo",
+    "BunLockFileWorkspacePackage",
+    "ColorInput",
+    "CompressionFormat",
+    "CookieSameSite",
+    "CronWithAutocomplete",
+    "CSRFAlgorithm",
+    "DigestEncoding",
+    "DisconnectListener",
+    "DOMHighResTimeStamp",
+    "Encoding",
+    "EventListenerOrEventListenerObject",
+    "ExitListener",
+    "FetchProxyOption",
+    "FFIFunctionCallable",
+    "FormDataEntryValue",
+    "HeadersInit",
+    "HMREvent",
+    "HMREventNames",
+    "ImportKind",
+    "int32",
+    "JavaScriptLoader",
+    "Loader",
+    "MacroMap",
+    "MaybePromise",
+    "MessageEvent",
+    "MessageEventSource",
+    "MessageListener",
+    "MultipleResolveType",
+    "NullSubprocess",
+    "NullSyncSubprocess",
+    "OnBeforeParseCallback",
+    "OnEndCallback",
+    "OnLoadCallback",
+    "OnLoadResult",
+    "OnResolveCallback",
+    "OnStartCallback",
+    "PathLike",
+    "PipedSubprocess",
+    "ReadableStreamController",
+    "ReadableStreamDefaultReadResult",
+    "ReadableStreamReader",
+    "ReadableSubprocess",
+    "ReadableSyncSubprocess",
+    "RejectionHandledListener",
+    "ServerWebSocketSendStatus",
+    "ShellExpression",
+    "SignalsListener",
+    "StringLike",
+    "StringOrBuffer",
+    "SupportedCryptoAlgorithms",
+    "Target",
+    "TimerHandler",
+    "Transferable",
+    "UncaughtExceptionOrigin",
+    "WarningListener",
+    "WebSocketCompressor",
+    "WebSocketOptions",
+    "WebSocketOptionsCompression",
+    "WebSocketOptionsHeaders",
+    "WebSocketOptionsProtocolsOrProtocol",
+    "WebSocketOptionsProxy",
+    "WebSocketOptionsTLS",
+    "WebSocketReadyState",
+    "WorkerType",
+    "WritableSubprocess",
+    "XMLHttpRequestBodyInit",
+  ];
+  /** The count the reference page shows for the `"bun"` module's Types section. */
+  static readonly UPSTREAM_TYPE_COUNT = 82;
+  /**
+   * Upstream aliases `@types/bun@1.4.5` does not export yet. `int32` is shimmed locally
+   * ({@link SHIM_TYPES}); `AotReport` (the `aotExplain` build option's report names, `bun.d.ts` on
+   * `main`) is not, because nothing in this repo uses it. Drop a name here when the pin exports it.
+   */
+  static readonly UPSTREAM_ONLY_TYPES: ReadonlySet<string> = new Set([
+    "AotReport",
+    "int32",
+  ]);
+  /**
+   * Aliases `@types/bun@1.4.5` exports from `declare module "bun"` that the reference page's Types
+   * section does not list (deprecated names, SQL/shell helper types and process-event listener
+   * aliases). They resolve under `import type { ... } from "bun"` today.
+   */
+  static readonly INSTALLED_ONLY_TYPES: readonly string[] = [
+    "Platform",
+    "Architecture",
+    "UncaughtExceptionListener",
+    "UnhandledRejectionListener",
+    "MultipleResolveListener",
+    "ServeOptions",
+    "SQLQuery",
+    "SQLTransactionContextCallback",
+    "SQLSavepointContextCallback",
+    "SQLOptions",
+    "Errorlike",
+    "ShellFunction",
+    "ReadableIO",
+  ];
+  /**
+   * Module types this repo imports by name (`import type { X } from "bun"`): `int32` in
+   * `lib/int32.ts`, `ServerWebSocketSendStatus` in `lib/ws_send_status.ts`, `CompressionFormat` and
+   * `BufferSource` in `lib/compression_stream.ts`, `ReadableSubprocess` / `ReadableSyncSubprocess`
+   * in `lib/spawn_output.ts`.
+   */
+  static readonly ADOPTED_TYPES: readonly string[] = [
+    "BufferSource",
+    "CompressionFormat",
+    "ReadableSubprocess",
+    "ReadableSyncSubprocess",
+    "ServerWebSocketSendStatus",
+    "int32",
+  ];
+
+  /** The reference page's aliases that the pinned `@types/bun` exports (82 minus the upstream-only two). */
+  static installedTypes(): string[] {
+    return BunModuleBindings.UPSTREAM_TYPES.filter(
+      (name) => !BunModuleBindings.UPSTREAM_ONLY_TYPES.has(name),
+    );
+  }
   /** The global namespace identifier. */
   static readonly GLOBAL = "Bun";
 

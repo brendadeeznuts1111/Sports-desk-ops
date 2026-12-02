@@ -230,6 +230,28 @@ export const BUN_SHAPES: readonly BunShape[] = [
     ],
   },
   {
+    name: "ReadableSubprocess",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.ReadableSubprocess (type)",
+    evidence: [
+      "test:tests/bun_module_types.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/spawn_output.test.ts",
+    ],
+  },
+  {
+    name: "ReadableSyncSubprocess",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.ReadableSyncSubprocess (type)",
+    evidence: [
+      "test:tests/bun_module_types.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/spawn_output.test.ts",
+    ],
+  },
+  {
     name: "resolve",
     kind: "value",
     subsystem: "process",
@@ -941,6 +963,29 @@ export const BUN_SHAPES: readonly BunShape[] = [
     ],
   },
   {
+    name: "BufferSource",
+    kind: "type",
+    subsystem: "crypto",
+    heading: "Bun.BufferSource (type)",
+    evidence: [
+      "test:lib/bun_terminal.test.ts",
+      "test:tests/bun_module_types.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/bun_terminal_write_buffer_source.test.ts",
+    ],
+  },
+  {
+    name: "CompressionFormat",
+    kind: "type",
+    subsystem: "crypto",
+    heading: "Bun.CompressionFormat (type)",
+    evidence: [
+      "test:tests/bun_module_types.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/compression_stream.test.ts",
+    ],
+  },
+  {
     name: "concatArrayBuffers",
     kind: "value",
     subsystem: "crypto",
@@ -1007,8 +1052,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_compression_contract.test.ts",
       "test:tests/bun_v144_hardened_surfaces.test.ts",
+      "test:tests/compression_stream.test.ts",
       "test:tests/eod_archive.test.ts",
-      "test:tests/http_compression.test.ts",
     ],
   },
   {
@@ -1209,6 +1254,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/clv_slab.test.ts",
+      "test:tests/compression_stream.test.ts",
       "probe:crypto.compress",
     ],
   },
@@ -1234,6 +1280,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/clv_slab.test.ts",
+      "test:tests/compression_stream.test.ts",
     ],
   },
   {
@@ -1444,6 +1491,17 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/blob_and_live_bets_server.test.ts",
       "test:tests/bun_reference_symbols.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
+    ],
+  },
+  {
+    name: "ServerWebSocketSendStatus",
+    kind: "type",
+    subsystem: "network",
+    heading: "Bun.ServerWebSocketSendStatus (type)",
+    evidence: [
+      "test:tests/bun_module_types.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/ws_send_status.test.ts",
     ],
   },
   {

@@ -1,3 +1,4 @@
+import type { CompressionFormat } from "bun";
 import {
   asLineHundredths,
   asSettledCents,
@@ -26,8 +27,8 @@ export type {
 
 export type DeskFormat = "toml" | "yaml" | "json" | "jsonl" | "xml";
 
-export type DeskCompression =
-  "gzip" | "deflate" | "deflate-raw" | "brotli" | "zstd";
+/** The desk wire compressions are exactly Bun's `CompressionFormat`. */
+export type DeskCompression = CompressionFormat;
 
 export type DeskStreamSource =
   | ReadableStream<Uint8Array>
