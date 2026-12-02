@@ -25,7 +25,10 @@ import { join } from "node:path";
 
 import {
   candidateBunLintBins,
+  ensureNshDeskTypes,
   hasNativeBunLint,
+  missingNshDeskTypes,
+  NSH_DESK_GENERATED_TYPES,
   resolveNativeBunLintBin,
 } from "../scripts/lint_native.ts";
 
@@ -117,6 +120,63 @@ describe("native-lint resolver", () => {
       .stdout.toString()
       .trim();
     expect(version.length).toBeGreaterThan(0);
+  });
+});
+
+describe("type-aware lint: generated nsh-desk declarations", () => {
+  const nshTsconfig = JSON.parse(
+    readFileSync(join(ROOT, "packages/nsh-desk/.nsh/tsconfig.json"), "utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("//"))
+      .join("\n"),
+  ) as { files?: string[] };
+
+  test("the guard covers every file the generated tsconfig requires", () => {
+    const required = (nshTsconfig.files ?? []).map((f) =>
+      join("packages/nsh-desk/.nsh", f),
+    );
+    expect(required.length).toBeGreaterThan(0);
+    for (const rel of required) expect(NSH_DESK_GENERATED_TYPES).toContain(rel);
+  });
+
+  test("a checkout without .nsh/types reports every declaration missing", () => {
+    const dir = makeTemp("nsh-desk-types-");
+    mkdirSync(join(dir, "packages/nsh-desk"), { recursive: true });
+    writeFileSync(join(dir, "packages/nsh-desk/tsconfig.json"), "{}");
+    expect(missingNshDeskTypes(dir)).toEqual([...NSH_DESK_GENERATED_TYPES]);
+    for (const rel of NSH_DESK_GENERATED_TYPES) {
+      mkdirSync(join(dir, rel, ".."), { recursive: true });
+      writeFileSync(join(dir, rel), "");
+    }
+    expect(missingNshDeskTypes(dir)).toEqual([]);
+  });
+
+  test("no nsh-desk package means nothing to generate", async () => {
+    const dir = makeTemp("nsh-desk-absent-");
+    expect(missingNshDeskTypes(dir)).toEqual([]);
+    expect(await ensureNshDeskTypes(dir)).toBeNull();
+  });
+
+  test("missing declarations without an nsh binary fail closed with the fix", async () => {
+    const dir = makeTemp("nsh-desk-nobin-");
+    mkdirSync(join(dir, "packages/nsh-desk"), { recursive: true });
+    writeFileSync(join(dir, "packages/nsh-desk/tsconfig.json"), "{}");
+    const saved = {
+      PATH: Bun.env.PATH,
+      NSH_BIN: Bun.env.NSH_BIN,
+      HOME: Bun.env.HOME,
+    };
+    Bun.env.PATH = "";
+    delete Bun.env.NSH_BIN;
+    Bun.env.HOME = dir;
+    try {
+      const problem = await ensureNshDeskTypes(dir);
+      expect(problem).toContain("install-nsh.sh");
+    } finally {
+      Bun.env.PATH = saved.PATH;
+      Bun.env.HOME = saved.HOME;
+      if (saved.NSH_BIN !== undefined) Bun.env.NSH_BIN = saved.NSH_BIN;
+    }
   });
 });
 
