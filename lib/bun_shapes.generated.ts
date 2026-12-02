@@ -1590,10 +1590,10 @@ export const BUN_SUBMODULE_SHAPES: readonly BunSubmoduleSymbol[] = [
     name: "feature",
     kind: "macro",
     evidence: [
+      "test:tests/build_constants.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bundle_runtime.test.ts",
       "test:tests/bundle_types.test-d.ts",
-      "test:tests/pty_feature_flags.test.ts",
     ],
   },
   {
