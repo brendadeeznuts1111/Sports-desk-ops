@@ -34,7 +34,11 @@
         "generated_css": { "type": "string" },
         "generated_module": { "type": "string" },
         "generator": { "type": "string" },
-        "gate": { "type": "string" }
+        "gate": { "type": "string" },
+        "stylesheets_manifest": {
+          "pattern": "^design/[a-z0-9._-]+\\.json$",
+          "type": "string"
+        }
       }
     },
     "owners": {

@@ -1,7 +1,7 @@
 # Static design preview
 
 Source of the static, assets-only preview served on `https://design-preview.bookdeskops.com`
-(`sd.pattern.design-preview` in `design/registry.json` **v1.2.0**). It is built from
+(`sd.pattern.design-preview` in `design/registry.json` **v1.3.0**). It is built from
 `design/tokens.toml` **v1.9.0** on official Bun **1.4.5+** and shows every design variant:
 
 - **Theme:** `dark` · `light` · `high-contrast`

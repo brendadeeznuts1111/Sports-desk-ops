@@ -2,8 +2,13 @@
 
 - `tokens.toml` (**v1.9.0**, schema `sportsdesk-tokens/v1`) — authoritative neuron tokens,
   surfaces, ingestion lanes, routes, UI chrome
-- `registry.json` (**v1.2.0**, schema `registry.schema.json`) — cross-repo contract (prefixes,
-  token roles, component IDs, variants, publish path)
+- `registry.json` (**v1.3.0**, schema `registry.schema.json`) — cross-repo contract (prefixes,
+  token roles, component IDs, variants, publish path); `source_of_truth.stylesheets_manifest`
+  points at the stylesheet manifest below
+- `stylesheets.manifest.json` (**v1.0.0**, schema `stylesheets.manifest.schema.json`) — every
+  stylesheet with exact bytes, sha256, role, LVHA status and token prefixes, plus each surface's
+  cascade/load order (checked by `bun run check:metadata` and `bun run check:design-registry`)
+- `metadata-policy.json` — Phase 0 rules (hard vs soft, ratchet ceilings) for `check:metadata`
 - `domain-branded-types.ts` — generated branded primitives and registry sections (`bun run gen:tokens`)
 - `packages/ui/src/tokens.registry.generated.ts` — generated palette/alias data the Build-Matrix
   drawer renders and the dashboard footer reads its token version from
@@ -139,7 +144,7 @@ layers stay on `--sd-*` semantic roles. Copy changes are a one-file edit;
 
 ## Cross-repo registry manifest
 
-`registry.json` **v1.2.0** (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
+`registry.json` **v1.3.0** (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
 document-proxy and scratch-ui: CSS-prefix ownership (`--sd-` enforced, `--dp-` reserved),
 semantic token roles, zero-collision component IDs (`<owner>.<kind>.<name>`), per-component
 reuse/regenerate disposition and hydration boundary, the light and high-contrast theme states and
@@ -151,10 +156,46 @@ copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registr
 ## Static design preview (`design/preview/`)
 
 `bun design/preview/build.ts` (Bun 1.4.5+) builds the static preview served on
-`design-preview.bookdeskops.com` (`sd.pattern.design-preview` in `registry.json` v1.2.0) straight
+`design-preview.bookdeskops.com` (`sd.pattern.design-preview` in `registry.json` v1.3.0) straight
 from `tokens.generated.css` (tokens.toml v1.9.0), `desk.css`, `design_variants.generated.ts`,
 `design/preview/features.ts` and `design/preview/client.js` (no vendored copies). `--check` builds
 in memory and runs the fail-closed audit (CSP `connect-src 'none'` / `font-src 'none'`, zero raw
 hex, synthetic content only). It covers all 3 themes × 2 densities, the 5 surface tiers and 6
 status tones, plus the states matrix, ops stress rows, `#compare=` panes, CVD filters, reduced
 motion and viewport presets. See `design/preview/README.md`.
+
+## Stylesheet manifest & metadata gate (Phase 0)
+
+`stylesheets.manifest.json` is Option B from the stylesheet baseline: a sibling of
+`registry.json` (which only points at it) so per-file hashes can move without touching the token
+contract. Object keys are sorted by UTF-16 code unit. `cascade.layers`, `loadOrder` (and each
+`hrefs` list), `surfaces.*.ids` and `variants.*` are **semantic order** and are compared exactly,
+never sorted: `<link>` / `import` / `@import` / `@layer` order decides the cascade, and the
+variant lists mirror `design_variants.generated.ts` and `SD_THEME_VARIANTS`.
+
+`bun run check:metadata` (`bun --no-env-file scripts/check-metadata.ts --check`, policy in
+`metadata-policy.json`) is Bun-native and zero-dependency (`Bun.JSONC`, `Bun.YAML`,
+`HTMLRewriter`, `Bun.Glob`, `Bun.CryptoHasher`). It reads files as text and never imports a
+scanned file; MCP schemas and HTTP headers are static literal scans.
+
+- **Hard (exit 1):** invalid JSONC/YAML frontmatter/JSON-LD, duplicate JSONC keys, `wrangler`
+  config without a top-level `name`, `og:image` without `og:image:width`, `Cache-Control`
+  `no-store` with `max-age`/`s-maxage` > 0 (`max-age=0` is fine), LVHA (`:link` → `:visited` →
+  `:hover` → `:active`, nested `@media (hover: hover)` included), and manifest integrity: a
+  missing, unregistered or changed stylesheet (bytes/sha256), a changed `<link>` / `import` /
+  `@import` / `@layer` order, unsorted manifest keys, or variant order that no longer matches the
+  generated modules.
+- **Soft (warn + ratchet):** `<head>` order (`charset` → `viewport` → `title`), `<meta name>` and
+  `og:*` sort, metadata JSON key order, MCP `properties`/`required` sort, `package.json`
+  dependency/`exports`/`scripts` order, `Vary` field order, frontmatter key order and `tags`.
+  `ratchet` in `metadata-policy.json` holds today's counts; a soft rule fails only when its count
+  rises above its ceiling, and the gate tells you when a ceiling can be lowered.
+
+The gate never writes CSS and never sorts generated token CSS. After a reviewed stylesheet change,
+`bun run check:metadata -- --update-stylesheets` re-measures bytes, sha256, LVHA status and token
+prefixes (nothing else). For a generated sheet, regenerate it from its source instead
+(`bun run gen:tokens`); the manifest drift message says so.
+
+Mismatch evidence uses `Bun.diff.arrays` when the runtime has it. Bun `1.4.5+a7733435c` (stable)
+and `1.4.5-canary.1+ed4363334` do not ship `Bun.diff`, so the gate feature-detects it and falls
+back to a deterministic LCS diff. Diff output is evidence only, never merge authority.
