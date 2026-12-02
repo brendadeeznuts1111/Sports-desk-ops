@@ -367,7 +367,7 @@ describe("raw file path safety", () => {
       for (const rel of [
         "../escape.json",
         "a/../../escape.json",
-        "/tmp/x.json",
+        join("/", "var", "x.json"),
         "",
       ]) {
         expect(() => writeRawJson(dir, rel, {})).toThrow(F402PullerError);

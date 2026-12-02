@@ -777,3 +777,291 @@ describe("@sportsdesk-ops/api in-memory router (zero port bind)", () => {
     ).toBe(false);
   });
 });
+
+describe("conditional GET (ETag / If-None-Match)", () => {
+  const call = (
+    api: ReturnType<typeof createDashboardApi>,
+    path: string,
+    headers: Record<string, string> = {},
+  ) => api.fetch(new Request(`http://dashboard.local${path}`, { headers }));
+
+  test("an encoded route answers a matching validator with 304 and no body", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const first = await call(api, "/api/customers");
+    expect(first.status).toBe(200);
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+
+    const second = await call(api, "/api/customers", {
+      "if-none-match": etag!,
+    });
+    expect(second.status).toBe(304);
+    expect(second.headers.get("etag")).toBe(etag);
+    expect((await second.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("a JSON route gets the same validator, and a changed payload changes it", async () => {
+    let wagers = [{ ticketId: "W-1" }];
+    const api = createDashboardApi(
+      buildMockDeps({
+        getLiveWagersPayload: async () => ({ wagers, autoExecute: false }),
+      }),
+    );
+
+    const first = await call(api, "/api/wagers");
+    expect(first.status).toBe(200);
+    const etag = first.headers.get("etag")!;
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(first.headers.get("cache-control")).toBe("private, no-cache");
+
+    const revalidated = await call(api, "/api/wagers", {
+      "if-none-match": etag,
+    });
+    expect(revalidated.status).toBe(304);
+
+    wagers = [{ ticketId: "W-1" }, { ticketId: "W-2" }];
+    const changed = await call(api, "/api/wagers", {
+      "if-none-match": etag,
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).not.toBe(etag);
+    expect(
+      ((await changed.json()) as { wagers: unknown[] }).wagers,
+    ).toHaveLength(2);
+  });
+
+  test("a weak validator matches and an unrelated one does not", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const etag = (await call(api, "/api/ws/status")).headers.get("etag")!;
+    expect(
+      (
+        await call(api, "/api/ws/status", {
+          "if-none-match": `W/${etag}`,
+        })
+      ).status,
+    ).toBe(304);
+    expect(
+      (
+        await call(api, "/api/ws/status", {
+          "if-none-match": '"stale-validator"',
+        })
+      ).status,
+    ).toBe(200);
+  });
+});
+
+describe("HEAD and Allow", () => {
+  const call = (
+    api: ReturnType<typeof createDashboardApi>,
+    path: string,
+    init: RequestInit = {},
+  ) => api.fetch(new Request(`http://dashboard.local${path}`, init));
+
+  test("HEAD mirrors the GET headers and sends no body", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const get = await call(api, "/api/customers");
+    const head = await call(api, "/api/customers", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("etag")).toBe(get.headers.get("etag"));
+    expect(head.headers.get("content-type")).toBe(
+      get.headers.get("content-type"),
+    );
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("HEAD honours a matching If-None-Match with 304", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const etag = (await call(api, "/api/customers")).headers.get("etag")!;
+    const head = await call(api, "/api/customers", {
+      method: "HEAD",
+      headers: { "if-none-match": etag },
+    });
+    expect(head.status).toBe(304);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("HEAD reaches parameterised routes", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const head = await call(api, "/api/agent/FAKEMONEY", {
+      method: "HEAD",
+    });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-type")).toContain("application/json");
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("HEAD on an unknown path is a bodiless 404", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const head = await call(api, "/api/does-not-exist", { method: "HEAD" });
+    expect(head.status).toBe(404);
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  test("a disallowed method names the methods the route allows", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const post = await call(api, "/api/customers", { method: "POST" });
+    expect(post.status).toBe(405);
+    // HEAD is implicit wherever GET is served.
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+
+    const postHealth = await call(api, "/health", { method: "POST" });
+    expect(postHealth.status).toBe(405);
+    expect(postHealth.headers.get("allow")).toBe("GET, HEAD");
+
+    // A POST-only route must not advertise GET/HEAD.
+    const getAck = await call(api, "/api/alerts/A1/ack", { method: "GET" });
+    expect(getAck.status).toBe(405);
+    expect(getAck.headers.get("allow")).toBe("POST");
+  });
+});
+
+describe("/api/config/tiers native formats", () => {
+  const CONFIG = {
+    tiers: { CRITICAL: { fg: "#fff", weight: 3 }, LOW: { fg: "#94a3b8" } },
+    order: ["CRITICAL", "LOW"],
+    live: true,
+  };
+  const api = createDashboardApi(
+    buildMockDeps({ getTiersConfig: async () => CONFIG }),
+  );
+  const call = (query = "", headers: Record<string, string> = {}) =>
+    api.fetch(
+      new Request(`http://dashboard.local/api/config/tiers${query}`, {
+        headers,
+      }),
+    );
+
+  test("defaults to JSON with a validator", async () => {
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "application/json; charset=utf-8",
+    );
+    expect(response.headers.get("etag")).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(await response.json()).toEqual(CONFIG);
+  });
+
+  test("?format=yaml emits YAML that parses back to the config", async () => {
+    const response = await call("?format=yaml");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "application/yaml; charset=utf-8",
+    );
+    const body = await response.text();
+    expect(body.endsWith("\n")).toBe(true);
+    expect(Bun.YAML.parse(body)).toEqual(CONFIG);
+  });
+
+  test("?format=toml emits TOML that parses back to the config", async () => {
+    const response = await call("?format=toml");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(
+      "application/toml; charset=utf-8",
+    );
+    const body = await response.text();
+    expect(Bun.TOML.parse(body)).toEqual(CONFIG);
+  });
+
+  test("a conditional request revalidates each format", async () => {
+    for (const format of ["yaml", "toml"]) {
+      const first = await call(`?format=${format}`);
+      const etag = first.headers.get("etag")!;
+      const second = await call(`?format=${format}`, {
+        "if-none-match": etag,
+      });
+      expect(second.status).toBe(304);
+      expect((await second.arrayBuffer()).byteLength).toBe(0);
+    }
+  });
+
+  test("an unknown format is a 400 that names the choices", async () => {
+    const response = await call("?format=xml");
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as {
+      error: string;
+      allowed: string[];
+    };
+    expect(body.error).toContain('Unsupported format "xml"');
+    expect(body.allowed).toEqual(["json", "yaml", "toml"]);
+  });
+
+  test("a non-object config cannot pretend to be TOML", async () => {
+    const scalarApi = createDashboardApi(
+      buildMockDeps({ getTiersConfig: async () => 42 }),
+    );
+    const response = await scalarApi.fetch(
+      new Request("http://dashboard.local/api/config/tiers?format=toml"),
+    );
+    expect(response.status).toBe(500);
+    expect(((await response.json()) as { error: string }).error).toContain(
+      "not an object",
+    );
+  });
+});
+
+describe("server telemetry (Bun.serve counters)", () => {
+  const telemetry = {
+    pendingRequests: 2,
+    pendingWebSockets: 3,
+    subscriberCounts: { dashboard: 1, "live-bets": 0, "syndicate-alerts": 2 },
+  };
+  const api = createDashboardApi(
+    buildMockDeps({ getServerTelemetry: () => telemetry }),
+  );
+  const call = (path: string) =>
+    api.fetch(new Request(`http://dashboard.local${path}`));
+
+  test("/health reports the in-flight request and socket counts", async () => {
+    const body = (await (await call("/health")).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(body.status).toBe("ok");
+    expect(body.pendingRequests).toBe(2);
+    expect(body.pendingWebSockets).toBe(3);
+    // Health carries load, not topic detail.
+    expect(body.serverSubscriberCounts).toBeUndefined();
+  });
+
+  test("/api/ws/status reports the counters and uWS's own subscriber table", async () => {
+    const body = (await (await call("/api/ws/status")).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(body.pendingRequests).toBe(2);
+    expect(body.pendingWebSockets).toBe(3);
+    expect(body.serverSubscriberCounts).toEqual(telemetry.subscriberCounts);
+    // The client-derived distribution stays separate, so drift is visible.
+    expect(body.topicDistribution).toEqual({});
+  });
+
+  test("without the callback the counters are absent, never fabricated zeros", async () => {
+    const plain = createDashboardApi(buildMockDeps());
+    const health = (await (
+      await plain.fetch(new Request("http://dashboard.local/health"))
+    ).json()) as Record<string, unknown>;
+    expect(health.pendingRequests).toBeUndefined();
+    expect(health.pendingWebSockets).toBeUndefined();
+
+    const status = (await (
+      await plain.fetch(new Request("http://dashboard.local/api/ws/status"))
+    ).json()) as Record<string, unknown>;
+    expect(status.pendingRequests).toBeUndefined();
+    expect(status.serverSubscriberCounts).toBeUndefined();
+  });
+
+  test("/api/agents/search returns 404 instead of colliding with /api/agents/:id", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const searchRes = await api.fetch(
+      new Request("http://dashboard.local/api/agents/search?q=BI"),
+    );
+    expect(searchRes.status).toBe(404);
+
+    const agentRes = await api.fetch(
+      new Request("http://dashboard.local/api/agents/42"),
+    );
+    expect(agentRes.status).toBe(200);
+    const agentBody = (await agentRes.json()) as { readonly agentId: string };
+    expect(agentBody.agentId).toBe("42");
+  });
+});

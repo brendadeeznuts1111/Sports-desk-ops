@@ -50,7 +50,9 @@ wagers = "/api/wagers"
 bet_ticker = "/api/bet-ticker"
 r2_pipeline = "/api/r2/pipeline"
 dns = "/api/dns"
-health = "/api/health"
+# The daemon serves `/health` (not `/api/health`, which 404s); the value is the path, so it must
+# match the route table in services/sportsdesk_webview_server.ts.
+health = "/health"
 build_matrix = "/api/build-matrix"
 
 # ------------------------------------------------------------------------------
@@ -68,7 +70,7 @@ poll_dns_seconds = 30
 # Panel Defaults & Telemetry Bounds
 # ------------------------------------------------------------------------------
 [panels]
-default_tab = "customers"
+default_tab = "surveillance"
 customers_page_size = 50
 live_wagers_limit = 100
 ticker_max_rows = 200
@@ -83,3 +85,6 @@ dns_active_hit_rate_pct = 50
 # ------------------------------------------------------------------------------
 [churn]
 window_days = 30
+# Tree-shake sentinel: never imported. `validate_dashboard_config.ts` asserts this exact string is
+# absent from the bundle, so a nav label that merely says "churn" cannot break the proof.
+dead_marker = "dashboard-churn-dead-table-sentinel"

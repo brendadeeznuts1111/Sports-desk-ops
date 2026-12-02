@@ -26,6 +26,16 @@ describe("f402_weekly_figure_lite", () => {
     expect(body.get("RRO")).toBe("1");
   });
 
+  test("serializes the observed weekly-figure wire body", () => {
+    const body = buildWeeklyFigureLiteFormBody({
+      agentID: "BILLY666",
+      agentOwner: "BILLY666",
+    });
+    expect(body.toString()).toBe(
+      "agentID=BILLY666&week=0&type=A&layout=byDay&operation=getWeeklyFigureByAgentLite&RRO=1&agentOwner=BILLY666",
+    );
+  });
+
   test("parses LIST.ARRAY[0] figures, keeping float sums as sent", () => {
     expect(
       parseWeeklyFigureLite(
