@@ -12,6 +12,9 @@
  *  - `get_live_line_trading_board`: `lib/layoff_risk_engine.ts` + live line ladder & multi-match cards
  *  - `get_active_bet_blotter`: `lib/live_wagers.ts`, `lib/provenance_palette.ts` + read-only blotter & OTC snapshots
  *  - `get_liability_and_polymarket_liquidity`: `lib/execution_decision.ts` + book liability vs Polymarket CLOB depth
+ *  - `resolve_ppm_feed_endpoint`: `lib/ppm_socket_feed.ts` (`resolvePpmFeedUrl`, production/staging hosts)
+ *  - `inspect_f402_server_timestamp`: `lib/f402_eastern_time.ts`, `lib/f402_vip_flag.ts`
+ *  - `get_r2_manifest_contract`: `lib/r2_chunk_manifest.ts`, `lib/f402_document_proxy_client.ts`
  *
  * Supports both stateful `Mcp-Session-Id` StreamableHTTP sessions (default) and
  * per-request `--stateless` operation, gated by constant-time `SPORTSDESK_ADMIN_TOKEN`
@@ -97,6 +100,36 @@ import {
 } from "./provenance_palette.ts";
 import { LoopbackAddress } from "./loopback.ts";
 import { SPORT_CATEGORIES, sportCategoryFor } from "./sport_taxonomy.ts";
+import {
+  DOCPROXY_DEFAULT_TIMEOUT_MS,
+  DOCPROXY_F402_PATH_PREFIX,
+  DOCPROXY_F402_READ_ROUTES,
+  DOCPROXY_MAX_TIMEOUT_MS,
+  DOCPROXY_PUBLIC_BASE_URL,
+} from "./f402_document_proxy_client.ts";
+import {
+  F402_SERVER_TIME_ZONE,
+  f402ServerDateYmd,
+  parseF402ServerTimestampMs,
+} from "./f402_eastern_time.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
+import {
+  PPM_PRODUCTION_FEED_HOST,
+  PPM_PRODUCTION_FEED_URL,
+  PPM_STAGING_FEED_HOST,
+  PPM_STAGING_FEED_URL,
+  resolvePpmFeedUrl,
+} from "./ppm_socket_feed.ts";
+import {
+  LIVE_STREAM_IDS,
+  NO_ACTIVE_STREAM,
+  chunkManifestSchema,
+  latestPointerKey,
+  latestPointerSchema,
+  liveStreamIdSchema,
+  manifestKey,
+  type LiveStreamId,
+} from "./r2_chunk_manifest.ts";
 
 export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
   new URL("..", import.meta.url),
@@ -3603,6 +3636,296 @@ export function runGetLiabilityAndPolymarketLiquidityTool(
 }
 
 // ============================================================================
+// 1b. CORE HELPER TOOLS (PPM feed endpoint, F402 server timestamp, R2 manifest contract)
+// ============================================================================
+
+const PPM_FEED_ENVIRONMENT_VALUES = [
+  "production",
+  "staging",
+  "override",
+] as const;
+
+export const RESOLVE_PPM_FEED_ENDPOINT_INPUT = {
+  staging: z
+    .boolean()
+    .optional()
+    .describe(
+      "Select the vendor staging feed instead of the production default (explicit override only)",
+    ),
+  url: z
+    .string()
+    .min(1)
+    .max(512)
+    .optional()
+    .describe(
+      "Optional explicit wss:// feed URL override to classify; takes precedence over staging",
+    ),
+};
+
+const RESOLVE_PPM_FEED_ENDPOINT_OUTPUT = {
+  url: z.string(),
+  scheme: z.string(),
+  host: z.string(),
+  environment: z.enum(PPM_FEED_ENVIRONMENT_VALUES),
+  productionHost: z.string(),
+  stagingHost: z.string(),
+  processEnvConsulted: z.literal(false),
+};
+
+export const INSPECT_F402_SERVER_TIMESTAMP_INPUT = {
+  timestamp: z
+    .string()
+    .max(64)
+    .describe(
+      "Server timestamp: bare `YYYY-MM-DD HH:MM:SS[.fff]` wall clock (portal zone) or an instant with Z / UTC offset",
+    ),
+  vip: z
+    .union([z.string().max(64), z.number(), z.boolean()])
+    .optional()
+    .describe("Optional raw `VIP` wire field to classify alongside the stamp"),
+};
+
+const INSPECT_F402_SERVER_TIMESTAMP_OUTPUT = {
+  timestamp: z.string(),
+  valid: z.boolean(),
+  epochMs: z.number().nullable(),
+  isoUtc: z.string().nullable(),
+  serverDateYmd: z.string().nullable(),
+  serverTimeZone: z.string(),
+  isVip: z.boolean().nullable(),
+};
+
+export const GET_R2_MANIFEST_CONTRACT_INPUT = {
+  streamId: liveStreamIdSchema
+    .optional()
+    .describe("Optional live stream id to resolve concrete manifest keys for"),
+  slot: z
+    .string()
+    .max(64)
+    .optional()
+    .describe(
+      "Optional slot to resolve a concrete chunk manifest key (needs streamId)",
+    ),
+  timestampNs: z
+    .string()
+    .max(20)
+    .optional()
+    .describe(
+      "Optional decimal nanosecond timestamp for the concrete chunk manifest key (needs streamId + slot)",
+    ),
+};
+
+const GET_R2_MANIFEST_CONTRACT_OUTPUT = {
+  chunkManifest: z.object({
+    version: z.literal(1),
+    keyPattern: z.string(),
+    contentType: z.string(),
+    immutable: z.literal(true),
+    existsErrorCode: z.string(),
+    fields: z.array(z.string()),
+  }),
+  latestPointer: z.object({
+    version: z.literal(1),
+    keyPattern: z.string(),
+    fields: z.array(z.string()),
+  }),
+  streamIds: z.array(z.string()),
+  noActiveStream: z.string(),
+  documentProxy: z.object({
+    publicBaseUrl: z.string(),
+    pathPrefix: z.string(),
+    methods: z.array(z.literal("GET")),
+    readRoutes: z.array(z.string()),
+    defaultTimeoutMs: z.number().int(),
+    maxTimeoutMs: z.number().int(),
+  }),
+  resolved: z
+    .object({
+      streamId: z.string(),
+      latestPointerKey: z.string(),
+      manifestKey: z.string().nullable(),
+    })
+    .nullable(),
+};
+
+type ResolvePpmFeedEndpointInput = z.infer<
+  z.ZodObject<typeof RESOLVE_PPM_FEED_ENDPOINT_INPUT>
+>;
+type InspectF402ServerTimestampInput = z.infer<
+  z.ZodObject<typeof INSPECT_F402_SERVER_TIMESTAMP_INPUT>
+>;
+type GetR2ManifestContractInput = z.infer<
+  z.ZodObject<typeof GET_R2_MANIFEST_CONTRACT_INPUT>
+>;
+
+/**
+ * Pure, deterministic read-only wrappers over the merged core helpers. No network, no process
+ * env, no secrets: the PPM resolver gets an empty env bag so `PPM_FEED_URL` is never consulted.
+ * Static-only namespace.
+ */
+export class SportsdeskMcpCoreHelperTools {
+  private constructor() {}
+
+  private static ok(payload: Record<string, unknown>): CallToolResult {
+    return {
+      structuredContent: payload,
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+    };
+  }
+
+  /** `resolvePpmFeedUrl` with process env excluded; override URLs must be credential-free `wss:`. */
+  static resolvePpmFeedEndpoint(
+    input: ResolvePpmFeedEndpointInput,
+  ): CallToolResult {
+    try {
+      const url = resolvePpmFeedUrl({
+        ...(input.url === undefined ? {} : { url: input.url }),
+        staging: input.staging === true,
+        env: {},
+      });
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override is not a valid absolute URL",
+        );
+      }
+      if (parsed.protocol !== "wss:") {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override must use the wss: scheme",
+        );
+      }
+      if (parsed.username !== "" || parsed.password !== "") {
+        throw new SportsdeskMcpWireError(
+          "invalid_ppm_feed_url",
+          "Feed URL override must not carry credentials",
+        );
+      }
+      const host = parsed.hostname;
+      const environment =
+        url === PPM_PRODUCTION_FEED_URL
+          ? "production"
+          : url === PPM_STAGING_FEED_URL
+            ? "staging"
+            : "override";
+      return SportsdeskMcpCoreHelperTools.ok({
+        url,
+        scheme: "wss",
+        host,
+        environment,
+        productionHost: PPM_PRODUCTION_FEED_HOST,
+        stagingHost: PPM_STAGING_FEED_HOST,
+        processEnvConsulted: false,
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_ppm_feed_url");
+    }
+  }
+
+  /** `parseF402ServerTimestampMs` + `f402ServerDateYmd`, plus `isF402VipFlag` when `vip` is given. */
+  static inspectF402ServerTimestamp(
+    input: InspectF402ServerTimestampInput,
+  ): CallToolResult {
+    const epochMs = parseF402ServerTimestampMs(input.timestamp);
+    const valid = Number.isFinite(epochMs);
+    return SportsdeskMcpCoreHelperTools.ok({
+      timestamp: input.timestamp,
+      valid,
+      epochMs: valid ? epochMs : null,
+      isoUtc: valid ? new Date(epochMs).toISOString() : null,
+      serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
+      serverTimeZone: F402_SERVER_TIME_ZONE,
+      isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
+    });
+  }
+
+  /** Chunk manifest + latest pointer + document-proxy read contract, all from the source modules. */
+  static getR2ManifestContract(
+    input: GetR2ManifestContractInput,
+  ): CallToolResult {
+    try {
+      if (input.streamId === undefined && input.slot !== undefined) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "slot requires streamId",
+        );
+      }
+      if (input.slot === undefined && input.timestampNs !== undefined) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "timestampNs requires slot",
+        );
+      }
+      const shape = chunkManifestSchema.shape;
+      if (
+        input.slot !== undefined &&
+        !shape.slot.safeParse(input.slot).success
+      ) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "slot does not match the manifest slot contract",
+        );
+      }
+      if (
+        input.timestampNs !== undefined &&
+        !shape.timestamp_ns.safeParse(input.timestampNs).success
+      ) {
+        throw new SportsdeskMcpWireError(
+          "invalid_manifest_query",
+          "timestampNs must be a decimal string",
+        );
+      }
+      const resolved =
+        input.streamId === undefined
+          ? null
+          : {
+              streamId: input.streamId,
+              latestPointerKey: latestPointerKey(input.streamId),
+              manifestKey:
+                input.slot !== undefined && input.timestampNs !== undefined
+                  ? manifestKey(input.streamId, input.slot, input.timestampNs)
+                  : null,
+            };
+      return SportsdeskMcpCoreHelperTools.ok({
+        chunkManifest: {
+          version: 1,
+          keyPattern: manifestKey(
+            "<stream_id>" as LiveStreamId,
+            "<slot>",
+            "<timestamp_ns>",
+          ),
+          contentType: "application/yaml",
+          immutable: true,
+          existsErrorCode: "ERR_R2_MANIFEST_EXISTS",
+          fields: Object.keys(shape),
+        },
+        latestPointer: {
+          version: 1,
+          keyPattern: latestPointerKey("<stream_id>" as LiveStreamId),
+          fields: Object.keys(latestPointerSchema.shape),
+        },
+        streamIds: [...LIVE_STREAM_IDS],
+        noActiveStream: NO_ACTIVE_STREAM,
+        documentProxy: {
+          publicBaseUrl: DOCPROXY_PUBLIC_BASE_URL,
+          pathPrefix: DOCPROXY_F402_PATH_PREFIX,
+          methods: ["GET"],
+          readRoutes: [...DOCPROXY_F402_READ_ROUTES],
+          defaultTimeoutMs: DOCPROXY_DEFAULT_TIMEOUT_MS,
+          maxTimeoutMs: DOCPROXY_MAX_TIMEOUT_MS,
+        },
+        resolved,
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_manifest_query");
+    }
+  }
+}
+
+// ============================================================================
 // 2. MCP SERVER FACTORY
 // ============================================================================
 
@@ -3756,6 +4079,54 @@ export function createSportsdeskMcpServer(
         input,
         options.policyEnv ?? Bun.env,
       ),
+  );
+
+  server.registerTool(
+    "resolve_ppm_feed_endpoint",
+    {
+      title: "Resolve PPM Feed Endpoint",
+      description:
+        "Resolve the PPM Socket.IO feed URL (production default, explicit staging, or a credential-free wss override) and classify it against the canonical production and staging hosts. Never reads process env; zero network.",
+      inputSchema: RESOLVE_PPM_FEED_ENDPOINT_INPUT,
+      outputSchema: RESOLVE_PPM_FEED_ENDPOINT_OUTPUT,
+      annotations: {
+        title: "Resolve PPM Feed Endpoint",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.resolvePpmFeedEndpoint(input),
+  );
+
+  server.registerTool(
+    "inspect_f402_server_timestamp",
+    {
+      title: "Inspect F402 Server Timestamp",
+      description:
+        "Parse an F402 server timestamp (bare wall clock read in the portal zone, DST-aware; explicit Z or offset taken as written) into epoch ms, UTC ISO, and the portal calendar date, and optionally classify a raw VIP wire flag. Pure and deterministic.",
+      inputSchema: INSPECT_F402_SERVER_TIMESTAMP_INPUT,
+      outputSchema: INSPECT_F402_SERVER_TIMESTAMP_OUTPUT,
+      annotations: {
+        title: "Inspect F402 Server Timestamp",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.inspectF402ServerTimestamp(input),
+  );
+
+  server.registerTool(
+    "get_r2_manifest_contract",
+    {
+      title: "Get R2 Manifest Contract",
+      description:
+        "Summarize the sealed-chunk YAML manifest and latest-pointer contract (key patterns, fields, stream ids) and the read-only document-proxy F402 route contract, optionally resolving concrete manifest keys. Pure metadata; zero network.",
+      inputSchema: GET_R2_MANIFEST_CONTRACT_INPUT,
+      outputSchema: GET_R2_MANIFEST_CONTRACT_OUTPUT,
+      annotations: {
+        title: "Get R2 Manifest Contract",
+        ...readOnlyAnnotations,
+      },
+    },
+    (input) => SportsdeskMcpCoreHelperTools.getR2ManifestContract(input),
   );
 
   return server;
@@ -4000,7 +4371,7 @@ export class SportsdeskMcpDiscovery {
       name: SPORTSDESK_MCP_SERVER_NAME,
       version: SPORTSDESK_MCP_SERVER_VERSION,
       description:
-        "Read-only operations spine: routing provenance, bridge catalog, slippage checks, frame decode, and desk snapshots.",
+        "Read-only operations spine: routing provenance, bridge catalog, slippage checks, frame decode, desk snapshots, and core helper contracts.",
       readOnly: true,
       transports: [
         {

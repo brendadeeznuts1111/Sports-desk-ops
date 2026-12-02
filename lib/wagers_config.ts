@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { BET_REPORT_DATE_FILTERS } from "./plive_date_filter.ts";
 import { expandHomePath } from "./home_paths.ts";
 
 /** ------------------------------------------------------------------ */
@@ -88,7 +89,8 @@ export type RetrySpec = z.infer<typeof retrySchema>;
 const liveSchema = z.object({
   url: z.string().url(),
   action: z.string(),
-  dateFilterBy: z.string(),
+  /** `getBetReport` body basis: `calcTime` (grade) or `logTime` (bet). `betTime` is refused. */
+  dateFilterBy: z.enum(BET_REPORT_DATE_FILTERS),
   fromTime: z.number().int().nonnegative(),
   toTime: z.number().int().nonnegative(),
   retry: retrySchema.default({ attempts: 4, baseMs: 500 }),
