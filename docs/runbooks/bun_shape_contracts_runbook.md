@@ -41,7 +41,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/build)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `packages/contracts/scripts/build.ts`
-- **Evidence:** `test:tests/bun_assets_build_latency.test.ts`, `test:tests/bun_bundle_namespace.test.ts`, `test:tests/bun_bundler_plugin_contract.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:tests/build_constants_registry.test.ts`, `test:tests/bun_assets_build_latency.test.ts`, `test:tests/bun_bundle_namespace.test.ts`, `test:tests/bun_bundler_plugin_contract.test.ts`
 
 #### Bun.BunFile (type, declared-only)
 
@@ -1119,14 +1119,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/revision)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `lib/bun_runtime.ts`, `packages/sportsdesk-ops/src/bin/bun-surface.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`, `test:tests/bun_release_channel.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/build_constants_registry.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`
 
 #### Bun.version
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/version)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `bin/bun_surface.ts`, `lib/bun_runtime.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/blob_ingest.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/blob_ingest.test.ts`, `test:tests/build_constants_registry.test.ts`
 
 #### Bun.version_with_sha
 
