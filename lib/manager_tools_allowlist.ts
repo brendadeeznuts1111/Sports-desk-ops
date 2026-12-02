@@ -3,7 +3,7 @@
  * @description Tier A read-only request allow-list for the Manager Tools host
  * (`https://plive.sportswidgets.pro`). `assertManagerRequestAllowed` runs BEFORE every fetch on
  * the shared Manager Tools paths (`lib/manager_fetch.ts`, `lib/gslive_manager_endpoints.ts`,
- * `scripts/fetch-bet-tally.ts`, `scripts/fetch-live-data.ts`); anything not listed below throws
+ * `scripts/fetch-bet-tally.ts`, `scripts/fetch-manager-reference.ts`); anything not listed below throws
  * `EndpointNotAllowedError` and no request leaves the process.
  *
  * Allowed (every entry is a read the repo already makes; see MANAGER_TOOLS_ALLOWED_ROUTES):
@@ -86,7 +86,7 @@ export const MANAGER_TOOLS_ALLOWED_ROUTES: readonly ManagerAllowedRoute[] = [
     id: "report-periods",
     method: "GET",
     pathname: "/manager-tools/reports/periods/index.php",
-    why: "period vocabulary (scripts/fetch-report-periods.ts, endpoint probes)",
+    why: "period vocabulary (scripts/fetch-manager-reference.ts report-periods, endpoint probes)",
   },
   {
     id: "partner-config",
@@ -98,19 +98,19 @@ export const MANAGER_TOOLS_ALLOWED_ROUTES: readonly ManagerAllowedRoute[] = [
     id: "common",
     method: "GET",
     pathname: "/api/v3/manager-tools/common/",
-    why: "common payload read (scripts/fetch-common.ts)",
+    why: "common payload read (scripts/fetch-manager-reference.ts common)",
   },
   {
     id: "i18n",
     method: "GET",
     pathname: "/manager-tools/translations/v2/getI18nResources/index.php",
-    why: "translation bundle read (scripts/fetch-i18n.ts)",
+    why: "translation bundle read (scripts/fetch-manager-reference.ts i18n)",
   },
   {
     id: "live-data",
     method: "GET",
     pathname: "/live/data",
-    why: "public sport/league catalog (scripts/fetch-live-data.ts, endpoint probes)",
+    why: "public sport/league catalog (scripts/fetch-manager-reference.ts live-data, endpoint probes)",
   },
   {
     id: "getBetReport",
