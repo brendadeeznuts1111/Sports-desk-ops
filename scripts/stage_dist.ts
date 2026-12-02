@@ -15,7 +15,8 @@ import { parseArgs } from "node:util";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
 
-const ROOT_DOCS_FILES = [
+/** Root files the docs portal ships; `docs/assets/*` files are staged alongside them. */
+export const ROOT_DOCS_FILES = [
   "index.html",
   "graph.html",
   "graph.js",

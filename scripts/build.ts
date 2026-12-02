@@ -14,6 +14,27 @@ export interface TargetBuildConfig {
 
 export type BuildConfig = Parameters<typeof Bun.build>[0];
 
+/** `process.env.NODE_ENV` value each build target compiles in. */
+export const NODE_ENV_BY_TARGET = {
+  prod: "production",
+  dev: "development",
+  test: "test",
+} as const satisfies Record<TargetBuildConfig["target"], string>;
+
+/**
+ * Compile-time constants every target build inlines.
+ *
+ * Bun's browser bundler otherwise inlines `process.env.NODE_ENV` as `"development"` even when
+ * minifying, so a `prod` bundle kept React's development build (`validateDOMNesting`, prop-type
+ * warnings) and every `NODE_ENV !== "production"` branch. Defining it per target lets the
+ * minifier drop those branches the same way `feature()` drops `bun:bundle` flags.
+ */
+export function buildConstantDefines(
+  target: TargetBuildConfig["target"],
+): Record<string, string> {
+  return { "process.env.NODE_ENV": JSON.stringify(NODE_ENV_BY_TARGET[target]) };
+}
+
 /** Raw wrapper around Bun.build for tooling scripts */
 export async function runBunBuild(options: BuildConfig) {
   return await Bun.build(options);
@@ -29,6 +50,7 @@ export async function buildTarget(config: TargetBuildConfig) {
     entrypoints: config.entrypoints,
     features: [...targetFeatures],
     minify: config.minify ?? config.target === "prod",
+    define: buildConstantDefines(config.target),
   };
   if (config.outdir !== undefined) {
     buildOptions.outdir = config.outdir;
