@@ -1,6 +1,6 @@
 import type React from "react";
 import type { ShiftSummaryData } from "../types.ts";
-import { flexRow, textTone, tint } from "../style_primitives.ts";
+import { flexRow, textSize, textTone, tint } from "../style_primitives.ts";
 
 /** One handoff KPI card (six per summary): defined once instead of six inline bags. */
 const KPI_CARD: React.CSSProperties = {
@@ -75,7 +75,7 @@ export function ShiftHandoffModal({
           }}
         >
           <div style={flexRow("10px", { center: true })}>
-            <span style={{ fontSize: "18px" }}>📋</span>
+            <span style={textSize("18px")}>📋</span>
             <div>
               <h3
                 style={{

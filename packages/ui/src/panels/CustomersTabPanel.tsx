@@ -22,7 +22,14 @@ import type {
   CustomerSortKey,
   ShowcaseCustomer,
 } from "../types.ts";
-import { flexRow, textTone, tint } from "../style_primitives.ts";
+import {
+  flexRow,
+  plainLink,
+  textSize,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface CustomersTabPanelProps {
   readonly bannerDismissed: boolean;
@@ -173,6 +180,36 @@ const KPI_TONE_ACCENT: Record<CustomerCohortKpiTone, string> = {
   slate: "var(--sd-text-muted)",
   emerald: "var(--sd-palette-emerald-400)",
   violet: "var(--sd-palette-violet-400)",
+};
+
+const CAPS_FIELD_LABEL: React.CSSProperties = {
+  fontSize: "11px",
+  color: "var(--sd-palette-slate-500)",
+  textTransform: "uppercase",
+  letterSpacing: "0.04em",
+  fontWeight: 600,
+  marginRight: "4px",
+};
+
+const SMALL_ACTION_BTN: React.CSSProperties = {
+  ...styles.actionBtn,
+  padding: "4px 8px",
+  fontSize: "11px",
+  cursor: "pointer",
+};
+
+const INSET_CARD: React.CSSProperties = {
+  padding: "8px",
+  borderRadius: "6px",
+  backgroundColor: "var(--sd-palette-ink-481)",
+  border: "1px solid var(--sd-palette-slate-800)",
+};
+
+const CAPS_CAPTION: React.CSSProperties = {
+  fontSize: "10px",
+  color: "var(--sd-text-muted)",
+  textTransform: "uppercase",
+  marginBottom: "4px",
 };
 
 export function CustomersTabPanel({
@@ -447,14 +484,7 @@ export function CustomersTabPanel({
             };
             const content = (
               <>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
+                <div style={flexRow("8px", { center: true, between: true })}>
                   <span style={styles.kpiLabel}>{card.label}</span>
                   {card.sharePct !== null &&
                     card.id !== "unique-surveillance" &&
@@ -691,18 +721,7 @@ export function CustomersTabPanel({
             margin: "0 0 12px",
           }}
         >
-          <span
-            style={{
-              fontSize: "11px",
-              color: "var(--sd-palette-slate-500)",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              fontWeight: 600,
-              marginRight: "4px",
-            }}
-          >
-            Universe:
-          </span>
+          <span style={CAPS_FIELD_LABEL}>Universe:</span>
           {(
             [
               {
@@ -785,18 +804,7 @@ export function CustomersTabPanel({
             margin: "-4px 0 12px",
           }}
         >
-          <span
-            style={{
-              fontSize: "11px",
-              color: "var(--sd-palette-slate-500)",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              fontWeight: 600,
-              marginRight: "4px",
-            }}
-          >
-            BILLY666 Tree:
-          </span>
+          <span style={CAPS_FIELD_LABEL}>BILLY666 Tree:</span>
           {(
             [
               {
@@ -1321,11 +1329,7 @@ export function CustomersTabPanel({
                                 href={`https://fantasy402.com/manager.html?customer=${cust.id}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                style={{
-                                  color: "var(--sd-text-muted)",
-                                  textDecoration: "none",
-                                  fontSize: "11px",
-                                }}
+                                style={plainLink("--sd-text-muted", "11px")}
                                 onClick={(e) => e.stopPropagation()}
                                 title="Open in Fantasy402 Manager Portal"
                               >
@@ -1401,10 +1405,7 @@ export function CustomersTabPanel({
                               Agent:{" "}
                               <a
                                 href={getLocalAgentHref(cust.agentId)}
-                                style={{
-                                  color: "var(--sd-state-accent)",
-                                  textDecoration: "none",
-                                }}
+                                style={plainLink("--sd-state-accent")}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (
@@ -1417,7 +1418,7 @@ export function CustomersTabPanel({
                                     onSelectAgent(cust.agentId);
                                   }
                                 }}
-                                title="Open SportsDesk Agent Inspector"
+                                title={UI_COPY.agentInspectorLinkTitle}
                               >
                                 {cust.agentId} ↗
                               </a>
@@ -1547,7 +1548,7 @@ export function CustomersTabPanel({
                               className={
                                 cust.holdPct < 0 ? "hold-neg" : "hold-pos"
                               }
-                              style={{ fontSize: "11px" }}
+                              style={textSize("11px")}
                             >
                               {isUnknown(cust, "holdPct")
                                 ? "Hold: —"
@@ -1709,12 +1710,7 @@ export function CustomersTabPanel({
                       </button>
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
+                        style={SMALL_ACTION_BTN}
                         onClick={() => onOpenTerminalProfile(inspected.id)}
                         title="Inspect this customer in Bun.Terminal emulator"
                       >
@@ -1723,12 +1719,7 @@ export function CustomersTabPanel({
                       {onOpenTerminalRadar ? (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
+                          style={SMALL_ACTION_BTN}
                           onClick={() => onOpenTerminalRadar(inspected.id)}
                           title="Run profile &lt;id&gt; --radar in Bun.Terminal"
                         >
@@ -1738,12 +1729,7 @@ export function CustomersTabPanel({
                       {onViewCustomerWagers && (
                         <button
                           type="button"
-                          style={{
-                            ...styles.actionBtn,
-                            padding: "4px 8px",
-                            fontSize: "11px",
-                            cursor: "pointer",
-                          }}
+                          style={SMALL_ACTION_BTN}
                           onClick={() => onViewCustomerWagers(inspected.id)}
                           title="Filter Live Wagers tape to this customer"
                         >
@@ -1752,12 +1738,7 @@ export function CustomersTabPanel({
                       )}
                       <button
                         type="button"
-                        style={{
-                          ...styles.actionBtn,
-                          padding: "4px 8px",
-                          fontSize: "11px",
-                          cursor: "pointer",
-                        }}
+                        style={SMALL_ACTION_BTN}
                         onClick={() => onCopyCli(inspected.id)}
                         title="Copy terminal CLI command to clipboard"
                       >
@@ -2197,22 +2178,8 @@ export function CustomersTabPanel({
                           marginBottom: "8px",
                         }}
                       >
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "var(--sd-palette-ink-481)",
-                            border: "1px solid var(--sd-palette-slate-800)",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "var(--sd-text-muted)",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getInfoPlayer Credit-Line Identity
                           </div>
                           <div>
@@ -2256,22 +2223,8 @@ export function CustomersTabPanel({
                             </b>
                           </div>
                         </div>
-                        <div
-                          style={{
-                            padding: "8px",
-                            borderRadius: "6px",
-                            backgroundColor: "var(--sd-palette-ink-481)",
-                            border: "1px solid var(--sd-palette-slate-800)",
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: "10px",
-                              color: "var(--sd-text-muted)",
-                              textTransform: "uppercase",
-                              marginBottom: "4px",
-                            }}
-                          >
+                        <div style={INSET_CARD}>
+                          <div style={CAPS_CAPTION}>
                             getPerformancePlayer ↔ CarryOver Split
                           </div>
                           <div>

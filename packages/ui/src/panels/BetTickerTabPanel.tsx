@@ -15,7 +15,17 @@ import { DASHBOARD_FRESHNESS } from "../config/dashboard.ts";
 import { formatProvenanceBadge } from "../hydration.ts";
 import { getLocalAgentHref, getLocalCustomerHref } from "../links.ts";
 import type { BetTickerApiResponse } from "../types.ts";
-import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
+import {
+  flexColumn,
+  flexRow,
+  monoText,
+  plainLink,
+  scrollX,
+  textTone,
+  textWeight,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface BetTickerTabPanelProps {
   readonly data: BetTickerApiResponse | null;
@@ -191,12 +201,7 @@ export function BetTickerTabPanel({
             </span>
           )}
           {data?.provenance.sourcePath && (
-            <span
-              style={{
-                color: "var(--sd-text-muted)",
-                fontFamily: "var(--sd-font-mono)",
-              }}
-            >
+            <span style={monoText("--sd-text-muted")}>
               {data.provenance.sourcePath}
             </span>
           )}
@@ -599,7 +604,7 @@ export function BetTickerTabPanel({
             </button>
           </div>
         </div>
-        <div style={{ overflowX: "auto" }}>
+        <div style={scrollX()}>
           <table style={styles.table}>
             <thead>
               <tr>
@@ -767,11 +772,7 @@ export function BetTickerTabPanel({
                           href={`https://fantasy402.com/manager.html?customer=${encodeURIComponent(t.customerId)}`}
                           target="_blank"
                           rel="noreferrer"
-                          style={{
-                            color: "var(--sd-palette-slate-500)",
-                            textDecoration: "none",
-                            fontSize: "11px",
-                          }}
+                          style={plainLink("--sd-palette-slate-500", "11px")}
                           title="External Fantasy402 Portal (requires portal login)"
                         >
                           ↗
@@ -787,19 +788,15 @@ export function BetTickerTabPanel({
                             onSelectAgent(t.agentId);
                           }
                         }}
-                        style={{
-                          color: "var(--sd-state-accent)",
-                          fontWeight: 600,
-                          textDecoration: "none",
-                        }}
-                        title="Open SportsDesk Agent Inspector"
+                        style={plainLink("--sd-state-accent", undefined, 600)}
+                        title={UI_COPY.agentInspectorLinkTitle}
                       >
                         {t.agentId}
                       </a>
                       <div style={styles.custSub}>M: {t.masterAgent}</div>
                     </td>
                     <td style={styles.td} data-bet-ticker-sport={t.ticketId}>
-                      <div style={{ fontWeight: 600 }}>{t.sport || "—"}</div>
+                      <div style={textWeight(600)}>{t.sport || "—"}</div>
                       <div style={styles.custSub}>{t.legCount}L</div>
                     </td>
                     <td

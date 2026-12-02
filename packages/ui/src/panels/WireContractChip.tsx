@@ -1,6 +1,6 @@
 import type React from "react";
 import type { WagersWireContractSummary } from "../types.ts";
-import { tint } from "../style_primitives.ts";
+import { textTone, tint } from "../style_primitives.ts";
 
 export interface WireContractChipProps {
   readonly summary: WagersWireContractSummary | null;
@@ -88,9 +88,7 @@ export function WireContractChip({
           }}
         >
           {error ? (
-            <div
-              style={{ color: "var(--sd-palette-red-300)", fontWeight: 700 }}
-            >
+            <div style={textTone("--sd-palette-red-300", undefined, 700)}>
               Contract unavailable: {error}
             </div>
           ) : null}
@@ -98,8 +96,8 @@ export function WireContractChip({
           {/* A stale summary is suppressed on error: only the failure is shown. */}
           {summary && error === null ? (
             <>
-              <div style={{ color: "var(--sd-text-muted)" }}>
-                <b style={{ color: "var(--sd-palette-slate-200)" }}>
+              <div style={textTone("--sd-text-muted")}>
+                <b style={textTone("--sd-palette-slate-200")}>
                   {summary.capture}
                 </b>
                 {" · sha "}
@@ -116,11 +114,11 @@ export function WireContractChip({
                   {summary.violations.map((v) => (
                     <li
                       key={`${v.field}:${v.kind}`}
-                      style={{ color: "var(--sd-palette-red-300)" }}
+                      style={textTone("--sd-palette-red-300")}
                     >
                       <b>{v.field}</b> · {v.kind} ×{v.count}
                       {v.examples.length > 0 ? (
-                        <span style={{ color: "var(--sd-text-muted)" }}>
+                        <span style={textTone("--sd-text-muted")}>
                           {" "}
                           ({v.examples.join(", ")})
                         </span>

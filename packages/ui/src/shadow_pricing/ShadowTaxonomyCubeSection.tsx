@@ -31,6 +31,13 @@ import {
   renderRiskBadge,
   SPORT_ICONS,
 } from "./shared.tsx";
+import {
+  flexColumn,
+  flexRow,
+  scrollX,
+  textSize,
+  textTone,
+} from "../style_primitives.ts";
 
 export interface ShadowTaxonomyCubeSectionProps {
   readonly taxonomy: ShadowPricingDashboardPayload["taxonomy"] | undefined;
@@ -51,6 +58,15 @@ export interface ShadowTaxonomyCubeSectionProps {
   readonly onResetSlice: () => void;
   readonly onDrillRow: (row: TaxonomyRollupRow) => void;
 }
+
+const SECTION_HEADER_ROW: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "10px",
+  marginBottom: "8px",
+};
 
 export function ShadowTaxonomyCubeSection({
   taxonomy,
@@ -103,16 +119,16 @@ export function ShadowTaxonomyCubeSection({
             marginBottom: "10px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <strong style={{ fontSize: "13px" }}>
+          <div style={flexRow("8px", { center: true })}>
+            <strong style={textSize("13px")}>
               🧭 4-Axis Taxonomy Slice Selector
             </strong>
             {activeSlice ? (
-              <code style={{ fontSize: "11px" }}>{activeSlice.breadcrumb}</code>
+              <code style={textSize("11px")}>{activeSlice.breadcrumb}</code>
             ) : null}
           </div>
 
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+          <div style={flexRow("6px", { wrap: true })}>
             {QUICK_SLICE_PRESETS.map((qp) => {
               const isPresetActive =
                 sport === qp.sport &&
@@ -321,29 +337,13 @@ export function ShadowTaxonomyCubeSection({
       {/* Active Slice Summary Strip: exposure, settlement, hold, buy-handle mix, risk vector */}
       {activeSlice ? (
         <div className="sd-card-cli">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "10px",
-              marginBottom: "8px",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                flexWrap: "wrap",
-              }}
-            >
+          <div style={SECTION_HEADER_ROW}>
+            <div style={flexRow("8px", { wrap: true, center: true })}>
               {renderPolicyBadge(activeSlice.pointBuyPolicy)}
               {renderRiskBadge(activeSlice.riskStatus)}
               <span
                 className="sd-mono"
-                style={{ fontSize: "12px", color: "var(--sd-text-primary)" }}
+                style={textTone("--sd-text-primary", "12px")}
               >
                 Legs: <strong>{activeLegsBreakdown?.total ?? "0"}</strong> (
                 {activeLegsBreakdown?.settled ?? "0"} settled ·{" "}
@@ -379,7 +379,7 @@ export function ShadowTaxonomyCubeSection({
               </span>
             </div>
           </div>
-          <div style={{ fontSize: "12px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "12px")}>
             <strong>Operational Risk Vector:</strong>{" "}
             {activeSlice.primaryRiskVector}
           </div>
@@ -389,20 +389,9 @@ export function ShadowTaxonomyCubeSection({
       {/* Interactive 4-Dimension Exposure & Hold Matrix Explorer */}
       {taxonomy ? (
         <div className="sd-card">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "10px",
-              marginBottom: "8px",
-            }}
-          >
-            <div
-              style={{ display: "flex", flexDirection: "column", gap: "4px" }}
-            >
-              <strong style={{ fontSize: "13px" }}>
+          <div style={SECTION_HEADER_ROW}>
+            <div style={flexColumn("4px")}>
+              <strong style={textSize("13px")}>
                 📊 Hierarchical Exposure, Hold, P&amp;L &amp; Desk-Risk Matrix
                 (click any row to drill)
               </strong>
@@ -419,7 +408,7 @@ export function ShadowTaxonomyCubeSection({
                 pricing gate, not the only lens on the slice.
               </span>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+            <div style={flexRow("6px", { wrap: true })}>
               <button
                 type="button"
                 className="sd-preset-btn"
@@ -465,7 +454,7 @@ export function ShadowTaxonomyCubeSection({
             </div>
           </div>
 
-          <div style={{ overflowX: "auto" }}>
+          <div style={scrollX()}>
             <table>
               <thead>
                 <tr>

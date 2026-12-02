@@ -11,7 +11,8 @@ import {
   terminalTranscriptFilename,
 } from "../terminal_transcript.ts";
 import type { TerminalCategory, TerminalHistoryEntry } from "../types.ts";
-import { tint } from "../style_primitives.ts";
+import { flexRow, monoText, textTone, tint } from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 /** Output longer than this collapses to a preview so one verbose command cannot bury the log. */
 const TERMINAL_OUTPUT_PREVIEW_LINES = 40;
@@ -91,6 +92,12 @@ const QUICK_TERMINAL_CHIPS: readonly {
   { label: "⌨️ kb", cmd: "kb", cat: "NET" },
   { label: "❓ h", cmd: "h", cat: "NET" },
 ];
+
+const SMALL_ACTION_BTN: React.CSSProperties = {
+  ...styles.actionBtn,
+  padding: "3px 8px",
+  fontSize: "11px",
+};
 
 export function TerminalTabPanel({
   terminalCategory,
@@ -278,9 +285,7 @@ export function TerminalTabPanel({
           <span style={styles.terminalDot("var(--sd-palette-red-500)")} />
           <span style={styles.terminalDot("var(--sd-state-warn)")} />
           <span style={styles.terminalDot("var(--sd-palette-emerald-500)")} />
-          <span style={styles.terminalTitle}>
-            SportsDesk Operator Terminal · Bun.Terminal (PTY) + Bun.spawn
-          </span>
+          <span style={styles.terminalTitle}>{UI_COPY.terminalTitle}</span>
         </div>
         <div style={styles.terminalHeaderRight}>
           <span style={styles.terminalStat} data-terminal-stats="true">
@@ -296,13 +301,7 @@ export function TerminalTabPanel({
               </span>
             )}
           </span>
-          <span
-            style={{
-              fontSize: "11px",
-              color: "var(--sd-state-ok)",
-              fontFamily: "var(--sd-font-mono)",
-            }}
-          >
+          <span style={monoText("--sd-state-ok", "11px")}>
             ● PTY Engine Ready
           </span>
           <button
@@ -328,11 +327,7 @@ export function TerminalTabPanel({
           </button>
           <button
             type="button"
-            style={{
-              ...styles.actionBtn,
-              padding: "3px 8px",
-              fontSize: "11px",
-            }}
+            style={SMALL_ACTION_BTN}
             onClick={handleExportTranscript}
             title="Download the ANSI-stripped session transcript (.txt)"
           >
@@ -340,11 +335,7 @@ export function TerminalTabPanel({
           </button>
           <button
             type="button"
-            style={{
-              ...styles.actionBtn,
-              padding: "3px 8px",
-              fontSize: "11px",
-            }}
+            style={SMALL_ACTION_BTN}
             onClick={onClearHistory}
             title="Clear terminal buffer"
           >
@@ -364,14 +355,7 @@ export function TerminalTabPanel({
           backgroundColor: "var(--sd-palette-ink-559)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            flexWrap: "wrap",
-          }}
-        >
+        <div style={flexRow("6px", { wrap: true, center: true })}>
           <span
             style={{
               fontSize: "11px",
@@ -422,11 +406,7 @@ export function TerminalTabPanel({
 
       {/* ANSI-aware history filter */}
       <div style={styles.terminalFilterBar}>
-        <span
-          style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
-        >
-          Filter
-        </span>
+        <span style={textTone("--sd-palette-slate-500", "11px")}>Filter</span>
         <input
           data-terminal-filter="true"
           type="text"
@@ -478,18 +458,11 @@ export function TerminalTabPanel({
             <div style={styles.terminalPromptLine}>
               <span>
                 sportsdesk&gt;{" "}
-                <span style={{ color: "var(--sd-palette-slate-50)" }}>
+                <span style={textTone("--sd-palette-slate-50")}>
                   {item.command}
                 </span>
               </span>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  flexWrap: "wrap",
-                }}
-              >
+              <div style={flexRow("8px", { wrap: true, center: true })}>
                 <span style={styles.terminalMeta}>
                   {new Date(item.timestamp).toLocaleTimeString("en-US", {
                     hour12: false,
@@ -612,7 +585,7 @@ export function TerminalTabPanel({
         {filterResult.active && filterResult.matches.length === 0 && (
           <div style={styles.terminalEmpty} data-terminal-empty="true">
             <span>No history matches “{filterResult.query}”.</span>
-            <span style={{ color: "var(--sd-palette-slate-500)" }}>
+            <span style={textTone("--sd-palette-slate-500")}>
               {filterResult.totalEntries} command
               {filterResult.totalEntries === 1 ? "" : "s"} searched.
             </span>

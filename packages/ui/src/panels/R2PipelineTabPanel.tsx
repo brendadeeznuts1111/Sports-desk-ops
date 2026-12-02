@@ -11,7 +11,14 @@ import type {
   R2SinkHistorySample,
 } from "../types.ts";
 import { formatBytesDecimal } from "../format_bytes.ts";
-import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
+import {
+  flexColumn,
+  flexRow,
+  monoText,
+  plainLink,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
 
 export interface R2PipelineTabPanelProps {
   readonly data: R2PipelineApiResponse | null;
@@ -251,6 +258,23 @@ function stateBadgeColors(state: R2SinkDetail["state"]): {
     label: "🔴 ERROR",
   };
 }
+
+const DANGER_PILL: React.CSSProperties = {
+  padding: "3px 7px",
+  borderRadius: "999px",
+  fontSize: "10px",
+  fontWeight: 700,
+  color: "var(--sd-palette-red-300)",
+  backgroundColor: tint("--sd-palette-red-500", 16),
+  border: "1px solid var(--sd-palette-red-500)",
+  whiteSpace: "nowrap",
+};
+
+const MONO_WRAP: React.CSSProperties = {
+  color: "var(--sd-palette-slate-200)",
+  fontFamily: "var(--sd-font-mono)",
+  wordBreak: "break-word",
+};
 
 export function R2PipelineTabPanel({
   data,
@@ -524,13 +548,7 @@ export function R2PipelineTabPanel({
           }}
         >
           <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
+            style={flexRow("8px", { wrap: true, center: true, between: true })}
           >
             <span style={textTone("--sd-palette-amber-400", "13px", 700)}>
               🛠️ Pipeline Root-Cause &amp; Auth Remediation Triage (
@@ -649,33 +667,11 @@ export function R2PipelineTabPanel({
                 </div>
                 <div style={flexRow("6px", { wrap: true, center: true })}>
                   {sink.dataStale && (
-                    <span
-                      style={{
-                        padding: "3px 7px",
-                        borderRadius: "999px",
-                        fontSize: "10px",
-                        fontWeight: 700,
-                        color: "var(--sd-palette-red-300)",
-                        backgroundColor: tint("--sd-palette-red-500", 16),
-                        border: "1px solid var(--sd-palette-red-500)",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      ⚠️ DATA &gt;24H
-                    </span>
+                    <span style={DANGER_PILL}>⚠️ DATA &gt;24H</span>
                   )}
                   {(sink.sla?.breachSeconds ?? 0) > 0 && (
                     <span
-                      style={{
-                        padding: "3px 7px",
-                        borderRadius: "999px",
-                        fontSize: "10px",
-                        fontWeight: 700,
-                        color: "var(--sd-palette-red-300)",
-                        backgroundColor: tint("--sd-palette-red-500", 16),
-                        border: "1px solid var(--sd-palette-red-500)",
-                        whiteSpace: "nowrap",
-                      }}
+                      style={DANGER_PILL}
                       title={`Published ${formatAge(sink.sla?.breachSeconds ?? null)} past its ${formatSla(sink.slaSeconds)} SLA`}
                     >
                       ⏱ OVERDUE {formatAge(sink.sla?.breachSeconds ?? null)}
@@ -848,15 +844,7 @@ export function R2PipelineTabPanel({
                       ? ` (${sink.diagnostic.failedJobIds.join(", ")})`
                       : ""}
                   </div>
-                  <div
-                    style={{
-                      color: "var(--sd-palette-slate-200)",
-                      fontFamily: "var(--sd-font-mono)",
-                      wordBreak: "break-word",
-                    }}
-                  >
-                    {sink.diagnostic.detail}
-                  </div>
+                  <div style={MONO_WRAP}>{sink.diagnostic.detail}</div>
                 </div>
               )}
 
@@ -915,11 +903,7 @@ export function R2PipelineTabPanel({
                     href={sink.publicUrl}
                     target="_blank"
                     rel="noreferrer"
-                    style={{
-                      color: "var(--sd-state-accent)",
-                      textDecoration: "none",
-                      fontWeight: 600,
-                    }}
+                    style={plainLink("--sd-state-accent", undefined, 600)}
                   >
                     {sink.key} ↗
                   </a>
@@ -928,11 +912,7 @@ export function R2PipelineTabPanel({
                       href={sink.resolvedRollupUrl}
                       target="_blank"
                       rel="noreferrer"
-                      style={{
-                        color: "var(--sd-state-ok)",
-                        textDecoration: "none",
-                        fontWeight: 600,
-                      }}
+                      style={plainLink("--sd-state-ok", undefined, 600)}
                     >
                       {sink.resolvedRollupKey} ↗
                     </a>
@@ -967,13 +947,7 @@ export function R2PipelineTabPanel({
       {(automations !== undefined || onVerifyTickets !== undefined) && (
         <div style={SECTION_CARD_STYLE}>
           <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "10px",
-            }}
+            style={flexRow("10px", { wrap: true, center: true, between: true })}
           >
             <div style={flexRow("8px", { wrap: true, center: true })}>
               <span style={textTone("--sd-palette-slate-50", "13px", 700)}>
@@ -1106,13 +1080,7 @@ export function R2PipelineTabPanel({
                 </div>
               </div>
               {(ticketVerify.sourcePath || ticketVerify.r2PublishedKey) && (
-                <div
-                  style={{
-                    fontSize: "11px",
-                    color: "var(--sd-text-muted)",
-                    fontFamily: "var(--sd-font-mono)",
-                  }}
-                >
+                <div style={monoText("--sd-text-muted", "11px")}>
                   {ticketVerify.sourcePath
                     ? `source=${ticketVerify.sourcePath}`
                     : ""}
@@ -1145,13 +1113,7 @@ export function R2PipelineTabPanel({
       {automations && (
         <div style={SECTION_CARD_STYLE}>
           <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
+            style={flexRow("8px", { wrap: true, center: true, between: true })}
           >
             <span style={textTone("--sd-palette-slate-50", "13px", 700)}>
               ⏱️ Scheduled Automations &amp; Bridge Rollups (
@@ -1209,14 +1171,7 @@ export function R2PipelineTabPanel({
                 Failing Bridge Jobs ({failedBridgeJobs.length})
               </div>
               {failedBridgeJobs.map((job) => (
-                <div
-                  key={job.id}
-                  style={{
-                    fontFamily: "var(--sd-font-mono)",
-                    color: "var(--sd-palette-slate-200)",
-                    wordBreak: "break-word",
-                  }}
-                >
+                <div key={job.id} style={MONO_WRAP}>
                   <span
                     style={textTone("--sd-palette-red-400", undefined, 700)}
                   >
@@ -1249,14 +1204,7 @@ export function R2PipelineTabPanel({
                   fontSize: "11px",
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
-                >
+                <div style={flexRow("6px", { center: true, between: true })}>
                   <span style={textTone("--sd-text-primary", undefined, 700)}>
                     {sched.name}
                   </span>
@@ -1279,12 +1227,7 @@ export function R2PipelineTabPanel({
                     {sched.gateReady ? "READY" : "GATED"}
                   </span>
                 </div>
-                <div
-                  style={{
-                    color: "var(--sd-text-muted)",
-                    fontFamily: "var(--sd-font-mono)",
-                  }}
-                >
+                <div style={monoText("--sd-text-muted")}>
                   {sched.scheduleTime} · {sched.tz} · {sched.owner}
                 </div>
                 {sched.lastTriggeredAt && (

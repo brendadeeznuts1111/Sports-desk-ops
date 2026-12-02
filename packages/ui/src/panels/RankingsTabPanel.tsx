@@ -7,7 +7,15 @@ import {
 import { getLocalAgentHref, getLocalCustomerHref } from "../links.ts";
 import type { RankingsFilter } from "../types.ts";
 import { PopulationStrip } from "./PopulationStrip.tsx";
-import { tint } from "../style_primitives.ts";
+import {
+  flexColumn,
+  flexRow,
+  plainLink,
+  textTone,
+  textWeight,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export type RankingsSourceStatus = "pending" | "ready" | "unavailable";
 
@@ -136,6 +144,12 @@ function RankingsSourceNotice({
   );
 }
 
+const EMPTY_TD: React.CSSProperties = {
+  ...styles.td,
+  textAlign: "center",
+  color: "var(--sd-text-muted)",
+};
+
 export function RankingsTabPanel({
   rankingsSearch,
   onRankingsSearchChange,
@@ -182,7 +196,7 @@ export function RankingsTabPanel({
     (safePage + 1) * pageSize,
   );
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+    <div style={flexColumn("20px")}>
       <RankingsSourceNotice
         status={rankingsStatus}
         error={rankingsError}
@@ -272,9 +286,7 @@ export function RankingsTabPanel({
             🏆 30-Day Sharp Bettor Rankings & Downline Profiling (
             {filteredPlayers.length.toLocaleString()})
           </h3>
-          <span
-            style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
-          >
+          <span style={textTone("--sd-palette-slate-500", "11px")}>
             Streaming batched evaluation (50k lines/chunk) · autoExecute: false
           </span>
         </div>
@@ -302,8 +314,8 @@ export function RankingsTabPanel({
               ).toLocaleString()}{" "}
               of {filteredPlayers.length.toLocaleString()}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <label style={{ color: "var(--sd-palette-slate-500)" }}>
+            <div style={flexRow("6px", { center: true })}>
+              <label style={textTone("--sd-palette-slate-500")}>
                 Rows:{" "}
                 <select
                   value={pageSize}
@@ -389,11 +401,7 @@ export function RankingsTabPanel({
                   <td
                     colSpan={12}
                     data-rankings-empty="players"
-                    style={{
-                      ...styles.td,
-                      textAlign: "center",
-                      color: "var(--sd-text-muted)",
-                    }}
+                    style={EMPTY_TD}
                   >
                     {rankingsStatus === "ready"
                       ? `GET ${RANKINGS_ENDPOINT} returned no ranked players for this window.`
@@ -410,22 +418,13 @@ export function RankingsTabPanel({
                   <tr key={p.id}>
                     <td style={styles.td}>
                       <span
-                        style={{
-                          fontWeight: 700,
-                          color: "var(--sd-state-accent)",
-                        }}
+                        style={textTone("--sd-state-accent", undefined, 700)}
                       >
                         #{p.rank}
                       </span>
                     </td>
                     <td style={styles.td}>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
+                      <div style={flexRow("6px", { center: true })}>
                         <a
                           href={getLocalCustomerHref(p.id)}
                           onClick={(e) => {
@@ -443,7 +442,7 @@ export function RankingsTabPanel({
                             ...styles.custLogin,
                             textDecoration: "none",
                           }}
-                          title="Inspect Customer in SportsDesk Profiles"
+                          title={UI_COPY.customerProfileLinkTitle}
                         >
                           {p.id}
                         </a>
@@ -451,11 +450,7 @@ export function RankingsTabPanel({
                           href={`https://fantasy402.com/manager.html?customer=${p.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          style={{
-                            color: "var(--sd-palette-slate-500)",
-                            textDecoration: "none",
-                            fontSize: "11px",
-                          }}
+                          style={plainLink("--sd-palette-slate-500", "11px")}
                           title="Open in external Fantasy402 Manager Portal (requires active F402 session)"
                         >
                           ↗
@@ -479,7 +474,7 @@ export function RankingsTabPanel({
                       <div style={styles.custSub}>{p.dominantSport}</div>
                     </td>
                     <td style={styles.td}>
-                      <div style={{ fontWeight: 600 }}>
+                      <div style={textWeight(600)}>
                         <a
                           href={getLocalAgentHref(p.agentId)}
                           onClick={(e) => {
@@ -493,11 +488,8 @@ export function RankingsTabPanel({
                               onSelectAgent(p.agentId);
                             }
                           }}
-                          style={{
-                            color: "var(--sd-state-accent)",
-                            textDecoration: "none",
-                          }}
-                          title="Open SportsDesk Agent Inspector"
+                          style={plainLink("--sd-state-accent")}
+                          title={UI_COPY.agentInspectorLinkTitle}
                         >
                           {p.agentId} ↗
                         </a>
@@ -505,7 +497,7 @@ export function RankingsTabPanel({
                       <div style={styles.custSub}>Master: {p.masterAgent}</div>
                     </td>
                     <td style={styles.td}>
-                      <div style={{ fontWeight: 600 }}>
+                      <div style={textWeight(600)}>
                         ${p.handleUsd.toLocaleString()}
                       </div>
                       <div style={styles.custSub}>
@@ -601,12 +593,7 @@ export function RankingsTabPanel({
                       </span>
                     </td>
                     <td style={styles.td}>
-                      <div
-                        style={{
-                          fontSize: "11px",
-                          color: "var(--sd-palette-red-400)",
-                        }}
-                      >
+                      <div style={textTone("--sd-palette-red-400", "11px")}>
                         Limit: ${p.limitUsd.toLocaleString()}
                       </div>
                       <div style={styles.custSub}>Live Delay: 2-3s</div>
@@ -642,9 +629,7 @@ export function RankingsTabPanel({
             🚨 Identified Agency Proxy Conduits (Top Customer Concentration ≥
             80%)
           </h3>
-          <span
-            style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
-          >
+          <span style={textTone("--sd-palette-slate-500", "11px")}>
             Bypassing individual bettor limits via dedicated sub-agent conduits
           </span>
         </div>
@@ -668,11 +653,7 @@ export function RankingsTabPanel({
                   <td
                     colSpan={7}
                     data-rankings-empty="conduits"
-                    style={{
-                      ...styles.td,
-                      textAlign: "center",
-                      color: "var(--sd-text-muted)",
-                    }}
+                    style={EMPTY_TD}
                   >
                     {rankingsStatus === "ready"
                       ? `GET ${RANKINGS_ENDPOINT} flagged no proxy conduits for this window.`
@@ -685,9 +666,7 @@ export function RankingsTabPanel({
               {conduits.map((c) => (
                 <tr key={c.agentId}>
                   <td style={styles.td}>
-                    <span
-                      style={{ fontWeight: 700, color: "var(--sd-state-warn)" }}
-                    >
+                    <span style={textTone("--sd-state-warn", undefined, 700)}>
                       <a
                         href={getLocalAgentHref(c.agentId)}
                         onClick={(e) => {
@@ -701,11 +680,8 @@ export function RankingsTabPanel({
                             onSelectAgent(c.agentId);
                           }
                         }}
-                        style={{
-                          color: "var(--sd-state-warn)",
-                          textDecoration: "none",
-                        }}
-                        title="Open SportsDesk Agent Inspector"
+                        style={plainLink("--sd-state-warn")}
+                        title={UI_COPY.agentInspectorLinkTitle}
                       >
                         {c.agentId} ↗
                       </a>
@@ -715,7 +691,7 @@ export function RankingsTabPanel({
                     <span>{c.masterAgent}</span>
                   </td>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 600 }}>
+                    <span style={textWeight(600)}>
                       ${c.handleUsd.toLocaleString()}
                     </span>
                   </td>
@@ -723,12 +699,7 @@ export function RankingsTabPanel({
                     <span>{c.wagers}</span>
                   </td>
                   <td style={styles.td}>
-                    <span
-                      style={{
-                        fontWeight: 700,
-                        color: "var(--sd-state-accent)",
-                      }}
-                    >
+                    <span style={textTone("--sd-state-accent", undefined, 700)}>
                       <a
                         href={getLocalCustomerHref(c.topCust)}
                         onClick={(e) => {
@@ -742,11 +713,8 @@ export function RankingsTabPanel({
                             onSelectCustomerById(c.topCust);
                           }
                         }}
-                        style={{
-                          color: "var(--sd-state-accent)",
-                          textDecoration: "none",
-                        }}
-                        title="Inspect Customer in SportsDesk Profiles"
+                        style={plainLink("--sd-state-accent")}
+                        title={UI_COPY.customerProfileLinkTitle}
                       >
                         {c.topCust}
                       </a>{" "}
@@ -754,11 +722,7 @@ export function RankingsTabPanel({
                         href={`https://fantasy402.com/manager.html?customer=${c.topCust}`}
                         target="_blank"
                         rel="noreferrer"
-                        style={{
-                          color: "var(--sd-palette-slate-500)",
-                          textDecoration: "none",
-                          fontSize: "11px",
-                        }}
+                        style={plainLink("--sd-palette-slate-500", "11px")}
                         title="Open in external Fantasy402 Manager Portal (requires active F402 session)"
                       >
                         ↗
@@ -779,13 +743,7 @@ export function RankingsTabPanel({
                     </span>
                   </td>
                   <td style={styles.td}>
-                    <div
-                      style={{
-                        color: "var(--sd-palette-red-500)",
-                        fontWeight: 600,
-                        fontSize: "12px",
-                      }}
-                    >
+                    <div style={textTone("--sd-palette-red-500", "12px", 600)}>
                       SINGLE BETTOR PROXY CONDUIT
                     </div>
                     <div style={styles.custSub}>

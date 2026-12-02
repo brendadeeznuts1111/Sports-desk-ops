@@ -39,6 +39,12 @@ import {
 } from "./shadow_pricing/index.tsx";
 import { SliceMetricsViews } from "./SliceMetricsViews.tsx";
 import { trackedFetch } from "./api_usage.ts";
+import {
+  flexColumn,
+  flexRow,
+  textTone,
+  textWeight,
+} from "./style_primitives.ts";
 
 export interface ShadowPricingPanelProps {
   readonly onInspectAccount?: ((accountId: string) => void) | undefined;
@@ -342,27 +348,14 @@ export function ShadowPricingPanel({
     sim?.summary.totalAnalyzedLegs === 0;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+    <div style={flexColumn("16px")}>
       {/* Top Signal Honesty & Provenance Header */}
       <div
         className="sd-card"
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "12px",
-        }}
+        style={flexRow("12px", { wrap: true, center: true, between: true })}
       >
         <div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              flexWrap: "wrap",
-            }}
-          >
+          <div style={flexRow("10px", { wrap: true, center: true })}>
             <h2 style={{ margin: 0, fontSize: "17px" }}>
               ⚖️ Multi-Sport Taxonomy Cube &amp; Shadow-Pricing Engine (#135)
             </h2>
@@ -396,14 +389,7 @@ export function ShadowPricingPanel({
           </div>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            gap: "8px",
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
+        <div style={flexRow("8px", { wrap: true, center: true })}>
           <button
             type="button"
             className="sd-preset-btn sd-mono"
@@ -531,13 +517,9 @@ export function ShadowPricingPanel({
             gap: "12px",
           }}
         >
-          <div style={{ fontWeight: 600 }}>
-            Shadow-pricing arena unavailable
-          </div>
-          <div style={{ fontSize: "12px", color: "var(--sd-text-muted)" }}>
-            {errorMsg}
-          </div>
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <div style={textWeight(600)}>Shadow-pricing arena unavailable</div>
+          <div style={textTone("--sd-text-muted", "12px")}>{errorMsg}</div>
+          <div style={flexRow("8px", { wrap: true })}>
             <button
               type="button"
               className="sd-preset-btn"

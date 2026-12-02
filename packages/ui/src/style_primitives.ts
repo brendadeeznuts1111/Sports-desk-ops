@@ -7,6 +7,10 @@
  * Every colour is a `var(--sd-*)` token or a `color-mix()` tint of one, so the
  * opt-in light theme (`:root[data-theme="light"]`) re-skins callers with zero
  * component edits. No raw hex or rgba() literals live here.
+ *
+ * Layout/text bags (Round 4-5): textTone, monoText, plainLink, textSize, textWeight,
+ * alignText, flexRow, flexColumn, scrollX, scrollY. Each returns exactly the inline
+ * declarations it replaced (tests/ui_inline_style_dupes.test.ts).
  */
 import type React from "react";
 
@@ -120,20 +124,80 @@ export function textTone(
   };
 }
 
-/** Flex row layout: `display: flex` + gap, optionally wrapping and/or centre-aligned. */
+/**
+ * Flex row layout: `display: flex` (or `inline-flex`) + gap, optionally wrapping,
+ * centre-aligned and/or `justify-content: space-between`.
+ */
 export function flexRow(
   gap: string,
-  opts: { readonly wrap?: boolean; readonly center?: boolean } = {},
+  opts: {
+    readonly wrap?: boolean;
+    readonly center?: boolean;
+    readonly inline?: boolean;
+    readonly between?: boolean;
+  } = {},
 ): React.CSSProperties {
   return {
-    display: "flex",
+    display: opts.inline === true ? "inline-flex" : "flex",
     ...(opts.center === true ? { alignItems: "center" } : {}),
     ...(opts.wrap === true ? { flexWrap: "wrap" } : {}),
     gap,
+    ...(opts.between === true ? { justifyContent: "space-between" } : {}),
   };
 }
 
 /** Flex column layout with a gap. */
 export function flexColumn(gap: string): React.CSSProperties {
   return { display: "flex", flexDirection: "column", gap };
+}
+
+/** Monospace token text (`--sd-font-mono`) with an optional size: ids, hashes, paths. */
+export function monoText(
+  color: SdToken,
+  fontSize?: string,
+): React.CSSProperties {
+  return {
+    color: token(color),
+    fontFamily: token("--sd-font-mono"),
+    ...(fontSize === undefined ? {} : { fontSize }),
+  };
+}
+
+/** Undecorated token-coloured link text (`textTone()` + `textDecoration: none`). */
+export function plainLink(
+  color: SdToken,
+  fontSize?: string,
+  fontWeight?: number,
+): React.CSSProperties {
+  return { ...textTone(color, fontSize, fontWeight), textDecoration: "none" };
+}
+
+/** Size (and optional weight) on inherited colour: headings, values, captions. */
+export function textSize(
+  fontSize: string,
+  fontWeight?: number,
+): React.CSSProperties {
+  return { fontSize, ...(fontWeight === undefined ? {} : { fontWeight }) };
+}
+
+/** Weight only on inherited colour and size (emphasised cells and labels). */
+export function textWeight(fontWeight: number): React.CSSProperties {
+  return { fontWeight };
+}
+
+/** Text alignment for numeric / centred table cells. */
+export function alignText(
+  align: "left" | "center" | "right",
+): React.CSSProperties {
+  return { textAlign: align };
+}
+
+/** Horizontal scroll container for wide tables. */
+export function scrollX(): React.CSSProperties {
+  return { overflowX: "auto" };
+}
+
+/** Vertical scroll container capped at `maxHeight`. */
+export function scrollY(maxHeight: string): React.CSSProperties {
+  return { maxHeight, overflowY: "auto" };
 }

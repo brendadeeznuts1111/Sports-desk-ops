@@ -1,7 +1,7 @@
 import type React from "react";
 import type { ReverseDnsForensicsView } from "../../../../lib/reverse_dns_forensics.ts";
 import { formatReverseDnsForensicsPlain } from "../../../../lib/reverse_dns_forensics.ts";
-import { tint } from "../style_primitives.ts";
+import { textTone, tint } from "../style_primitives.ts";
 
 export interface ReverseDnsForensicsCardProps {
   readonly view: ReverseDnsForensicsView;
@@ -38,7 +38,7 @@ export function ReverseDnsForensicsCard({
           return (
             <div
               key={line}
-              style={{ fontWeight: 700, color: "var(--sd-state-accent)" }}
+              style={textTone("--sd-state-accent", undefined, 700)}
             >
               {line}
             </div>

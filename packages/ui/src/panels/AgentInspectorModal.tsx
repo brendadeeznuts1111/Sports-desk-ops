@@ -4,7 +4,7 @@ import { styles } from "../dashboard_styles.ts";
 import { getLocalAgentHref } from "../links.ts";
 import type { AgentDetailApiResponse } from "../types.ts";
 import { trackedFetch } from "../api_usage.ts";
-import { tint } from "../style_primitives.ts";
+import { flexRow, textSize, textTone, tint } from "../style_primitives.ts";
 
 export interface AgentInspectorModalProps {
   readonly agentId: string;
@@ -13,6 +13,12 @@ export interface AgentInspectorModalProps {
   readonly onSelectCustomerById: (customerId: string) => void;
   readonly onInspectPty: (targetId: string) => void;
 }
+
+const SECTION_HEADING: React.CSSProperties = {
+  margin: "0 0 8px 0",
+  fontSize: "13px",
+  color: "var(--sd-text-secondary)",
+};
 
 export function AgentInspectorModal({
   agentId,
@@ -93,13 +99,7 @@ export function AgentInspectorModal({
           }}
         >
           <div>
-            <div
-              style={{
-                fontSize: "18px",
-                fontWeight: 700,
-                color: "var(--sd-state-accent)",
-              }}
-            >
+            <div style={textTone("--sd-state-accent", "18px", 700)}>
               🏢 Sub-Agent Inspector: {agentId.toUpperCase()}
             </div>
             <div
@@ -114,7 +114,7 @@ export function AgentInspectorModal({
               <b>{detail?.agentType ?? "—"}</b> · autoExecute: false
             </div>
           </div>
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <div style={flexRow("8px", { center: true })}>
             <a
               href={getLocalAgentHref(agentId)}
               target="_blank"
@@ -155,11 +155,11 @@ export function AgentInspectorModal({
         </div>
 
         {loading ? (
-          <div style={{ color: "var(--sd-text-muted)", fontSize: "13px" }}>
+          <div style={textTone("--sd-text-muted", "13px")}>
             Loading sub-agent hierarchy & recent activity...
           </div>
         ) : error ? (
-          <div style={{ color: "var(--sd-palette-red-300)", fontSize: "13px" }}>
+          <div style={textTone("--sd-palette-red-300", "13px")}>
             ⚠️ Failed to load agent detail: {error}
           </div>
         ) : (
@@ -180,13 +180,13 @@ export function AgentInspectorModal({
               >
                 <div>
                   <div style={styles.kpiLabel}>30d Handle</div>
-                  <div style={{ fontWeight: 700, fontSize: "16px" }}>
+                  <div style={textSize("16px", 700)}>
                     ${detail.conduit30d.handleUsd.toLocaleString()}
                   </div>
                 </div>
                 <div>
                   <div style={styles.kpiLabel}>30d Wagers</div>
-                  <div style={{ fontWeight: 700, fontSize: "16px" }}>
+                  <div style={textSize("16px", 700)}>
                     {detail.conduit30d.wagers.toLocaleString()}
                   </div>
                 </div>
@@ -219,7 +219,7 @@ export function AgentInspectorModal({
                 >
                   Direct Downline Sub-Agents ({detail.childAgents.length}):
                 </div>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <div style={flexRow("6px", { wrap: true })}>
                   {detail.childAgents.slice(0, 24).map((child) => (
                     <button
                       key={child}
@@ -239,13 +239,7 @@ export function AgentInspectorModal({
             )}
 
             <div>
-              <h4
-                style={{
-                  margin: "0 0 8px 0",
-                  fontSize: "13px",
-                  color: "var(--sd-text-secondary)",
-                }}
-              >
+              <h4 style={SECTION_HEADING}>
                 Profiled Customers ({detail?.customers.length ?? 0})
               </h4>
               {detail && detail.customers.length > 0 ? (
@@ -292,12 +286,7 @@ export function AgentInspectorModal({
                   </tbody>
                 </table>
               ) : (
-                <div
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--sd-palette-slate-500)",
-                  }}
-                >
+                <div style={textTone("--sd-palette-slate-500", "12px")}>
                   No sharp watchlist customer rows linked directly to{" "}
                   {agentId.toUpperCase()}.
                 </div>
@@ -305,13 +294,7 @@ export function AgentInspectorModal({
             </div>
 
             <div>
-              <h4
-                style={{
-                  margin: "0 0 8px 0",
-                  fontSize: "13px",
-                  color: "var(--sd-text-secondary)",
-                }}
-              >
+              <h4 style={SECTION_HEADING}>
                 Recent Bet-Ticker Wagers ({detail?.recentWagers.length ?? 0})
               </h4>
               {detail && detail.recentWagers.length > 0 ? (
@@ -340,12 +323,7 @@ export function AgentInspectorModal({
                   </tbody>
                 </table>
               ) : (
-                <div
-                  style={{
-                    fontSize: "12px",
-                    color: "var(--sd-palette-slate-500)",
-                  }}
-                >
+                <div style={textTone("--sd-palette-slate-500", "12px")}>
                   No recent wagers for {agentId.toUpperCase()} in the current
                   Bet-Ticker window.
                 </div>

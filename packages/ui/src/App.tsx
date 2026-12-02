@@ -137,6 +137,7 @@ import {
   type WagersWireContractSummary,
 } from "./types.ts";
 import { flexRow, textTone, tint } from "./style_primitives.ts";
+import { UI_COPY } from "./presentation_copy.ts";
 
 export * from "./types.ts";
 export { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -255,6 +256,27 @@ export function formatFooterTimestamp(iso: string | undefined): {
     title: trimmed,
   };
 }
+
+const GHOST_PILL_BTN: React.CSSProperties = {
+  padding: "4px 9px",
+  borderRadius: "6px",
+  fontSize: "11px",
+  fontWeight: 600,
+  background: "var(--sd-palette-slate-800)",
+  color: "var(--sd-text-muted)",
+  border: "1px solid var(--sd-palette-slate-700)",
+  cursor: "pointer",
+};
+
+const COUNT_BADGE: React.CSSProperties = {
+  fontSize: "10px",
+  padding: "1px 5px",
+  borderRadius: "8px",
+  backgroundColor: "var(--sd-palette-red-500)",
+  color: "var(--sd-palette-white)",
+  fontWeight: 700,
+  marginLeft: "4px",
+};
 
 export function App(): React.ReactElement {
   const runtimeFlags = getDashboardRuntimeFlags();
@@ -2241,7 +2263,7 @@ export function App(): React.ReactElement {
             href="#risk-overview"
             style={styles.brandLockup}
             data-brand-lockup="true"
-            aria-label="SportsDesk Ops Surveillance — Risk Overview"
+            aria-label={UI_COPY.brandLockupLabel}
             onClick={() => setActiveTab("surveillance")}
           >
             <img
@@ -2254,9 +2276,7 @@ export function App(): React.ReactElement {
               data-brand-logo="true"
             />
             <span style={styles.brandText}>
-              <h1 style={styles.title}>
-                ⚡ SportsDesk & Fantasy402 Operations
-              </h1>
+              <h1 style={styles.title}>{UI_COPY.headerTitle}</h1>
               <span style={styles.brandSubtitle}>
                 Surveillance · telemetry · bettor risk
               </span>
@@ -2356,12 +2376,7 @@ export function App(): React.ReactElement {
                 : "☁️ R2 Probing..."}
             </button>
             <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                flexWrap: "wrap",
-              }}
+              style={flexRow("6px", { wrap: true, center: true, inline: true })}
             >
               <a
                 href="/live-bets"
@@ -2475,16 +2490,7 @@ export function App(): React.ReactElement {
                 void fetchShiftSummary();
                 setIsShiftModalOpen(true);
               }}
-              style={{
-                padding: "4px 9px",
-                borderRadius: "6px",
-                fontSize: "11px",
-                fontWeight: 600,
-                background: "var(--sd-palette-slate-800)",
-                color: "var(--sd-text-muted)",
-                border: "1px solid var(--sd-palette-slate-700)",
-                cursor: "pointer",
-              }}
+              style={GHOST_PILL_BTN}
               title="Operator Shift Summary Handoff"
             >
               📋 Shift Handoff
@@ -2519,16 +2525,7 @@ export function App(): React.ReactElement {
                 type="button"
                 data-reset-view="true"
                 onClick={handleResetView}
-                style={{
-                  padding: "4px 9px",
-                  borderRadius: "6px",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  background: "var(--sd-palette-slate-800)",
-                  color: "var(--sd-text-muted)",
-                  border: "1px solid var(--sd-palette-slate-700)",
-                  cursor: "pointer",
-                }}
+                style={GHOST_PILL_BTN}
                 title="Reset tab, filters, sort and overlays to defaults"
               >
                 ↺ Reset view
@@ -2630,18 +2627,7 @@ export function App(): React.ReactElement {
             title="Real-time incoming wager tape with CLV alerts (Ctrl+5)"
           >
             ⚡ Live Wagers ({liveWagers.length})
-            <span
-              className="live-alert-pulse"
-              style={{
-                fontSize: "10px",
-                padding: "1px 5px",
-                borderRadius: "8px",
-                backgroundColor: "var(--sd-palette-red-500)",
-                color: "var(--sd-palette-white)",
-                fontWeight: 700,
-                marginLeft: "4px",
-              }}
-            >
+            <span className="live-alert-pulse" style={COUNT_BADGE}>
               🚨{" "}
               {
                 liveWagers.filter(
@@ -2667,19 +2653,7 @@ export function App(): React.ReactElement {
           >
             🚨 DLQ & Alerts ({alertRecords.length})
             {healthData?.alerts?.dead && healthData.alerts.dead > 0 ? (
-              <span
-                style={{
-                  fontSize: "10px",
-                  padding: "1px 5px",
-                  borderRadius: "8px",
-                  backgroundColor: "var(--sd-palette-red-500)",
-                  color: "var(--sd-palette-white)",
-                  fontWeight: 700,
-                  marginLeft: "4px",
-                }}
-              >
-                {healthData.alerts.dead} DEAD
-              </span>
+              <span style={COUNT_BADGE}>{healthData.alerts.dead} DEAD</span>
             ) : null}
             <span style={styles.keyShortcutBadge}>Ctrl+6</span>
           </button>
@@ -2871,9 +2845,9 @@ export function App(): React.ReactElement {
               fontWeight: 600,
               textDecoration: "none",
             }}
-            title="BookDeskOps serve-local tokens desk (DCE compile-time anchor)"
+            title={UI_COPY.tokensDeskLinkTitle}
           >
-            📎 BookDeskOps tokens
+            {UI_COPY.tokensDeskLinkLabel}
           </a>
           <a
             href={buildBookdeskopsDirectoryRouteHref()}
@@ -2890,7 +2864,7 @@ export function App(): React.ReactElement {
               fontWeight: 600,
               textDecoration: "none",
             }}
-            title="BookDeskOps serve-local /static/* directory route inspector & HTTP probes"
+            title={UI_COPY.staticDirLinkTitle}
           >
             📁 /static/* Dir
           </a>
@@ -2909,12 +2883,12 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: quickJumpNcaabActive
-                ? "1px solid #fbbf24"
+                ? "1px solid var(--sd-palette-amber-400)"
                 : `1px solid ${tint("--sd-state-warn", 35)}`,
               backgroundColor: quickJumpNcaabActive
                 ? tint("--sd-state-warn", 26)
                 : tint("--sd-state-warn", 12),
-              color: "#fbbf24",
+              color: "var(--sd-palette-amber-400)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2967,12 +2941,12 @@ export function App(): React.ReactElement {
                   padding: "3px 9px",
                   borderRadius: "999px",
                   border: channelActive
-                    ? "1px solid #d8b4fe"
+                    ? "1px solid var(--sd-palette-purple-300)"
                     : `1px solid ${tint("--sd-palette-purple-400", 35)}`,
                   backgroundColor: channelActive
                     ? tint("--sd-palette-purple-400", 26)
                     : tint("--sd-palette-purple-400", 12),
-                  color: "#d8b4fe",
+                  color: "var(--sd-palette-purple-300)",
                   fontSize: "11px",
                   fontWeight: 600,
                   cursor: "pointer",
@@ -2998,12 +2972,12 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: quickJumpAuditActive
-                ? "1px solid #4ade80"
+                ? "1px solid var(--sd-state-ok)"
                 : `1px solid ${tint("--sd-palette-green-500", 38)}`,
               backgroundColor: quickJumpAuditActive
                 ? tint("--sd-palette-green-500", 26)
                 : tint("--sd-palette-green-500", 12),
-              color: "#4ade80",
+              color: "var(--sd-state-ok)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -3022,12 +2996,12 @@ export function App(): React.ReactElement {
             flexWrap: "wrap",
             alignItems: "center",
             gap: "8px 12px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
           }}
         >
           <span>
             Bridge 3a Watermark:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               {betTickerData?.bridge3aR2.watermark ?? "pending"}
             </code>
           </span>
@@ -3044,7 +3018,7 @@ export function App(): React.ReactElement {
                   background: "none",
                   border: "none",
                   padding: 0,
-                  color: "#38bdf8",
+                  color: "var(--sd-state-accent)",
                   fontWeight: 600,
                   fontSize: "11px",
                   cursor: "pointer",
@@ -3054,7 +3028,10 @@ export function App(): React.ReactElement {
                 {rankings.conduits[0].concPct.toFixed(1)}%) ↗
               </button>
             ) : (
-              <code style={{ color: "#94a3b8" }} title={rankingsError ?? ""}>
+              <code
+                style={textTone("--sd-text-muted")}
+                title={rankingsError ?? ""}
+              >
                 {rankingsStatus === "pending"
                   ? "pending"
                   : rankingsStatus === "ready"
@@ -3068,7 +3045,7 @@ export function App(): React.ReactElement {
             data-quickjump-feed="true"
             style={
               quickJumpFeed.stale
-                ? { color: "#fbbf24", fontWeight: 600 }
+                ? { color: "var(--sd-palette-amber-400)", fontWeight: 600 }
                 : undefined
             }
             title={feedFreshnessTitle(quickJumpFeed, wagersProvenance.label)}
@@ -3085,7 +3062,7 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: `1px solid ${tint("--sd-text-muted", 35)}`,
               backgroundColor: tint("--sd-text-muted", 12),
-              color: "#cbd5e1",
+              color: "var(--sd-text-secondary)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
