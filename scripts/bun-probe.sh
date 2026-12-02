@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# bun-1.4.4-probe.sh — smoke probes for the 1.4.4 package-manager claims.
+# bun-probe.sh — smoke probes for the Bun 1.4.5+ package-manager claims.
 #
 # Each probe is hermetic: it runs in its own temp directory and never touches
 # this checkout. PASS means the behaviour exists and the assertion holds; SKIP
@@ -10,9 +10,9 @@
 # skipped). The count is printed in the summary; the script does not claim one
 # in its header, because probes are added over time.
 #
-#   scripts/bun-1.4.4-probe.sh            run
-#   scripts/bun-1.4.4-probe.sh --strict   skips count as failures
-#   scripts/bun-1.4.4-probe.sh --verbose  show command output
+#   scripts/bun-probe.sh            run
+#   scripts/bun-probe.sh --strict   skips count as failures
+#   scripts/bun-probe.sh --verbose  show command output
 # ============================================================================
 set -u
 set +e
@@ -27,8 +27,8 @@ for arg in "$@"; do
   esac
 done
 
-ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bun144probe.XXXXXX")"
-TILDE_TARGET="$HOME/tmp/bun144probe-cache"
+ROOT="$(mktemp -d "${TMPDIR:-/tmp}/bunprobe.XXXXXX")"
+TILDE_TARGET="$HOME/tmp/bunprobe-cache"
 cleanup() { rm -rf "$ROOT"; rm -rf "$TILDE_TARGET"; }
 trap cleanup EXIT
 
@@ -57,9 +57,9 @@ fi
 
 # ---- P2: leading ~/ in install env vars expands -------------------------------
 mkproj "$ROOT/p2" '{"name":"p2","version":"1.0.0","dependencies":{"lodash":"4.17.21"}}'
-run bash -c "cd '$ROOT/p2' && BUN_INSTALL_CACHE_DIR='~/tmp/bun144probe-cache' bun install"
+run bash -c "cd '$ROOT/p2' && BUN_INSTALL_CACHE_DIR='~/tmp/bunprobe-cache' bun install"
 if [ -d "$TILDE_TARGET" ]; then
-  pass tilde-env "BUN_INSTALL_CACHE_DIR=~/… expanded to \$HOME/tmp/bun144probe-cache"
+  pass tilde-env "BUN_INSTALL_CACHE_DIR=~/… expanded to \$HOME/tmp/bunprobe-cache"
 else
   fail tilde-env "cache dir not created at the expanded path (literal ~ not expanded?)"
 fi
