@@ -7,8 +7,12 @@
  *
  * Usage:
  *   bun run scripts/f402_report_player_analysis_sweep.ts
- *   bun run scripts/f402_report_player_analysis_sweep.ts --days 14 --line-type -1
+ *   bun run scripts/f402_report_player_analysis_sweep.ts --days 14 --line-type 1
  *   bun run scripts/f402_report_player_analysis_sweep.ts --customers CUST04_1,MM1012,MM1023
+ *
+ * `--line-type 1` (the default) is the complete `reportType: 2` detail set: the observed union
+ * of `2` (POINTS rows) and `3` (PRICE rows). `-1` returned 0 rows when probed 2026-11-28 and is
+ * not part of `--line-type all`.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -353,8 +357,11 @@ async function main(): Promise<void> {
 
     if (opts.customers.length === 0) {
       // First query with customerID="" (manager.js default for all customers under agentID)
+      // `1` is the complete detail set (observed union of `2` and `3`); keep `2` and `3`
+      // as fallbacks in case a future manager.js build narrows it. `-1` returned 0 rows
+      // on 2026-11-28, so it is not tried.
       for (const lt of opts.lineType === "all"
-        ? ["-1", "1", "2"]
+        ? ["1", "2", "3"]
         : [opts.lineType]) {
         const res = await fetchReportPlayerAnalysis(transport, {
           agentID: opts.agentID,

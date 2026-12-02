@@ -367,12 +367,9 @@ describe("packages/nsh-desk model and capability contracts", () => {
       "-o",
       "/repo/packages/nsh-desk/.nsh/out",
     ]);
-    expect(buildNshArgv(appDir, ["build", "-o", "/tmp/custom-out"])).toEqual([
-      "build",
-      appDir,
-      "-o",
-      "/tmp/custom-out",
-    ]);
+    expect(
+      buildNshArgv(appDir, ["build", "-o", "/fixtures/custom-out"]),
+    ).toEqual(["build", appDir, "-o", "/fixtures/custom-out"]);
     expect(buildNshArgv(appDir, ["package-web"])).toEqual([
       "package",
       appDir,
@@ -382,8 +379,15 @@ describe("packages/nsh-desk model and capability contracts", () => {
       "/repo/packages/nsh-desk/.nsh/out/web",
     ]);
     expect(
-      buildNshArgv(appDir, ["package-web", "-o", "/tmp/web-dist"]),
-    ).toEqual(["package", appDir, "--target", "web", "-o", "/tmp/web-dist"]);
+      buildNshArgv(appDir, ["package-web", "-o", "/fixtures/web-dist"]),
+    ).toEqual([
+      "package",
+      appDir,
+      "--target",
+      "web",
+      "-o",
+      "/fixtures/web-dist",
+    ]);
     expect(
       buildNshArgv(appDir, [
         "publish",
@@ -921,11 +925,14 @@ describe("packages/nsh-desk model and capability contracts", () => {
       expect(loaded.feed.lineHundredthsI32Col).toBeInstanceOf(Int32Array);
       expect(Array.from(loaded.feed.eventId32Col)).toEqual([11, 12]);
       expect(loaded.feed.count).toBe(2);
+      // A body without cache flags (a daemon before the cache) reads as a fresh read.
       expect(loaded.provenance).toEqual({
         basis: "r2-xml-ingest",
         generatedAt: "2023-11-14T22:13:20.123Z",
         watermarkCursor: "wm-9",
         rowCount: 2,
+        cached: false,
+        stale: false,
       });
       // A route body without lineUnknown (pre-tri-state producer) is an all-known snapshot.
       expect(loaded.feed.lineUnknownCount).toBe(0);
@@ -1322,6 +1329,15 @@ describe("packages/nsh-desk model and capability contracts", () => {
       });
       expect(rendered).toContain("bundle.nshc");
       expect(rendered).toContain("capabilities.json");
+      // A card nested in another inspected object is a label, not the whole table.
+      expect(
+        inspectReport(new InspectableNshArtifactsReport(inv), {
+          colors: false,
+          depth: 0,
+          sorted: false,
+          compact: false,
+        }),
+      ).toBe("NSH build artifacts");
     } finally {
       await rm(scratchOut, { recursive: true, force: true });
     }
@@ -1396,7 +1412,7 @@ describe("packages/nsh-desk model and capability contracts", () => {
   });
 
   test("DESK_ENDPOINT_CATALOG achieves 100% route parity with services/sportsdesk_webview_server.ts", async () => {
-    expect(DESK_ENDPOINT_CATALOG.length).toBe(52);
+    expect(DESK_ENDPOINT_CATALOG.length).toBe(53);
     expect(PARSER_WORKBENCH_PRESETS.length).toBe(9);
 
     const registeredPaths = new Set<string>();
@@ -1621,6 +1637,62 @@ describe("packages/nsh-desk model and capability contracts", () => {
         },
       }).kellyFraction,
     ).toBe(0.2);
+    const realProfile = parseCustomerProfilePayload({
+      profile: {
+        customerId: "SYNTH_SYN_01",
+        agentId: "SYNTH_AGENT",
+        riskForensics: {
+          lifetimeNetUsd: -12400,
+          lifetimeVolumeUsd: 180000,
+          sevenDayNetUsd: 950,
+          holdPct: -6.9,
+        },
+        stakeProfile: { sampleCount: 14 },
+        rating: { score: 7.4, clvBps: 185 },
+      },
+    });
+    expect(realProfile.lifetimeNetUsd).toBe(-12400);
+    expect(realProfile.clvBps).toBe(185);
+    expect(realProfile.holdPct).toBe(-6.9);
+    expect(realProfile.sampleOnly).toBe(false);
+
+    const realRating = parseCustomerRatingPayload({
+      success: true,
+      rating: {
+        customerId: "SYNTH_SYN",
+        score: 7.5,
+        tier: "SHARP",
+        clvBps: 200,
+        clvSource: "book_clv_bps",
+        componentScores: { clvEdgeScore: 7.5 },
+        clvSignificance: {
+          meanClvPercent: 2.0,
+          sampleCount: 1,
+          pValue: 1.0,
+          isSignificant95: false,
+        },
+        bayesianSkill: {
+          posteriorMeanWinRate: 0.56,
+          status: "PRELIMINARY",
+        },
+        kellyMetrics: {
+          halfKellyFraction: 0.025,
+          observedUnitFraction: 0.02,
+          isKellyDisciplined: true,
+        },
+        recommendedAction: "ALERT_OPERATOR",
+      },
+    });
+    expect(realRating.clvBps).toBe(200);
+    expect(realRating.clvSource).toBe("book_clv_bps");
+    expect(realRating.bayesianMean).toBe(0.56);
+    expect(realRating.kellyFraction).toBe(0.025);
+    expect(realRating.observedUnitFraction).toBe(0.02);
+    expect(realRating.sharpProbability).toBeCloseTo(0.75, 5);
+    const v2Entry = DESK_ENDPOINT_CATALOG.find((e) => e.id === "v2-live-bets");
+    expect(v2Entry?.sweepPath).toBe(
+      "/api/v2/live-bets?source=file&fallback=sample",
+    );
     expect(
       parseDnsTelemetryPayload({ telemetry: { size: 8, hitRatePercent: 91 } })
         .hitRatePercent,

@@ -1,9 +1,9 @@
 # AGENTS.md — sportsdesk-ops
 
 Operator tooling for the Fantasy402 sports desk: ingestion, settlement, combo/CLV analytics, the R2
-portal and the VPS service. Bun **1.4.4** (`package.json` `engines.bun` / `.bun-version`).
+portal and the VPS service. Bun **1.4.5** (`package.json` `engines.bun` / `.bun-version`).
 
-The pinned runtime is stable `1.4.4+38afee6c8`. Some notes below were first measured on canary
+The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first measured on canary
 builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
 so. Re-check any version-scoped claim against the pin before relying on it.
 
@@ -11,7 +11,7 @@ so. Re-check any version-scoped claim against the pin before relying on it.
 
 ### Inner loop — during development
 
-Pull requests run **`verify-changed`** (`bun fmt --check --changed`, `typecheck`,
+Pull requests and `dev` pushes run **`verify-changed`** (`bun fmt --check --changed`, `typecheck`,
 `check:derived-contracts`, `verify:docs`, `test:changed`, `test:pm-contracts`,
 `test-changed-plugins`, `test-changed-nsh`, and `check:profile-code-mode-host-seal`) plus the
 required **`lint-native`** job (canary), not the full `main`-branch ratchet. Never run the whole suite (`bun test` / `bun test tests/`) on iterative
@@ -201,6 +201,14 @@ with `bun run audit:tool-calls`.
   checked one file and executed it — and reserve `--check` for entrypoints where running on
   success is intended. For stdin there is no check-only form: `bun check -` answers
   `error: Unknown flag "-"`, and `… | bun --check run -` executes the input once it type-checks.
+- **`bun fmt --changed` is diff-plus-untracked, not just `git diff`.** Measured on 1.4.4 in a
+  scratch repo: with `b.ts` modified and `u.ts` untracked, `bun fmt --changed` rewrote both while
+  `git diff --name-only main` listed only `b.ts`. The default ref is the default branch
+  (`origin/main` here); `--changed=<ref>` compares against that ref, `--check --changed` is the
+  read-only form, and an unknown ref exits 2 with `"nope" is not a branch, tag or commit`.
+  `--changed=HEAD` limits the set to uncommitted files; a bare `--check --changed` also includes
+  files changed by commits ahead of the default branch. Derive the file set from the ref, never
+  from a remembered count.
 
 **Environment and tooling**
 
@@ -254,8 +262,10 @@ Do not delete these as redundant without reading the ADR:
 7. **#90 / #92** — Weblog cron `--from` + three-tier corpus; publish data-window log line.
 8. **#84 / GSID** — Multi-sink R2 recovery; canonical `GSLIVE_SESSION_ID`; wagers two-step
    (`--live` + `wagers:publish-snapshot`).
-9. **#91** — Weblog corpus: manual portal export + `weblog:sentinel` (08:00 Telegram if today's
-   JSONL is missing); not headless Mode A fetch.
+9. **#91** — Weblog corpus: the hourly bridge now captures account-scoped Mode A activity
+   from a recent live pending snapshot (`--capture-pending`); never call it whole-book coverage.
+   Manual `--from` remains available; `weblog:sentinel` only reminds when a corpus is absent.
+   Contract: [capture weblog](docs/runbooks/capture_weblog.md).
 10. **#93** — Wire wagers capture + `publish-snapshot` into cron (`sched_bridge_rollup_15m` in
     `services/reporting_scheduler_service.ts`).
 11. **#94** — `bridge3c` `--timeout` for large `getBetReport`

@@ -1087,6 +1087,17 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     summary: "Execute paper-fill pass (auto / maker / taker)",
   },
 
+  {
+    id: "admin-reload-static",
+    method: "POST",
+    path: "/api/admin/reload-static",
+    aliases: [],
+    plane: "ops",
+    auth: "admin-bearer",
+    autoSweep: false,
+    sweepPath: "",
+    summary: "Refresh cached static routes from the current manifest",
+  },
   // Board, Sports & Live Bets Plane
   {
     id: "game-admin-board",
@@ -1196,7 +1207,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "board",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/v2/live-bets?source=file&fallback=file",
+    sweepPath: "/api/v2/live-bets?source=file&fallback=sample",
     summary: "Provenance-aware v2 live-bets games, agents, and warnings",
   },
   {
@@ -1357,7 +1368,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "forensics",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/customer/profile?id=DK121",
+    sweepPath: "/api/customer/profile?id=SYNTH_SYN_01",
     summary:
       "Offline customer book profile, channel proxy split & sample tickets",
   },
@@ -1369,7 +1380,7 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     plane: "forensics",
     auth: "loopback",
     autoSweep: true,
-    sweepPath: "/api/customer/rating?id=DK121",
+    sweepPath: "/api/customer/rating?id=SYNTH_SYN_01",
     summary: "Customer Bayesian skill & Kelly sizing forensics",
   },
   {
@@ -3271,8 +3282,12 @@ export interface ParsedCustomerProfilePayload {
   readonly id: string;
   readonly agentId: string;
   readonly lifetimeNetUsd: number | null;
+  readonly lifetimeVolumeUsd: number | null;
   readonly week7dNetUsd: number | null;
+  readonly holdPct: number | null;
   readonly ticketSampleCount: number;
+  readonly clvBps: number | null;
+  readonly sharpScore: number | null;
   readonly sampleOnly: boolean;
 }
 
@@ -3285,6 +3300,15 @@ export function parseCustomerProfilePayload(
     );
   }
   const prof = isRecord(raw["profile"]) ? raw["profile"] : raw;
+  const risk = isRecord(prof["riskForensics"]) ? prof["riskForensics"] : {};
+  const stake = isRecord(prof["stakeProfile"]) ? prof["stakeProfile"] : {};
+  const ratingObj = isRecord(prof["rating"]) ? prof["rating"] : {};
+  const composite = isRecord(prof["compositeSharpness"])
+    ? prof["compositeSharpness"]
+    : {};
+  const compScores = isRecord(ratingObj["componentScores"])
+    ? ratingObj["componentScores"]
+    : {};
   const lifetime = isRecord(prof["lifetime"]) ? prof["lifetime"] : prof;
   const recent = isRecord(prof["recent7d"]) ? prof["recent7d"] : {};
   const tickets = Array.isArray(prof["tickets"])
@@ -3292,6 +3316,7 @@ export function parseCustomerProfilePayload(
     : Array.isArray(prof["sampleTickets"])
       ? prof["sampleTickets"]
       : [];
+  const stakeSamples = readNum(stake, "sampleCount");
   return {
     id:
       readStr(prof, "customerId") ??
@@ -3300,18 +3325,50 @@ export function parseCustomerProfilePayload(
       "unknown",
     agentId: readStr(prof, "agentId") ?? readStr(prof, "agent") ?? "unassigned",
     lifetimeNetUsd:
-      readNum(lifetime, "netUsd") ?? readNum(prof, "lifetimeNetUsd"),
-    week7dNetUsd: readNum(recent, "netUsd") ?? readNum(prof, "net7dUsd"),
-    ticketSampleCount: tickets.length,
-    sampleOnly: prof["sampleOnly"] !== false,
+      readNum(risk, "lifetimeNetUsd") ??
+      readNum(lifetime, "netUsd") ??
+      readNum(prof, "lifetimeNetUsd"),
+    lifetimeVolumeUsd:
+      readNum(risk, "lifetimeVolumeUsd") ?? readNum(lifetime, "volumeUsd"),
+    week7dNetUsd:
+      readNum(risk, "sevenDayNetUsd") ??
+      readNum(recent, "netUsd") ??
+      readNum(prof, "net7dUsd"),
+    holdPct: readNum(risk, "holdPct") ?? readNum(prof, "holdPct"),
+    ticketSampleCount:
+      stakeSamples !== null && stakeSamples > tickets.length
+        ? stakeSamples
+        : tickets.length,
+    clvBps: readNum(ratingObj, "clvBps") ?? readNum(prof, "clvBps"),
+    sharpScore:
+      readNum(composite, "compositeScore") ??
+      readNum(ratingObj, "score") ??
+      readNum(compScores, "clvEdgeScore"),
+    sampleOnly:
+      prof["sampleOnly"] !== undefined
+        ? prof["sampleOnly"] !== false
+        : !isRecord(prof["riskForensics"]),
   };
 }
 
 export interface ParsedCustomerRatingPayload {
   readonly id: string;
   readonly tier: string;
+  readonly score: number | null;
+  readonly clvEdgeScore: number | null;
+  readonly clvBps: number | null;
+  readonly clvSource: string | null;
+  readonly clvMeanPercent: number | null;
+  readonly clvPValue: number | null;
+  readonly clvSampleCount: number | null;
+  readonly clvSignificant95: boolean;
   readonly bayesianMean: number | null;
+  readonly bayesianStatus: string | null;
   readonly kellyFraction: number | null;
+  readonly impliedKellyFraction: number | null;
+  readonly observedUnitFraction: number | null;
+  readonly kellyDisciplined: boolean | null;
+  readonly recommendedAction: string | null;
   readonly sharpProbability: number | null;
 }
 
@@ -3322,10 +3379,31 @@ export function parseCustomerRatingPayload(
     throw new TypeError("[nsh-desk] /api/customer/rating is not a JSON object");
   }
   const rating = isRecord(raw["rating"]) ? raw["rating"] : raw;
+  const compScores = isRecord(rating["componentScores"])
+    ? rating["componentScores"]
+    : {};
+  const sig = isRecord(rating["clvSignificance"])
+    ? rating["clvSignificance"]
+    : {};
   const bayes = isRecord(rating["bayesianSkill"])
     ? rating["bayesianSkill"]
     : {};
   const kelly = isRecord(rating["kellyMetrics"]) ? rating["kellyMetrics"] : {};
+  const score = readNum(rating, "score");
+  const clvEdgeScore = readNum(compScores, "clvEdgeScore");
+  const bayesianMean =
+    readNum(bayes, "posteriorMeanWinRate") ??
+    readNum(bayes, "posteriorMean") ??
+    readNum(bayes, "mean");
+  const kellyFraction =
+    readNum(kelly, "halfKellyFraction") ??
+    readNum(kelly, "recommendedFraction") ??
+    readNum(kelly, "impliedKellyFraction") ??
+    readNum(kelly, "fullKelly");
+  const sharpProbability =
+    score !== null
+      ? Math.max(0, Math.min(1, score / 10))
+      : (readNum(bayes, "probSkillPositive") ?? readNum(rating, "sharpScore"));
   return {
     id: readStr(rating, "customerId") ?? readStr(rating, "id") ?? "unknown",
     tier:
@@ -3333,11 +3411,25 @@ export function parseCustomerRatingPayload(
       readStr(rating, "classification") ??
       readStr(rating, "label") ??
       "rated",
-    bayesianMean: readNum(bayes, "posteriorMean") ?? readNum(bayes, "mean"),
-    kellyFraction:
-      readNum(kelly, "recommendedFraction") ?? readNum(kelly, "fullKelly"),
-    sharpProbability:
-      readNum(bayes, "probSkillPositive") ?? readNum(rating, "sharpScore"),
+    score,
+    clvEdgeScore,
+    clvBps: readNum(rating, "clvBps"),
+    clvSource: readStr(rating, "clvSource"),
+    clvMeanPercent: readNum(sig, "meanClvPercent"),
+    clvPValue: readNum(sig, "pValue"),
+    clvSampleCount: readNum(sig, "sampleCount"),
+    clvSignificant95: sig["isSignificant95"] === true,
+    bayesianMean,
+    bayesianStatus: readStr(bayes, "status"),
+    kellyFraction,
+    impliedKellyFraction: readNum(kelly, "impliedKellyFraction"),
+    observedUnitFraction: readNum(kelly, "observedUnitFraction"),
+    kellyDisciplined:
+      typeof kelly["isKellyDisciplined"] === "boolean"
+        ? kelly["isKellyDisciplined"]
+        : null,
+    recommendedAction: readStr(rating, "recommendedAction"),
+    sharpProbability,
   };
 }
 
@@ -3496,6 +3588,16 @@ export interface ParsedXmlOddsSoaPayload {
   readonly watermarkCursor: string;
   readonly generatedAt: string;
   readonly basis: string;
+  /**
+   * True when the daemon answered from its TTL window (or a manifest 304) instead of reading
+   * R2. Optional on the wire: an older daemon sends no flag, which reads as a fresh read.
+   */
+  readonly cached?: boolean;
+  /**
+   * True when a refresh failed and the daemon served the last good snapshot. Optional for the
+   * same reason; the rows are real, they are just older than the poll that asked for them.
+   */
+  readonly stale?: boolean;
 }
 
 /** The route's parallel arrays, checked against `rowCount` before any column is built. */
@@ -3662,6 +3764,22 @@ export function parseXmlOddsSoaPayload(raw: unknown): ParsedXmlOddsSoaPayload {
     );
   }
 
+  // Cache flags are optional and additive: `cached` says this answer reused a recent read,
+  // `stale` says the refresh failed and the rows are the last good ones. A body without them
+  // (a daemon before the cache) reads as a fresh read, which is what it was.
+  const cacheFlag = (key: "cached" | "stale"): boolean => {
+    const value = raw[key];
+    if (value === undefined) return false;
+    if (typeof value !== "boolean") {
+      throw new TypeError(
+        `[nsh-desk] /api/xml-odds/soa ${key} is not a boolean`,
+      );
+    }
+    return value;
+  };
+  const cached = cacheFlag("cached");
+  const stale = cacheFlag("stale");
+
   return {
     rowCount,
     eventId32Col,
@@ -3672,6 +3790,8 @@ export function parseXmlOddsSoaPayload(raw: unknown): ParsedXmlOddsSoaPayload {
     watermarkCursor,
     generatedAt,
     basis,
+    cached,
+    stale,
   };
 }
 

@@ -86,14 +86,14 @@ describe("source_location_url (pathToFileURL, fileURLToPath, openInEditor)", () 
   test("blocks forbidden local snapshot extensions with ERR_OPS_LOCAL_JSON_FORBIDDEN", () => {
     for (const ext of ["json", "jsonl", "sqlite", "dodbin"]) {
       expect(() =>
-        createSourceLocationUrl(`/tmp/sportsdesk/data.${ext}`, 10, 2),
+        createSourceLocationUrl(`/fixtures/sportsdesk/data.${ext}`, 10, 2),
       ).toThrow("ERR_OPS_LOCAL_JSON_FORBIDDEN");
     }
   });
 
   test("round-trips source path + line/column metadata cleanly to Bun.openInEditor", () => {
     const locUrl = createSourceLocationUrl(
-      "/Users/nolarose/code/sportsdesk-ops/src/lib/terminal links.ts",
+      "/srv/checkout/src/lib/terminal links.ts",
       42,
       7,
     );
@@ -109,9 +109,7 @@ describe("source_location_url (pathToFileURL, fileURLToPath, openInEditor)", () 
       capturedOpts = opts;
     });
 
-    expect(capturedPath).toBe(
-      "/Users/nolarose/code/sportsdesk-ops/src/lib/terminal links.ts",
-    );
+    expect(capturedPath).toBe("/srv/checkout/src/lib/terminal links.ts");
     expect(capturedOpts).toEqual({ line: 42, column: 7 });
   });
 

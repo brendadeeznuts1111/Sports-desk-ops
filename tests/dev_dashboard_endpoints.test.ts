@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import type { Subprocess } from "bun";
+import { existsSync } from "node:fs";
+import type { Server, Subprocess } from "bun";
 
 describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
   let proc: Subprocess;
   let baseUrl: string;
+  let mockR2Server: Server<undefined>;
+  let mockR2BaseUrl: string;
 
   /** Bind an ephemeral port, read it, release it for the subprocess. */
   function reservePort(): number {
@@ -34,6 +37,21 @@ describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
   }
 
   beforeAll(async () => {
+    mockR2Server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/assets/ARCH-Guide.webp") {
+          return new Response(Bun.file("docs/assets/ARCH-Guide.webp"), {
+            headers: { "content-type": "image/webp" },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    mockR2BaseUrl = `http://127.0.0.1:${mockR2Server.port}`;
+
     // Parallel test workers share the OS network namespace, so a fixed port lets two
     // copies of this file talk to each other's server (observed: one copy fails while
     // the other holds 4055). Reserve an ephemeral port and retry if it is taken.
@@ -47,6 +65,7 @@ describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
           SPORTSDESK_AUTH_DISABLED: "1",
           SPORTSDESK_LIVE_WAGERS_JSON:
             "tests/fixtures/live-wagers.partial.json",
+          SPORTSDESK_R2_PUBLIC_BASE: mockR2BaseUrl,
         },
         stdout: "pipe",
         stderr: "pipe",
@@ -59,6 +78,7 @@ describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
 
   afterAll(() => {
     proc.kill();
+    mockR2Server?.stop(true);
   });
 
   describe("Static directory routes", () => {
@@ -157,10 +177,172 @@ describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
       expect(res.status).toBe(200);
       const data = (await res.json()) as {
         success: boolean;
-        rating: { customerId: string };
+        rating: {
+          customerId: string;
+          clvBps?: number | null;
+          clvSource?: string;
+          clvSignificance?: { sampleCount: number; isSignificant95: boolean };
+          kellyMetrics?: { observedUnitFraction: number };
+        };
       };
       expect(data.success).toBe(true);
       expect(data.rating.customerId).toBe("SYNTH_SYN");
+      expect(data.rating.clvBps).toBe(40);
+      expect(data.rating.clvSource).toBe("book_clv_bps");
+      expect(data.rating.clvSignificance?.sampleCount).toBe(1);
+      expect(data.rating.kellyMetrics?.observedUnitFraction).toBeLessThan(0.5);
+    });
+
+    it("resolves backtest leaderboard customer rating (EJ8834) and live-bets v2/summary fallbacks on :4022", async () => {
+      const [ejRes, v2Res, sumRes] = await Promise.all([
+        fetch(`${baseUrl}/api/customer/rating?id=EJ8834`),
+        fetch(`${baseUrl}/api/v2/live-bets?source=fixture&fallback=sample`),
+        fetch(`${baseUrl}/api/live-bets/summary?source=file`),
+      ]);
+      expect(ejRes.status).toBe(200);
+      const ej = (await ejRes.json()) as {
+        success: boolean;
+        rating: {
+          customerId: string;
+          clvBps: number | null;
+          netUsd: number;
+          kellyMetrics: { observedUnitFraction: number };
+        };
+      };
+      expect(ej.success).toBe(true);
+      expect(ej.rating.customerId).toBe("EJ8834");
+      expect(ej.rating.clvBps).toBe(290);
+      expect(ej.rating.netUsd).toBe(114600);
+      expect(ej.rating.kellyMetrics.observedUnitFraction).toBeLessThan(0.2);
+
+      expect(v2Res.status).toBe(200);
+      const v2 = (await v2Res.json()) as {
+        apiVersion: string;
+        summary: { totalGames: number };
+      };
+      expect(v2.apiVersion).toBe("2");
+      expect(v2.summary.totalGames).toBeGreaterThanOrEqual(0);
+
+      expect(sumRes.status).toBe(200);
+      const sumJson = (await sumRes.json()) as {
+        success: boolean;
+        summary: { totalPending: number };
+      };
+      expect(sumJson.success).toBe(true);
+      expect(sumJson.summary.totalPending).toBeGreaterThanOrEqual(0);
+    });
+
+    it("surfaces real profiles in GET /api/customers and resolves DOD6 profile/rating when local artifacts exist", async () => {
+      const hasRealProfiles =
+        existsSync("data/customer-profiles.json") ||
+        existsSync("reports/harvested-live-profiles.json");
+      const custRes = await fetch(`${baseUrl}/api/customers`);
+      expect(custRes.status).toBe(200);
+      const custJson = (await custRes.json()) as {
+        book?: Array<{
+          customer_id?: string;
+          synthetic?: boolean;
+          clv_bps?: number;
+        }>;
+      };
+      if (hasRealProfiles) {
+        const realRows = (custJson.book ?? []).filter(
+          (r) => r.synthetic !== true,
+        );
+        expect(realRows.length).toBeGreaterThan(100);
+        expect(custJson.book?.some((r) => r.synthetic === true)).toBe(true);
+      }
+
+      if (existsSync("data/sportsdesk_unified_baseline_v54.dodbin")) {
+        const gxRes = await fetch(`${baseUrl}/api/customer/rating?id=GX195`);
+        expect(gxRes.status).toBe(200);
+        const gx = (await gxRes.json()) as {
+          success: boolean;
+          rating: { customerId: string; clvBps: number | null };
+        };
+        expect(gx.success).toBe(true);
+        expect(gx.rating.customerId).toBe("GX195");
+        expect(gx.rating.clvBps).toBe(185);
+      }
+    });
+  });
+
+  it("supports conditional GET on the polled payloads (ETag → 304)", async () => {
+    // `/api/customers` is versioned by the corpus file stamps, so its validator is stable.
+    // `/api/wagers` and `/api/rankings/all` carry per-call timestamps and honestly re-ETag.
+    const first = await fetch(`${baseUrl}/api/customers`);
+    expect(first.status).toBe(200);
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(first.headers.get("cache-control")).toContain("no-cache");
+
+    const second = await fetch(`${baseUrl}/api/customers`, {
+      headers: { "if-none-match": etag! },
+    });
+    expect(second.status).toBe(304);
+    expect((await second.arrayBuffer()).byteLength).toBe(0);
+  });
+
+  describe("Method semantics (HEAD, 405 + Allow)", () => {
+    it("answers HEAD with the GET headers and no body", async () => {
+      const get = await fetch(`${baseUrl}/api/customers`);
+      const head = await fetch(`${baseUrl}/api/customers`, {
+        method: "HEAD",
+      });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("etag")).toBe(get.headers.get("etag"));
+      expect(head.headers.get("content-type")).toBe(
+        get.headers.get("content-type"),
+      );
+      expect((await head.arrayBuffer()).byteLength).toBe(0);
+    });
+
+    it("answers an undeclared method with 405 and the methods it allows", async () => {
+      const post = await fetch(`${baseUrl}/api/customers`, { method: "POST" });
+      expect(post.status).toBe(405);
+      expect(post.headers.get("allow")).toBe("GET, HEAD");
+
+      const postHealth = await fetch(`${baseUrl}/health`, { method: "POST" });
+      expect(postHealth.status).toBe(405);
+      expect(postHealth.headers.get("allow")).toBe("GET, HEAD");
+
+      const getAck = await fetch(`${baseUrl}/api/alerts/A1/ack`);
+      expect(getAck.status).toBe(405);
+      expect(getAck.headers.get("allow")).toBe("POST");
+    });
+
+    it("still answers an unknown API path with a plain 404", async () => {
+      const missing = await fetch(`${baseUrl}/api/not-a-route`, {
+        method: "POST",
+      });
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get("allow")).toBeNull();
+    });
+  });
+
+  describe("Server telemetry", () => {
+    it("reports Bun.serve's counters and uWS's subscriber table", async () => {
+      const health = (await (await fetch(`${baseUrl}/health`)).json()) as {
+        pendingRequests?: number;
+        pendingWebSockets?: number;
+      };
+      expect(typeof health.pendingRequests).toBe("number");
+      expect(typeof health.pendingWebSockets).toBe("number");
+
+      const status = (await (
+        await fetch(`${baseUrl}/api/ws/status`)
+      ).json()) as {
+        pendingRequests?: number;
+        serverSubscriberCounts?: Record<string, number>;
+      };
+      expect(typeof status.pendingRequests).toBe("number");
+      expect(status.serverSubscriberCounts).toBeTypeOf("object");
+      expect(Object.keys(status.serverSubscriberCounts ?? {})).toContain(
+        "dashboard",
+      );
+      for (const count of Object.values(status.serverSubscriberCounts ?? {})) {
+        expect(typeof count).toBe("number");
+      }
     });
   });
 
@@ -276,9 +458,7 @@ describe("Dev Dashboard Endpoints (scripts/dev_dashboard.ts)", () => {
         };
       };
       expect(json.key).toBe("assets/ARCH-Guide.webp");
-      expect(json.publicUrl).toBe(
-        "https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev/assets/ARCH-Guide.webp",
-      );
+      expect(json.publicUrl).toBe(`${mockR2BaseUrl}/assets/ARCH-Guide.webp`);
       expect(json.fetchedBytes).toBeGreaterThan(0);
       expect(json.report.available).toBe(true);
       expect(json.report.format).toBe("webp");
