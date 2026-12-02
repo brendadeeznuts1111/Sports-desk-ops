@@ -111,13 +111,15 @@ better: `--sd-viz-context: #5b6b82` and `--sd-viz-accent: #fbbf24`, giving grey 
 ## Screenshots
 
 Captured with `Bun.WebView` (Chrome backend) through `scripts/webview_shot_cli.ts`, from
-server-rendered fixture panels:
+server-rendered fixture panels. Historical before/after PNG captures were unused (no
+code, test, CI, config, or HTML-loader references) and were dropped as Wave 1
+dead-weight; the observations they illustrated remain:
 
-- `docs/assets/dashboard-makeover/before-elasticity.png` → `after-elasticity.png`
-- `docs/assets/dashboard-makeover/before-slices.png` → `after-slices.png`
-- `docs/assets/dashboard-makeover/before-customer-mismatch.png` → `after-customer-mismatch.png`
-  (the silent 3.4 vs 3.8 sum becomes a visible conservation error)
-- `docs/assets/dashboard-makeover/after-customer-ok.png` (a consistent profile on the common scale)
+- Elasticity panel, before → after
+- Slices panel, before → after
+- Customer-mismatch panel, before → after (the silent 3.4 vs 3.8 sum becomes a visible
+  conservation error)
+- A consistent profile on the common scale
 
 ## Needs a decision
 
