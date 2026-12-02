@@ -9,7 +9,9 @@
  *  - namespaces: `Bun`, `globalThis.Bun`, `import * as ns from "bun"`, `import B from "bun"`,
  *    `const ns = await import("bun")`, `const ns = require("bun")`, `const ns = Bun`;
  *  - members: `import { x, y as z } from "bun"`, `const { x, y: z } = <namespace>`,
- *    `const { x } = await import("bun")`, `const { x } = require("bun")`.
+ *    `const { x } = await import("bun")`, `const { x } = require("bun")`;
+ *  - type-only members are also listed in `types`: `import type { int32 } from "bun"`,
+ *    `import { type int32 } from "bun"`.
  */
 import * as ts from "typescript";
 
@@ -17,14 +19,27 @@ import * as ts from "typescript";
 export interface BunBindingSet {
   /** Locals that hold the whole surface; always includes `Bun`. */
   readonly namespaces: ReadonlySet<string>;
-  /** Local name → the Bun member it is bound to. */
+  /** Local name → the Bun member it is bound to (value or type, as named in the import). */
   readonly members: ReadonlyMap<string, string>;
+  /**
+   * The subset of `members` bound by `import type { int32 } from "bun"` or
+   * `import { type int32 } from "bun"`. Types erase at compile time, so `aliasesFor` skips them:
+   * a scanner looking for runtime reads cannot mistake `int32` for a value.
+   */
+  readonly types: ReadonlyMap<string, string>;
 }
 
 /** Collects `Bun` global and `"bun"` module bindings from one source file. */
 export class BunModuleBindings {
   /** The built-in module specifier whose exports mirror the `Bun` global. */
   static readonly SPECIFIER = "bun";
+  /**
+   * Types the `"bun"` module documents but `@types/bun` has not shipped yet, declared locally in
+   * `types/bun-int32.d.ts`. They are type-only (no runtime export, nothing for `Bun.<name>` to
+   * resolve to), so the shape scanner does not count them as Bun surface; remove a name here when
+   * `@types/bun` exports it and the shim is deleted.
+   */
+  static readonly SHIM_TYPES: ReadonlySet<string> = new Set(["int32"]);
   /** The global namespace identifier. */
   static readonly GLOBAL = "Bun";
 
@@ -101,6 +116,7 @@ export class BunModuleBindings {
   static collectFromSourceFile(sf: ts.SourceFile): BunBindingSet {
     const namespaces = new Set<string>([BunModuleBindings.GLOBAL]);
     const members = new Map<string, string>();
+    const types = new Map<string, string>();
     const declarations: ts.VariableDeclaration[] = [];
 
     const visit = (node: ts.Node): void => {
@@ -117,7 +133,12 @@ export class BunModuleBindings {
           namespaces.add(bindings.name.text);
         } else if (bindings && ts.isNamedImports(bindings)) {
           for (const el of bindings.elements) {
-            members.set(el.name.text, (el.propertyName ?? el.name).text);
+            const imported = (el.propertyName ?? el.name).text;
+            members.set(el.name.text, imported);
+            // `import type { x }` and `import { type x }` bind a type; record it as one too.
+            if (clause.isTypeOnly || el.isTypeOnly) {
+              types.set(el.name.text, imported);
+            }
           }
         }
       } else if (
@@ -158,13 +179,21 @@ export class BunModuleBindings {
         }
       }
     }
-    return { namespaces, members };
+    return { namespaces, members, types };
   }
 
-  /** Every local bound to `member`, e.g. `markdown` and `md` for `markdown`. */
+  /** Every local bound to the Bun type `name`, e.g. `int32` and `i32` for `int32`. */
+  static typeAliasesFor(set: BunBindingSet, name: string): string[] {
+    return [...set.types]
+      .filter(([, bound]) => bound === name)
+      .map(([local]) => local)
+      .sort();
+  }
+
+  /** Every runtime local bound to `member`, e.g. `markdown` and `md` for `markdown`. */
   static aliasesFor(set: BunBindingSet, member: string): string[] {
     return [...set.members]
-      .filter(([, bound]) => bound === member)
+      .filter(([local, bound]) => bound === member && !set.types.has(local))
       .map(([local]) => local)
       .sort();
   }

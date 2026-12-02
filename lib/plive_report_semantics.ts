@@ -160,6 +160,14 @@ export function readBetReportTicket(row: BetReportTicketWire): BetReportTicket {
   };
 }
 
+/** First leg of a ticket: its parsed reading plus the raw wire values it was parsed from. */
+interface SeenTicket {
+  readonly ticket: BetReportTicket;
+  readonly rawBet: unknown;
+  readonly rawToWin: unknown;
+  readonly rawResult: unknown;
+}
+
 /**
  * Collapse leg rows to tickets and total them. Ticket-level values repeat on every leg row, so
  * each `betGroupId` is counted once; legs of one ticket that disagree on a ticket-level value
@@ -168,16 +176,36 @@ export function readBetReportTicket(row: BetReportTicketWire): BetReportTicket {
 export function rollUpBetReportTickets(
   rows: readonly BetReportTicketWire[],
 ): BetReportTotals {
-  const tickets = new Map<string, BetReportTicket>();
+  const tickets = new Map<string, SeenTicket>();
   for (const row of rows) {
+    const seen =
+      typeof row.betGroupId === "string"
+        ? tickets.get(row.betGroupId)
+        : undefined;
+    // Fast path for the repeated leg rows of one ticket: the ticket-level fields are the very
+    // same raw values the first leg parsed successfully, so re-parsing them could only give the
+    // same cents (no new throw, no disagreement). Any difference in raw form, even one that
+    // parses to equal cents (`"100.00"` vs `"100.000"`), takes the full parse-and-compare path.
+    if (
+      seen !== undefined &&
+      row.bet === seen.rawBet &&
+      row.betGroupToWin === seen.rawToWin &&
+      row.betGroupResult === seen.rawResult
+    ) {
+      continue;
+    }
     const ticket = readBetReportTicket(row);
-    const seen = tickets.get(ticket.betGroupId);
     if (seen === undefined) {
-      tickets.set(ticket.betGroupId, ticket);
+      tickets.set(ticket.betGroupId, {
+        ticket,
+        rawBet: row.bet,
+        rawToWin: row.betGroupToWin,
+        rawResult: row.betGroupResult,
+      });
     } else if (
-      seen.ticketStake !== ticket.ticketStake ||
-      seen.toWin !== ticket.toWin ||
-      seen.playerNet !== ticket.playerNet
+      seen.ticket.ticketStake !== ticket.ticketStake ||
+      seen.ticket.toWin !== ticket.toWin ||
+      seen.ticket.playerNet !== ticket.playerNet
     ) {
       throw new Error(
         "plive: legs of one betGroupId disagree on stake, toWin or result",
@@ -189,7 +217,7 @@ export function rollUpBetReportTickets(
   let toWin = 0n;
   let playerNet = 0n;
   let gradedTicketCount = 0;
-  for (const ticket of tickets.values()) {
+  for (const { ticket } of tickets.values()) {
     ticketStake += ticket.ticketStake;
     actionAmount += ticket.actionAmount;
     toWin += ticket.toWin;

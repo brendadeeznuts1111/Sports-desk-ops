@@ -40,7 +40,9 @@ import {
 } from "./plive_report_semantics.ts";
 import {
   PPM_PRODUCTION_FEED_HOST,
+  PPM_PRODUCTION_FEED_URL,
   PPM_STAGING_FEED_HOST,
+  PPM_STAGING_FEED_URL,
   type PpmCoefficientPayload,
   PpmFeedError,
   type ResolvePpmFeedUrlOptions,
@@ -112,6 +114,14 @@ export interface PpmFeedTarget {
 
 /** Classify a feed URL by host. A URL that does not parse throws; it is never guessed. */
 export function classifyPpmFeedUrl(url: string): PpmFeedTarget {
+  // The two canonical vendor URLs are exact constants that parse to a known host; any other
+  // string (different casing, port, credentials, trailing characters) still goes through URL.
+  if (url === PPM_PRODUCTION_FEED_URL) {
+    return { url, host: PPM_PRODUCTION_FEED_HOST, tier: "production" };
+  }
+  if (url === PPM_STAGING_FEED_URL) {
+    return { url, host: PPM_STAGING_FEED_HOST, tier: "staging" };
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -278,6 +288,32 @@ export interface ReadonlySummaryReportOptions {
   readonly partnerId: string;
 }
 
+/** Agent codes made only of these characters need no percent-encoding in a query value. */
+const PLAIN_AGENT = /^[A-Z0-9_-]+$/;
+
+/**
+ * The canonical `summary-report` URL. A plain agent code (upper-case letters, digits, `_`, `-`)
+ * is spliced into the query directly, which is byte-for-byte what `URLSearchParams` serialises;
+ * any other agent code (spaces, `+`, `%`, non-ASCII...) still goes through `URL` so it is
+ * encoded exactly as before. `from` / `to` are validated finite integers and `partnerId` is
+ * digits, so none of the other values can need encoding.
+ */
+function summaryReportHref(
+  agent: string,
+  options: ReadonlySummaryReportOptions,
+): string {
+  if (PLAIN_AGENT.test(agent)) {
+    return `${MANAGER_REPORTS_URL}?agent=${agent}&from=${options.fromEpochSec}&to=${options.toEpochSec}&kind=summary-report&partnerId=${options.partnerId}`;
+  }
+  const url = new URL(MANAGER_REPORTS_URL);
+  url.searchParams.set("agent", agent);
+  url.searchParams.set("from", String(options.fromEpochSec));
+  url.searchParams.set("to", String(options.toEpochSec));
+  url.searchParams.set("kind", "summary-report");
+  url.searchParams.set("partnerId", options.partnerId);
+  return url.toString();
+}
+
 /** Build the `summary-report` GET URL and check it against the allow-list before returning it. */
 export function buildReadonlySummaryReportRequest(
   options: ReadonlySummaryReportOptions,
@@ -288,13 +324,7 @@ export function buildReadonlySummaryReportRequest(
   if (!/^\d+$/.test(options.partnerId)) {
     throw new Error("plive: summary-report partnerId must be digits");
   }
-  const url = new URL(MANAGER_REPORTS_URL);
-  url.searchParams.set("agent", agent);
-  url.searchParams.set("from", String(options.fromEpochSec));
-  url.searchParams.set("to", String(options.toEpochSec));
-  url.searchParams.set("kind", "summary-report");
-  url.searchParams.set("partnerId", options.partnerId);
-  const href = url.toString();
+  const href = summaryReportHref(agent, options);
   const routeId = assertManagerRequestAllowed({ method: "GET", url: href });
   return { method: "GET", url: href, body: undefined, routeId };
 }

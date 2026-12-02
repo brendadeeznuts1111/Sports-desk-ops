@@ -14,8 +14,11 @@
  * Heading and link anchors in Markdown come from `Bun.markdown.render()` with
  * `headings: { ids: true }` (`heading` meta `id`, `link` meta `href`); `import { markdown } from
  * "bun"` is the same object, and `markdownAnchors` takes either.
+ * Heading levels and positions are `int32` (`import type { int32 } from "bun"`).
  * Pure: no network, no filesystem.
  */
+import type { int32 } from "bun";
+import { Int32 } from "./int32.ts";
 
 /** Where a reference link points. */
 export type BunReferenceScope =
@@ -49,6 +52,16 @@ export interface MarkdownAnchors {
   readonly fragments: readonly string[];
   /** In-document fragments with no heading of that `id`. */
   readonly dangling: readonly string[];
+}
+
+/** One heading in document order, from the `heading` render callback's `meta`. */
+export interface MarkdownHeading {
+  /** `meta.id`, the anchor the native renderer assigned (`headings: { ids: true }`). */
+  readonly id: string;
+  /** `meta.level`, 1..6 (typed `number` by Bun; narrowed and range-checked here). */
+  readonly level: int32;
+  /** Position among the headings that carry an `id`, from 0. */
+  readonly index: int32;
 }
 
 /**
@@ -305,6 +318,38 @@ export class BunReferenceAnchors {
       fragments,
       dangling: fragments.filter((fragment) => !known.has(fragment)),
     };
+  }
+
+  /**
+   * Heading outline for `markdown`: each heading's `id`, `level` (1..6) and `index`, read through
+   * the `heading` callback. A `level` outside 1..6 is a broken renderer contract and throws.
+   */
+  static headingOutline(
+    markdown: string,
+    renderer: MarkdownRenderer = Bun.markdown,
+  ): MarkdownHeading[] {
+    const outline: MarkdownHeading[] = [];
+    renderer.render(
+      markdown,
+      {
+        heading: (children, meta) => {
+          const level = Int32.checked(meta.level, "heading level");
+          if (level < 1 || level > 6) {
+            throw new RangeError(`heading level ${level} is outside 1..6`);
+          }
+          if (meta.id !== undefined) {
+            outline.push({
+              id: meta.id,
+              level,
+              index: Int32.of(outline.length),
+            });
+          }
+          return children;
+        },
+      },
+      { headings: { ids: true } },
+    );
+    return outline;
   }
 
   /** Heading `id` anchors for `markdown`, in document order. */
