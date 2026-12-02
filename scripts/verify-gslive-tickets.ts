@@ -385,7 +385,10 @@ export function createR2Client(): { client: S3Client; config: R2ClientConfig } {
   Bun.dns.prefetch(new URL(endpoint).hostname, 443);
 
   const config = createRedactedR2Config({
-    bucket: Bun.env.R2_BUCKET ?? "sportsdesk-ops-reports",
+    bucket:
+      Bun.env.R2_BUCKET_NAME?.trim() ||
+      Bun.env.R2_BUCKET?.trim() ||
+      "sportsdesk-ops-reports",
     endpoint,
     region: Bun.env.R2_REGION ?? "enam",
     accessKeyId,
