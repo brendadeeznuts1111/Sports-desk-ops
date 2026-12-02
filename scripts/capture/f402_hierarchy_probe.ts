@@ -43,7 +43,7 @@ import {
   fastBodyFingerprint,
 } from "../../lib/f402_hierarchy_hash.ts";
 import { estimatePlayersShallowBytes } from "../../lib/f402_hierarchy_memory.ts";
-import { packCaptureEnvelope } from "../../lib/f402_hierarchy_pack.ts";
+import { CaptureEnvelopePack } from "../../lib/f402_hierarchy_pack.ts";
 import {
   flushCaptureLog,
   logCaptureEvent,
@@ -83,7 +83,7 @@ if (values.help) {
   --file, -f       Input JSON envelope path
   --stdin          Read envelope from stdin
   --out, -o        Write filtered JSON (default stdout)
-  --zstd-out       Write Bun.zstdCompress packed envelope
+  --zstd-out       Stream a zstd-packed envelope to disk (CompressionStream)
   --dry-run        Print redacted request fields only (with --fetch)
   --fetch          POST getListAgenstByAgent (needs --agent-id, --agent-type, session file)
   --profile        Ignored: export it first with \`bun run session:login --from-profile <dir>\`
@@ -117,8 +117,7 @@ async function writeOutputs(
   if (values.out) await Bun.write(values.out, outJson);
   else if (values["zstd-out"] === undefined) await Bun.stdout.write(outJson);
   if (values["zstd-out"]) {
-    const packed = await packCaptureEnvelope(envelope);
-    await Bun.write(values["zstd-out"], packed);
+    await CaptureEnvelopePack.writeFile(values["zstd-out"], envelope);
   }
 }
 

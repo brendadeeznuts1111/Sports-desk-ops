@@ -158,7 +158,7 @@ async function resolveDecompressedStream(
     }
     return {
       stream: (body as ReadableStream).pipeThrough(
-        new DecompressionStream(explicitCompression as never) as never,
+        new DecompressionStream(explicitCompression) as never,
       ) as ReadableStream<Uint8Array>,
       compression: explicitCompression,
     };
@@ -170,7 +170,7 @@ async function resolveDecompressedStream(
     if (enc === "gzip" || enc === "zstd" || enc === "deflate") {
       return {
         stream: (body as ReadableStream).pipeThrough(
-          new DecompressionStream(enc as never) as never,
+          new DecompressionStream(enc) as never,
         ) as ReadableStream<Uint8Array>,
         compression: enc as Bridge3cCompression,
       };
@@ -220,7 +220,7 @@ async function resolveDecompressedStream(
 
   return {
     stream: (reconstructed as ReadableStream).pipeThrough(
-      new DecompressionStream(sniffed as never) as never,
+      new DecompressionStream(sniffed) as never,
     ) as ReadableStream<Uint8Array>,
     compression: sniffed,
   };

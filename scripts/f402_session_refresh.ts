@@ -120,8 +120,7 @@ async function spawnMint(ttlMinutes: number): Promise<{
       stderr: "pipe",
       stdin: "ignore",
     });
-    const stderrText =
-      proc.stderr === undefined ? "" : await new Response(proc.stderr).text();
+    const stderrText = await proc.stderr.text();
     const exitCode = await proc.exited;
     const durationMs = Math.round((Bun.nanoseconds() - startedNs) / 1e6);
     if (exitCode !== 0) {

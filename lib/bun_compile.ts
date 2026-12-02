@@ -22,6 +22,7 @@
  * second `--outfile`) is refused with {@link CompileArgvError} instead of being passed through.
  */
 
+import type { ReadableSyncSubprocess } from "bun";
 import {
   type BuildTarget,
   buildConstantDefines,
@@ -29,6 +30,7 @@ import {
   defineFlags,
   mergeDefineMaps,
 } from "./build_constants.ts";
+import { SpawnOutput } from "./spawn_output.ts";
 
 /** Runtime flag the compiled executable must always run with. */
 export const STRING_CODEGEN_LOCKDOWN =
@@ -259,12 +261,11 @@ export type CommandRunner = (
 ) => CommandRunResult | Promise<CommandRunResult>;
 
 export const spawnCommandRunner: CommandRunner = (argv) => {
-  const proc = Bun.spawnSync([...argv], { stdout: "pipe", stderr: "pipe" });
-  return {
-    exitCode: proc.exitCode ?? 1,
-    stdout: proc.stdout?.toString() ?? "",
-    stderr: proc.stderr?.toString() ?? "",
-  };
+  const proc: ReadableSyncSubprocess = Bun.spawnSync([...argv], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return SpawnOutput.fromSync(proc);
 };
 
 export class CompileFailedError extends Error {
