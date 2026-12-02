@@ -20,9 +20,18 @@
  *
  * Anything that would undo one of those (a second `--compile-exec-argv`, a raw `--define`, a
  * second `--outfile`) is refused with {@link CompileArgvError} instead of being passed through.
+ *
+ * {@link compileBuild} is the typed programmatic path over `Bun.build({ compile })` with the same
+ * contract; {@link compileBuildArgv} is its CLI mirror. `tests/bun_compile_build.test.ts` proves
+ * both give byte-identical executables on the pinned Bun for the same options, with two measured
+ * Bun 1.4.5 exceptions it pins: the `bun build --compile` CLI folds `import.meta.main` in the entry
+ * and re-emits `@__PURE__` comment annotations, while `Bun.build({ compile })` does neither
+ * (`emitDCEAnnotations` does not change that). Runtime behavior is the same; the bytes differ.
  */
 
-import type { ReadableSyncSubprocess } from "bun";
+import { resolve } from "node:path";
+
+import type { BunPlugin, ReadableSyncSubprocess } from "bun";
 import {
   type BuildTarget,
   buildConstantDefines,
@@ -30,6 +39,7 @@ import {
   defineFlags,
   mergeDefineMaps,
 } from "./build_constants.ts";
+import { compareAscii, sortObjectKeys } from "./canonical_json.ts";
 import { SpawnOutput } from "./spawn_output.ts";
 
 /** Runtime flag the compiled executable must always run with. */
@@ -293,4 +303,532 @@ export async function compileBinary(
     throw new CompileFailedError(result.exitCode, result.stderr);
   }
   return { argv, outfile: options.outfile };
+}
+
+// ---------------------------------------------------------------------------------------------
+// compileBuild(): typed `Bun.build({ compile })` over the same contract as compileArgv().
+// ---------------------------------------------------------------------------------------------
+
+/** Oldest Bun whose `Bun.build({ compile })` surface this module is written against. */
+export const COMPILE_BUILD_MIN_BUN = "1.4.5";
+
+/**
+ * Every key {@link compileBuild} accepts, in ASCII order. Anything else is refused with
+ * {@link UnsupportedCompileOptionError} instead of being silently ignored by `Bun.build`.
+ */
+export const COMPILE_BUILD_OPTION_KEYS = [
+  "bytecode",
+  "compileTarget",
+  "constants",
+  "drop",
+  "entrypoint",
+  "extraDefines",
+  "features",
+  "format",
+  "metafile",
+  "minify",
+  "outfile",
+  "plugins",
+  "sourcemap",
+] as const;
+export type CompileBuildOptionKey = (typeof COMPILE_BUILD_OPTION_KEYS)[number];
+
+/**
+ * `bun compile` AOT keys that exist only on Bun canary / upstream `main`, not in a stable release
+ * (stable 1.4.5 has no `--aot`). Refused by name so a canary-only build cannot be requested by
+ * accident; adopt them only once a stable release ships them. AOT != canary.
+ */
+export const UPSTREAM_ONLY_COMPILE_KEYS = [
+  "aot",
+  "aotAllowCodeFromDisk",
+  "aotExplain",
+  "aotHarden",
+  "aotHugeHeap",
+  "aotOrder",
+  "aotRecordOrder",
+  "compileInPlace",
+  "compileInspector",
+  "disallowCodeGenerationFromStrings",
+  "explain",
+  "obfuscate",
+  "trim",
+  "trimLocales",
+] as const;
+
+export const COMPILE_BUILD_FORMATS = ["cjs", "esm"] as const;
+export type CompileBuildFormat = (typeof COMPILE_BUILD_FORMATS)[number];
+
+export const COMPILE_BUILD_SOURCEMAPS = [
+  "external",
+  "inline",
+  "linked",
+  "none",
+] as const;
+export type CompileBuildSourcemap = (typeof COMPILE_BUILD_SOURCEMAPS)[number];
+
+/** Input to {@link compileBuild}: {@link CompileBinaryOptions} minus raw argv, plus typed knobs. */
+export interface CompileBuildRequest {
+  readonly entrypoint: string;
+  readonly outfile: string;
+  readonly constants: BuildTarget | null;
+  readonly extraDefines?: DefineMap;
+  readonly compileTarget?: BunCompileTarget;
+  /** Opt-in; `--minify`. */
+  readonly minify?: boolean;
+  /** Opt-in; `--bytecode`. Pair with `format: "esm"` when the entry uses top-level await. */
+  readonly bytecode?: boolean;
+  /** `--format`; omitted means Bun's default (esm, or cjs with bytecode). */
+  readonly format?: CompileBuildFormat;
+  /** `--sourcemap`; `external` writes `<outfile>.map` next to the binary. */
+  readonly sourcemap?: CompileBuildSourcemap;
+  /** Return the bundler metafile (summarized, sorted) in the report. Does not change the binary. */
+  readonly metafile?: boolean;
+  /** `bun:bundle` `feature()` flags to enable (`--feature`); emitted in ASCII order. */
+  readonly features?: readonly string[];
+  /** Call expressions to drop (`--drop`); emitted in ASCII order. */
+  readonly drop?: readonly string[];
+  /** Bundler plugins; programmatic-only (no CLI mirror). */
+  readonly plugins?: readonly BunPlugin[];
+}
+
+export type UnsupportedCompileOptionCode =
+  | "ERR_COMPILE_OPTION_UNKNOWN"
+  | "ERR_COMPILE_OPTION_UPSTREAM_ONLY"
+  | "ERR_COMPILE_OPTION_INVALID"
+  | "ERR_COMPILE_OPTION_NO_CLI_MIRROR"
+  | "ERR_COMPILE_RUNTIME_UNSUPPORTED";
+
+/** A {@link CompileBuildRequest} key or value the pinned stable Bun cannot honor as asked. */
+export class UnsupportedCompileOptionError extends Error {
+  override readonly name = "UnsupportedCompileOptionError";
+  constructor(
+    readonly code: UnsupportedCompileOptionCode,
+    readonly option: string,
+    message: string,
+  ) {
+    super(`${code}: ${option}: ${message}`);
+  }
+}
+
+/** `Bun.build({ compile })` reported failure (`success: false`) or wrote no executable. */
+export class CompileBuildFailedError extends Error {
+  override readonly name = "CompileBuildFailedError";
+  readonly code = "ERR_COMPILE_BUILD_FAILED" as const;
+  constructor(readonly logs: readonly string[]) {
+    super(
+      `ERR_COMPILE_BUILD_FAILED: Bun.build({ compile }) failed: ${logs.join("; ") || "no logs"}`,
+    );
+  }
+}
+
+const FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const DROP_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
+
+/** Throws unless `version` satisfies `>=` {@link COMPILE_BUILD_MIN_BUN} (via `Bun.semver`). */
+export function assertCompileBuildRuntime(version: string = Bun.version): void {
+  if (!Bun.semver.satisfies(version, `>=${COMPILE_BUILD_MIN_BUN}`)) {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_RUNTIME_UNSUPPORTED",
+      "Bun.version",
+      `${version} does not satisfy >=${COMPILE_BUILD_MIN_BUN}`,
+    );
+  }
+}
+
+function sortedUniqueNames(
+  option: "drop" | "features",
+  values: readonly string[] | undefined,
+  pattern: RegExp,
+): string[] {
+  if (values === undefined) return [];
+  if (!Array.isArray(values)) {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_INVALID",
+      option,
+      "expected an array of names",
+    );
+  }
+  const seen = new Set<string>();
+  for (const value of values) {
+    if (typeof value !== "string" || !pattern.test(value)) {
+      throw new UnsupportedCompileOptionError(
+        "ERR_COMPILE_OPTION_INVALID",
+        option,
+        `${JSON.stringify(value)} is not a valid name`,
+      );
+    }
+    if (seen.has(value)) {
+      throw new UnsupportedCompileOptionError(
+        "ERR_COMPILE_OPTION_INVALID",
+        option,
+        `${JSON.stringify(value)} is listed more than once`,
+      );
+    }
+    seen.add(value);
+  }
+  return [...seen].sort(compareAscii);
+}
+
+function assertOneOf(
+  option: string,
+  value: unknown,
+  allowed: readonly string[],
+): void {
+  if (value !== undefined && !allowed.includes(value as string)) {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_INVALID",
+      option,
+      `${JSON.stringify(value)} (expected ${allowed.join(" | ")})`,
+    );
+  }
+}
+
+function assertBooleanOption(option: string, value: unknown): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_INVALID",
+      option,
+      `expected a boolean, got ${typeof value}`,
+    );
+  }
+}
+
+/** A validated request with `features` / `drop` normalized to sorted unique arrays. */
+export interface NormalizedCompileBuildRequest extends CompileBuildRequest {
+  readonly features: readonly string[];
+  readonly drop: readonly string[];
+}
+
+/**
+ * Validate a request against the stable allow-list. Unknown and canary-only keys, bad targets,
+ * formats, sourcemaps and names all fail loudly; nothing is dropped silently.
+ */
+export function normalizeCompileBuildRequest(
+  request: CompileBuildRequest,
+): NormalizedCompileBuildRequest {
+  if (request === null || typeof request !== "object") {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_INVALID",
+      "request",
+      "expected an options object",
+    );
+  }
+  for (const key of Object.keys(request).sort(compareAscii)) {
+    if ((UPSTREAM_ONLY_COMPILE_KEYS as readonly string[]).includes(key)) {
+      throw new UnsupportedCompileOptionError(
+        "ERR_COMPILE_OPTION_UPSTREAM_ONLY",
+        key,
+        `canary/upstream-only \`bun compile\` AOT option; not supported by stable Bun ${Bun.version}`,
+      );
+    }
+    if (!(COMPILE_BUILD_OPTION_KEYS as readonly string[]).includes(key)) {
+      throw new UnsupportedCompileOptionError(
+        "ERR_COMPILE_OPTION_UNKNOWN",
+        key,
+        `not in the compileBuild() allow-list (${COMPILE_BUILD_OPTION_KEYS.join(", ")})`,
+      );
+    }
+  }
+  assertPathArg("ERR_COMPILE_ENTRY_INVALID", "entrypoint", request.entrypoint);
+  assertPathArg("ERR_COMPILE_OUTFILE_INVALID", "outfile", request.outfile);
+  if (
+    request.compileTarget !== undefined &&
+    !isBunCompileTarget(request.compileTarget)
+  ) {
+    throw new CompileArgvError(
+      "ERR_COMPILE_TARGET_INVALID",
+      `compileTarget=${JSON.stringify(request.compileTarget)} (expected ${BUN_COMPILE_TARGETS.join(" | ")})`,
+    );
+  }
+  assertBooleanOption("minify", request.minify);
+  assertBooleanOption("bytecode", request.bytecode);
+  assertBooleanOption("metafile", request.metafile);
+  assertOneOf("format", request.format, COMPILE_BUILD_FORMATS);
+  assertOneOf("sourcemap", request.sourcemap, COMPILE_BUILD_SOURCEMAPS);
+  if (request.plugins !== undefined && !Array.isArray(request.plugins)) {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_INVALID",
+      "plugins",
+      "expected an array of BunPlugin",
+    );
+  }
+  return {
+    ...request,
+    features: sortedUniqueNames("features", request.features, FEATURE_NAME),
+    drop: sortedUniqueNames("drop", request.drop, DROP_NAME),
+  };
+}
+
+/**
+ * The exact `Bun.BuildConfig` {@link compileBuild} runs: lockdown `execArgv`, `.env` / bunfig
+ * autoload off, registry defines, sorted `features` / `drop`, `throw: false` (failures surface as
+ * {@link CompileBuildFailedError}).
+ */
+export function compileBuildConfig(
+  request: CompileBuildRequest,
+): Bun.BuildConfig {
+  const req = normalizeCompileBuildRequest(request);
+  const compile: Bun.CompileBuildOptions = {
+    outfile: req.outfile,
+    execArgv: [STRING_CODEGEN_LOCKDOWN],
+    autoloadDotenv: false,
+    autoloadBunfig: false,
+    ...(req.compileTarget === undefined ? {} : { target: req.compileTarget }),
+  };
+  return {
+    entrypoints: [req.entrypoint],
+    compile,
+    define: { ...compileDefines(req) },
+    throw: false,
+    ...(req.minify === undefined ? {} : { minify: req.minify }),
+    ...(req.bytecode === undefined ? {} : { bytecode: req.bytecode }),
+    ...(req.format === undefined ? {} : { format: req.format }),
+    ...(req.sourcemap === undefined ? {} : { sourcemap: req.sourcemap }),
+    ...(req.metafile === undefined ? {} : { metafile: req.metafile }),
+    ...(req.features.length === 0 ? {} : { features: [...req.features] }),
+    ...(req.drop.length === 0 ? {} : { drop: [...req.drop] }),
+    ...(req.plugins === undefined ? {} : { plugins: [...req.plugins] }),
+  };
+}
+
+/** The `bun build` flags (beyond {@link compileArgv}'s contract) a request mirrors to, in order. */
+export function compileBuildExtraArgs(request: CompileBuildRequest): string[] {
+  const req = normalizeCompileBuildRequest(request);
+  if (req.plugins !== undefined && req.plugins.length > 0) {
+    throw new UnsupportedCompileOptionError(
+      "ERR_COMPILE_OPTION_NO_CLI_MIRROR",
+      "plugins",
+      "bun build has no CLI flag for plugins; use compileBuild()",
+    );
+  }
+  return [
+    ...(req.minify === true ? ["--minify"] : []),
+    ...(req.bytecode === true ? ["--bytecode"] : []),
+    ...(req.format === undefined ? [] : [`--format=${req.format}`]),
+    ...(req.sourcemap === undefined || req.sourcemap === "none"
+      ? []
+      : [`--sourcemap=${req.sourcemap}`]),
+    ...req.features.map((f) => `--feature=${f}`),
+    ...req.drop.map((d) => `--drop=${d}`),
+  ];
+}
+
+/** {@link compileArgv} for the same request: the CLI mirror of {@link compileBuild}. */
+export function compileBuildArgv(request: CompileBuildRequest): string[] {
+  const req = normalizeCompileBuildRequest(request);
+  return compileArgv({
+    entrypoint: req.entrypoint,
+    outfile: req.outfile,
+    constants: req.constants,
+    ...(req.extraDefines === undefined
+      ? {}
+      : { extraDefines: req.extraDefines }),
+    ...(req.compileTarget === undefined
+      ? {}
+      : { compileTarget: req.compileTarget }),
+    extraArgs: compileBuildExtraArgs(req),
+  });
+}
+
+/** One metafile row: a path and its byte count. */
+export interface CompileMetafileEntry {
+  readonly bytes: number;
+  readonly path: string;
+}
+
+/** `metafile` reduced to sorted `{ path, bytes }` rows and totals (stable across runs). */
+export interface CompileMetafileSummary {
+  readonly inputBytes: number;
+  readonly inputs: readonly CompileMetafileEntry[];
+  readonly outputBytes: number;
+  readonly outputs: readonly CompileMetafileEntry[];
+}
+
+/** Sort `metafile.inputs` / `outputs` by path (ASCII) and total their bytes. */
+export function summarizeMetafile(
+  metafile: Bun.BuildMetafile,
+): CompileMetafileSummary {
+  const rows = (record: Record<string, { bytes: number }>) =>
+    Object.keys(record)
+      .sort(compareAscii)
+      .map((path) => ({ bytes: record[path]!.bytes, path }));
+  const inputs = rows(metafile.inputs);
+  const outputs = rows(metafile.outputs);
+  const total = (list: readonly CompileMetafileEntry[]) =>
+    list.reduce((sum, row) => sum + row.bytes, 0);
+  return {
+    inputBytes: total(inputs),
+    inputs,
+    outputBytes: total(outputs),
+    outputs,
+  };
+}
+
+/** Plain data behind a {@link CompileBuildReport}. */
+export interface CompileBuildReportData {
+  /** `bun build` argv mirror (without the executable), or `null` when plugins have no mirror. */
+  readonly argv: readonly string[] | null;
+  readonly binaryBytes: number;
+  readonly bunVersion: string;
+  /** Explicit compile target, or `host:<platform>-<arch>` when none was requested. */
+  readonly compileTarget: string;
+  readonly durationMs: number;
+  readonly entrypoint: string;
+  /** Flags in effect (contract + request), in ASCII order. */
+  readonly flags: readonly string[];
+  /** JS payload bytes embedded in the executable (entry-point artifact), not the file size. */
+  readonly jsPayloadBytes: number;
+  readonly metafile: CompileMetafileSummary | null;
+  readonly outfile: string;
+  readonly sha256: string;
+}
+
+/** Options for {@link formatCompileBuildReport}; `colors` defaults to `Bun.enableANSIColors`. */
+export interface CompileBuildReportFormatOptions {
+  readonly colors?: boolean;
+}
+
+function formatBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${bytes} B (${(bytes / (1024 * 1024)).toFixed(1)} MiB)`
+    : `${bytes} B`;
+}
+
+/** Human-readable summary; zero ANSI escapes unless colors are on. */
+export function formatCompileBuildReport(
+  report: CompileBuildReportData,
+  opts: CompileBuildReportFormatOptions = {},
+): string {
+  const colors = opts.colors ?? Bun.enableANSIColors;
+  const paint = (hex: string, text: string): string => {
+    if (!colors) return text;
+    const open = Bun.color(hex, "ansi-16m");
+    return open === null ? text : `${open}${text}\x1b[0m`;
+  };
+  const label = (name: string) => paint("#8a8f98", name.padEnd(9));
+  const rows: string[] = [
+    `${paint("#4fb3ff", "CompileBuildReport")} ${report.entrypoint} -> ${report.outfile}`,
+    `  ${label("target")} ${report.compileTarget} (bun ${report.bunVersion})`,
+    `  ${label("binary")} ${formatBytes(report.binaryBytes)}`,
+    `  ${label("js")} ${formatBytes(report.jsPayloadBytes)}`,
+    `  ${label("sha256")} ${paint("#7ee787", report.sha256)}`,
+    `  ${label("duration")} ${report.durationMs.toFixed(1)} ms`,
+    `  ${label("flags")} ${[...report.flags].sort(compareAscii).join(" ") || "(none)"}`,
+  ];
+  if (report.metafile !== null) {
+    rows.push(
+      `  ${label("metafile")} ${report.metafile.inputs.length} input(s), ${report.metafile.inputBytes} B in, ${report.metafile.outputBytes} B out`,
+    );
+  }
+  return rows.join("\n");
+}
+
+/** Result of {@link compileBuild}; `console.log` / `Bun.inspect` print the readable summary. */
+export class CompileBuildReport implements CompileBuildReportData {
+  readonly argv: readonly string[] | null;
+  readonly binaryBytes: number;
+  readonly bunVersion: string;
+  readonly compileTarget: string;
+  readonly durationMs: number;
+  readonly entrypoint: string;
+  readonly flags: readonly string[];
+  readonly jsPayloadBytes: number;
+  readonly metafile: CompileMetafileSummary | null;
+  readonly outfile: string;
+  readonly sha256: string;
+
+  constructor(data: CompileBuildReportData) {
+    this.argv = data.argv === null ? null : Object.freeze([...data.argv]);
+    this.binaryBytes = data.binaryBytes;
+    this.bunVersion = data.bunVersion;
+    this.compileTarget = data.compileTarget;
+    this.durationMs = data.durationMs;
+    this.entrypoint = data.entrypoint;
+    this.flags = Object.freeze([...data.flags].sort(compareAscii));
+    this.jsPayloadBytes = data.jsPayloadBytes;
+    this.metafile = data.metafile;
+    this.outfile = data.outfile;
+    this.sha256 = data.sha256;
+  }
+
+  /** Plain data with keys in ASCII order at every depth. */
+  toJSON(): CompileBuildReportData {
+    return sortObjectKeys({
+      argv: this.argv,
+      binaryBytes: this.binaryBytes,
+      bunVersion: this.bunVersion,
+      compileTarget: this.compileTarget,
+      durationMs: this.durationMs,
+      entrypoint: this.entrypoint,
+      flags: this.flags,
+      jsPayloadBytes: this.jsPayloadBytes,
+      metafile: this.metafile,
+      outfile: this.outfile,
+      sha256: this.sha256,
+    });
+  }
+
+  [Bun.inspect.custom](
+    _depth: number,
+    options: { readonly colors?: boolean } | undefined,
+  ): string {
+    return formatCompileBuildReport(this, {
+      colors: options?.colors ?? Bun.enableANSIColors,
+    });
+  }
+}
+
+/** sha256 (hex) of a file on disk. */
+export async function sha256File(path: string): Promise<string> {
+  const hasher = new Bun.CryptoHasher("sha256");
+  hasher.update(await Bun.file(path).arrayBuffer());
+  return hasher.digest("hex");
+}
+
+/**
+ * Compile `request` with `Bun.build({ compile })` under the {@link compileArgv} contract and
+ * report what was produced. Fails loudly: {@link UnsupportedCompileOptionError} before building,
+ * {@link CompileBuildFailedError} when Bun reports failure or no executable is written.
+ */
+export async function compileBuild(
+  request: CompileBuildRequest,
+): Promise<CompileBuildReport> {
+  assertCompileBuildRuntime();
+  const req = normalizeCompileBuildRequest(request);
+  const config = compileBuildConfig(req);
+  const hasPlugins = req.plugins !== undefined && req.plugins.length > 0;
+  const started = Bun.nanoseconds();
+  const output = await Bun.build(config);
+  const durationMs = (Bun.nanoseconds() - started) / 1e6;
+  if (!output.success) {
+    throw new CompileBuildFailedError(output.logs.map((log) => log.message));
+  }
+  const outPath = resolve(req.outfile);
+  const binary = Bun.file(outPath);
+  if (!(await binary.exists()) || binary.size === 0) {
+    throw new CompileBuildFailedError([`no executable written at ${outPath}`]);
+  }
+  const entry = output.outputs.find((a) => a.kind === "entry-point");
+  return new CompileBuildReport({
+    argv: hasPlugins ? null : compileBuildArgv(req),
+    binaryBytes: binary.size,
+    bunVersion: Bun.version,
+    compileTarget:
+      req.compileTarget ?? `host:${process.platform}-${process.arch}`,
+    durationMs,
+    entrypoint: req.entrypoint,
+    flags: [
+      ...COMPILE_LOCKDOWN_ARGV,
+      ...COMPILE_NO_AUTOLOAD_ARGV,
+      ...(hasPlugins ? [] : compileBuildExtraArgs(req)),
+      ...(hasPlugins
+        ? [`plugins:${req.plugins!.map((p) => p.name).join(",")}`]
+        : []),
+    ],
+    jsPayloadBytes: entry?.size ?? 0,
+    metafile:
+      output.metafile === undefined ? null : summarizeMetafile(output.metafile),
+    outfile: outPath,
+    sha256: await sha256File(outPath),
+  });
 }

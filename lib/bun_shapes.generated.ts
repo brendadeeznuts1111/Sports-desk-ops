@@ -47,6 +47,28 @@ export const BUN_SHAPES: readonly BunShape[] = [
     ],
   },
   {
+    name: "BuildConfig",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.BuildConfig (type)",
+    evidence: [
+      "test:tests/bun_compile_build.test.ts",
+      "test:tests/bun_reference_symbols.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/bun_urls.test.ts",
+    ],
+  },
+  {
+    name: "BuildMetafile",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.BuildMetafile (type)",
+    evidence: [
+      "test:tests/bun_compile_build.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+    ],
+  },
+  {
     name: "BunFile",
     kind: "type",
     subsystem: "process",
@@ -57,6 +79,26 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_file_blob_contract.test.ts",
       "test:tests/bun_globals_map_summaries.test.ts",
       "test:tests/bun_module_anchors.test.ts",
+    ],
+  },
+  {
+    name: "BunPlugin",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.BunPlugin (type)",
+    evidence: [
+      "test:tests/bun_compile_build.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
+    ],
+  },
+  {
+    name: "CompileBuildOptions",
+    kind: "type",
+    subsystem: "process",
+    heading: "Bun.CompileBuildOptions (type)",
+    evidence: [
+      "test:tests/bun_compile_build.test.ts",
+      "test:tests/bun_shapes_manifest.test.ts",
     ],
   },
   {
@@ -483,8 +525,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/ansi_color.test.ts",
       "test:tests/bun_capabilities.test.ts",
+      "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_eval_patterns.test.ts",
-      "test:tests/wagers_report.test.ts",
     ],
   },
   {
@@ -706,8 +748,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_cli_flags.test.ts",
+      "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_config_policy.test.ts",
-      "test:tests/bun_semver_wildcards.test.ts",
     ],
   },
   {
@@ -1652,9 +1694,9 @@ export const BUN_SUBMODULE_SHAPES: readonly BunSubmoduleSymbol[] = [
     kind: "macro",
     evidence: [
       "test:tests/build_constants.test.ts",
+      "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bundle_runtime.test.ts",
-      "test:tests/bundle_types.test-d.ts",
     ],
   },
   {
