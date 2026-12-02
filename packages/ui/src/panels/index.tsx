@@ -35,6 +35,7 @@ export {
   CustomersTabPanel,
   type CustomersTabPanelProps,
 } from "./CustomersTabPanel.tsx";
+export { ThemeToggle, type ThemeToggleProps } from "./ThemeToggle.tsx";
 export {
   WireContractChip,
   type WireContractChipProps,

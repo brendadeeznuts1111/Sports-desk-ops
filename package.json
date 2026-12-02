@@ -172,6 +172,7 @@
     "build:dashboard": "bun run scripts/build_dashboard.ts",
     "build": "bun run scripts/build_dashboard.ts",
     "gen:tokens:gate": "bun run scripts/gen_tokens_gate.ts",
+    "check:design-registry": "bun run scripts/check_design_registry.ts",
     "verify:gen-tokens-gate": "bun run verification/gen-tokens-zero-drift-gate/run.ts",
     "check:fetch-init": "bun run bin/check-fetch-init.ts",
     "check:innerhtml": "bun run bin/check-innerhtml.ts",
@@ -414,7 +415,7 @@
     "pack:check": "bun run scripts/check_workspace_packs.ts",
     "naming:fitness": "bun scripts/naming_fitness.ts",
     "venue:table": "bun scripts/venue_registry_table.ts",
-    "audit:deps": "bun audit --ignore=GHSA-fc5q-39xc-vjpf",
+    "audit:deps": "bun audit",
     "audit:deps:json": "bun audit --json",
     "verify:licenses": "bun run scripts/verify_prod_licenses.ts",
     "pm:prune:check": "bun prune --check --no-env-file",
@@ -439,7 +440,7 @@
   "license": "MIT",
   "devDependencies": {
     "@deepseek-ai/dsh-plugin-market-index": "0.2.2-rc.5",
-    "@hughescr/stryker-bun-runner": "1.6.0",
+    "@hughescr/stryker-bun-runner": "1.8.2",
     "@sportsdesk-ops/api": "workspace:*",
     "@sportsdesk-ops/backend": "workspace:*",
     "@sportsdesk-ops/contracts": "workspace:*",
@@ -448,7 +449,7 @@
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "fast-check": "4.10.3",
+    "fast-check": "4.11.0",
     "pele": "1.13.0",
     "semver": "7.8.6",
     "sportsdesk-ops": "workspace:packages/sportsdesk-ops",
@@ -479,8 +480,9 @@
   },
   "overrides": {
     "got": "11.8.5",
-    "ws": "5.2.5",
+    "ws": "5.2.8",
     "qs": "6.16.1",
-    "minimatch": "11.0.1"
+    "minimatch": "11.0.10",
+    "cross-spawn": "7.1.2"
   }
 }

@@ -17,6 +17,9 @@ import { fetchAndWriteReportPeriods } from "../scripts/fetch-report-periods.ts";
 import { fetchLiveData } from "../scripts/fetch-live-data.ts";
 import { parseStatusArgs } from "../scripts/fetch-report-status.ts";
 
+/** Synthetic partner id for probes (issue #304: no library default). */
+const SYNTH_PARTNER_ID = 9001;
+
 const checkedAt = Date.parse("2026-11-08T20:00:00.000Z");
 const PERIODS = ["Game", "Half"];
 const REPORT_ROWS = [{ id: 1 }, { id: 2 }];
@@ -170,6 +173,8 @@ describe("manager endpoint probes", () => {
   test("probes every endpoint and never returns the cookie", async () => {
     const results = await probeManagerEndpoints({
       cookieHeader: "GSID=live-secret",
+      // Issue #304: partner id is explicit config, not a library default.
+      partnerId: SYNTH_PARTNER_ID,
       window: { fromEpochSec: 1, toEpochSec: 2 },
       now: () => checkedAt,
       fetchImpl: fakeFetch((url) => {
@@ -208,6 +213,7 @@ describe("manager endpoint probes", () => {
   test("network failure is unreachable, not an empty success", async () => {
     const result = await probeManagerEndpoint("users-report", {
       cookieHeader: "GSID=live-secret",
+      partnerId: SYNTH_PARTNER_ID,
       window: defaultManagerWindow(checkedAt),
       now: () => checkedAt,
       fetchImpl: fakeFetch(() => {

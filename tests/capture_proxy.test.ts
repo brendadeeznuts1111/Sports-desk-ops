@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   describeProxy,
-  isLoopbackHost,
   matchesNoProxy,
   normalizeProxyUrl,
   proxyForUrl,
@@ -13,6 +12,7 @@ import {
   type ProxySettings,
 } from "../scripts/capture/proxy.ts";
 import type { Env } from "../scripts/capture/types.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
 
 const PROXY_KEYS = [
   "HTTP_PROXY",
@@ -177,9 +177,9 @@ describe("matchesNoProxy", () => {
 
   test("handles IPv6 loopback and loopback detection", () => {
     expect(matchesNoProxy("::1", ["[::1]"])).toBe(true);
-    expect(isLoopbackHost("localhost")).toBe(true);
-    expect(isLoopbackHost("127.0.0.9")).toBe(true);
-    expect(isLoopbackHost("portal.example")).toBe(false);
+    expect(LoopbackAddress.isHostname("localhost")).toBe(true);
+    expect(LoopbackAddress.isHostname("127.0.0.9")).toBe(true);
+    expect(LoopbackAddress.isHostname("portal.example")).toBe(false);
   });
 });
 

@@ -178,12 +178,17 @@ jobs:
       # `bun audit fix` bumped @hono/node-server to 2.1.6 and overrides carried
       # got to 11.8.5 and ws to 5.2.5 (both were pinned by @ganchrowsci/gs-sdk's
       # transitive diffusion/got ranges). Blocking from here on.
-      # 2026-11-17: `audit:deps` ignores one advisory — GHSA-fc5q-39xc-vjpf
-      # (CVE-2026-112366, high, picomatch <= 4.0.7, first_patched_version: null;
-      # advisory updated 2026-11-17T15:56Z). Resolved path is dev-only:
-      # @hughescr/stryker-bun-runner > tinyglobby > fdir > picomatch. Remove the
+      # 2026-11-17 to 2026-12-02: `audit:deps` ignored GHSA-fc5q-39xc-vjpf (picomatch
+      # <= 4.0.7, high, dev-only via @hughescr/stryker-bun-runner > tinyglobby > fdir).
+      # GitHub withdrew the advisory 2026-11-18T15:38Z and `bun audit` no longer
+      # reports it, so the ignore is gone and no advisory is suppressed. Policy kept:
+      # add an ignore only for an unpatched dev-only advisory, and drop the
       # --ignore when a patched release ships (#313). `--omit=dev` is not used:
       # dev coverage stays on.
+      # 2026-12-02: overrides bumped to clear bun audit — cross-spawn 7.0.6 ->
+      # 7.1.2 (GHSA-ghv9-86vm-4v8m), minimatch 11.0.1 -> 11.0.10
+      # (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4), ws 5.2.5 -> 5.2.8
+      # (GHSA-37g9-w4hg-h9qr). GHSA-fc5q-39xc-vjpf ignore unchanged (#313).
       - name: Dependency audit
         timeout-minutes: 2
         run: bun run audit:deps

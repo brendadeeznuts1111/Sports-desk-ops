@@ -74,7 +74,7 @@ with `FAST_CHECK_SEED`.
 Mutation covers both `lib/profile_query_tools.ts` and the QuickJS bridge `lib/quickjs_code_mode.ts`
 (host-to-guest marshalling, option normalization, budgets and deadlines). It runs under **Bun**
 (`bunx stryker run`): Stryker's documented Node runtime cannot load the Bun runner in this repo
-because the security override `ws: 5.2.5` breaks the runner's ESM named import; Bun's CJS interop
+because the security override `ws: 5.2.8` breaks the runner's ESM named import; Bun's CJS interop
 handles it. If the override is ever scoped for the runner, Node 22 can be used instead. It is in
 place because the sandbox cannot resolve Stryker's TypeScript preprocessor under this repo's
 isolated linker; the gate script restores the executable bits and symlinks that in-place restore

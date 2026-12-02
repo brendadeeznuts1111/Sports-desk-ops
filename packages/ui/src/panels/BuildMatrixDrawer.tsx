@@ -28,6 +28,15 @@ import {
 } from "../token_registry.ts";
 import { buildBookdeskopsDirectoryRouteHref } from "../desk_quick_jump.ts";
 import type { BuildMatrixRow, StaticDirectoryProbeSummary } from "../types.ts";
+import {
+  alignText,
+  flexColumn,
+  flexRow,
+  plainLink,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export { HOUDINI_TOKENS } from "../token_registry.ts";
 export type { HoudiniTokenSpec, TokenAxis } from "../token_registry.ts";
@@ -51,11 +60,11 @@ export interface BuildMatrixDrawerProps {
 /** A probe payload older than this is still shown, but marked stale. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
-const MUTED_TEXT = "var(--sd-text-muted, #94a3b8)";
-const SAVED_COLOR = "var(--sd-state-ok, #4ade80)";
-const WARN_COLOR = "var(--sd-state-warn, #f59e0b)";
-const DANGER_COLOR = "var(--sd-state-danger, #ff7878)";
-const ACCENT_COLOR = "var(--sd-state-accent, #38bdf8)";
+const MUTED_TEXT = "var(--sd-text-muted)";
+const SAVED_COLOR = "var(--sd-state-ok)";
+const WARN_COLOR = "var(--sd-state-warn)";
+const DANGER_COLOR = "var(--sd-state-danger)";
+const ACCENT_COLOR = "var(--sd-state-accent)";
 
 const VISUALLY_HIDDEN: React.CSSProperties = {
   position: "absolute",
@@ -245,6 +254,11 @@ function readComputedTokenMap(): Readonly<Record<string, string>> {
   }
   return Object.fromEntries(entries);
 }
+
+const COMPACT_BTN: React.CSSProperties = {
+  padding: "3px 9px",
+  fontSize: "11px",
+};
 
 export function BuildMatrixDrawer({
   dceMarker,
@@ -523,8 +537,8 @@ export function BuildMatrixDrawer({
       aria-labelledby="build-matrix-heading"
       style={{
         padding: "14px 24px",
-        backgroundColor: "var(--sd-surface-cli, #04070e)",
-        borderBottom: "1px solid var(--sd-surface-border, #1e293b)",
+        backgroundColor: "var(--sd-surface-cli)",
+        borderBottom: "1px solid var(--sd-surface-border)",
       }}
     >
       <div
@@ -560,14 +574,7 @@ export function BuildMatrixDrawer({
               🧬 Compile-Time <code>bun:bundle</code> DCE Matrix &amp;{" "}
               <code>design/tokens.toml</code> Houdini Palette
             </h2>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "6px",
-              }}
-            >
+            <div style={flexRow("6px", { wrap: true, center: true })}>
               {target && (
                 <span className="sd-pill sd-pill-live sd-mono">
                   Active Target: {target}
@@ -605,18 +612,11 @@ export function BuildMatrixDrawer({
               )}
             </div>
           </div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
+          <div style={flexRow("8px", { wrap: true, center: true })}>
             <span
               className="sd-mono"
               data-dce-sentinels={activeSentinelsCsv}
-              style={{ fontSize: "11px", color: MUTED_TEXT }}
+              style={textTone("--sd-text-muted", "11px")}
               title="The marker the page's own runtime reports. The build probes below are separate Bun.build runs and do not change it."
             >
               Runtime marker: {dceMarker}
@@ -653,11 +653,7 @@ export function BuildMatrixDrawer({
               data-matrix-jump="table"
               className="sd-mono"
               title="Jump past the token registry to the DCE matrix table"
-              style={{
-                fontSize: "10px",
-                color: MUTED_TEXT,
-                textDecoration: "none",
-              }}
+              style={plainLink("--sd-text-muted", "10px")}
             >
               ⤓ Skip to matrix
             </a>
@@ -684,14 +680,7 @@ export function BuildMatrixDrawer({
         )}
 
         {/* Compile-time bun:bundle Feature Flag Strip */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "6px",
-          }}
-        >
+        <div style={flexRow("6px", { wrap: true, center: true })}>
           <span
             className="sd-mono"
             style={{
@@ -726,15 +715,8 @@ export function BuildMatrixDrawer({
         </div>
 
         {/* Axis Filter Tabs + Houdini Swatch Strip */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "6px",
-            }}
-          >
+        <div style={flexColumn("8px")}>
+          <div style={flexRow("6px", { wrap: true, center: true })}>
             {(
               [
                 ["all", `All Tokens (${HOUDINI_TOKENS.length})`],
@@ -763,7 +745,7 @@ export function BuildMatrixDrawer({
                 data-active={axisFilter === id ? "true" : "false"}
                 aria-pressed={axisFilter === id}
                 onClick={() => setAxisFilter(id)}
-                style={{ padding: "3px 9px", fontSize: "11px" }}
+                style={COMPACT_BTN}
               >
                 {label}
               </button>
@@ -778,7 +760,7 @@ export function BuildMatrixDrawer({
             >
               <span
                 className="sd-mono"
-                style={{ fontSize: "10px", color: MUTED_TEXT }}
+                style={textTone("--sd-text-muted", "10px")}
               >
                 Filter
               </span>
@@ -794,9 +776,9 @@ export function BuildMatrixDrawer({
                   fontSize: "11px",
                   padding: "4px 8px",
                   borderRadius: "6px",
-                  border: "1px solid var(--sd-surface-border, #243247)",
-                  backgroundColor: "var(--sd-surface-cli, #04070e)",
-                  color: "var(--sd-text-primary, #f1f5f9)",
+                  border: "1px solid var(--sd-surface-border)",
+                  backgroundColor: "var(--sd-surface-cli)",
+                  color: "var(--sd-text-primary)",
                 }}
               />
             </label>
@@ -805,7 +787,7 @@ export function BuildMatrixDrawer({
               className="sd-preset-btn sd-mono"
               onClick={copyRegistry}
               title={`Copy the served :root — ${HOUDINI_TOKENS.length} canonical tokens + ${TOKEN_ALIAS_SPECS.length} aliases`}
-              style={{ padding: "3px 9px", fontSize: "11px" }}
+              style={COMPACT_BTN}
             >
               ⧉ Copy registry
             </button>
@@ -819,7 +801,7 @@ export function BuildMatrixDrawer({
               fontSize: "10px",
             }}
           >
-            <span className="sd-mono" style={{ color: MUTED_TEXT }}>
+            <span className="sd-mono" style={textTone("--sd-text-muted")}>
               {visibleTokens.length}/{HOUDINI_TOKENS.length} tokens ·{" "}
               {visibleAliases.length}/{TOKEN_ALIAS_SPECS.length} aliases · click
               to copy <code>var()</code>
@@ -829,7 +811,7 @@ export function BuildMatrixDrawer({
                 <span
                   role="status"
                   className="sd-mono"
-                  style={{ color: SAVED_COLOR }}
+                  style={textTone("--sd-state-ok")}
                 >
                   ✓ Copied {copyFeedback.label}
                 </span>
@@ -837,7 +819,7 @@ export function BuildMatrixDrawer({
                 <span
                   role="alert"
                   className="sd-mono"
-                  style={{ color: DANGER_COLOR }}
+                  style={textTone("--sd-state-danger")}
                 >
                   ✗ Copy blocked ({copyFeedback.reason}):{" "}
                   {COPY_FAILURE_HINTS[copyFeedback.reason]}
@@ -845,11 +827,11 @@ export function BuildMatrixDrawer({
               )
             ) : null}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <div style={flexRow("8px", { wrap: true })}>
             {visibleTokens.length === 0 ? (
               <span
                 className="sd-mono"
-                style={{ fontSize: "11px", color: MUTED_TEXT }}
+                style={textTone("--sd-text-muted", "11px")}
               >
                 No token matches “{tokenQuery}” on this axis.
               </span>
@@ -901,12 +883,12 @@ export function BuildMatrixDrawer({
               fontSize: "10px",
             }}
           >
-            <span className="sd-mono" style={{ color: MUTED_TEXT }}>
+            <span className="sd-mono" style={textTone("--sd-text-muted")}>
               Aliases ({visibleAliases.length}/{TOKEN_ALIAS_SPECS.length}) ·{" "}
               <code>:root</code> var() layer
             </span>
             {visibleAliases.length === 0 ? (
-              <span className="sd-mono" style={{ color: MUTED_TEXT }}>
+              <span className="sd-mono" style={textTone("--sd-text-muted")}>
                 No alias matches “{tokenQuery}” on this axis.
               </span>
             ) : (
@@ -949,8 +931,8 @@ export function BuildMatrixDrawer({
               color: DANGER_COLOR,
               padding: "6px 10px",
               borderRadius: "6px",
-              border: "1px solid rgba(239, 68, 68, 0.4)",
-              backgroundColor: "rgba(239, 68, 68, 0.08)",
+              border: `1px solid ${tint("--sd-palette-red-500", 40)}`,
+              backgroundColor: tint("--sd-palette-red-500", 8),
             }}
           >
             <span>⚠️ DCE Matrix probe error: {error}</span>
@@ -976,10 +958,7 @@ export function BuildMatrixDrawer({
             role="status"
             aria-live="polite"
             className="sd-mono"
-            style={{
-              fontSize: "12px",
-              color: MUTED_TEXT,
-            }}
+            style={textTone("--sd-text-muted", "12px")}
           >
             ⏳ Probing <code>prod</code> / <code>dev</code> / <code>test</code>{" "}
             through <code>Bun.build</code> — three builds, a few seconds…
@@ -996,17 +975,17 @@ export function BuildMatrixDrawer({
                 alignItems: "center",
                 gap: "4px 12px",
                 fontSize: "11px",
-                color: "var(--sd-text-secondary, #cbd5e1)",
+                color: "var(--sd-text-secondary)",
                 padding: "6px 10px",
                 borderRadius: "6px",
-                border: "1px solid var(--sd-surface-border, #1e293b)",
-                backgroundColor: "rgba(16, 185, 129, 0.06)",
+                border: "1px solid var(--sd-surface-border)",
+                backgroundColor: tint("--sd-palette-emerald-500", 6),
               }}
             >
               <span>
                 {payoff !== null ? describePayoff(payoff) : "DCE payoff —"}
               </span>
-              <span aria-hidden="true" style={{ color: MUTED_TEXT }}>
+              <span aria-hidden="true" style={textTone("--sd-text-muted")}>
                 ·
               </span>
               <span
@@ -1032,20 +1011,20 @@ export function BuildMatrixDrawer({
                 <tr>
                   <th scope="col">Target</th>
                   <th scope="col">Enabled bun:bundle Flags</th>
-                  <th scope="col" style={{ textAlign: "right" }}>
+                  <th scope="col" style={alignText("right")}>
                     JS Bundle
                   </th>
-                  <th scope="col" style={{ textAlign: "right" }}>
+                  <th scope="col" style={alignText("right")}>
                     JS Delta vs dev
                   </th>
-                  <th scope="col" style={{ textAlign: "right" }}>
+                  <th scope="col" style={alignText("right")}>
                     CSS Tokens + Chrome
                   </th>
-                  <th scope="col" style={{ textAlign: "right" }}>
+                  <th scope="col" style={alignText("right")}>
                     Total
                   </th>
                   {showBuildArtifactsMeta && (
-                    <th scope="col" style={{ textAlign: "right" }}>
+                    <th scope="col" style={alignText("right")}>
                       Inputs / Hash
                     </th>
                   )}
@@ -1079,7 +1058,12 @@ export function BuildMatrixDrawer({
                       key={r.target}
                       style={
                         isActiveTarget
-                          ? { backgroundColor: "rgba(16, 185, 129, 0.08)" }
+                          ? {
+                              backgroundColor: tint(
+                                "--sd-palette-emerald-500",
+                                8,
+                              ),
+                            }
                           : undefined
                       }
                     >
@@ -1093,7 +1077,7 @@ export function BuildMatrixDrawer({
                           textTransform: "none",
                           letterSpacing: 0,
                           backgroundColor: "transparent",
-                          color: "var(--sd-text-primary, #f1f5f9)",
+                          color: "var(--sd-text-primary)",
                         }}
                       >
                         <strong>{r.target}</strong>{" "}
@@ -1102,7 +1086,7 @@ export function BuildMatrixDrawer({
                             style={{
                               marginLeft: "6px",
                               fontSize: "10px",
-                              color: "#10b981",
+                              color: "var(--sd-palette-emerald-500)",
                               fontWeight: 700,
                             }}
                           >
@@ -1143,14 +1127,10 @@ export function BuildMatrixDrawer({
                       </th>
                       <td className="sd-mono">
                         {r.features.length === 0 ? (
-                          <span style={{ color: MUTED_TEXT }}>none</span>
+                          <span style={textTone("--sd-text-muted")}>none</span>
                         ) : (
                           <span
-                            style={{
-                              display: "inline-flex",
-                              flexWrap: "wrap",
-                              gap: "4px",
-                            }}
+                            style={flexRow("4px", { wrap: true, inline: true })}
                           >
                             {r.features.map((feature) => {
                               const description =
@@ -1188,7 +1168,7 @@ export function BuildMatrixDrawer({
                           </span>
                         )}
                       </td>
-                      <td className="sd-mono" style={{ textAlign: "right" }}>
+                      <td className="sd-mono" style={alignText("right")}>
                         <span>
                           {formatKb(r.totalJsBytes)}
                           {r.gzipJsBytes !== undefined
@@ -1202,7 +1182,7 @@ export function BuildMatrixDrawer({
                             height: "3px",
                             marginTop: "4px",
                             borderRadius: "2px",
-                            backgroundColor: "rgba(148, 163, 184, 0.18)",
+                            backgroundColor: tint("--sd-text-muted", 18),
                           }}
                         >
                           <span
@@ -1222,14 +1202,14 @@ export function BuildMatrixDrawer({
                       >
                         {delta}
                       </td>
-                      <td className="sd-mono" style={{ textAlign: "right" }}>
+                      <td className="sd-mono" style={alignText("right")}>
                         {formatKb(r.totalCssBytes)}
                       </td>
-                      <td className="sd-mono" style={{ textAlign: "right" }}>
+                      <td className="sd-mono" style={alignText("right")}>
                         {formatKb(r.totalJsBytes + r.totalCssBytes)}
                       </td>
                       {showBuildArtifactsMeta && (
-                        <td className="sd-mono" style={{ textAlign: "right" }}>
+                        <td className="sd-mono" style={alignText("right")}>
                           {r.inputFileCount ?? "—"} · {r.bundleHash8 ?? "—"}
                         </td>
                       )}
@@ -1256,9 +1236,9 @@ export function BuildMatrixDrawer({
                   fontSize: "11px",
                   padding: "6px 10px",
                   borderRadius: "6px",
-                  border: "1px solid var(--sd-surface-border, #1e293b)",
-                  backgroundColor: "rgba(56, 189, 248, 0.06)",
-                  color: "var(--sd-text-secondary, #cbd5e1)",
+                  border: "1px solid var(--sd-surface-border)",
+                  backgroundColor: tint("--sd-state-accent", 6),
+                  color: "var(--sd-text-secondary)",
                 }}
               >
                 <span>
@@ -1280,25 +1260,19 @@ export function BuildMatrixDrawer({
                   href={buildBookdeskopsDirectoryRouteHref()}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ color: ACCENT_COLOR, textDecoration: "none" }}
+                  style={plainLink("--sd-state-accent")}
                 >
-                  📁 Inspect in BookDeskOps ↗
+                  {UI_COPY.buildMatrixInspectLinkLabel}
                 </a>
               </div>
             )}
           </>
         ) : rows !== null ? (
-          <div
-            className="sd-mono"
-            style={{ fontSize: "11px", color: WARN_COLOR }}
-          >
+          <div className="sd-mono" style={textTone("--sd-state-warn", "11px")}>
             ⚠️ The probe returned no target rows — nothing to compare.
           </div>
         ) : error ? null : (
-          <div
-            className="sd-mono"
-            style={{ fontSize: "11px", color: MUTED_TEXT }}
-          >
+          <div className="sd-mono" style={textTone("--sd-text-muted", "11px")}>
             No probe rows yet — press “Re-compile Matrix” to run the
             three-target <code>Bun.build</code> probe.
           </div>

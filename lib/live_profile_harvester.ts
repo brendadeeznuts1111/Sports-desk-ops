@@ -25,6 +25,7 @@ import {
 import { normalizeCanonicalCustomer } from "./dod6_spine_overlay.ts";
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { positionIdentity } from "./position_identity.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 
 export type LiveAnomalyFlag =
   | "WHALE_SINGLE_AGENT_CONDUIT"
@@ -792,7 +793,7 @@ export async function harvestLiveCustomerProfiles(
             ? new Date(whenMs).toISOString()
             : null,
           writer: writer === "" ? null : writer,
-          vip: Boolean(r.VIP),
+          vip: isF402VipFlag(r.VIP),
           status: "open",
           source: "live-wagers",
         };

@@ -93,6 +93,7 @@ import {
   provenanceCssFor,
   provenanceCssForColor,
 } from "./provenance_palette.ts";
+import { LoopbackAddress } from "./loopback.ts";
 import { SPORT_CATEGORIES, sportCategoryFor } from "./sport_taxonomy.ts";
 
 export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
@@ -3850,46 +3851,6 @@ export interface SportsdeskMcpHttpHandler {
   readonly closeAll: () => Promise<void>;
 }
 
-function isValidOptionalPortSuffix(suffix: string): boolean {
-  if (suffix === "") return true;
-  if (!/^:\d{1,5}$/.test(suffix)) return false;
-  const port = Number(suffix.slice(1));
-  return port >= 1 && port <= 65_535;
-}
-
-function isLoopbackHostHeader(hostHeader: string | null): boolean {
-  if (hostHeader === null) return false;
-  const trimmed = hostHeader.trim().toLowerCase();
-  if (trimmed === "") return false;
-  if (trimmed === "::1") return true;
-  if (trimmed.startsWith("[")) {
-    const closeBracket = trimmed.indexOf("]");
-    if (closeBracket < 0) return false;
-    const ipv6Host = trimmed.slice(1, closeBracket);
-    const suffix = trimmed.slice(closeBracket + 1);
-    return ipv6Host === "::1" && isValidOptionalPortSuffix(suffix);
-  }
-  const colonIndex = trimmed.indexOf(":");
-  const hostOnly = colonIndex >= 0 ? trimmed.slice(0, colonIndex) : trimmed;
-  const suffix = colonIndex >= 0 ? trimmed.slice(colonIndex) : "";
-  return (
-    (hostOnly === "127.0.0.1" || hostOnly === "localhost") &&
-    isValidOptionalPortSuffix(suffix)
-  );
-}
-
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return false;
-    }
-    return isLoopbackHostHeader(parsed.host);
-  } catch {
-    return false;
-  }
-}
-
 function buildMcpSecurityHeaders(
   req: Request,
   allowedOrigins: readonly string[],
@@ -4320,7 +4281,7 @@ export function createSportsdeskMcpHttpHandler(
       }
     } else {
       const effectiveHost = req.headers.get("host") ?? requestUrl.host;
-      if (!isLoopbackHostHeader(effectiveHost)) {
+      if (!LoopbackAddress.isHostHeader(effectiveHost)) {
         return jsonRpcErrorResponse(
           403,
           -32000,
@@ -4331,7 +4292,7 @@ export function createSportsdeskMcpHttpHandler(
       if (
         originHeader !== null &&
         originHeader !== requestOrigin &&
-        !isLoopbackOrigin(originHeader) &&
+        !LoopbackAddress.isOrigin(originHeader) &&
         !allowedOrigins.includes(originHeader)
       ) {
         return jsonRpcErrorResponse(

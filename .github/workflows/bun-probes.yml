@@ -1,6 +1,6 @@
 name: bun-probes
 
-# Why this exists: scripts/bun-1.4.4-probe.sh pins the package-manager behaviours
+# Why this exists: scripts/bun-probe.sh pins the package-manager behaviours
 # this repo relies on (audit scoping/fix paths, lockfile flags, prune, publish
 # recursion, release-age units). It is hermetic — every probe runs in its own temp
 # dir — but nothing ran it. A behaviour that regresses in a Bun upgrade is exactly
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - "scripts/bun-1.4.4-probe.sh"
+      - "scripts/bun-probe.sh"
       - ".github/workflows/bun-probes.yml"
       - ".bun-version"
       - "package.json"
@@ -23,7 +23,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "scripts/bun-1.4.4-probe.sh"
+      - "scripts/bun-probe.sh"
       - ".bun-version"
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
       - name: Probe the documented Bun package-manager behaviour
         run: |
           set -o pipefail
-          bash scripts/bun-1.4.4-probe.sh | tee bun-probe-report.txt
+          bash scripts/bun-probe.sh | tee bun-probe-report.txt
       - name: Upload probe report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

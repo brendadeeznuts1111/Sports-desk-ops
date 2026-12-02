@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { styles } from "../dashboard_styles.ts";
 import { formatBytes } from "../format_bytes.ts";
+import { textTone } from "../style_primitives.ts";
 
 export interface BunImageAssetRow {
   readonly type: "BunImageAssetDiagnostic" | "BunImageAssetScanFailure";
@@ -83,7 +84,7 @@ export function BunAssetsTabPanel({
       <div style={styles.tableHeader}>
         <h2 style={styles.tableTitle}>
           🖼️ Bun.Image Assets{" "}
-          <span style={{ color: "#64748b", fontWeight: 500 }}>
+          <span style={textTone("--sd-palette-slate-500", undefined, 500)}>
             ({payload?.count ?? 0}
             {payload?.truncated === true && payload.total !== undefined
               ? ` of ${payload.total}`
@@ -97,8 +98,8 @@ export function BunAssetsTabPanel({
                 fontSize: "10px",
                 padding: "1px 6px",
                 borderRadius: "8px",
-                backgroundColor: "#1e293b",
-                color: "#94a3b8",
+                backgroundColor: "var(--sd-palette-slate-800)",
+                color: "var(--sd-text-muted)",
                 fontWeight: 600,
               }}
             >
@@ -113,9 +114,11 @@ export function BunAssetsTabPanel({
           style={{
             padding: "6px 12px",
             borderRadius: "6px",
-            border: "1px solid #1e293b",
-            backgroundColor: loading ? "#111a2e" : "#0d1527",
-            color: "#cbd5e1",
+            border: "1px solid var(--sd-palette-slate-800)",
+            backgroundColor: loading
+              ? "var(--sd-palette-ink-944)"
+              : "var(--sd-palette-ink-694)",
+            color: "var(--sd-text-secondary)",
             fontSize: "12px",
             cursor: loading ? "wait" : "pointer",
           }}
@@ -124,14 +127,20 @@ export function BunAssetsTabPanel({
         </button>
       </div>
 
-      <p style={{ margin: "0 0 12px", color: "#94a3b8", fontSize: "12px" }}>
+      <p
+        style={{
+          margin: "0 0 12px",
+          color: "var(--sd-text-muted)",
+          fontSize: "12px",
+        }}
+      >
         root <code>{payload?.root ?? "docs/assets"}</code> · visibility{" "}
         <code>{payload?.visibility ?? "RISK_MANAGER"}</code>
         {payload?.generatedAt ? ` · ${payload.generatedAt}` : ""}
       </p>
 
       {error !== null ? (
-        <p role="alert" style={{ color: "#f87171", fontSize: "12px" }}>
+        <p role="alert" style={textTone("--sd-palette-red-400", "12px")}>
           Asset scan failed: {error}
         </p>
       ) : null}
@@ -173,7 +182,7 @@ export function BunAssetsTabPanel({
                 return (
                   <tr key={asset.source} data-image-asset-row="true">
                     <td style={styles.td}>
-                      <code style={{ fontSize: "11px", color: "#cbd5e1" }}>
+                      <code style={textTone("--sd-text-secondary", "11px")}>
                         {asset.source}
                       </code>
                     </td>
@@ -187,11 +196,11 @@ export function BunAssetsTabPanel({
                     <td style={styles.td}>{asset.backend ?? "—"}</td>
                     <td style={styles.td}>
                       {failed ? (
-                        <span style={{ color: "#f87171" }}>
+                        <span style={textTone("--sd-palette-red-400")}>
                           {asset.code ?? "failed"}
                         </span>
                       ) : (
-                        <span style={{ color: "#4ade80" }}>ok</span>
+                        <span style={textTone("--sd-state-ok")}>ok</span>
                       )}
                     </td>
                   </tr>

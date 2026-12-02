@@ -24,6 +24,7 @@ export * from "./ansi.tsx";
 export * from "./hydration.ts";
 export * from "./links.ts";
 export * from "./runtime_flags.ts";
+export * from "./theme.ts";
 
 // 5. Visual Tokens, Terminal Command Catalog & Canonical Tab/Domain Types
 export * from "./dashboard_styles.ts";

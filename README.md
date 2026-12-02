@@ -128,6 +128,8 @@ Repository lint uses native `bun lint`, which ships on the canary (1.4.5+) but
 not on the pinned Bun 1.4.5. `bun run lint:check` is the read-only gate and
 `bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
 `bun-canary`, or `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
+`lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
+(`bun run nsh:check`; install `nsh` with `bash scripts/ci/install-nsh.sh`).
 CI's lint gate is the required `lint-native` job; `bun run verify:fast` fails
 when it cannot lint changed files (`--no-lint` is an explicit opt-out).
 

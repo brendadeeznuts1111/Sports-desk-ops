@@ -20,6 +20,7 @@
  * is read but never copied into the result.
  */
 
+import { firstF402AgentId } from "./f402_agent_id.ts";
 import type { F402ProbeFetch } from "./f402_ingest.ts";
 import { resolveF402BearerToken } from "./f402_pending_fetch.ts";
 import {
@@ -172,9 +173,7 @@ function knownAgentId(
   options: LiveTickerFetchOptions,
   env: Readonly<Record<string, string | undefined>>,
 ): string | null {
-  const explicit = (options.agentId ?? "").trim();
-  if (explicit !== "") return explicit;
-  return (env["F402_AGENT_ID"] ?? "").trim() || null;
+  return firstF402AgentId(options.agentId, env["F402_AGENT_ID"]);
 }
 
 /**

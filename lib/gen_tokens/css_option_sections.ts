@@ -19,8 +19,11 @@
 import type {
   AliasToml,
   CasStateToml,
+  PaletteToml,
   TokensLayoutToml,
   TokensMotionToml,
+  TypographyToml,
+  ZIndexToml,
 } from "./tokens_ssot.ts";
 
 const LAYOUT_KEYS = [
@@ -167,6 +170,102 @@ export function renderAccessibilityMedia(
     css += `    ${entry.alias}: var(${entry.target});\n`;
   }
   css += "  }\n";
+  css += "}\n";
+  return css;
+}
+
+/** Houdini `@property` blocks for `[palette]` primitives (`--sd-palette-*`). */
+export function renderPaletteHoudiniProperties(
+  palette: PaletteToml | undefined,
+  indent = "",
+): string {
+  if (palette === undefined) return "";
+  let css = "";
+  for (const [name, hex] of Object.entries(palette)) {
+    css += `${indent}@property --sd-palette-${name} {\n`;
+    css += `${indent}  syntax: "<color>";\n`;
+    css += `${indent}  inherits: true;\n`;
+    css += `${indent}  initial-value: ${hex};\n`;
+    css += `${indent}}\n\n`;
+  }
+  return css;
+}
+
+/** Canonical `--sd-palette-*` tokens in TOML order (dashboard-only emission). */
+export function paletteTokens(
+  palette: PaletteToml | undefined,
+): { token_name: string; hex: string }[] {
+  return Object.entries(palette ?? {}).map(([name, hex]) => ({
+    token_name: `--sd-palette-${name}`,
+    hex,
+  }));
+}
+
+/**
+ * `:root` declarations for `[typography]` and `[z_index]`.
+ * Dashboard-only: the static snapshots keep their own theme mapping.
+ */
+export function renderDesignScaleVars(
+  typography: TypographyToml | undefined,
+  zIndex: ZIndexToml | undefined,
+): string {
+  let css = "";
+  for (const [name, stack] of Object.entries(typography ?? {})) {
+    css += renderWrappedDeclaration(`--sd-font-${name}`, stack);
+  }
+  for (const [name, z] of Object.entries(zIndex ?? {})) {
+    css += `  --sd-z-${name}: ${z};\n`;
+  }
+  return css;
+}
+
+const CSS_PRINT_WIDTH = 80;
+
+/**
+ * One `:root` declaration, pre-wrapped the way `bun fmt` prints long
+ * comma lists (name on its own line, values greedily filled at 4-space
+ * indent). Emitting the formatted shape keeps the registry's
+ * `ROOT_OPTION_DECLARATIONS` byte-identical to the formatted stylesheet.
+ */
+function renderWrappedDeclaration(name: string, value: string): string {
+  const single = `  ${name}: ${value};`;
+  if (single.length <= CSS_PRINT_WIDTH) return `${single}\n`;
+  const parts = value.split(/,\s*/u);
+  const lines: string[] = [];
+  let line = "   ";
+  for (const [i, part] of parts.entries()) {
+    const piece = ` ${part}${i === parts.length - 1 ? ";" : ","}`;
+    if (
+      line.length + piece.length > CSS_PRINT_WIDTH &&
+      line.trim().length > 0
+    ) {
+      lines.push(line);
+      line = "   ";
+    }
+    line += piece;
+  }
+  lines.push(line);
+  return `  ${name}:\n${lines.join("\n")}\n`;
+}
+
+/** Selector for the opt-in light theme; the dark `:root` stays the default. */
+export const LIGHT_THEME_SELECTOR = ':root[data-theme="light"]';
+
+/**
+ * `[themes.light]` as an opt-in override block. Every value is a palette primitive, so
+ * the block introduces no colour of its own; aliases follow their targets for free.
+ */
+export function renderLightTheme(
+  light: Readonly<Record<string, string>> | undefined,
+): string {
+  if (light === undefined || Object.keys(light).length === 0) return "";
+  let css =
+    '/* Theme: light (themes.light). Opt-in via <html data-theme="light">; dark :root stays the default. */\n';
+  css += `${LIGHT_THEME_SELECTOR} {\n`;
+  css += "  color-scheme: light;\n";
+  for (const [token, target] of Object.entries(light)) {
+    css += `  ${token}: var(${target});\n`;
+  }
   css += "}\n";
   return css;
 }

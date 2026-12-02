@@ -6,7 +6,7 @@
 retries = 2 # transient 5xx/timeout/network retries after the first attempt
 retryBackoffMs = 250 # wait = base x attempt
 timeoutMs = 15000
-dateFilterBy = "calcTime" # calcTime | betTime | logTime
+dateFilterBy = "calcTime" # calcTime (grade time) | logTime (bet time)
 lookbackDays = 7 # OS worker window
 cron = "*/15 * * * *" # in-process watch + install preview default
 keepRuns = 20 # journal entries kept

@@ -21,7 +21,7 @@ echo "== [3/7] bun test tests/code_mode/*.test.ts =="
 bun test tests/code_mode/*.test.ts
 
 echo "== [4/7] stryker run (thresholds: high 80 / low 60 / break 60) =="
-# Node/bunx cannot load @hughescr/stryker-bun-runner under the ws@5.2.5 override (ESM named
+# Node/bunx cannot load @hughescr/stryker-bun-runner under the ws@5.2.8 override (ESM named
 # imports); Bun's CJS interop can. Same entrypoint as `bun run mutation:code-mode`.
 bun run mutation:code-mode
 

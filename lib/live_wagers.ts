@@ -20,6 +20,7 @@
 
 import type { WagerChannel } from "@sportsdesk-ops/contracts";
 import { SPORT_CATEGORIES } from "./sport_taxonomy.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 
 /** Parse a bet-ticker XML feed with Bun's native parser (compact shape). */
 export function parseBetTickerXml(
@@ -448,7 +449,7 @@ export function toLiveWager(row: Record<string, unknown>): LiveWager {
     ticketWriter,
     writer: writerOf(ticketWriter),
     insertedAt: text(row.InsertDateTime),
-    vip: text(row.VIP) !== "" && text(row.VIP) !== "0",
+    vip: isF402VipFlag(row.VIP),
     legs,
     descCode,
     live: isLive,

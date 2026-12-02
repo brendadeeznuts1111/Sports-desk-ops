@@ -22,6 +22,13 @@ import type {
   SliceMetricsDashboardBundle,
 } from "@sportsdesk-ops/contracts/shadow-pricing";
 import { SliceSmallMultiples } from "./viz/SliceSmallMultiples.tsx";
+import {
+  flexColumn,
+  flexRow,
+  scrollX,
+  textSize,
+  textTone,
+} from "./style_primitives.ts";
 
 export interface SliceMetricsViewsProps {
   readonly bundle: SliceMetricsDashboardBundle;
@@ -88,6 +95,20 @@ function renderFlagBadge(flag: SliceFlag): React.ReactElement {
   );
 }
 
+const CHIP_COMPACT: React.CSSProperties = {
+  fontSize: "10px",
+  padding: "2px 8px",
+};
+
+const SECTION_HEADER_ROW: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: "10px",
+  marginBottom: "10px",
+};
+
 export function SliceMetricsViews({
   bundle,
   routerAuditMode,
@@ -121,7 +142,7 @@ export function SliceMetricsViews({
   const diff = bundle.policyDiff;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+    <div style={flexColumn("16px")}>
       {/* 1. Ex-Blocked & Ex-Directional Blended Hold SLO Banner */}
       <div
         className="sd-card"
@@ -141,15 +162,8 @@ export function SliceMetricsViews({
             marginBottom: "12px",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
-            <strong style={{ fontSize: "14px" }}>
+          <div style={flexRow("8px", { wrap: true, center: true })}>
+            <strong style={textSize("14px")}>
               🎯 Blended Hold SLO Decomposition (Ex-Blocked &amp;
               Ex-Directional)
             </strong>
@@ -223,7 +237,7 @@ export function SliceMetricsViews({
                       setFlaggedOnly(true);
                       setFlagFilter((prev) => (prev === flag ? null : flag));
                     }}
-                    style={{ fontSize: "10px", padding: "2px 8px" }}
+                    style={CHIP_COMPACT}
                   >
                     {flag} ({count})
                   </button>
@@ -238,7 +252,7 @@ export function SliceMetricsViews({
                     setFlagFilter(null);
                     setFlaggedOnly(false);
                   }}
-                  style={{ fontSize: "10px", padding: "2px 8px" }}
+                  style={CHIP_COMPACT}
                 >
                   Clear filters
                 </button>
@@ -254,7 +268,7 @@ export function SliceMetricsViews({
             </div>
             <div
               className="sd-kpi-value sd-mono"
-              style={{ color: "var(--sd-text-muted)" }}
+              style={textTone("--sd-text-muted")}
             >
               {slo.raw_blended_hold_pct.toFixed(2)}%
             </div>
@@ -274,7 +288,7 @@ export function SliceMetricsViews({
                 color:
                   slo.ex_blocked_hold_pct >= slo.slo_floor_pct
                     ? "var(--sd-theme-emerald)"
-                    : "var(--sd-tier-fixture, var(--sd-tier-steam))",
+                    : "var(--sd-tier-steam)",
               }}
             >
               {slo.ex_blocked_hold_pct.toFixed(2)}%
@@ -338,25 +352,9 @@ export function SliceMetricsViews({
 
       {/* 2. Typed SliceMetrics DataTable (SoA Spine) */}
       <div className="sd-card">
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-            marginBottom: "10px",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
-            <strong style={{ fontSize: "13px" }}>
+        <div style={SECTION_HEADER_ROW}>
+          <div style={flexRow("8px", { wrap: true, center: true })}>
+            <strong style={textSize("13px")}>
               🧬 Typed SliceMetrics DataTable (SoA Columnar Spine · Split Policy
               &amp; Hold Decomposition)
             </strong>
@@ -365,7 +363,7 @@ export function SliceMetricsViews({
             </span>
           </div>
 
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <div style={flexRow("6px", { wrap: true })}>
             <button
               type="button"
               className="sd-preset-btn"
@@ -384,7 +382,7 @@ export function SliceMetricsViews({
           </div>
         </div>
 
-        <div style={{ overflowX: "auto" }}>
+        <div style={scrollX()}>
           <table className="sd-soa-table">
             <thead>
               <tr>
@@ -418,7 +416,7 @@ export function SliceMetricsViews({
                   <td className="sd-mono">{row.legs.toLocaleString()}</td>
                   <td className="sd-mono">
                     {row.buy_share_pct.toFixed(2)}% /{" "}
-                    <span style={{ color: "var(--sd-text-muted)" }}>
+                    <span style={textTone("--sd-text-muted")}>
                       {row.sell_share_pct.toFixed(2)}%
                     </span>
                   </td>
@@ -508,33 +506,15 @@ export function SliceMetricsViews({
                     </div>
                   </td>
                   <td>
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "3px",
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "4px",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                        }}
-                      >
+                    <div style={flexColumn("3px")}>
+                      <div style={flexRow("4px", { wrap: true, center: true })}>
                         {renderSlicePolicyPill(row.policy)}
-                        <code style={{ fontSize: "10px" }}>
+                        <code style={textSize("10px")}>
                           {row.policy_mechanism}
                         </code>
                       </div>
                       {row.policy_qualifier !== "" ? (
-                        <span
-                          style={{
-                            fontSize: "10px",
-                            color: "var(--sd-text-muted)",
-                          }}
-                        >
+                        <span style={textTone("--sd-text-muted", "10px")}>
                           {row.policy_qualifier}
                         </span>
                       ) : null}
@@ -555,13 +535,7 @@ export function SliceMetricsViews({
                         CLEAN
                       </span>
                     ) : (
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          gap: "4px",
-                        }}
-                      >
+                      <div style={flexRow("4px", { wrap: true })}>
                         {row.flags.map((f) => renderFlagBadge(f))}
                       </div>
                     )}
@@ -582,25 +556,9 @@ export function SliceMetricsViews({
             : "4px solid var(--sd-theme-emerald)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "10px",
-            marginBottom: "10px",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              flexWrap: "wrap",
-            }}
-          >
-            <strong style={{ fontSize: "13px" }}>
+        <div style={SECTION_HEADER_ROW}>
+          <div style={flexRow("8px", { wrap: true, center: true })}>
+            <strong style={textSize("13px")}>
               🔀 Pre/Post-Trade Router DiffView (Pair:{" "}
               <code>{"{ policy, block_enforced }"}</code>)
             </strong>
@@ -616,7 +574,7 @@ export function SliceMetricsViews({
             )}
           </div>
 
-          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+          <div style={flexRow("6px", { wrap: true })}>
             <button
               type="button"
               className="sd-preset-btn"
@@ -659,7 +617,7 @@ export function SliceMetricsViews({
           </div>
         ) : null}
 
-        <div style={{ overflowX: "auto" }}>
+        <div style={scrollX()}>
           <table className="sd-soa-table">
             <thead>
               <tr>

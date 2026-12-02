@@ -110,6 +110,15 @@ export function classifyHostname(host: string): HostClassification {
     };
   }
 
+  if (h === "cloud.fantasy402.com") {
+    return {
+      role: "source",
+      originDomainId: "ORIGIN_SPORTSBOOK_FANTASY402",
+      venueId: "f402",
+      category: "Fantasy402 Cloud Mutation Boundary",
+    };
+  }
+
   if (h === "fantasy402.com" || h === "www.fantasy402.com") {
     return {
       role: "source",
@@ -132,12 +141,23 @@ export function classifyHostname(host: string): HostClassification {
     };
   }
 
-  if (h === "spandora.ganchrow.com") {
+  // Production Ganchrow PPM Socket.IO (`customWebSocketUrl` on ppm.sportswidgets.pro/live/).
+  if (h === "pandora.ganchrow.com") {
     return {
       role: "source",
       originDomainId: "ORIGIN_SPORTSBOOK_GSLIVE_PARTNER118",
       venueId: "gslive_partner118",
       category: "Ganchrow PPM Push Feed",
+    };
+  }
+
+  // Vendor staging origin pool (separate from production `pandora`); never a source of record.
+  if (h === "spandora.ganchrow.com") {
+    return {
+      role: "vendor",
+      originDomainId: null,
+      venueId: null,
+      category: "Ganchrow PPM Push Feed (Vendor Staging)",
     };
   }
 
@@ -186,6 +206,7 @@ export function classifyHostname(host: string): HostClassification {
     h === "app.bookdeskops.com" ||
     h === "ops.bookdeskops.com" ||
     h === "docs.bookdeskops.com" ||
+    h === "doc-proxy.bookdeskops.com" ||
     h === "fantasy402-docs-4ay.pages.dev" ||
     h === "cdn.fastassets.io" ||
     h === "cdn.jsdelivr.net" ||

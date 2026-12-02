@@ -8,6 +8,7 @@ import React from "react";
 import type { ShadowPricingDashboardPayload } from "@sportsdesk-ops/contracts/shadow-pricing";
 import { ShadowElasticityChart } from "./ShadowElasticityChart.tsx";
 import { formatSignedUsd, formatUsd } from "./shared.tsx";
+import { textSize, textTone } from "../style_primitives.ts";
 
 export interface ShadowSimulationTablesSectionProps {
   readonly payload: ShadowPricingDashboardPayload;
@@ -20,6 +21,12 @@ export interface ShadowSimulationTablesSectionProps {
   ) => void;
   readonly onInspectAccount?: ((accountId: string) => void) | undefined;
 }
+
+const TABLE_CAPTION: React.CSSProperties = {
+  display: "block",
+  fontSize: "13px",
+  marginBottom: "8px",
+};
 
 export function ShadowSimulationTablesSection({
   payload,
@@ -43,7 +50,7 @@ export function ShadowSimulationTablesSection({
               marginBottom: "8px",
             }}
           >
-            <strong style={{ fontSize: "13px" }}>
+            <strong style={textSize("13px")}>
               📉 Retail Turnover Elasticity Frontier (0% → 40% Drop)
             </strong>
             <div
@@ -54,13 +61,9 @@ export function ShadowSimulationTablesSection({
                 color: "var(--sd-text-muted)",
               }}
             >
-              <span style={{ color: "var(--sd-tier-rec-bias)" }}>
-                ━ Net Delta
-              </span>
-              <span style={{ color: "var(--sd-route-sharp)" }}>
-                ┄ Sharp Savings
-              </span>
-              <span style={{ color: "var(--sd-tier-steam)" }}>
+              <span style={textTone("--sd-tier-rec-bias")}>━ Net Delta</span>
+              <span style={textTone("--sd-route-sharp")}>┄ Sharp Savings</span>
+              <span style={textTone("--sd-tier-steam")}>
                 ━ Retail Attrition
               </span>
             </div>
@@ -73,13 +76,7 @@ export function ShadowSimulationTablesSection({
         </div>
 
         <div className="sd-card">
-          <strong
-            style={{
-              display: "block",
-              fontSize: "13px",
-              marginBottom: "8px",
-            }}
-          >
+          <strong style={TABLE_CAPTION}>
             🏛️ Calibrated Ladder Policy Matrix (at{" "}
             {Math.round(retailElasticity * 100)}% Elasticity)
           </strong>
@@ -155,13 +152,7 @@ export function ShadowSimulationTablesSection({
 
       {/* Key-Number Exposure Breakdown Table */}
       <div className="sd-card">
-        <strong
-          style={{
-            display: "block",
-            fontSize: "13px",
-            marginBottom: "8px",
-          }}
-        >
+        <strong style={TABLE_CAPTION}>
           🏈 Key-Number Margin Clustering &amp; Fair Breakeven Audit
         </strong>
         <table>
@@ -220,13 +211,7 @@ export function ShadowSimulationTablesSection({
       {/* Top Sharp Point-Buyers Leaderboard */}
       {sim.topSharpBuyers.length > 0 ? (
         <div className="sd-card">
-          <strong
-            style={{
-              display: "block",
-              fontSize: "13px",
-              marginBottom: "8px",
-            }}
-          >
+          <strong style={TABLE_CAPTION}>
             🎯 Top Impacted Sharp Key-Number Accounts in Slice (N &gt;={" "}
             {minVolume} &amp; Key 3/7 Rate &gt;= 40%)
           </strong>

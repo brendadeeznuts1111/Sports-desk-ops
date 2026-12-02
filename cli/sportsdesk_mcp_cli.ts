@@ -10,6 +10,7 @@
 
 import { parseArgs } from "node:util";
 import type { Server } from "bun";
+import { LoopbackAddress } from "../lib/loopback.ts";
 import {
   SPORTSDESK_MCP_SERVER_NAME,
   SPORTSDESK_MCP_SERVER_VERSION,
@@ -33,16 +34,6 @@ export interface StandaloneMcpCliConfig {
   readonly requireAuth: boolean;
   readonly maxSessions: number;
   readonly jsonOutput: boolean;
-}
-
-function isLoopbackBindHost(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
-  return (
-    normalized === "127.0.0.1" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    normalized === "localhost"
-  );
 }
 
 export function formatStandaloneMcpHelp(): string {
@@ -132,7 +123,7 @@ export function parseSportsdeskMcpCliArgs(
     (parsed.values.hostname ?? env.HOST ?? "127.0.0.1").trim() || "127.0.0.1";
   const requireAuth = !parsed.values["no-auth"];
 
-  if (!requireAuth && !isLoopbackBindHost(hostname)) {
+  if (!requireAuth && !LoopbackAddress.isHostname(hostname)) {
     throw new SportsdeskMcpWireError(
       "invalid_cli_arg",
       `Refusing --no-auth on non-loopback bind host '${hostname}'; bind to 127.0.0.1/localhost or configure SPORTSDESK_ADMIN_TOKEN.`,
@@ -191,7 +182,7 @@ export function startStandaloneMcpServer(
 ): StandaloneMcpServerHandle {
   const hostname = options.hostname ?? "127.0.0.1";
   const requireAuth = options.requireAuth ?? true;
-  if (!requireAuth && !isLoopbackBindHost(hostname)) {
+  if (!requireAuth && !LoopbackAddress.isHostname(hostname)) {
     throw new SportsdeskMcpWireError(
       "invalid_cli_arg",
       `Refusing unauthenticated MCP server on non-loopback host '${hostname}'`,

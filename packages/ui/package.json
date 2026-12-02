@@ -20,10 +20,10 @@
     "./shadow-pricing": "./src/shadow_pricing/index.tsx",
     "./runtime-flags": "./src/runtime_flags.ts",
     "./terminal-catalog": "./src/terminal_catalog.ts",
+    "./theme": "./src/theme.ts",
     "./styles": "./src/dashboard_styles.ts",
     "./types": "./src/types.ts",
     "./desk.css": "./src/desk.css",
-    "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/reset.css": "./src/styles/reset.css"
   },
   "files": [
