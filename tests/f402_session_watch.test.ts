@@ -27,6 +27,21 @@ const input = (mtimeMinutesAgo: number | null, lines: string[]) => ({
 });
 
 describe("f402 session watch", () => {
+  test("names the login failure classifier in the alert text", () => {
+    const verdict = evaluateSessionWatch(
+      input(1, [
+        tick({
+          ok: false,
+          reason: "missing",
+          error: "exit-nonzero",
+          mintFailure: "chrome-unavailable",
+        }),
+      ]),
+    );
+    expect(verdict.status).toBe("alert");
+    expect(verdict.message).toContain("mintFailure=chrome-unavailable");
+  });
+
   test("a recent healthy tick is ok", () => {
     const verdict = evaluateSessionWatch(input(1, [tick()]));
     expect(verdict.status).toBe("ok");

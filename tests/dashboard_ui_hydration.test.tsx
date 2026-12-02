@@ -10,9 +10,13 @@ import { parseDashboardWsSignal } from "@sportsdesk-ops/contracts";
 import {
   CustomersTabPanel,
   deriveCustomerCohortKpiCards,
+  deriveLiveFormulaCohortKpiCards,
   formatProvenanceBadge,
   hydrateDashboardFeeds,
   LiveWagersTabPanel,
+  normalizeCustomerRatingResponse,
+  normalizeCustomersCohortResponse,
+  normalizeLiveBetsV2Summary,
   normalizeLiveWagersResponse,
 } from "@sportsdesk-ops/ui";
 import { FIXTURE_PROFILE_CUSTOMERS } from "./fixtures/dashboard_ui_fixtures.ts";
@@ -519,5 +523,148 @@ describe("sport and subsport projection", () => {
     });
     expect(normalized?.wagers[0]?.sport).toBe("BASKETBALL");
     expect(normalized?.wagers[0]?.subSport).toBe("NBA");
+  });
+
+  test("preserves book on /api/customers, clvSummary & customerClvBps on /api/wagers, rating & v2 summary", () => {
+    const custResp = normalizeCustomersCohortResponse({
+      cohorts: {
+        backtestCount: 1,
+        keyNumberSharpsCount: 0,
+        hookSyndicateCount: 0,
+        fixtureCount: 1,
+        fullBookSpecCount: 1,
+        uniqueSurveillanceCount: 1,
+      },
+      backtestTop: [{ customerId: "BGD101" }],
+      fixtures: [{ customer_id: "FIX_1" }],
+      book: [{ customer_id: "SYNTH_SYN_01", clv_bps: 145 }],
+      provenance: {
+        kind: "capture",
+        label: "Book",
+        sourcePath: "enriched_customers_full.json",
+        observedAt: "2026-11-18T00:00:00Z",
+      },
+    });
+    expect(custResp?.book).toHaveLength(1);
+
+    const wagerResp = normalizeLiveWagersResponse({
+      wagers: [
+        {
+          ticketId: "W-CLV-1",
+          clvCents: null,
+          customerClvBps: 295,
+          customerSharpScore: 91.4,
+        },
+      ],
+      clvSummary: {
+        ticketClvCount: 0,
+        meanTicketClvCents: null,
+        bookMatchedCount: 1,
+        meanCustomerClvBps: 295,
+        positiveCustomerClvCount: 1,
+        negativeCustomerClvCount: 0,
+        totalPositiveClvRiskUsd: 500,
+        totalNegativeClvRiskUsd: 0,
+      },
+      provenance: {
+        kind: "capture",
+        label: "Wagers",
+        sourcePath: "data/live-wagers.json",
+        observedAt: "2026-11-18T00:00:00Z",
+      },
+    });
+    expect(wagerResp?.wagers[0]?.clvCents).toBeNull();
+    expect(wagerResp?.wagers[0]?.customerClvBps).toBe(295);
+    expect(wagerResp?.clvSummary?.bookMatchedCount).toBe(1);
+
+    const parsedRating = normalizeCustomerRatingResponse({
+      success: true,
+      rating: {
+        customerId: "SYNTH_SYN",
+        score: 7.4,
+        tier: "SHARP",
+        riskLevel: "HIGH",
+        primaryArchetype: "closing_line_sharp",
+        componentScores: {
+          keyNumberScore: 0,
+          clvEdgeScore: 7.5,
+          steamLatencyScore: 0,
+          timingDisciplineScore: 0,
+          derivativeSharpScore: 0,
+        },
+        clvBps: 200,
+        clvSource: "book_clv_bps",
+        autoExecute: false,
+        summary: "ok",
+      },
+    });
+    expect(parsedRating?.clvBps).toBe(200);
+    expect(parsedRating?.clvSource).toBe("book_clv_bps");
+
+    const v2 = normalizeLiveBetsV2Summary({
+      dataSource: "fixture",
+      fallbackUsed: true,
+      summary: {
+        totalGames: 3,
+        totalPending: 8,
+        totalWagered: 500000,
+        totalToWin: 450000,
+      },
+      provenance: {
+        capturedAt: null,
+        generatedAt: "2026-11-18T00:00:00Z",
+      },
+    });
+    expect(v2?.totalGames).toBe(3);
+    expect(v2?.totalPending).toBe(8);
+    expect(v2?.fallbackUsed).toBe(true);
+  });
+
+  test("deriveLiveFormulaCohortKpiCards computes dynamic CLV, key-number, hook/syndicate & BILLY666 counts with zero hardcoded values", () => {
+    const sample = FIXTURE_PROFILE_CUSTOMERS.slice(0, 3).map((c, idx) => ({
+      ...c,
+      agentId: idx === 0 ? "MOOSEM" : idx === 1 ? "TEXAS50" : "OTHERAG",
+      masterAgent:
+        idx === 0 ? "NOLAWOLF" : idx === 1 ? "NOLAWOLF" : "SAINTS2009",
+      clvBps: idx === 0 ? 250 : idx === 1 ? -45 : 110,
+      clvLegs: idx === 0 ? 12 : idx === 1 ? 8 : 6,
+      sharpCandidateGatePassed: true,
+      ltvUsd: idx === 0 ? 18_500 : idx === 1 ? -4_000 : 0,
+      unknown: idx === 2 ? ["ltv"] : [],
+      isKeyNumberBuyer: idx === 0,
+      isHalfPointHookBuyer: idx === 0,
+      isProxyConduit: idx === 1,
+      syndicateRisk: idx === 2 ? ("LOW" as const) : ("HIGH" as const),
+    }));
+
+    const cards = deriveLiveFormulaCohortKpiCards(sample);
+    expect(cards.map((c) => c.id)).toEqual([
+      "powered-pos-clv",
+      "profitable-clv",
+      "key-number-buyers",
+      "hook-syndicate-live",
+      "clv-coverage",
+      "billy666-universe",
+    ]);
+    // Both idx 0 (+250 bps, legs 12) and idx 2 (+110 bps, legs 6) satisfy powered +CLV & >= +100 bps
+    expect(cards[0]?.count).toBe(2);
+    expect(cards[0]?.sharePct).toBe(66.7);
+    expect(cards[0]?.filterTier).toBe("POWERED_POS_CLV");
+    // Only idx 0 has CLV > 0 AND measured ltvUsd > 0
+    expect(cards[1]?.count).toBe(1);
+    expect(cards[1]?.filterTier).toBe("PROFITABLE_CLV");
+    // Key-number point buyers
+    expect(cards[2]?.count).toBe(1);
+    expect(cards[2]?.filterTier).toBe("KEY_NUMBER_BUYER");
+    // Hook/Syndicates: idx 0 (half-pt) + idx 1 (proxy conduit) = 2
+    expect(cards[3]?.count).toBe(2);
+    expect(cards[3]?.filterTier).toBe("HOOK_OR_SYNDICATE");
+    // All 3 have finite clvBps; mean = (250 - 45 + 110) / 3 = 105.0 bps
+    expect(cards[4]?.count).toBe(3);
+    expect(cards[4]?.sub).toContain("Mean +105.0 bps");
+    // BILLY666 tree counts NOLAWOLF: 2, other: 1
+    expect(cards[5]?.count).toBe(3);
+    expect(cards[5]?.sub).toContain("NOLAWOLF: 2");
+    expect(cards[5]?.sub).toContain("other: 1");
   });
 });

@@ -14,7 +14,9 @@ describe("capture network warm-up", () => {
       const port = server.port;
       if (port === undefined) throw new Error("server has no port");
       const warm = warmCaptureNetwork(server.url.href);
-      expect(warm).toEqual({ host: "127.0.0.1", port });
+      expect(warm).toMatchObject({ host: "127.0.0.1", port });
+      expect(warm.dnsPrefetched).toBe(true);
+      expect(typeof warm.preconnected).toBe("boolean");
       expect(() => prefetchDns("127.0.0.1", port)).not.toThrow();
     } finally {
       server.stop(true);

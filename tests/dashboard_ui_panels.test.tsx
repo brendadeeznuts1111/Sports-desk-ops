@@ -4,10 +4,16 @@ import { describe, expect, test } from "bun:test";
 import { FEATURES } from "@sportsdesk-ops/contracts";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { App } from "../packages/ui/src/App.tsx";
+import {
+  App,
+  ErrorBoundary,
+  formatFooterTimestamp,
+  summarizeDaemonDegradedCause,
+} from "../packages/ui/src/App.tsx";
 import { renderAnsiReact } from "../packages/ui/src/ansi.tsx";
 import * as uiBarrel from "../packages/ui/src/index.ts";
 import {
+  AgentInspectorModal,
   AlertAuditDetail,
   AlertsTabPanel,
   ApiUsageCard,
@@ -21,10 +27,12 @@ import {
   RankingsTabPanel,
   ShiftHandoffModal,
   SurveillanceTabPanel,
+  splitTierAndClassification,
   TerminalTabPanel,
   TOKEN_ALIAS_SPECS,
 } from "../packages/ui/src/panels/index.tsx";
 import { DASHBOARD_META } from "../packages/ui/src/config/dashboard.ts";
+import { deriveLiveFormulaCohortKpiCards } from "../packages/ui/src/hydration.ts";
 import { TERMINAL_WELCOME_HELP_STDOUT } from "../packages/ui/src/terminal_catalog.ts";
 import type {
   LiveWager,
@@ -57,7 +65,8 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(html).toContain("Profiles (—)");
     expect(html).toContain("Downlines (—)");
     expect(html).toContain("Live Wagers (0)");
-    expect(html).toContain("No live profile source yet");
+    // The configured landing view is Risk Overview (surveillance).
+    expect(html).toContain("Loading real-time surveillance dashboard...");
     expect(html).toContain("Desk Quick-Jump:");
     expect(html).toContain('data-desk-quickjump="active-risk"');
     expect(html).toContain("NFL 1H Pregame");
@@ -859,9 +868,25 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(subMillisecond).toContain("⏱ 1 run");
     expect(subMillisecond).not.toContain("p50");
     expect(subMillisecond).not.toContain("no runs yet");
+
+    // A capped run renders the retained-tail notice with the produced byte count.
+    const truncated = renderPanel("", [
+      {
+        command: "seq 1 700000",
+        stdout: "4999\n5000\n",
+        exitCode: 0,
+        durationMs: 900,
+        timestamp: 1700000000000,
+        truncated: true,
+        outputBytes: 5_000_000,
+      },
+    ]);
+    expect(truncated).toContain('data-terminal-truncated="true"');
+    expect(truncated).toContain("Output truncated");
+    expect(truncated).toContain("4.77 MiB");
   });
 
-  test("RankingsTabPanel renders 30d rankings and agency proxy conduits", () => {
+  test("RankingsTabPanel renders 30d rankings with separate Classification and Tier columns and agency proxy conduits", () => {
     const noop = () => {};
     const html = renderToStaticMarkup(
       React.createElement(RankingsTabPanel, {
@@ -876,6 +901,61 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(html).toContain("30-Day Sharp Bettor Rankings");
     expect(html).toContain("FAKEMONEY");
     expect(html).toContain("SINGLE BETTOR PROXY CONDUIT");
+    expect(html).toContain(">Classification</th>");
+    expect(html).toContain(">Tier</th>");
+    expect(html).not.toContain("Classification &amp; Tier");
+    expect(html).not.toContain("Classification & Tier");
+    expect(html).toContain('data-ranking-classification="true"');
+    expect(html).toContain("Disciplined Sharp");
+    expect(html).toContain('data-ranking-tier="true"');
+    expect(html).toContain("Tier 3");
+
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(RankingsTabPanel, {
+        rankingsSearch: "",
+        onRankingsSearchChange: noop,
+        rankingsFilter: "ALL",
+        onRankingsFilterChange: noop,
+        onInspectPty: noop,
+        rankings: null,
+        rankingsStatus: "pending",
+      }),
+    );
+    expect(emptyHtml).toContain('colSpan="12"');
+  });
+
+  test("splitTierAndClassification separates tier codes and classification labels honestly", () => {
+    expect(
+      splitTierAndClassification("TIER_1", "Tier 1: Elite Originator"),
+    ).toEqual({
+      tierLabelShort: "Tier 1",
+      classification: "Elite Originator",
+    });
+    expect(
+      splitTierAndClassification("TIER_3", "Tier 3: Disciplined Sharp"),
+    ).toEqual({
+      tierLabelShort: "Tier 3",
+      classification: "Disciplined Sharp",
+    });
+    expect(
+      splitTierAndClassification("TIER_5", "Tier 5: Recreational / Retail"),
+    ).toEqual({
+      tierLabelShort: "Tier 5",
+      classification: "Recreational / Retail",
+    });
+    expect(
+      splitTierAndClassification(
+        "TIER_3_SHARP_DISCIPLINED",
+        "TIER_3_SHARP_DISCIPLINED",
+      ),
+    ).toEqual({
+      tierLabelShort: "Tier 3",
+      classification: "Sharp Disciplined",
+    });
+    expect(splitTierAndClassification("TIER_3", "TIER_3")).toEqual({
+      tierLabelShort: "Tier 3",
+      classification: "—",
+    });
   });
 
   test("AlertsTabPanel renders DLQ KPIs, toast, and alert action buttons", () => {
@@ -1660,6 +1740,15 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(tickerHtml).toContain("NFL");
     expect(tickerHtml).toContain("1L");
     expect(tickerHtml).toContain("Chiefs -3");
+    // /live-bets header link must contrast against its dark pill background rather than inheriting #38bdf8 on #38bdf8.
+    const liveBetsLinkMatch = /<a href="\/live-bets"[^>]*>.*?<\/a>/.exec(
+      tickerHtml,
+    );
+    expect(liveBetsLinkMatch).not.toBeNull();
+    expect(liveBetsLinkMatch?.[0]).toContain("Open /live-bets");
+    expect(liveBetsLinkMatch?.[0]).toContain("background-color:#1e293b");
+    expect(liveBetsLinkMatch?.[0]).toContain("color:#38bdf8");
+    expect(liveBetsLinkMatch?.[0]).not.toContain("background-color:#38bdf8");
 
     const r2Html = renderToStaticMarkup(
       React.createElement(R2PipelineTabPanel, {
@@ -1746,6 +1835,15 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(degradedR2Html).toContain("Reachable — Auth Down (9ms)");
     expect(degradedR2Html).toContain("F402 session expired");
     expect(degradedR2Html).not.toContain("Offline");
+    expect(degradedR2Html).toContain(
+      'href="/live-bets" target="_blank" rel="noreferrer" style="padding:4px 10px;border-radius:6px;background-color:rgba(56, 189, 248, 0.12);color:#38bdf8',
+    );
+    expect(degradedR2Html).toContain("📈 Live Bets / Scoreboard ↗");
+    expect(degradedR2Html).toContain("🕸️ Hierarchy Graph ↗");
+    expect(degradedR2Html).toContain("🩺 Ops Status ↗");
+    expect(degradedR2Html).not.toContain(
+      "background-color:#38bdf8;color:#38bdf8",
+    );
 
     const automationsR2Html = renderToStaticMarkup(
       React.createElement(R2PipelineTabPanel, {
@@ -2291,4 +2389,423 @@ test("the subsport column and league pills hide when the capture has no subsport
   );
   expect(html).not.toContain("Subsport</th>");
   expect(html).not.toContain(">NFL</button>");
+});
+
+test("CustomersTabPanel and LiveWagersTabPanel render CLV extensions and signal-honest Book CLV", () => {
+  const noop = () => {};
+  const cust = { ...FIXTURE_PROFILE_CUSTOMERS[0]!, clvBps: 215 };
+  const customersHtml = renderToStaticMarkup(
+    React.createElement(CustomersTabPanel, {
+      bannerDismissed: false,
+      onDismissBanner: noop,
+      kpisCollapsed: false,
+      onToggleKpis: noop,
+      searchQuery: "",
+      onSearchQueryChange: noop,
+      filterTier: "ALL",
+      onFilterTierChange: noop,
+      sortedCustomers: [cust],
+      customerSort: { key: "clvBps", dir: -1 },
+      onCustomerSort: noop,
+      selectedCustomer: cust,
+      onSelectCustomer: noop,
+      selectedCustomerRating: {
+        customerId: cust.id,
+        score: 8.6,
+        tier: "ELITE_SHARP",
+        riskLevel: "CRITICAL",
+        primaryArchetype: "closing_line_sharp",
+        componentScores: {
+          keyNumberScore: 6.5,
+          clvEdgeScore: 7.7,
+          steamLatencyScore: 5.0,
+          timingDisciplineScore: 4.0,
+          derivativeSharpScore: 0,
+        },
+        confidence: 0.9,
+        sampleSize: 42,
+        totalRiskUsd: 120000,
+        netUsd: 14000,
+        recommendedAction: "ALERT_OPERATOR",
+        clvBps: 215,
+        clvSource: "book_clv_bps",
+        clvSignificance: {
+          meanClvPercent: 2.2,
+          stdDevClvPercent: 0,
+          sampleCount: 1,
+          standardError: 0,
+          tStatistic: 0,
+          pValue: 1,
+          isSignificant95: false,
+          isSignificant99: false,
+        },
+        bayesianSkill: {
+          priorAlpha: 10,
+          priorBeta: 10,
+          posteriorAlpha: 22,
+          posteriorBeta: 14,
+          posteriorMeanWinRate: 0.611,
+          variance: 0.006,
+          standardDeviation: 0.077,
+          credibleInterval95: [0.46, 0.76],
+          status: "PRELIMINARY",
+        },
+        kellyMetrics: {
+          impliedKellyFraction: 0.08,
+          halfKellyFraction: 0.04,
+          quarterKellyFraction: 0.02,
+          observedUnitFraction: 0.03,
+          kellyDivergence: 0.01,
+          isKellyDisciplined: true,
+          growthRate: 0.012,
+        },
+        autoExecute: false,
+        summary: "sharp",
+      },
+      copiedCliId: null,
+      onCopyCli: noop,
+      onClearForensicResult: noop,
+      onRunReverseLookup: noop,
+      onOpenTerminalProfile: noop,
+    }),
+  );
+  expect(customersHtml).toContain("CLV (bps)");
+  expect(customersHtml).toContain("+CLV Sharps");
+  expect(customersHtml).toContain("Avg CLV:");
+  expect(customersHtml).toContain("+215 bps");
+  expect(customersHtml).toContain("CLV, Bayesian Skill &amp; Kelly Rating");
+  expect(customersHtml).toContain("book_clv_bps");
+  expect(customersHtml).toContain("n=1 (book aggregate)");
+  expect(customersHtml).toContain("61.1%");
+  expect(customersHtml).toContain("Disciplined");
+
+  const baseWager = {
+    ...FIXTURE_LIVE_WAGERS[0]!,
+    clvCents: null,
+    customerClvBps: 295,
+    customerSharpScore: 91.4,
+  };
+  const wagersHtml = renderToStaticMarkup(
+    React.createElement(LiveWagersTabPanel, {
+      wagers: [baseWager],
+      clvSummary: {
+        ticketClvCount: 0,
+        meanTicketClvCents: null,
+        bookMatchedCount: 1,
+        meanCustomerClvBps: 295,
+        positiveCustomerClvCount: 1,
+        negativeCustomerClvCount: 0,
+        totalPositiveClvRiskUsd: baseWager.riskUsd,
+        totalNegativeClvRiskUsd: 0,
+      },
+      liveBetsSnapshot: {
+        dataSource: "fixture",
+        fallbackUsed: true,
+        totalGames: 2,
+        totalPending: 5,
+        totalWageredCents: 2500000,
+        totalToWinCents: 2200000,
+        capturedAt: null,
+        generatedAt: "2026-11-18T00:00:00Z",
+      },
+      wagerSearch: "",
+      onWagerSearchChange: noop,
+      wagerSportFilter: "ALL",
+      onWagerSportFilterChange: noop,
+      wagerAlertFilter: "ALL",
+      onWagerAlertFilterChange: noop,
+      wagerChannelFilter: "ALL",
+      onWagerChannelFilterChange: noop,
+      wagerTypeFilter: "ALL",
+      onWagerTypeFilterChange: noop,
+      wagerSortField: "timestamp" as const,
+      wagerSortDir: "desc" as const,
+      onWagerSort: noop,
+      selectedWager: baseWager,
+      onSelectWager: noop,
+      copiedTicketId: null,
+      onCopyText: noop,
+      tiersConfig: null,
+      onSelectCustomerById: noop,
+      onInspectPty: noop,
+    }),
+  );
+  expect(wagersHtml).toContain("CLV Telemetry");
+  expect(wagersHtml).toContain("+CLV Book");
+  expect(wagersHtml).toContain("Book: +295 bps");
+  expect(wagersHtml).toContain("Customer Book CLV:");
+  expect(wagersHtml).toContain("Sharp 91.4");
+  expect(wagersHtml).toContain("Live Pending Bets Book (/api/v2/live-bets):");
+  expect(wagersHtml).toContain("source=fixture (sample fallback)");
+});
+
+describe("UI style polish, contrast & responsive strip ergonomics", () => {
+  test("AgentInspectorModal standalone link uses dark translucent cyan pill instead of blue-on-blue", () => {
+    const noop = () => {};
+    const html = renderToStaticMarkup(
+      React.createElement(AgentInspectorModal, {
+        agentId: "NOLAWOLF",
+        onClose: noop,
+        onSelectAgent: noop,
+        onSelectCustomerById: noop,
+        onInspectPty: noop,
+      }),
+    );
+    expect(html).toContain("Open Standalone /agent/NOLAWOLF ↗");
+    expect(html).toContain("background-color:rgba(56, 189, 248, 0.12)");
+    expect(html).not.toContain("background-color:#38bdf8;color:#38bdf8");
+  });
+
+  test("CustomersTabPanel keeps COMPUTED LIVE badge and Hide Formulas toggle single-line", () => {
+    const noop = () => {};
+    const formulaCards = deriveLiveFormulaCohortKpiCards(
+      FIXTURE_PROFILE_CUSTOMERS,
+    );
+    const html = renderToStaticMarkup(
+      React.createElement(CustomersTabPanel, {
+        bannerDismissed: true,
+        onDismissBanner: noop,
+        kpisCollapsed: false,
+        onToggleKpis: noop,
+        cohortsReport: null,
+        cohortsStatus: "ready",
+        cohortsError: null,
+        formulaKpiCards: formulaCards,
+        searchQuery: "",
+        onSearchQueryChange: noop,
+        filterTier: "ALL",
+        onFilterTierChange: noop,
+        sortedCustomers: FIXTURE_PROFILE_CUSTOMERS,
+        customerSort: { key: "score", dir: -1 },
+        onCustomerSort: noop,
+        selectedCustomer: null,
+        onSelectCustomer: noop,
+        copiedCliId: null,
+        onCopyCli: noop,
+        onClearForensicResult: noop,
+        onRunReverseLookup: noop,
+        onOpenTerminalProfile: noop,
+      }),
+    );
+    const liveBadgeMatch =
+      /<span[^>]*data-customers-formula-badge="true"[^>]*>/.exec(html)?.[0] ??
+      "";
+    expect(liveBadgeMatch).toContain("white-space:nowrap");
+    expect(html).toContain("white-space:nowrap");
+    expect(html).toContain("Hide Formulas ▲");
+  });
+
+  test("App places Workspace Telemetry and Tabs toolbar cleanly below the slim sticky header", () => {
+    const html = renderToStaticMarkup(React.createElement(App));
+    const headerCloseIdx = html.indexOf("</header>");
+    const toolbarIdx = html.indexOf(
+      'aria-label="Workspace Telemetry and Tabs"',
+    );
+    expect(headerCloseIdx).toBeGreaterThan(0);
+    expect(toolbarIdx).toBeGreaterThan(headerCloseIdx);
+    expect(html).toContain('class="sd-ops-toolbar"');
+    expect(html).toContain('class="sd-tab-btn"');
+  });
+
+  test("TerminalTabPanel preserves wide tables with white-space:pre, wrap toggle, and external Show all button", () => {
+    const noop = () => {};
+    const longOutput = Array.from({ length: 45 }, (_, i) => `row-${i}`).join(
+      "\n",
+    );
+    const html = renderToStaticMarkup(
+      React.createElement(TerminalTabPanel, {
+        terminalCategory: "ALL",
+        onTerminalCategoryChange: noop,
+        terminalHistory: [
+          {
+            command: "harvest",
+            stdout: longOutput,
+            exitCode: 0,
+            durationMs: 4,
+            timestamp: 1700000000000,
+          },
+        ],
+        onClearHistory: noop,
+        copiedTerminalIdx: null,
+        onCopyOutput: noop,
+        copiedCommandIdx: null,
+        onCopyCommand: noop,
+        terminalLoading: false,
+        terminalBottomRef: { current: null },
+        terminalCommand: "",
+        onTerminalCommandChange: noop,
+        commandHistory: ["harvest"],
+        historyIndex: -1,
+        onHistoryIndexChange: noop,
+        onAutocomplete: noop,
+        onRunCommand: noop,
+      }),
+    );
+
+    expect(html).toContain('data-terminal-wrap-toggle="true"');
+    expect(html).toContain("PTY Engine Ready");
+    expect(html).not.toContain("(Bun v1.4.4)");
+
+    const outDivMatch =
+      /<div[^>]*data-terminal-output="true"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(outDivMatch).toContain('data-terminal-wrap="off"');
+    expect(outDivMatch).toContain("white-space:pre");
+    expect(outDivMatch).toContain("overflow-x:auto");
+
+    const showAllIdx = html.indexOf("Show all 45 lines");
+    expect(showAllIdx).toBeGreaterThan(0);
+    const outputEndIdx = html.indexOf("… 5 more lines (Show all)");
+    expect(showAllIdx).toBeGreaterThan(outputEndIdx);
+  });
+
+  test("ErrorBoundary isolates runtime errors with recovery controls and resetKey auto-clear", () => {
+    const healthyHtml = renderToStaticMarkup(
+      React.createElement(
+        ErrorBoundary,
+        { panelName: "surveillance" },
+        React.createElement("div", null, "Healthy panel"),
+      ),
+    );
+    expect(healthyHtml).toContain("Healthy panel");
+    expect(healthyHtml).not.toContain('data-error-boundary="true"');
+
+    const boom = new TypeError("Hydration mismatch on panel row");
+    expect(ErrorBoundary.getDerivedStateFromError(boom)).toEqual({
+      error: boom,
+    });
+
+    const boundary = new ErrorBoundary({
+      children: null,
+      resetKey: "terminal",
+      panelName: "terminal",
+      onNavigateSafe: () => {},
+    });
+    boundary.state = {
+      error: boom,
+      componentStack: "\n    at TerminalTabPanel",
+    };
+
+    const fallbackHtml = renderToStaticMarkup(
+      React.createElement(React.Fragment, null, boundary.render()),
+    );
+    expect(fallbackHtml).toContain('role="alert"');
+    expect(fallbackHtml).toContain('data-error-boundary="true"');
+    expect(fallbackHtml).toContain("panel: terminal");
+    expect(fallbackHtml).toContain(
+      "TypeError: Hydration mismatch on panel row",
+    );
+    expect(fallbackHtml).toContain('data-error-boundary-retry="true"');
+    expect(fallbackHtml).toContain("Retry Panel");
+    expect(fallbackHtml).toContain('data-error-boundary-safe="true"');
+    expect(fallbackHtml).toContain("Return to Risk Overview");
+    expect(fallbackHtml).toContain("Reload Dashboard");
+    expect(fallbackHtml).toContain("autoExecute: false");
+
+    let recordedState: unknown = null;
+    boundary.setState = ((partial: unknown) => {
+      recordedState = partial;
+    }) as typeof boundary.setState;
+    boundary.componentDidUpdate({
+      children: null,
+      resetKey: "wagers",
+    });
+    expect(recordedState).toEqual({
+      error: null,
+      componentStack: null,
+    });
+  });
+
+  test("App renders interactive telemetry pills, structured footer, and clean cause helpers", () => {
+    const html = renderToStaticMarkup(React.createElement(App));
+    expect(html).toContain('data-local-spa-pill="true"');
+    expect(html).toContain("● Local :4022 SPA");
+    expect(html).toContain('data-daemon-status-btn="true"');
+    expect(html).toContain('data-dashboard-footer="true"');
+    expect(html).toContain('href="/health"');
+    expect(html).toContain('href="/status"');
+    expect(html).toContain('href="/tracker"');
+    expect(html).toContain('href="/governance"');
+    expect(html).toContain('href="/graph"');
+    expect(html).toContain('href="/live-bets"');
+
+    const toolbarStart = html.indexOf('class="sd-ops-telemetry-row"');
+    const toolbarEnd = html.indexOf('class="sd-tab-nav"');
+    const telemetrySlice = html.slice(toolbarStart, toolbarEnd);
+    expect(telemetrySlice).not.toContain("<span>·</span>");
+
+    expect(
+      summarizeDaemonDegradedCause({
+        online: true,
+        state: "degraded",
+        operationalStatus: "degraded",
+        url: "http://127.0.0.1:4020",
+        status: 200,
+        latencyMs: 5,
+        checkedAt: "2026-11-20T16:58:39.776Z",
+        reason: "GSLive session expired; R2 sink stale",
+        auth: {
+          f402: { status: "ok", source: "session-file", remediation: null },
+          gslive: {
+            status: "expired",
+            source: "keychain",
+            remediation: "set GSID",
+          },
+        },
+      }),
+    ).toBe("GSLive expired");
+
+    expect(
+      summarizeDaemonDegradedCause({
+        online: false,
+        state: "offline",
+        operationalStatus: "down",
+        url: "http://127.0.0.1:4020",
+        status: 503,
+        latencyMs: 12,
+        checkedAt: "2026-11-20T16:58:39.776Z",
+        auth: {
+          f402: {
+            status: "expired",
+            source: "session-file",
+            remediation: null,
+          },
+          gslive: { status: "expired", source: "keychain", remediation: null },
+        },
+      }),
+    ).toBe("F402 expired · GSLive expired");
+
+    expect(
+      summarizeDaemonDegradedCause({
+        online: true,
+        state: "degraded",
+        operationalStatus: "degraded",
+        url: "http://127.0.0.1:4020",
+        status: 200,
+        latencyMs: 4,
+        checkedAt: "2026-11-20T16:58:39.776Z",
+        reason: "R2 sink 'gslive-tally' publish is stale; retry",
+      }),
+    ).toBe("R2 sink 'gslive-tally' publish is stale");
+
+    expect(
+      summarizeDaemonDegradedCause({
+        online: true,
+        state: "online",
+        operationalStatus: "ok",
+        url: "http://127.0.0.1:4020",
+        status: 200,
+        latencyMs: 3,
+        checkedAt: "2026-11-20T16:58:39.776Z",
+      }),
+    ).toBeNull();
+
+    expect(formatFooterTimestamp("2026-11-20T16:58:39.776Z")).toEqual({
+      display: "2026-11-20 16:58:39 UTC",
+      title: "2026-11-20T16:58:39.776Z",
+    });
+    expect(formatFooterTimestamp(undefined)).toEqual({
+      display: "—",
+      title: "No snapshot timestamp yet",
+    });
+  });
 });

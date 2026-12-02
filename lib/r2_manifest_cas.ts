@@ -252,6 +252,7 @@ export async function probeR2ManifestState<T>(
     );
   } catch (cause) {
     if (cause instanceof R2EncodedETagError) throw cause;
+    if (cause instanceof R2WeakETagError) throw cause;
     throw new R2ManifestCasError(
       "ERR_R2_SINK_BACKPRESSURE",
       `ERR_R2_SINK_BACKPRESSURE: HEAD ${manifestKey} failed: ${
@@ -767,6 +768,7 @@ export interface EdgeTopologyManifest {
 export interface CanonicalManifestRecord {
   readonly domain?: string;
   readonly sink_id?: string;
+  readonly manifest_key?: string;
   readonly r2_bucket?: string;
   readonly generation_u32?: number;
   readonly snapshot_gen_u32?: number;

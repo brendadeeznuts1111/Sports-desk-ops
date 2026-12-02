@@ -4,11 +4,11 @@ Evidence-labelled reference generated from `docs/openapi.json` (version `2026.10
 
 ## What is verified vs inferred
 
-1. **Verified (tier B, 14 of 104 operations):** a captured request side or an implementation-verified route exists. **No response body was captured**, so no response shape here is a contract.
+1. **Verified (tier B, 14 of 105 operations):** a captured request side or an implementation-verified route exists. **No response body was captured**, so no response shape here is a contract.
 2. **Inferred (tier C, 30 operations):** authored in the spec, a repo type or a UI/DOM observation. No request or response was observed; treat these as proposals.
-3. **Captured responses (tier A, 11) and recovered surfaces (tier D, 49):** tier A requires a captured response body and the count is above; tier D operations are real surfaces recovered from code or fixtures after being absent from the spec. No tier E operation remains in the spec — documented-but-unimplemented paths were removed.
+3. **Captured responses (tier A, 11) and recovered surfaces (tier D, 50):** tier A requires a captured response body and the count is above; tier D operations are real surfaces recovered from code or fixtures after being absent from the spec. No tier E operation remains in the spec — documented-but-unimplemented paths were removed.
 
-Ledger totals across every recorded row (including rows removed from the final spec): A 11 · B 15 · C 30 · E 10 · surfaces D 20 / E 1. Full model: [docs/EVIDENCE.md](https://github.com/bw496915-cmyk/Sports-desk-ops/blob/main/docs/EVIDENCE.md).
+Ledger totals across every recorded row (including rows removed from the final spec): A 11 · B 15 · C 30 · E 10 · surfaces D 21 / E 1. Full model: [docs/EVIDENCE.md](https://github.com/bw496915-cmyk/Sports-desk-ops/blob/main/docs/EVIDENCE.md).
 
 ## GSLive Manager (Partner 118): operator deep links
 
@@ -65,7 +65,7 @@ https://plive.sportswidgets.pro/manager-tools/#/events/bet-history?minVolume=0&m
 | ---------------------------------- | ---------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Forensic Surveillance              | 2          | A 1 · B 1      | Cloud Manager surveillance operations with first-party evidence; tier-A rows carry a live request+response capture.                                                            |
 | Customer State Mutations           | 1          | A 1            | Cloud Manager customer state operations with first-party evidence; tier-A rows carry a live request+response capture.                                                          |
-| Local Desk &amp; Telegram Gateway  | 58         | B 10 · D 48    | Routes served by sportsdesk_webview_server.ts, verified against the handler source rather than an HTTP capture.                                                                |
+| Local Desk &amp; Telegram Gateway  | 59         | B 10 · D 49    | Routes served by sportsdesk_webview_server.ts, verified against the handler source rather than an HTTP capture.                                                                |
 | Downline Accounting                | 3          | B 3            | Downline accounting reports (weekly figure, agent performance). The agent-performance request was observed on 2026-11-01; no response body has been captured for any of them.  |
 | Settlement History                 | 1          | D 1            | Upstream settlement-history poll wired in code; the request contract and response rows are uncaptured.                                                                         |
 | Inferred (Unverified)              | 30         | C 30           | Tier C operations: inferred or authored only. No request or response was ever observed; path and method are candidates, not contracts.                                         |
@@ -77,7 +77,7 @@ https://plive.sportswidgets.pro/manager-tools/#/events/bet-history?minVolume=0&m
 
 | Header             | Required    | Declared value                                                                   | Purpose                                                                                                   | Evidence                                                                                                                                                                                                                                                                                               |
 | ------------------ | ----------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Authorization`    | yes         | `Bearer <token>`                                                                 | Bearer token used by the local daemon surface.                                                            | Declared for the local daemon (`daemonBearer`) and implementation-verified there (`services/sportsdesk_webview_server.ts:258-277`). The 2026-10-28 Manager HAR sent **no** Authorization header: the observed Manager session is cookie-based (`docs/runbooks/operational_guardrails_runbook.md:153`). |
+| `Authorization`    | yes         | `Bearer <token>`                                                                 | Bearer token used by the local daemon surface.                                                            | Declared for the local daemon (`daemonBearer`) and implementation-verified there (`services/sportsdesk_webview_server.ts:259-278`). The 2026-10-28 Manager HAR sent **no** Authorization header: the observed Manager session is cookie-based (`docs/runbooks/operational_guardrails_runbook.md:153`). |
 | `Content-Type`     | conditional | `application/x-www-form-urlencoded` or `application/json` depending on operation | Payload serialization announced by the caller.                                                            | Observed on the `getWebLog` mode-B request as `application/x-www-form-urlencoded; charset=UTF-8` (`docs/runbooks/operational_guardrails_runbook.md:129-140`); other content types are spec declarations, not captures.                                                                                 |
 | `Cookie`           | yes         | `session`                                                                        | Session cookie used by the cloud Manager surface.                                                         | Observed: the 2026-10-28 Manager HAR session is cookie-based (`docs/runbooks/operational_guardrails_runbook.md:153`). Cookie name, lifetime, renewal and scope were **not** captured.                                                                                                                  |
 | `X-Requested-With` | yes         | string, example `XMLHttpRequest`                                                 | Observed on the captured 2026-10-28 mode-B Manager request. Whether the portal enforces it is unverified. | Observed on the `getWebLog` mode-B request (`XMLHttpRequest`, `docs/runbooks/operational_guardrails_runbook.md:129-140`).                                                                                                                                                                              |
@@ -86,9 +86,9 @@ https://plive.sportswidgets.pro/manager-tools/#/events/bet-history?minVolume=0&m
 
 | Header                    | Declared value                                                                     | Purpose                                                                                                                                                                                     | Evidence                                                                                                                                     |
 | ------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Content-Security-Policy` | `frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram:` | Content-Security-Policy applied to daemon responses: frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram: (services/sportsdesk_webview_server.ts, baseHeaders). | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:844-858`). Upstream cloud response headers were not captured. |
-| `Referrer-Policy`         | `strict-origin-when-cross-origin`                                                  | Referrer-Policy: strict-origin-when-cross-origin (services/sportsdesk_webview_server.ts, baseHeaders).                                                                                      | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:844-858`). Upstream cloud response headers were not captured. |
-| `X-Content-Type-Options`  | `nosniff`                                                                          | X-Content-Type-Options: nosniff (services/sportsdesk_webview_server.ts, baseHeaders).                                                                                                       | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:844-858`). Upstream cloud response headers were not captured. |
+| `Content-Security-Policy` | `frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram:` | Content-Security-Policy applied to daemon responses: frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram: (services/sportsdesk_webview_server.ts, baseHeaders). | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:847-861`). Upstream cloud response headers were not captured. |
+| `Referrer-Policy`         | `strict-origin-when-cross-origin`                                                  | Referrer-Policy: strict-origin-when-cross-origin (services/sportsdesk_webview_server.ts, baseHeaders).                                                                                      | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:847-861`). Upstream cloud response headers were not captured. |
+| `X-Content-Type-Options`  | `nosniff`                                                                          | X-Content-Type-Options: nosniff (services/sportsdesk_webview_server.ts, baseHeaders).                                                                                                       | Implemented for local daemon responses (`services/sportsdesk_webview_server.ts:847-861`). Upstream cloud response headers were not captured. |
 
 ## Authentication & sessions
 
@@ -106,7 +106,7 @@ Observed: the 2026-10-28 Manager HAR session is cookie-based and sent no Authori
 
 Static daemon admin token: Authorization: Bearer &lt;SPORTSDESK_ADMIN_TOKEN>, compared with crypto.timingSafeEqual (services/sportsdesk_webview_server.ts, adminRejection). The daemon answers 503 when SPORTSDESK_ADMIN_TOKEN is unset and 401 otherwise.
 
-Implementation-verified: the local daemon compares `Authorization: Bearer <token>` against `SPORTSDESK_ADMIN_TOKEN` in constant time (`services/sportsdesk_webview_server.ts:258-277`), protects `/api/watchlist` and `/api/telegram/*` (`services/sportsdesk_webview_server.ts:3240-3249`) and returns 503 when the token is not configured.
+Implementation-verified: the local daemon compares `Authorization: Bearer <token>` against `SPORTSDESK_ADMIN_TOKEN` in constant time (`services/sportsdesk_webview_server.ts:259-278`), protects `/api/watchlist` and `/api/telegram/*` (`services/sportsdesk_webview_server.ts:3498-3507`) and returns 503 when the token is not configured.
 
 ### Session lifecycle
 
@@ -372,7 +372,7 @@ Lists each stored result with the selection it was run under, so a client can se
 
 ### `GET /api/bridge3c/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive Bridge 3c gap-halt boundary and telemetry status**
 
@@ -538,7 +538,7 @@ Evaluates a bettor's sharpness using Bayesian win rate skill inference, fraction
 
 ### `GET /api/dns/telemetry`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Bun native DNS resolver cache telemetry and core host metrics**
 
@@ -561,7 +561,7 @@ Operational telemetry reporting Bun's native DNS subsystem statistics: completed
 
 ### `POST /api/execution/mode`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Paper/paused/live mode switch (POST /api/execution/mode)**
 
@@ -621,7 +621,7 @@ Sets the in-memory execution mode and audits the change in the local execution l
 
 ### `GET /api/execution/plan`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Execution plan, read-only (GET /api/execution/plan)**
 
@@ -665,7 +665,7 @@ Plans venue/style/size for the current watchlist signals from public books only 
 
 ### `POST /api/execution/run`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Run the plan: paper fills, or gated live placement (POST /api/execution/run)**
 
@@ -800,7 +800,7 @@ Serves the transcribed Admin module: spread, moneyline, total and team-total sid
 
 ### `GET /api/graph-feed`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Graph live feed (GET /api/graph-feed, /graph-live-feed.json)**
 
@@ -833,7 +833,7 @@ Serves docs/graph-live-feed.json — the same dataset docs/graph.html embeds —
 
 ### `GET /api/graph/stream`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Dashboard summary stream (GET /api/graph/stream, SSE)**
 
@@ -866,7 +866,7 @@ Server-sent events: the first `event: summary` frame carries the /api/graph/summ
 
 ### `GET /api/graph/summary`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Derived dashboard summary (GET /api/graph/summary)**
 
@@ -906,7 +906,7 @@ Derives every metric docs/graph.html renders — feed counts, repo routes/citati
 
 ### `GET /api/gslive/session-health`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive Manager Tools session health (GET /api/gslive/session-health)**
 
@@ -947,7 +947,7 @@ Reports the resolved credential source and a cached cookie-only probe of `GET /m
 
 ### `GET /api/gslive/weblogs`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive WebLog activity (GET /api/gslive/weblogs)**
 
@@ -992,7 +992,7 @@ Serves the last GSLive WebLog audit pass from the local git-ignored artifact (li
 
 ### `GET /api/kpis`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Dashboard headline KPIs (GET /api/kpis)**
 
@@ -1088,7 +1088,7 @@ The {LIST: [...]} bet-ticker feed, which differs from Report/Pending: WagerNumbe
 
 ### `GET /api/logo/{name}`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1592-1688` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1833-1929` · response not captured
 
 **Team-logo proxy (GET /api/logo/{name})**
 
@@ -1124,7 +1124,7 @@ Fetches https://cdn.fastassets.io/images/team-logos/{name} and returns the image
 
 ### `POST /api/parse-ajax-xml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **AJAX XML parse (POST /api/parse-ajax-xml)**
 
@@ -1149,7 +1149,7 @@ Parses one AJAX-delivered XML response via parseAjaxXml and returns the compact 
 
 ### `POST /api/parse-bet-ticker`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Bet-ticker XML parse (POST /api/parse-bet-ticker)**
 
@@ -1174,7 +1174,7 @@ Parses one bet-ticker XML feed via parseBetTickerXml (lib/live_wagers.ts) and re
 
 ### `POST /api/parse-customer-performance`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Customer performance XML parse (POST /api/parse-customer-performance)**
 
@@ -1199,7 +1199,7 @@ Parses one customer-performance XML document via parseCustomerPerformanceXml and
 
 ### `POST /api/parse-customer-profile`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Customer profile XML parse (POST /api/parse-customer-profile)**
 
@@ -1224,7 +1224,7 @@ Parses one customer-profile XML document via parseCustomerProfileXml (lib/custom
 
 ### `POST /api/parse-fantasy402-ajax`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Fantasy402 AJAX XML parse (POST /api/parse-fantasy402-ajax)**
 
@@ -1249,7 +1249,7 @@ Parses one Fantasy402 AJAX XML response via parseFantasy402AjaxXml and returns t
 
 ### `POST /api/parse-formdata`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Form-data parse probe (POST /api/parse-formdata)**
 
@@ -1278,7 +1278,7 @@ Echoes the fields of one multipart or urlencoded body as {name: string | string[
 
 ### `POST /api/parse-toml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **TOML parse (POST /api/parse-toml)**
 
@@ -1303,7 +1303,7 @@ Parses one TOML document via parseToml and returns the result. Body bounded by t
 
 ### `POST /api/parse-transactions`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Transactions XML parse (POST /api/parse-transactions)**
 
@@ -1328,7 +1328,7 @@ Parses one transactions XML document via parseTransactionsXml and returns the co
 
 ### `POST /api/parse-xml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **XML parse probe (POST /api/parse-xml)**
 
@@ -1353,7 +1353,7 @@ Parses one XML body with Bun.XML.parse and returns the compact tree (services/sp
 
 ### `GET /api/scoreboard`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3194-3206` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3447-3459` · response not captured
 
 **Transcribed portal scoreboard (games, scores, status)**
 
@@ -1384,7 +1384,7 @@ Serves data/scoreboard.json with a status summary (sportsdesk_webview_server.ts#
 
 ### `GET /api/signals/kalshi`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1915-2593`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Watchlist signals joined to Kalshi markets (GET /api/signals/kalshi)**
 
@@ -1448,7 +1448,7 @@ Returns the 18 portal categories plus counts for the loaded wagers and the score
 
 ### `GET /api/sports/catalog`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2955-3029` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3208-3282` · response not captured
 
 **Sub-sports and period menus with their types**
 
@@ -1477,7 +1477,7 @@ Returns the 18 portal categories plus counts for the loaded wagers and the score
 
 ### `GET /api/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Daemon status and process telemetry (GET /api/status, GET /status.json)**
 
@@ -1502,7 +1502,7 @@ Answers {ok, status, checks, health, telegram, timestamp} from the running proce
 
 ### `GET /api/telegram/activity`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1140-1142,1133-1137` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
 
 **Recent Telegram activity (GET /api/telegram/activity)**
 
@@ -1537,7 +1537,7 @@ Returns {success, entries} from the activity log; `limit` defaults to 50 and cla
 
 ### `POST /api/telegram/alert`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:3553-3587` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:3811-3845` · response not captured
 
 **Dispatch an instant Telegram alert**
 
@@ -1645,7 +1645,7 @@ Report type is selected by the ?type= query parameter and defaults to EVENING_SE
 
 ### `GET /api/telegram/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1140-1142,1133-1137` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
 
 **Telegram configuration and schedules (GET /api/telegram/status)**
 
@@ -1682,7 +1682,7 @@ Returns {success, status, schedules, reportTypes} from the bot service and the i
 
 ### `POST /api/telegram/webhook`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1140-1142,1133-1137` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
 
 **Register or delete the Telegram webhook (POST /api/telegram/webhook)**
 
@@ -1739,7 +1739,7 @@ Body {action: "set" | "delete"} calls telegramService.setWebhook()/deleteWebhook
 
 ### `GET /api/test/error`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1140-1142,1133-1137` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
 
 **Error-boundary probe (GET /api/test/error)**
 
@@ -1761,7 +1761,7 @@ Throws a string so the server's error boundary runs; `?trigger_error=non_error` 
 
 ### `GET /api/v1/blobs/{key}`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:558-641` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:610-693` · response not captured
 
 **Presigned download URL for one blob**
 
@@ -1827,7 +1827,7 @@ Bearer-auth GET redirects (302) to a presigned S3/R2 GET URL (services/blob_and_
 
 ### `PUT /api/v1/blobs/{key}`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:558-641` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:610-693` · response not captured
 
 **Bounded image upload, transcoded to WebP**
 
@@ -1899,7 +1899,7 @@ No declared fields.
 
 ### `DELETE /api/v1/blobs/{key}`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:730-748` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:782-800` · response not captured
 
 **Delete one stored blob**
 
@@ -1970,7 +1970,7 @@ Frozen v1 live-bets endpoint (sportsdesk_webview_server.ts#GET /api/v1/live-bets
 
 ### `POST /api/v1/live-bets`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:498-544` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:548-594` · response not captured
 
 **Publish a live-bets event to subscribers**
 
@@ -2022,7 +2022,7 @@ Bearer-auth POST {channel, event} validates the channel, serializes the event an
 
 ### `POST /api/v1/ws-tickets`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:473-497` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:523-547` · response not captured
 
 **Short-lived one-time WebSocket ticket**
 
@@ -2093,14 +2093,14 @@ Resolves live-bets snapshots through resolveLiveBets (src/live_bets/resolve.ts, 
 
 ### `GET /api/watchlist`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts#GET /api/watchlist`, `services/sportsdesk_webview_server.ts:258-277` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts#GET /api/watchlist`, `services/sportsdesk_webview_server.ts:280-299` · response not captured
 
 **Monitored watch-list accounts**
 
 Returns {success, count, data} from telegramService.getWatchList() (services/sportsdesk_webview_server.ts). Requires Authorization: Bearer &lt;SPORTSDESK_ADMIN_TOKEN>; adminRejection returns 503 when the token is unset and 401 otherwise (services/sportsdesk_webview_server.ts).
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getApiWatchlist`
-- **Required capture:** No wire capture needed; add the 401/503 responses to the spec from adminRejection (services/sportsdesk_webview_server.ts:258-277).
+- **Required capture:** No wire capture needed; add the 401/503 responses to the spec from adminRejection (services/sportsdesk_webview_server.ts:280-299).
 
 **Responses**
 
@@ -2127,9 +2127,50 @@ Returns {success, count, data} from telegramService.getWatchList() (services/spo
     - `success` (boolean) — no description
     - `error` (string) — no description
 
+### `GET /api/xml-odds/soa`
+
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+
+**Canonical XML odds SoA snapshot from public R2 (GET /api/xml-odds/soa)**
+
+Reads the published XML-ingest snapshot from public R2 (R2_PUBLIC_BASE, the same credential-free path /api/kpis probes): `manifests/xml-ingest/latest` names a content-addressed `chunks/&lt;sha256>.bin` `sportsdeskXmlFeed` document whose `event` rows carry `@id`, the packed `@subSportCode6` / `@wagerTypeCode3` / `@periodCode4` / `@marketKindCode2` taxonomy codes, and a tri-state line: known rows carry `@lineHundredths` (decimal hundredths) while a row whose unit cannot be deduced carries `@lineUnknown="1"` and no value. The root `@lineUnknownCount` and the manifest `line_unknown_count` are cross-checked against the flagged rows; an old chunk without those fields reads as all-known. Reads are capped (1 MiB manifest, 32 MiB chunk) by declared `content-length` and the bytes actually read. The route returns parallel arrays (with `lineUnknown` / `lineUnknownCount`) plus the watermark cursor, publish time and `basis: r2-xml-ingest`. The read is cached in the daemon: a 30 s TTL window, a conditional `If-None-Match` on the manifest (a 304 skips the chunk GET), single-flight sharing while a refresh is in flight, and the last good snapshot served for up to 5 minutes with `stale: true` when a refresh fails; `cached` and `stale` report which path answered. A missing manifest or chunk, an oversized body, a malformed chunk, a count mismatch, or a manifest/chunk disagreement is HTTP 502 with the measured reason in `error`, never an empty 200. Public by the table's `aggregate` classification: event ids and packed codes, no account. Surface: surface.daemon-dashboard (tier D).
+
+- **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getApiXmlOddsSoa`
+- **Required capture:** HTTP capture of GET /api/xml-odds/soa (handler-verified only; a published chunk response and the missing-artifact 502 are both uncaptured).
+
+**Responses**
+
+- **HTTP 200** — Parallel SoA columns parsed from the canonical published chunk.
+  - response header `Content-Security-Policy`: value `frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram:`
+  - response header `X-Content-Type-Options`: value `nosniff`
+  - response header `Referrer-Policy`: value `strict-origin-when-cross-origin`
+  - content `application/json`: **authored response schema — no response body was captured**
+    - `success` (boolean) — no description
+    - `rowCount` (integer) — no description
+    - `eventId32` (array of integer) — no description
+    - `comboKey15` (array of integer) — no description
+    - `lineHundredths` (array of integer) — no description
+    - `lineUnknown` (array of boolean) — no description
+    - `lineUnknownCount` (integer) — no description
+    - `watermarkCursor` (string) — no description
+    - `generatedAt` (string (date-time)) — no description
+    - `basis` (string) — no description
+    - `cached` (boolean) — True when the daemon answered from its TTL window or a manifest 304 rather than reading R2.
+    - `stale` (boolean) — True when a refresh failed and the last good snapshot is being served inside the stale-if-error window.
+- **HTTP 502** — The canonical snapshot is unavailable; `error` states the measured reason (missing manifest/chunk, oversized body, malformed chunk, count mismatch, or manifest/chunk disagreement).
+  - response header `Content-Security-Policy`: value `frame-ancestors 'self' https://web.telegram.org https://*.telegram.org telegram:`
+  - response header `X-Content-Type-Options`: value `nosniff`
+  - response header `Referrer-Policy`: value `strict-origin-when-cross-origin`
+  - content `application/json`: **authored response schema — no response body was captured**
+    - `success` (boolean) — no description
+    - `status` (string) — no description
+    - `error` (string) — no description
+    - `cached` (boolean) — no description
+    - `stale` (boolean) — no description
+
 ### `GET /dashboard`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1793-1800` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
 
 **Operator dashboard (GET /dashboard)**
 
@@ -2148,14 +2189,14 @@ Serves customer-churn-simulation-dashboard.html as text/html (services/sportsdes
 
 ### `GET /health`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:1705-1721` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:1323-1345` · response not captured
 
 **Daemon health and telemetry probe**
 
 Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 0.0.0.0 by default (services/sportsdesk_webview_server.ts,1622-1625), so the example hostname is 0.0.0.0; the http://127.0.0.1:4020 server target is a loopback client view of that bind.
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getHealth`
-- **Required capture:** Not a capture gap: reconcile the spec to services/sportsdesk_webview_server.ts:1705-1721 (add url + timestamp). A curl capture would only confirm the handler.
+- **Required capture:** Not a capture gap: reconcile the spec to services/sportsdesk_webview_server.ts:1323-1345 (add url + timestamp). A curl capture would only confirm the handler.
 
 **Responses**
 
@@ -2176,7 +2217,7 @@ Handler-defined contract: services/sportsdesk_webview_server.ts returns the daem
 
 ### `GET /miniapp`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1813-1820`, `services/sportsdesk_webview_server.ts:848-849` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2066-2073`, `services/sportsdesk_webview_server.ts:1044-1045` · response not captured
 
 **Telegram Mini App dashboard (GET /miniapp)**
 
@@ -2195,7 +2236,7 @@ Serves telegram-miniapp-dashboard.html as text/html (services/sportsdesk_webview
 
 ### `GET /ws/live-bets`
 
-> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:749-778` · response not captured
+> **Evidence — tier B** · sources: `services/blob_and_live_bets_server.ts:801-830` · response not captured
 
 **Live-bets WebSocket upgrade**
 
@@ -3103,7 +3144,7 @@ Real surfaces recorded by the ledger that the final spec does not (or cannot) pr
 | `surface.daemon-agent-tree`            | D    | local-route                | Agent hierarchy with wager rollup (GET /api/agent-tree)                                                                             | Serves data/agent-tree.json (2,276 agents, 4 roots) joined with per-agent exposure. Keys are canonical agentLoginKey values; a key owned by more than one AgentID is flagged and never given a level.                                                                                                                                                                                                                                                                                                                                                                          | yes (1/1 member path(s))                                                                                                                      |
 | `surface.daemon-analysis`              | D    | local-route                | Analysis report (GET /api/analysis, /api/analysis/filters, /api/analysis/reports)                                                   | The portal's Analysis report vocabulary and any transcribed result. The filter vocabulary is transcribed from report.js; the report itself is POST /cloud/api/Manager/getAgentPerformance (request observed 2026-11-01, response never captured). A result is served only for the selection it was recorded under, and everything else answers 501 rather than zeroes. The recorded context names the agent the report was run for, so /api/analysis and /api/analysis/reports both carry the PII guard: loopback answers, any other peer must present SPORTSDESK_ADMIN_TOKEN. | yes (5/5 member path(s))                                                                                                                      |
 | `surface.daemon-contests`              | D    | local-route                | Contest / futures list (GET /api/contests)                                                                                          | Every contest the sports nav links (data-action=get-games-prop), keyed by the portal's numeric contestNum with sport/market/subject parsed out of the padded type string.                                                                                                                                                                                                                                                                                                                                                                                                      | yes (1/1 member path(s))                                                                                                                      |
-| `surface.daemon-dashboard`             | D    | local-route                | Daemon dashboard routes (GET / and GET /dashboard)                                                                                  | GET / and GET /dashboard serve customer-churn-simulation-dashboard.html as text/html from the Bun daemon.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | yes (14/17 member path(s))                                                                                                                    |
+| `surface.daemon-dashboard`             | D    | local-route                | Daemon dashboard routes (GET / and GET /dashboard)                                                                                  | GET / and GET /dashboard serve customer-churn-simulation-dashboard.html as text/html from the Bun daemon.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | yes (15/18 member path(s))                                                                                                                    |
 | `surface.daemon-game-admin`            | D    | local-route                | Game Admin exposure (GET /api/game-admin)                                                                                           | Exposure per fixture split by position (Straight/Parlay/Teaser), the report the portal manual v1.0.280 describes in F.A.Q. #4. preGame is computed from gameDateTime and is a fact about the fixture, not a claim about the operator's delete permission.                                                                                                                                                                                                                                                                                                                      | yes (1/1 member path(s))                                                                                                                      |
 | `surface.daemon-game-admin-board`      | D    | local-route                | Game Admin board with per-side exposure (GET /api/game-admin/board)                                                                 | The Admin module of the portal's Game Admin report: each game's spread, moneyline, total and team-total lines with the money on each side. Amounts the portal abbreviates (120k) stay approximate and are excluded from every sum.                                                                                                                                                                                                                                                                                                                                             | yes (1/1 member path(s))                                                                                                                      |
 | `surface.daemon-graph-data-plane`      | D    | local-route                | Graph data plane (feed, companion JSON, assets)                                                                                     | docs/graph.js fetches its data relative to the document, so the generated graph page was dead when served by the daemon. These paths serve it: the live feed at two paths, the two companion JSON files, docs/assets/*, and the dashboard's agent-tree raster.                                                                                                                                                                                                                                                                                                                 | yes (10/15 member path(s))                                                                                                                    |
@@ -3114,6 +3155,7 @@ Real surfaces recorded by the ledger that the final spec does not (or cannot) pr
 | `surface.daemon-scoreboard`            | D    | local-route                | Transcribed portal scoreboard (GET /api/scoreboard)                                                                                 | Serves data/scoreboard.json: 22 games (NFL 12, NHL 5, NBA 4, NCAA 1) with scores, status and broadcast, transcribed from the manager page. The pasted logo column was offset, so logos are resolved by team name and fetched through /api/logo/{name}, which decodes them (the upstream content-type was only a claim) and reports their dimensions.                                                                                                                                                                                                                           | yes (1/1 member path(s))                                                                                                                      |
 | `surface.daemon-sport-catalog`         | D    | local-route                | Sport catalog: sub-sports and period menus (GET /api/sports/catalog)                                                                | 19 sports, 230 sub-sports and 42 period entries with the portal's own codes. Period numbers are sport-specific (1 is '1st Half' in Football, '1st Period' in Hockey, '1st 5 Innings' in Baseball), so the type index reports every name a number carries and flags the ambiguous ones.                                                                                                                                                                                                                                                                                         | yes (1/1 member path(s))                                                                                                                      |
 | `surface.daemon-sports-taxonomy`       | D    | local-route                | Sport taxonomy (GET /api/sports)                                                                                                    | The portal's 18 sport categories with counts for the loaded wagers and the scoreboard. All Sports is the absence of a filter and LIVE is a state, so neither is modelled as a category; unmapped sports surface as Other.                                                                                                                                                                                                                                                                                                                                                      | yes (1/1 member path(s))                                                                                                                      |
+| `surface.daemon-static-routes`         | D    | local-route                | Daemon static, liveness and admin-reload routes                                                                                     | Static health/version/config routes plus the admin route-table reload endpoint.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | no — not present in the spec                                                                                                                  |
 | `surface.daemon-telegram-admin-routes` | D    | local-route                | Daemon auxiliary routes (webhook, telegram status/activity, preflight, error trigger)                                               | Auxiliary daemon routes: POST /telegram/webhook (Telegram secret-token verified), GET /api/telegram/status, GET /api/telegram/activity?limit=, POST /api/telegram/webhook {action:set\|delete}, OPTIONS preflight 204, GET /api/test/error, GET /api/watchlist and the alert/report dispatchers. All but POST /telegram/webhook (a Telegram-facing callback, not a client contract) and the OPTIONS preflight are published in docs/openapi.json.                                                                                                                              | yes (7/8 member path(s))                                                                                                                      |
 | `surface.fantasy402-sport-catalog`     | D    | catalog                    | Fantasy402 sport catalog                                                                                                            | Desk navigation reference: 19 sports, 230 sub-sports, 42 period menus, 2 desk-link collision ids (Arena -> Football + Horse Racing; NCAA Extra -> Basketball + Hockey), 4 provenance digests (subSportTree, periodMenus, collisionRegistry, expectedEmptyPaths). capturedAt 2026-10-21T16:38:53.513Z; periodsCapturedAt 2026-10-30T04:59:14.572Z.                                                                                                                                                                                                                              | no — schemas only, no HTTP path                                                                                                               |
 | `surface.gs-manager-cli`               | D    | blocked-contract           | GS Manager CLI surfaces (6 report kinds + 9 jobs subcommands + orchestration commands)                                              | GS Buckeye 2 manager-tools deliverable: 6 UI report kinds (summary, event, player, open-bet, bettor, last-bets), 9 'jobs' subcommands (add, list, run, logs, enable, disable, remove, tick, unlock) plus capabilities, report, serve, docs, cron print. Every upstream contract is blocked_contract; live acquisition is intentionally disabled.                                                                                                                                                                                                                               | no — blocked contract, see [gs-manager-contracts.md](https://github.com/bw496915-cmyk/Sports-desk-ops/blob/main/docs/gs-manager-contracts.md) |
@@ -3121,7 +3163,7 @@ Real surfaces recorded by the ledger that the final spec does not (or cannot) pr
 | `surface.manager-getHistory`           | D    | upstream-route             | Manager/getHistory (wired settlement-history poll)                                                                                  | POST {SPORTSDESK_PORTAL_HTTP_BASE}/cloud/api/Manager/getHistory - append-only settlement-history poll; response is an array or {data: []}.                                                                                                                                                                                                                                                                                                                                                                                                                                     | yes (1/1 member path(s))                                                                                                                      |
 | `surface.desk-api-unimplemented`       | E    | documented-not-implemented | /api/desk/* routes documented with no implementation                                                                                | 9 spec paths / 10 operations under /api/desk/* (auth session POST+DELETE, auth/me, hitl approve/queue/reject, forensics audit/scores, rfq quote/hedge) have no handler, no HMAC verifier, no CookieMap session code and no queue store anywhere in the repo.                                                                                                                                                                                                                                                                                                                   | no — no implementation exists; removed by design                                                                                              |
 
-4 of 21 ledger surfaces are **not** presented as spec operations; the reason is in the “In final spec” column. The GS report surfaces are documented separately, because no HTTP contract exists for them ([gs-manager-contracts.md](https://github.com/bw496915-cmyk/Sports-desk-ops/blob/main/docs/gs-manager-contracts.md)).
+5 of 22 ledger surfaces are **not** presented as spec operations; the reason is in the “In final spec” column. The GS report surfaces are documented separately, because no HTTP contract exists for them ([gs-manager-contracts.md](https://github.com/bw496915-cmyk/Sports-desk-ops/blob/main/docs/gs-manager-contracts.md)).
 
 ## Evidence & limitations
 
@@ -3134,7 +3176,7 @@ Counts below are ledger totals (all recorded rows, including rows removed from t
 | A    | Captured wire contract: a real request AND a real response capture exist. Five operations qualify from the 2026-10-31 live session (getWebLog, getInfoPlayer, getBetTicker, getBetTickerConfig, getSportsVigSetup). |                 | 11              |
 | B    | Observed first-party evidence: captured request side, observed request payload, or a route verified against its handler source. The response may still be uncaptured.                                               |                 | 14              |
 | C    | Inferred only: authored in the spec/generators, a repo TypeScript type, or a UI/DOM observation. No request or response was observed.                                                                               |                 | 30              |
-| D    | Real surface recovered from code or fixtures after being absent from the earlier spec. No captured response; recorded in `surfaces[]` and, for three rows, as a spec operation.                                     | 20              | 49              |
+| D    | Real surface recovered from code or fixtures after being absent from the earlier spec. No captured response; recorded in `surfaces[]` and, for three rows, as a spec operation.                                     | 21              | 50              |
 | E    | Documented operation with no implementation in this repository.                                                                                                                                                     | 1               | 0               |
 
 > The ledger distinguishes captured wire evidence from observation and inference: eight operations have live request+response captures — `getWebLog`, `getInfoPlayer`, `getBetTicker`, `getBetTickerConfig` and `getSportsVigSetup` from 2026-10-31, plus `Report/Pending`, `getTransactions` and `getGrading` from 2026-11-01 — and publish capture-derived response schemas. For four of them the captured body is an empty envelope, so the schema describes the envelope and nothing inside it. The Analysis report, `POST /cloud/api/Manager/getAgentPerformance`, has its request observed in full (three calls, 2026-11-01) but no response, and remains tier B. Every other response schema is authored unless its row says otherwise. Earlier wire artifacts are the 2026-10-28 Manager HAR (mode-B request only) and the 2026-10-31 live run, whose three remaining requests (`getPending`, `getInfoManager`, `getCustomerNotes`) returned HTTP 500 with the current request template. Sub-sport lanes and period menus are desk-navigation catalog data, not yet captured live; live pregame sports parity is verified separately (19/19 sports, `getSportsType`). GS Buckeye 2 Partner 118 live acquisition is blocked by design — no endpoint, method, authentication mechanism or response contract for any GS report has been verified, and the observed `getBetReport` payload does not establish a transport. The 11 "Tracked Operational Domains" entries are UI/DOM declarations with candidate URLs and methods, not wire contracts, and the `/api/desk/*` routes are documented without any implementation. Treat any schema or behaviour not backed by a cited capture as a proposal to be confirmed, not as a contract.

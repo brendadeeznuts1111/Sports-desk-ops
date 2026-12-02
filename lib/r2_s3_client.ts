@@ -21,6 +21,7 @@ import {
   resolveR2Proxy,
 } from "./desk_fetch_proxy.ts";
 import { getSecretBounded, KeychainTimeoutError } from "./secrets.ts";
+import { assertNoSecretLeak } from "./inspect_redactor.ts";
 
 export type R2S3Env = Readonly<Record<string, string | undefined>>;
 
@@ -56,6 +57,8 @@ export function isS3Error(error: unknown): error is S3LikeError {
       isS3ErrorCode((error as { code?: unknown }).code))
   );
 }
+
+type InspectOptions = NonNullable<Parameters<typeof Bun.inspect>[1]>;
 
 export interface R2S3Options {
   readonly bucket: string;
@@ -368,13 +371,18 @@ export class R2WeakETagError extends Error {
   readonly exitCode = 74 as const;
   readonly key: string;
   readonly etag: string;
-  constructor(key: string, etag: string) {
+  /** Set when a signed read returned the weak tag despite `accept-encoding: identity`. */
+  readonly method: R2SignedMethod | null;
+  constructor(key: string, etag: string, method?: R2SignedMethod) {
     super(
-      `ERR_R2_WEAK_ETAG: ${etag} for ${key} is weak; If-Match compares strong ETags only`,
+      method === undefined
+        ? `ERR_R2_WEAK_ETAG: ${etag} for ${key} is weak; If-Match compares strong ETags only`
+        : `ERR_R2_WEAK_ETAG: R2 ${method} ${key} returned a weak ETag ${etag} despite identity encoding; refusing unsafe CAS`,
     );
     this.name = "R2WeakETagError";
     this.key = key;
     this.etag = etag;
+    this.method = method ?? null;
   }
 }
 
@@ -871,6 +879,41 @@ export class R2S3Client {
     return options === null ? null : R2S3Client.fromOptions(options);
   }
 
+  /**
+   * Safe view for logs and `Bun.inspect`: the backend already redacts its own
+   * key fields, but the wrapper's runtime `auth` property (and the public
+   * backend) would otherwise expose the raw access key and secret to
+   * `{ showHidden: true }`.
+   */
+  toJSON(): {
+    readonly bucket: string;
+    readonly publicBase: string;
+    readonly endpointHost: string | null;
+    readonly credentials: "[REDACTED]";
+  } {
+    let endpointHost: string | null = null;
+    if (this.auth !== undefined) {
+      try {
+        endpointHost = new URL(this.auth.endpoint).host;
+      } catch {
+        endpointHost = null;
+      }
+    }
+    return {
+      bucket: this.bucket,
+      publicBase: this.publicBase,
+      endpointHost,
+      credentials: "[REDACTED]",
+    };
+  }
+
+  [Bun.inspect.custom](depth: number, options: InspectOptions): string {
+    if (depth < 0) return `[R2S3Client ${this.bucket}]`;
+    const rendered = Bun.inspect(this.toJSON(), options);
+    assertNoSecretLeak(rendered);
+    return rendered;
+  }
+
   file(key: string, options?: Bun.S3Options): S3File {
     return this.client.file(key, options);
   }
@@ -984,7 +1027,9 @@ export class R2S3Client {
   /**
    * Read object ETag (returns null if the key does not exist) through
    * {@link fetchSignedR2Read}, so it is the stored object's; a content-encoded ETag
-   * such as `"…+gzip"` throws {@link R2EncodedETagError}.
+   * such as `"…+gzip"` throws {@link R2EncodedETagError}. On the signed path a weak
+   * (`W/`) tag throws {@link R2WeakETagError}: the request asked for the identity
+   * representation, so a weak answer is never safe for If-Match.
    */
   async headEtag(
     key: string,
@@ -1015,7 +1060,13 @@ export class R2S3Client {
     if (!response.ok) {
       throw new Error(`R2 HEAD ${key} failed (${response.status})`);
     }
-    return parseR2ETag(response.headers.get("etag"), key, "HEAD");
+    const etag = parseR2ETag(response.headers.get("etag"), key, "HEAD");
+    // fetchSignedR2Read signs accept-encoding: identity, so a W/ tag here means a hop
+    // re-encoded the object anyway; its weakness marker is never stripped for CAS.
+    if (etag !== null && isWeakETag(etag)) {
+      throw new R2WeakETagError(key, etag, "HEAD");
+    }
+    return etag;
   }
 
   /** Back-compat alias for callers written before the writeWithMetadata rename. */
