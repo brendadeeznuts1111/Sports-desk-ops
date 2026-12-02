@@ -1,5 +1,9 @@
 import path from "node:path";
-import { BUILD_FEATURES } from "../types/features.ts";
+import {
+  assertBuildTarget,
+  buildConstantDefines,
+  buildTargetFeatures,
+} from "../lib/build_constants.ts";
 
 /**
  * SportsDesk Target Bundler
@@ -14,26 +18,12 @@ export interface TargetBuildConfig {
 
 export type BuildConfig = Parameters<typeof Bun.build>[0];
 
-/** `process.env.NODE_ENV` value each build target compiles in. */
-export const NODE_ENV_BY_TARGET = {
-  prod: "production",
-  dev: "development",
-  test: "test",
-} as const satisfies Record<TargetBuildConfig["target"], string>;
-
-/**
- * Compile-time constants every target build inlines.
- *
- * Bun's browser bundler otherwise inlines `process.env.NODE_ENV` as `"development"` even when
- * minifying, so a `prod` bundle kept React's development build (`validateDOMNesting`, prop-type
- * warnings) and every `NODE_ENV !== "production"` branch. Defining it per target lets the
- * minifier drop those branches the same way `feature()` drops `bun:bundle` flags.
- */
-export function buildConstantDefines(
-  target: TargetBuildConfig["target"],
-): Record<string, string> {
-  return { "process.env.NODE_ENV": JSON.stringify(NODE_ENV_BY_TARGET[target]) };
-}
+// The constants themselves live in `lib/build_constants.ts`, the single registry every build and
+// compile entrypoint goes through; re-exported here for existing callers.
+export {
+  buildConstantDefines,
+  NODE_ENV_BY_TARGET,
+} from "../lib/build_constants.ts";
 
 /** Raw wrapper around Bun.build for tooling scripts */
 export async function runBunBuild(options: BuildConfig) {
@@ -41,16 +31,17 @@ export async function runBunBuild(options: BuildConfig) {
 }
 
 export async function buildTarget(config: TargetBuildConfig) {
-  const targetFeatures = BUILD_FEATURES[config.target];
+  const target = assertBuildTarget(config.target, "config.target");
+  const targetFeatures = buildTargetFeatures(target);
   console.log(
-    `[Bun.build] Target "${config.target}" enabled features: ${targetFeatures.join(", ") || "(none)"}`,
+    `[Bun.build] Target "${target}" enabled features: ${targetFeatures.join(", ") || "(none)"}`,
   );
 
   const buildOptions: Parameters<typeof Bun.build>[0] = {
     entrypoints: config.entrypoints,
-    features: [...targetFeatures],
-    minify: config.minify ?? config.target === "prod",
-    define: buildConstantDefines(config.target),
+    features: targetFeatures,
+    minify: config.minify ?? target === "prod",
+    define: buildConstantDefines(target),
   };
   if (config.outdir !== undefined) {
     buildOptions.outdir = config.outdir;
@@ -61,7 +52,8 @@ export async function buildTarget(config: TargetBuildConfig) {
 
 // CLI direct execution: bun run scripts/build.ts [prod|dev|test] [entrypoint]
 if (import.meta.main) {
-  const target = (process.argv[2] as "prod" | "dev" | "test") || "prod";
+  // No argument builds `prod`; anything else must be a real target (no silent cast).
+  const target = assertBuildTarget(process.argv[2] ?? "prod", "argv[2]");
   const defaultEntry = path.join(
     import.meta.dir,
     "../examples/feature_flags/risk_engine.ts",
