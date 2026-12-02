@@ -319,7 +319,7 @@ cookieHeader:string}`; `requireManagerSession` returns the non-empty variant. A 
 - Test/JSON boundaries are parsed with zod rather than asserted. Unit suffixes stay in names
   (`EpochSec`, `Ms`); branded unit types are the next step if a mixed-unit bug ever appears.
 
-## Bun CLI surface (pinned runtime 1.4.4)
+## Bun CLI surface (pinned runtime 1.4.5)
 
 The runtime's own flags are part of the contract. `--no-orphans` is used for the long-running
 watch daemon so it cannot outlive its parent or leave descendants behind:
@@ -334,8 +334,8 @@ const s = await resolveManagerSession(); console.log(s.source)'      # zero-file
 
 `tests/bun_cli_flags.test.ts` (`bun run verify:bun-cli`) reads `bun --help` and fails if a required
 flag disappears or a package script asks Bun to parse a flag the runtime does not declare. It also
-records the 1.4.4 gap: `--origin` is **not** a runtime flag here (docs snippets that show it are not
-this version), and `-u` is `bun test --update-snapshots`, not a URL flag. The repo pins 1.4.4, so
+records the 1.4.4-era gap (still true on the 1.4.5 pin): `--origin` is **not** a runtime flag here (docs snippets that show it are not
+this version), and `-u` is `bun test --update-snapshots`, not a URL flag. The repo pins 1.4.5, so
 those forms are not used.
 
 ## Rendering and Bun API choices

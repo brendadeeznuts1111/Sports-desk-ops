@@ -1,6 +1,6 @@
 # Bun runtime regression checks
 
-Runtime baseline is the repository pin, Bun 1.4.4+38afee6c8. The regression cases
+Runtime baseline is the repository pin, Bun 1.4.5+a7733435c. The regression cases
 below come from the Bun 1.4.2 fixes. Passing these cases exercises their stated
 behavior on the pin. It does not establish coverage of every upstream fix.
 

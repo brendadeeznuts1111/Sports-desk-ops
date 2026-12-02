@@ -61,7 +61,7 @@ on `main`, which is the full chain in [AGENTS.md](AGENTS.md).
 - **`gh` authenticated.** The artifact lives on the pull request's workflow run and needs
   repository access.
 - The build is written to `~/.bun/bin`, never into this checkout, so a PR build cannot change the
-  repository's pinned runtime. The pin stays `1.4.4` until a PR that bumps it merges.
+  repository's pinned runtime. The pin stays `1.4.5` until a PR that bumps it merges.
 
 ## Sending a change here
 

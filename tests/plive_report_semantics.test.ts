@@ -172,6 +172,87 @@ describe("rollUpBetReportTickets", () => {
     ).toThrow(/disagree/);
   });
 
+  test("repeated legs with byte-identical raw values total the same as parsing every leg", () => {
+    const legs = (n: number): BetReportTicketWire[] =>
+      Array.from({ length: n }, () => ({
+        betGroupId: "T-MANY",
+        bet: "30.00",
+        betGroupToWin: "180.00",
+        betGroupResult: "-30.00",
+      }));
+    const many = rollUpBetReportTickets(legs(25));
+    expect(many.ticketCount).toBe(1);
+    expect(many.legRowCount).toBe(25);
+    expect({ ...many, legRowCount: 0 }).toEqual({
+      ...rollUpBetReportTickets(legs(1)),
+      legRowCount: 0,
+    });
+  });
+
+  test("legs written differently but equal in cents are one ticket, not a disagreement", () => {
+    const first = PARLAY_LOST_LEGS[0] as BetReportTicketWire;
+    const totals = rollUpBetReportTickets([
+      first,
+      { ...first, bet: "30.000" },
+      { ...first, betGroupToWin: "180.0", betGroupResult: "-30" },
+      { ...first, bet: 30, betGroupToWin: 180, betGroupResult: -30 },
+      first,
+    ]);
+    expect(totals.ticketCount).toBe(1);
+    expect(totals.legRowCount).toBe(5);
+    expect(totals.ticketStake).toBe(cents(3_000) as TicketStakeCents);
+    expect(totals.toWin).toBe(cents(18_000) as ToWinCents);
+    expect(totals.playerNet).toBe(cents(-3_000) as PlayerNetCents);
+  });
+
+  test("legs that differ in cents still throw, wherever the leg sits and whatever the first leg matched", () => {
+    const first = PARLAY_LOST_LEGS[0] as BetReportTicketWire;
+    for (const odd of [
+      { bet: "31.00" },
+      { betGroupToWin: "181.00" },
+      { betGroupResult: "-31.00" },
+      { betGroupResult: null }, // graded on one leg, ungraded on another
+      { betGroupResult: "" },
+      { bet: "30.00", betGroupResult: "30.00" }, // sign flip
+    ]) {
+      expect(() =>
+        rollUpBetReportTickets([first, first, first, { ...first, ...odd }]),
+      ).toThrow(/disagree/);
+      // A disagreeing leg right after an equal-cents-but-differently-formatted one.
+      expect(() =>
+        rollUpBetReportTickets([
+          first,
+          { ...first, bet: "30.000" },
+          { ...first, ...odd },
+        ]),
+      ).toThrow(/disagree/);
+    }
+  });
+
+  test("a repeated raw value that cannot parse is still rejected on the first leg", () => {
+    const bad: BetReportTicketWire = {
+      betGroupId: "T-BAD",
+      bet: "abc",
+      betGroupToWin: "10.00",
+      betGroupResult: null,
+    };
+    expect(() => rollUpBetReportTickets([bad, bad])).toThrow();
+    // A later leg with an unparseable value that differs from the first leg also throws.
+    expect(() =>
+      rollUpBetReportTickets([
+        PARLAY_LOST_LEGS[0] as BetReportTicketWire,
+        { ...(PARLAY_LOST_LEGS[0] as BetReportTicketWire), bet: "abc" },
+      ]),
+    ).toThrow();
+    // A later leg with a missing betGroupId is never skipped by the fast path.
+    expect(() =>
+      rollUpBetReportTickets([
+        PARLAY_LOST_LEGS[0] as BetReportTicketWire,
+        { ...(PARLAY_LOST_LEGS[0] as BetReportTicketWire), betGroupId: "" },
+      ]),
+    ).toThrow(/betGroupId/);
+  });
+
   test("an empty report totals to zero", () => {
     const totals = rollUpBetReportTickets([]);
     expect(totals.ticketCount).toBe(0);

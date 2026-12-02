@@ -25,7 +25,6 @@ import {
   addDaysYmd,
   buildGsLiveManagerSurfaceUrls,
   computeDeskDayStartEpochSeconds,
-  computeDeskDayToTimeSeconds,
   formatGsLivePlayerToken,
   resolveDeskDateYmd,
 } from "./gslive_manager_deeplink_sidecar.ts";
@@ -126,6 +125,54 @@ export function buildGsLiveManagerUrls(
   };
 }
 
+interface DeskTodayWindow {
+  readonly dayStartEpoch: number;
+  readonly dayEndEpoch: number;
+  readonly toTimeSec: number;
+}
+
+/** A desk-day window plus the instants (ms) it is valid for: `[validFromMs, validUntilMs)`. */
+interface DeskTodayMemo extends DeskTodayWindow {
+  readonly validFromMs: number;
+  readonly validUntilMs: number;
+}
+
+let deskTodayMemo: DeskTodayMemo | null = null;
+
+/**
+ * The current desk day's `from` / `to` / `toTime` defaults. The Intl date lookup and the
+ * DST-aware epoch math run once per desk day, not once per payload: a memo is only reused while
+ * `Date.now()` is inside the exact `[start, next start)` instants it was computed for, so a
+ * payload built at any instant is identical to a fresh computation (DST transition days
+ * included). A payload that supplies both `fromEpochSec` and `toEpochSec` still carries today's
+ * `toTime`, so it reads the same memo instead of recomputing.
+ */
+function deskTodayWindow(): DeskTodayWindow {
+  const nowMs = Date.now();
+  const memo = deskTodayMemo;
+  if (memo !== null && nowMs >= memo.validFromMs && nowMs < memo.validUntilMs) {
+    return memo;
+  }
+  const dateYmd = resolveDeskDateYmd(new Date(nowMs));
+  const dayStartEpoch = computeDeskDayStartEpochSeconds(dateYmd);
+  const nextDayStartEpoch = computeDeskDayStartEpochSeconds(
+    addDaysYmd(dateYmd, 1),
+  );
+  const window: DeskTodayWindow = {
+    dayStartEpoch,
+    dayEndEpoch: nextDayStartEpoch - 1,
+    toTimeSec: nextDayStartEpoch - dayStartEpoch - 1,
+  };
+  const validFromMs = dayStartEpoch * 1000;
+  const validUntilMs = nextDayStartEpoch * 1000;
+  // Only memoise when "now" provably sits inside the computed day; otherwise stay uncached.
+  deskTodayMemo =
+    nowMs >= validFromMs && nowMs < validUntilMs
+      ? { ...window, validFromMs, validUntilMs }
+      : null;
+  return window;
+}
+
 /**
  * Builds the observed GSLive `getBetReport` payload with `partnerUserId` as the raw login,
  * matching the live `#/events/bet-history` filter.
@@ -152,11 +199,7 @@ export function buildGsLiveGetBetReportPayload(options: {
     "getBetReport",
     DEFAULT_BET_REPORT_DATE_FILTER,
   );
-  const dateYmd = resolveDeskDateYmd();
-  const dayStartEpoch = computeDeskDayStartEpochSeconds(dateYmd);
-  const dayEndEpoch =
-    computeDeskDayStartEpochSeconds(addDaysYmd(dateYmd, 1)) - 1;
-  const toTimeSec = computeDeskDayToTimeSeconds(dateYmd);
+  const today = deskTodayWindow();
   return {
     action: "getBetReport" as const,
     partnerUserId:
@@ -171,10 +214,10 @@ export function buildGsLiveGetBetReportPayload(options: {
     minVolume: "0",
     maxTimeUntilScore: "0",
     mId: "",
-    from: options.fromEpochSec ?? dayStartEpoch,
+    from: options.fromEpochSec ?? today.dayStartEpoch,
     fromTime: 0,
-    to: options.toEpochSec ?? dayEndEpoch,
-    toTime: toTimeSec,
+    to: options.toEpochSec ?? today.dayEndEpoch,
+    toTime: today.toTimeSec,
     betId: "",
     betGroupId: options.betGroupId ?? "",
     group: null,

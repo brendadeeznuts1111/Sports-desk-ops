@@ -1,16 +1,16 @@
 # Bun docs & `bun-types` (upstream canonical index)
 
-Canonical commit links for the pinned runtime (`Bun 1.4.4`, `a7733435cf40429e3b35c36072769df2052b80f1`) and its TypeScript declarations. Do not hand-maintain symbol counts or API prose here — derive them from the binary and `bun-types` with `./bin/dx bun --types`, `bun run probe:bun`, and `bun scripts/bun_shape_contracts.ts --check`.
+Canonical commit links for the pinned runtime (`Bun 1.4.5`, `a7733435cf40429e3b35c36072769df2052b80f1`) and its TypeScript declarations. Features first shipped in the [bun-v1.4.4](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) release (and notes at bun.com/blog/bun-v1.4.4) are still cited below as historical provenance; the pin itself is 1.4.5. Do not hand-maintain symbol counts or API prose here — derive them from the binary and `bun-types` with `./bin/dx bun --types`, `bun run probe:bun`, and `bun scripts/bun_shape_contracts.ts --check`.
 
 ## Runtime & `bun-types` SSOT
 
-| Surface           | Canonical pin                                                                                                                                     | Local verification                                                                 |
-| :---------------- | :------------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------- |
-| Release tag       | [`bun-v1.4.4`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) (`2026-10-22`)                                                             | `package.json` `engines.bun` / `.bun-version`                                      |
-| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)           | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                  |
-| `bun-types` root  | [`packages/bun-types` @ `38afee6c84`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.4` (`./bin/dx bun --types --strict`)                               |
-| Shape catalog     | [`docs/runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)                                                       | `bun scripts/bun_shape_contracts.ts --check` (`tests/bun_shapes_coverage.test.ts`) |
-| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                       | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`       |
+| Surface           | Canonical pin                                                                                                                                   | Local verification                                                                 |
+| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| Release tag       | [`bun-v1.4.5`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) (`2026-11-19`)                                                           | `package.json` `engines.bun` / `.bun-version`                                      |
+| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)         | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                  |
+| `bun-types` root  | [`packages/bun-types` @ `a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.5` (`./bin/dx bun --types --strict`)                               |
+| Shape catalog     | [`docs/runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)                                                     | `bun scripts/bun_shape_contracts.ts --check` (`tests/bun_shapes_coverage.test.ts`) |
+| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                     | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`       |
 
 ## Canonical `bun-types` files (`a7733435cf40429e3b35c36072769df2052b80f1`)
 
@@ -112,7 +112,7 @@ so this list is not maintained by hand.
   `@types/react-dom`, `react`, `react-dom` and `typescript`. `packages/api`,
   `packages/backend`, `packages/contracts`, `packages/sportsdesk-ops` and `packages/ui`
   reference them as `"catalog:"`. The tree contains no `.yarnrc.yml` and no `yarn.lock`.
-- The pinned [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) notes
+- The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) notes
   (`bun.com/blog/bun-v1.4.4`, _bun install_ section) state that during Yarn Berry lockfile
   migration, `catalog:` ranges are read from `.yarnrc.yml` and the catalogs are copied into
   `package.json`. That migration path is inactive here — the root `catalog` map is the SSOT, and
@@ -124,7 +124,7 @@ so this list is not maintained by hand.
 
 ## `bun install` flag compatibility (measured 2026-11-18)
 
-The pinned [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) _bun install_
+The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) _bun install_
 notes describe three classes: Bun translates npm/Yarn/pnpm flags when it has an equivalent, ignores a
 foreign flag together with its value when it has none, and exits non-zero for a flag none of those
 tools supports. The last class is the CI hazard — before 1.4.4, `bun install --frozen-lockfil` ran a
@@ -188,7 +188,7 @@ matters (`tests/market_index.test.ts` does).
 
 ## `bun fmt` — check/edit contract (measured 2026-11-18)
 
-The pinned [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) adds
+The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) adds
 `bun fmt`, a Prettier/oxfmt-compatible formatter. Measured on the pinned runtime in an otherwise
 empty directory:
 
@@ -211,7 +211,7 @@ empty directory:
 
 ## `bun publish --recursive` (measured 2026-11-18)
 
-The pinned [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) adds
+The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) adds
 workspace publishing. Measured against a local mock registry (`tests/bun_publish_recursive.test.ts`,
 no network, fake bearer token):
 
@@ -235,7 +235,7 @@ no network, fake bearer token):
 
 ## `link:` paths (measured 2026-11-18)
 
-The pinned [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) makes
+The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) makes
 `link:` accept a path. Measured in a fixture whose `package.json` declares
 `"linked": "link:./vendor/linked"`: `bun install` creates
 `node_modules/linked -> ../vendor/linked` (a real symlink; `bun link` is not required first).
@@ -427,7 +427,7 @@ the live reference section is `reference/bun/test`.
   `describe` statics: `each`, `skipIf`, `only`, `skip`.
 - `expect` statics measured: `extend`, `assertions`, `hasAssertions`, `any`, `anything`,
   `closeTo` (`expect.poll` and `expect.soft` are absent on this pin).
-- The live reference lists `aroundAll` and `aroundEach`; the pinned 1.4.4 runtime does not export
+- The live reference lists `aroundAll` and `aroundEach`; the 1.4.5 pin (and 1.4.4 before it) does not export
   them, so they are recorded as absent rather than assumed.
 - `tests/bun_test_api.test.ts` re-measures the table, including `describe.each`, `test.each`,
   `test.skipIf`, `test.failing` (an expected failure counts as passing), `test.serial`, `test.if`,
@@ -478,7 +478,7 @@ Measured with throwaway suites (`tests/bun_test_writing.test.ts`):
 
 The live writing docs also describe `test.fails`, `test.for`, `test.extend`, `test.override`,
 `describe.for`, `expect.soft`, `expect.poll`, `expect.toSatisfy`, `expect.addEqualityTesters`,
-`expect.getState` and `expect.setState`; the pinned 1.4.4 runtime does **not** expose them, and
+`expect.getState` and `expect.setState`; the 1.4.5 pin (and 1.4.4 before it) does **not** expose them, and
 the contract asserts their absence. The zombie-process killer and snapshot matchers are not
 re-measured here.
 
@@ -523,7 +523,7 @@ Measured with throwaway suites (`tests/bun_test_runtime.test.ts`):
 | `--define "process.env.X='v'"`          | the constant is substituted in the test file                                                                                 |
 
 Drift: the live runtime docs describe Vite-style `import.meta.env` variables and an undefined
-`console.timeStamp`; the pinned 1.4.4 runtime does neither. The unsettled top-level await guard was
+`console.timeStamp`; the 1.4.5 pin (and 1.4.4 before it) does neither. The unsettled top-level await guard was
 not encoded: a probe with `await new Promise(() => {})` did not exit within 120 s, so there is no
 bounded failure to assert. Timers, watch/hot mode, signal handling, and the `vitest` unhandled-error
 listener difference are also not re-measured here.

@@ -21,7 +21,16 @@
  * Reserved bits that the spec says writers must zero are rejected rather than ignored: every encoder
  * this repo talks to (libwebp via Chrome and `Bun.Image`) writes zeros, so a set bit means the bytes
  * did not come from where the caller thinks they did.
+ *
+ * Offsets, chunk sizes, edges and counts are `int32` (`import type { int32 } from "bun"`). A RIFF
+ * size is a `uint32`, so a declared length is compared as a plain double and narrowed with
+ * `Int32.checked` only after it is known to fit the buffer; `| 0` on the raw value would wrap
+ * `0xffffffff` to `-1` and walk past the bounds check. Inputs above `WEBP_MAX_INT32_BYTES` are
+ * rejected so every offset into the buffer, and every `offset + 8..23` diagnostic, is an `int32`.
+ * Pixel counts stay doubles (`Int32.product`): a 2^24 x 2^24 canvas needs 48 bits.
  */
+import type { int32 } from "bun";
+import { Int32 } from "./int32.ts";
 
 export type WebpErrorCode =
   | "ERR_WEBP_EMPTY"
@@ -79,6 +88,11 @@ export const WEBP_MAX_CANVAS_EDGE = 1 << 24;
 export const WEBP_MAX_CANVAS_PIXELS = 0xffff_ffff;
 /** Default parse cap; screenshots are far smaller, and RIFF itself caps at 4 GiB. */
 export const WEBP_DEFAULT_MAX_BYTES = 64 * 1024 * 1024;
+/**
+ * Hard ceiling on input size: every offset is an `int32`, with headroom for the header-relative
+ * offsets (`+ 8` .. `+ 23`) reported in diagnostics. `maxBytes` can lower it, never raise it.
+ */
+export const WEBP_MAX_INT32_BYTES = Int32.MAX - 32;
 
 export type WebpContainer = "simple-lossy" | "simple-lossless" | "extended";
 export type WebpBitstream = "VP8" | "VP8L";
@@ -87,9 +101,9 @@ export interface WebpChunkRecord {
   /** FourCC as written, including the trailing space of `"VP8 "` / `"XMP "`. */
   readonly fourcc: string;
   /** Offset of the 8-byte chunk header. */
-  readonly offset: number;
+  readonly offset: int32;
   /** Payload size from the header (pad byte excluded). */
-  readonly size: number;
+  readonly size: int32;
 }
 
 export interface WebpVp8xFlags {
@@ -102,38 +116,38 @@ export interface WebpVp8xFlags {
 
 export interface WebpAnimationInfo {
   /** 0 = loop forever. */
-  readonly loopCount: number;
+  readonly loopCount: int32;
   /** `[blue, green, red, alpha]`, as stored. */
-  readonly backgroundColor: readonly [number, number, number, number];
-  readonly frameCount: number;
+  readonly backgroundColor: readonly [int32, int32, int32, int32];
+  readonly frameCount: int32;
 }
 
 export interface WebpMetadata {
   readonly format: "webp";
   readonly container: WebpContainer;
   /** Canvas width (VP8X) or bitstream width (simple). */
-  readonly width: number;
-  readonly height: number;
+  readonly width: int32;
+  readonly height: int32;
   /** Still image's bitstream; `null` for an animation (frames may mix). */
   readonly bitstream: WebpBitstream | null;
   readonly lossless: boolean;
   readonly hasAlpha: boolean;
   readonly animated: boolean;
-  readonly frameCount: number;
-  readonly byteLength: number;
-  readonly riffSize: number;
+  readonly frameCount: int32;
+  readonly byteLength: int32;
+  readonly riffSize: int32;
   readonly sha256: string;
   readonly vp8x:
     | (WebpVp8xFlags & {
-        readonly canvasWidth: number;
-        readonly canvasHeight: number;
+        readonly canvasWidth: int32;
+        readonly canvasHeight: int32;
       })
     | null;
   /** Payload byte length of each metadata chunk, or `null` when absent. */
-  readonly iccpBytes: number | null;
-  readonly exifBytes: number | null;
-  readonly xmpBytes: number | null;
-  readonly alphBytes: number | null;
+  readonly iccpBytes: int32 | null;
+  readonly exifBytes: int32 | null;
+  readonly xmpBytes: int32 | null;
+  readonly alphBytes: int32 | null;
   readonly animation: WebpAnimationInfo | null;
   readonly chunks: readonly WebpChunkRecord[];
 }
@@ -150,17 +164,17 @@ export interface ParseWebpOptions {
 
 interface RawChunk {
   readonly fourcc: string;
-  readonly offset: number;
-  readonly size: number;
+  readonly offset: int32;
+  readonly size: int32;
   readonly payload: Uint8Array;
 }
 
 interface Frame {
-  readonly width: number;
-  readonly height: number;
+  readonly width: int32;
+  readonly height: int32;
   readonly bitstream: WebpBitstream;
   readonly hasAlpha: boolean;
-  readonly alphBytes: number | null;
+  readonly alphBytes: int32 | null;
 }
 
 function fail(
@@ -171,7 +185,7 @@ function fail(
   throw new WebpMetadataError(code, message, offset);
 }
 
-function fourccAt(bytes: Uint8Array, offset: number): string {
+function fourccAt(bytes: Uint8Array, offset: int32): string {
   return String.fromCharCode(
     bytes[offset]!,
     bytes[offset + 1]!,
@@ -180,9 +194,10 @@ function fourccAt(bytes: Uint8Array, offset: number): string {
   );
 }
 
-function u24(bytes: Uint8Array, offset: number): number {
+/** Little-endian 24-bit field; at most 0xffffff, so always an `int32`. */
+function u24(bytes: Uint8Array, offset: int32): int32 {
   return (
-    bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16)
+    bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16) | 0
   );
 }
 
@@ -190,7 +205,7 @@ function view(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-function isPrintableFourcc(bytes: Uint8Array, offset: number): boolean {
+function isPrintableFourcc(bytes: Uint8Array, offset: int32): boolean {
   for (let i = offset; i < offset + 4; i++) {
     const b = bytes[i]!;
     if (b < 0x20 || b > 0x7e) return false;
@@ -199,10 +214,10 @@ function isPrintableFourcc(bytes: Uint8Array, offset: number): boolean {
 }
 
 /** Walks `[start, end)` as a RIFF chunk list; the walk must land exactly on `end`. */
-function walkChunks(bytes: Uint8Array, start: number, end: number): RawChunk[] {
+function walkChunks(bytes: Uint8Array, start: int32, end: int32): RawChunk[] {
   const dv = view(bytes);
   const chunks: RawChunk[] = [];
-  let offset = start;
+  let offset: int32 = start;
   while (offset < end) {
     if (end - offset < 8) {
       fail(
@@ -219,18 +234,22 @@ function walkChunks(bytes: Uint8Array, start: number, end: number): RawChunk[] {
       );
     }
     const fourcc = fourccAt(bytes, offset);
-    const size = dv.getUint32(offset + 4, true);
-    const payloadStart = offset + 8;
-    const payloadEnd = payloadStart + size;
-    const paddedEnd = payloadEnd + (size & 1);
-    if (paddedEnd > end) {
+    // A uint32 straight off the wire: compare as a double, never `| 0` (0xffffffff would wrap to -1).
+    const declared = dv.getUint32(offset + 4, true);
+    const payloadStart = (offset + 8) | 0;
+    const pad = declared & 1;
+    if (declared + pad > end - payloadStart) {
       fail(
         "ERR_WEBP_CHUNK_TRUNCATED",
-        `chunk ${JSON.stringify(fourcc)} at ${offset} declares ${size} byte(s) (+${size & 1} pad) but only ${end - payloadStart} remain`,
+        `chunk ${JSON.stringify(fourcc)} at ${offset} declares ${declared} byte(s) (+${pad} pad) but only ${end - payloadStart} remain`,
         offset,
       );
     }
-    if ((size & 1) === 1 && bytes[payloadEnd] !== 0) {
+    // Fits the buffer, and the buffer is at most WEBP_MAX_INT32_BYTES, so this is an int32.
+    const size = Int32.checked(declared, "chunk size");
+    const payloadEnd = (payloadStart + size) | 0;
+    const paddedEnd = (payloadEnd + pad) | 0;
+    if (pad === 1 && bytes[payloadEnd] !== 0) {
       fail(
         "ERR_WEBP_CHUNK_PADDING",
         `chunk ${JSON.stringify(fourcc)} pad byte at ${payloadEnd} is not 0x00`,
@@ -249,7 +268,7 @@ function walkChunks(bytes: Uint8Array, start: number, end: number): RawChunk[] {
 }
 
 function checkEdge(
-  value: number,
+  value: int32,
   max: number,
   what: string,
   offset: number,
@@ -263,7 +282,7 @@ function checkEdge(
   }
 }
 
-function parseVp8(chunk: RawChunk): { width: number; height: number } {
+function parseVp8(chunk: RawChunk): { width: int32; height: int32 } {
   const p = chunk.payload;
   if (p.length < 10)
     fail(
@@ -320,8 +339,8 @@ function parseVp8(chunk: RawChunk): { width: number; height: number } {
 }
 
 function parseVp8l(chunk: RawChunk): {
-  width: number;
-  height: number;
+  width: int32;
+  height: int32;
   alphaHint: boolean;
 } {
   const p = chunk.payload;
@@ -346,8 +365,8 @@ function parseVp8l(chunk: RawChunk): {
       chunk.offset + 9,
     );
   return {
-    width: (bits & 0x3fff) + 1,
-    height: ((bits >>> 14) & 0x3fff) + 1,
+    width: ((bits & 0x3fff) + 1) | 0,
+    height: (((bits >>> 14) & 0x3fff) + 1) | 0,
     alphaHint: ((bits >>> 28) & 1) === 1,
   };
 }
@@ -436,7 +455,7 @@ function parseImageChunks(chunks: readonly RawChunk[], context: string): Frame {
     parseAlph(alph);
     if (
       (alph.payload[0]! & 3) === 0 &&
-      alph.payload.length - 1 !== width * height
+      alph.payload.length - 1 !== Int32.product(width, height)
     ) {
       fail(
         "ERR_WEBP_ALPH_INVALID",
@@ -488,7 +507,10 @@ export function parseWebpMetadata(
   options: ParseWebpOptions = {},
 ): WebpMetadata {
   const bytes = toBytes(input);
-  const maxBytes = options.maxBytes ?? WEBP_DEFAULT_MAX_BYTES;
+  const maxBytes = Math.min(
+    options.maxBytes ?? WEBP_DEFAULT_MAX_BYTES,
+    WEBP_MAX_INT32_BYTES,
+  );
   if (bytes.byteLength === 0) fail("ERR_WEBP_EMPTY", "input is empty");
   if (bytes.byteLength > maxBytes)
     fail(
@@ -511,14 +533,16 @@ export function parseWebpMetadata(
     fail("ERR_WEBP_NOT_RIFF", `missing RIFF header${hint}`, 0);
   }
   const dv = view(bytes);
-  const riffSize = dv.getUint32(4, true);
-  if (riffSize !== bytes.byteLength - 8) {
+  const declaredRiffSize = dv.getUint32(4, true);
+  if (declaredRiffSize !== bytes.byteLength - 8) {
     fail(
       "ERR_WEBP_RIFF_SIZE_MISMATCH",
-      `RIFF size ${riffSize} != file size ${bytes.byteLength} - 8 (${riffSize > bytes.byteLength - 8 ? "truncated" : "trailing bytes"})`,
+      `RIFF size ${declaredRiffSize} != file size ${bytes.byteLength} - 8 (${declaredRiffSize > bytes.byteLength - 8 ? "truncated" : "trailing bytes"})`,
       4,
     );
   }
+  const riffSize = Int32.checked(declaredRiffSize, "RIFF size");
+  const byteLength = Int32.checked(bytes.byteLength, "byte length");
   if (fourccAt(bytes, 8) !== "WEBP")
     fail(
       "ERR_WEBP_NOT_WEBP",
@@ -526,7 +550,7 @@ export function parseWebpMetadata(
       8,
     );
 
-  const chunks = walkChunks(bytes, 12, bytes.byteLength);
+  const chunks = walkChunks(bytes, 12, byteLength);
   if (chunks.length === 0)
     fail("ERR_WEBP_LAYOUT", "RIFF/WEBP container has no chunks", 12);
   const records: WebpChunkRecord[] = chunks.map(({ fourcc, offset, size }) => ({
@@ -552,7 +576,7 @@ export function parseWebpMetadata(
         "ERR_WEBP_DIMENSION_LIMIT",
         `height ${meta.height} > max ${maxHeight}`,
       );
-    if (meta.width * meta.height > maxPixels) {
+    if (Int32.product(meta.width, meta.height) > maxPixels) {
       fail(
         "ERR_WEBP_DIMENSION_LIMIT",
         `${meta.width}x${meta.height} exceeds ${maxPixels} pixels`,
@@ -561,7 +585,7 @@ export function parseWebpMetadata(
     return Object.freeze({
       format: "webp",
       ...meta,
-      byteLength: bytes.byteLength,
+      byteLength,
       riffSize,
       sha256: sha256Hex(bytes),
       chunks: Object.freeze(records),
@@ -635,9 +659,9 @@ function parseExtended(
     xmp: (flagsByte & 0x04) !== 0,
     animation: (flagsByte & 0x02) !== 0,
   };
-  const canvasWidth = u24(p, 4) + 1;
-  const canvasHeight = u24(p, 7) + 1;
-  if (canvasWidth * canvasHeight > WEBP_MAX_CANVAS_PIXELS) {
+  const canvasWidth = (u24(p, 4) + 1) | 0;
+  const canvasHeight = (u24(p, 7) + 1) | 0;
+  if (Int32.product(canvasWidth, canvasHeight) > WEBP_MAX_CANVAS_PIXELS) {
     fail(
       "ERR_WEBP_VP8X_INVALID",
       `canvas ${canvasWidth}x${canvasHeight} exceeds 2^32 - 1 pixels`,
@@ -742,14 +766,14 @@ function parseExtended(
       lossless: false,
       hasAlpha: flags.alpha,
       animated: true,
-      frameCount: anmf.length,
+      frameCount: anmf.length | 0,
       vp8x: { ...flags, canvasWidth, canvasHeight },
       ...metaBytes,
       alphBytes: null,
       animation: {
-        loopCount: a[4]! | (a[5]! << 8),
-        backgroundColor: [a[0]!, a[1]!, a[2]!, a[3]!],
-        frameCount: anmf.length,
+        loopCount: a[4]! | (a[5]! << 8) | 0,
+        backgroundColor: [a[0]! | 0, a[1]! | 0, a[2]! | 0, a[3]! | 0],
+        frameCount: anmf.length | 0,
       },
     };
   }
@@ -793,9 +817,9 @@ function parseExtended(
 
 function parseAnmf(
   chunk: RawChunk,
-  index: number,
-  canvasWidth: number,
-  canvasHeight: number,
+  index: int32,
+  canvasWidth: int32,
+  canvasHeight: int32,
 ): Frame {
   const p = chunk.payload;
   const context = `ANMF frame ${index}`;
@@ -811,10 +835,10 @@ function parseAnmf(
       `${context} reserved bits are set`,
       chunk.offset + 23,
     );
-  const x = u24(p, 0) * 2;
-  const y = u24(p, 3) * 2;
-  const width = u24(p, 6) + 1;
-  const height = u24(p, 9) + 1;
+  const x = (u24(p, 0) * 2) | 0;
+  const y = (u24(p, 3) * 2) | 0;
+  const width = (u24(p, 6) + 1) | 0;
+  const height = (u24(p, 9) + 1) | 0;
   if (x + width > canvasWidth || y + height > canvasHeight) {
     fail(
       "ERR_WEBP_ANMF_INVALID",
@@ -822,10 +846,10 @@ function parseAnmf(
       chunk.offset,
     );
   }
-  const base = chunk.offset + 8;
+  const base = (chunk.offset + 8) | 0;
   // Re-walk the frame data against the parent buffer so offsets stay absolute.
   const parent = new Uint8Array(p.buffer, p.byteOffset - base, base + p.length);
-  const sub = walkChunks(parent, base + 16, base + p.length);
+  const sub = walkChunks(parent, (base + 16) | 0, (base + p.length) | 0);
   const frame = parseImageChunks(sub, context);
   if (frame.width !== width || frame.height !== height) {
     fail(
