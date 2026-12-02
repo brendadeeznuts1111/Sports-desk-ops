@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-density="comfortable" data-size="md">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Design variant capture fixture</title>
+    <style>
+      :root {
+        --sd-surface-bg: #12161c;
+        --sd-text: #e6edf3;
+        --sd-border-subtle: #2b3440;
+        --pad: 16px;
+        --font: 14px;
+      }
+      :root[data-theme="light"] {
+        --sd-surface-bg: #f6f8fa;
+        --sd-text: #1f2328;
+        --sd-border-subtle: #d0d7de;
+      }
+      :root[data-theme="high-contrast"] {
+        --sd-surface-bg: #000000;
+        --sd-text: #ffffff;
+        --sd-border-subtle: #ffffff;
+      }
+      :root[data-density="compact"] {
+        --pad: 8px;
+      }
+      :root[data-size="sm"] {
+        --font: 12px;
+      }
+      :root[data-size="lg"] {
+        --font: 16px;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        background: var(--sd-surface-bg);
+        color: var(--sd-text);
+        font:
+          var(--font) / 1.4 system-ui,
+          sans-serif;
+      }
+      .panel {
+        margin: var(--pad);
+        padding: var(--pad);
+        border: 1px solid var(--sd-border-subtle);
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">Panel</div>
+    <div class="panel">Inset</div>
+  </body>
+</html>
