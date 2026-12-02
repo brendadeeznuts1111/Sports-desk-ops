@@ -404,5 +404,40 @@ console.log(JSON.stringify({ env, codegen }));
       env: "production",
       codegen: "EvalError",
     });
-  }, 60_000);
+
+    // Contrast, measured on Bun 1.4.5: `--compile` alone ("implies --production" in
+    // `bun build --help`) bakes in whatever NODE_ENV the *building* process has, so the
+    // binary depends on the build host's environment. With the registry define it does not.
+    const leakyRunner = (argv: readonly string[]) => {
+      const proc = Bun.spawnSync([...argv], {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, NODE_ENV: "leaked-build-env" },
+      });
+      return {
+        exitCode: proc.exitCode ?? 1,
+        stdout: proc.stdout.toString(),
+        stderr: proc.stderr.toString(),
+      };
+    };
+    const runEnv = (bin: string): unknown =>
+      JSON.parse(
+        Bun.spawnSync([bin], {
+          stdout: "pipe",
+          env: { ...process.env, NODE_ENV: "development" },
+        }).stdout.toString(),
+      ).env;
+    const bare = join(dir, "probe-bare");
+    await compileBinary(
+      { entrypoint: probe, outfile: bare, constants: null },
+      leakyRunner,
+    );
+    expect(runEnv(bare)).toBe("leaked-build-env");
+    const pinned = join(dir, "probe-pinned");
+    await compileBinary(
+      { entrypoint: probe, outfile: pinned, constants: "prod" },
+      leakyRunner,
+    );
+    expect(runEnv(pinned)).toBe("production");
+  }, 120_000);
 });

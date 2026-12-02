@@ -8,7 +8,12 @@
  *     is always baked in. A compiled binary ignores that flag at runtime and forwards it to the
  *     app as an argument, so only the build-time form hardens the executable;
  *   - compile-time constants come from `lib/build_constants.ts` as `--define=NAME:JSON` tokens
- *     (never hand-written), so the compiled CLI inlines the same `NODE_ENV` a `prod` bundle does;
+ *     (never hand-written), so the compiled CLI inlines the same `NODE_ENV` a `prod` bundle does.
+ *     `--compile` "implies --production" per `bun build --help`, but measured on Bun
+ *     1.4.5+a7733435c a compiled binary without the define bakes in the *building* process's
+ *     NODE_ENV (or reads it at runtime when the builder has none), so the output depends on the
+ *     build host; the explicit define makes it deterministic
+ *     (see `tests/build_constants_registry.test.ts`);
  *   - `--target` is an allow-listed `bun-<os>-<arch>` triple, never free text;
  *   - argv is an array in a fixed order and no shell string is ever built.
  *
@@ -33,15 +38,22 @@ export const COMPILE_LOCKDOWN_ARGV: readonly string[] = Object.freeze([
   `--compile-exec-argv=${STRING_CODEGEN_LOCKDOWN}`,
 ]);
 
-/** Cross-compile targets `bun build --compile --target` accepts and this repo ships. */
+/**
+ * `Bun.Build.CompileTarget` exactly as documented at the tip of Bun
+ * (`oven-sh/bun` `docs/compiler/executables.mdx`, "Supported targets"). The CLI also accepts
+ * the segments in any order and the legacy `-baseline` / `-modern` x64 suffixes; this repo only
+ * emits the canonical spellings.
+ */
 export const BUN_COMPILE_TARGETS = [
-  "bun-darwin-arm64",
   "bun-darwin-x64",
+  "bun-darwin-arm64",
   "bun-linux-x64",
   "bun-linux-arm64",
   "bun-linux-x64-musl",
+  "bun-linux-x64-baseline-musl",
   "bun-linux-arm64-musl",
   "bun-windows-x64",
+  "bun-windows-arm64",
 ] as const;
 export type BunCompileTarget = (typeof BUN_COMPILE_TARGETS)[number];
 
@@ -81,7 +93,6 @@ const RESERVED_FLAGS = [
   "--compile",
   "--compile-exec-argv",
   "--define",
-  "-d",
   "--outfile",
   "--outdir",
   "--target",
@@ -121,6 +132,51 @@ export function compilesForDarwin(
     ? hostPlatform === "darwin"
     : compileTarget.startsWith("bun-darwin-");
 }
+
+/**
+ * Identifiers `bun build --compile` defines itself from the compile target
+ * (`src/options_types/compile_target.rs` `define_keys`). They are deliberately not in the
+ * `lib/build_constants.ts` registry, so no build here can override them.
+ */
+export const BUN_COMPILE_IMPLICIT_DEFINES = [
+  "process.platform",
+  "process.arch",
+  "process.versions.bun",
+] as const;
+
+/**
+ * Whether `bun build --compile` itself ad-hoc signs the output: Bun re-signs only arm64 Mach-O
+ * (`src/exe_format/macho.rs` `should_sign`: `cputype == CPU_TYPE_ARM64` and
+ * `BUN_NO_CODESIGN_MACHO_BINARY` unset), writing identifier `a.out` and CodeDirectory flags
+ * `0x20002` (adhoc|linker-signed) with no entitlements blob. Measured on a Bun 1.4.5
+ * `--target=bun-darwin-x64` build: the output keeps the Bun release binary's own signature
+ * (identifier `bun`, flags `0x10000` runtime, entitlements + CMS blobs) over a modified
+ * `__BUN` segment, so `codesign --verify` rejects it until it is re-signed.
+ */
+export function bunAdhocSignsOutput(
+  compileTarget: BunCompileTarget | undefined,
+  host: {
+    readonly platform: NodeJS.Platform;
+    readonly arch: NodeJS.Architecture;
+    readonly env?: Record<string, string | undefined>;
+  } = { platform: process.platform, arch: process.arch, env: Bun.env },
+): boolean {
+  const optOut = host.env?.["BUN_NO_CODESIGN_MACHO_BINARY"];
+  if (
+    optOut !== undefined &&
+    optOut !== "" &&
+    optOut !== "0" &&
+    optOut !== "false"
+  ) {
+    return false;
+  }
+  return compileTarget === undefined
+    ? host.platform === "darwin" && host.arch === "arm64"
+    : compileTarget === "bun-darwin-arm64";
+}
+
+/** The identifier Bun's built-in ad-hoc signer writes into the CodeDirectory. */
+export const BUN_ADHOC_SIGNATURE_IDENTIFIER = "a.out";
 
 /** The define map a compile inlines (empty for `constants: null`). */
 export function compileDefines(options: CompileBinaryOptions): DefineMap {

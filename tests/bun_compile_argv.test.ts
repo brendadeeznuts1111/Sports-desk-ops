@@ -5,7 +5,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  BUN_COMPILE_IMPLICIT_DEFINES,
   BUN_COMPILE_TARGETS,
+  bunAdhocSignsOutput,
   COMPILE_LOCKDOWN_ARGV,
   compileArgv,
   CompileArgvError,
@@ -18,6 +20,7 @@ import {
   LOCAL_COMPILE_SIGNATURE_POLICY,
   RELEASE_SIGNATURE_POLICY,
 } from "../lib/macos_codesign.ts";
+import { BUILD_CONSTANTS } from "../lib/build_constants.ts";
 import { parseCompileBinaryCli } from "../scripts/compile_binary.ts";
 import { tokenWatchBuildArgs } from "../scripts/build_token_watch.ts";
 
@@ -107,7 +110,6 @@ describe("compileArgv", () => {
       "--compile-exec-argv=--allow-code-generation",
       "--define=X:1",
       "--define",
-      "-d",
       "--outfile=other",
       "--outdir",
       "--target=bun-linux-x64",
@@ -180,7 +182,55 @@ describe("compileArgv", () => {
     expect(compilesForDarwin(undefined, "linux")).toBe(false);
     expect(
       BUN_COMPILE_TARGETS.filter((t) => compilesForDarwin(t, "linux")),
-    ).toEqual(["bun-darwin-arm64", "bun-darwin-x64"]);
+    ).toEqual(["bun-darwin-x64", "bun-darwin-arm64"]);
+  });
+});
+
+describe("tip-of-Bun compile contract", () => {
+  test("targets are exactly Bun.Build.CompileTarget (docs/compiler/executables.mdx)", () => {
+    expect<string[]>([...BUN_COMPILE_TARGETS].sort()).toEqual(
+      [
+        "bun-darwin-x64",
+        "bun-darwin-arm64",
+        "bun-linux-x64",
+        "bun-linux-arm64",
+        "bun-linux-x64-musl",
+        "bun-linux-x64-baseline-musl",
+        "bun-linux-arm64-musl",
+        "bun-windows-x64",
+        "bun-windows-arm64",
+      ].sort(),
+    );
+  });
+
+  test("identifiers --compile defines itself are never registry constants", () => {
+    for (const name of BUN_COMPILE_IMPLICIT_DEFINES) {
+      expect(Object.hasOwn(BUILD_CONSTANTS, name)).toBe(false);
+      expect(() =>
+        compileArgv({
+          entrypoint: "a.ts",
+          outfile: "a",
+          constants: null,
+          extraDefines: { [name]: '"x"' },
+        }),
+      ).toThrow("ERR_BUILD_CONSTANT_UNKNOWN");
+    }
+  });
+
+  test("Bun ad-hoc signs only arm64 Mach-O output", () => {
+    const arm = { platform: "darwin", arch: "arm64", env: {} } as const;
+    const x64 = { platform: "darwin", arch: "x64", env: {} } as const;
+    expect(bunAdhocSignsOutput(undefined, arm)).toBe(true);
+    expect(bunAdhocSignsOutput(undefined, x64)).toBe(false);
+    expect(bunAdhocSignsOutput("bun-darwin-arm64", x64)).toBe(true);
+    expect(bunAdhocSignsOutput("bun-darwin-x64", arm)).toBe(false);
+    expect(bunAdhocSignsOutput("bun-linux-arm64", arm)).toBe(false);
+    expect(
+      bunAdhocSignsOutput(undefined, {
+        ...arm,
+        env: { BUN_NO_CODESIGN_MACHO_BINARY: "1" },
+      }),
+    ).toBe(false);
   });
 });
 
@@ -264,6 +314,7 @@ describe("scripts/compile_binary.ts argument parsing", () => {
     const local = parseCompileBinaryCli(
       ["--entry", "a.ts", "--out", "a", "--verify-signature", "local"],
       "darwin",
+      { arch: "arm64", env: {} },
     );
     expect(typeof local === "object" && local.signaturePolicy).toBe(
       LOCAL_COMPILE_SIGNATURE_POLICY,
@@ -323,6 +374,20 @@ describe("scripts/compile_binary.ts argument parsing", () => {
         /needs a darwin binary/,
       ],
       [["--entry", "a.ts", "--out", "a", "--bogus"], "linux", /bogus/],
+      [
+        [
+          "--entry",
+          "a.ts",
+          "--out",
+          "a",
+          "--compile-target",
+          "bun-darwin-x64",
+          "--verify-signature",
+          "local",
+        ],
+        "darwin",
+        /ad-hoc signs/,
+      ],
     ];
     for (const [argv, host, re] of cases) {
       const res = parseCompileBinaryCli(argv, host);

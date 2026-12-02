@@ -4,7 +4,10 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import type { CommandRunResult } from "../lib/bun_compile.ts";
+import {
+  BUN_ADHOC_SIGNATURE_IDENTIFIER,
+  type CommandRunResult,
+} from "../lib/bun_compile.ts";
 import {
   assertEntitlementsAllowed,
   BUN_RUNTIME_ENTITLEMENTS,
@@ -23,9 +26,13 @@ import {
 
 const BIN = "/Users/operator/out/example-cli";
 
-/** What `bun build --compile` leaves on macOS: linker/ad-hoc signed, no hardened runtime. */
+/**
+ * What `bun build --compile` leaves on macOS arm64: Bun's own signer writes identifier `a.out`
+ * and CodeDirectory flags `0x20002` (adhoc|linker-signed), no hardened runtime
+ * (`oven-sh/bun` `src/exe_format/macho.rs`).
+ */
 const ADHOC_DISPLAY = `Executable=${BIN}
-Identifier=example-cli
+Identifier=a.out
 Format=Mach-O thin (arm64)
 CodeDirectory v=20400 size=403410 flags=0x20002(adhoc,linker-signed) hashes=12603+0 location=embedded
 Hash type=sha256 size=32
@@ -135,7 +142,7 @@ describe("codesign argv", () => {
 describe("parseCodesignDisplay", () => {
   test("ad-hoc compile output", () => {
     expect(parseCodesignDisplay(ADHOC_DISPLAY)).toEqual({
-      identifier: "example-cli",
+      identifier: BUN_ADHOC_SIGNATURE_IDENTIFIER,
       format: "Mach-O thin (arm64)",
       flagsHex: "0x20002",
       flags: ["adhoc", "linker-signed"],
@@ -217,7 +224,7 @@ describe("verifyMacosSignature (mocked codesign)", () => {
       LOCAL_COMPILE_SIGNATURE_POLICY,
       { run, platform: "darwin" },
     );
-    expect(report.display.identifier).toBe("example-cli");
+    expect(report.display.identifier).toBe(BUN_ADHOC_SIGNATURE_IDENTIFIER);
     expect(report.entitlements).toEqual([]);
     expect(calls).toEqual([
       codesignVerifyArgv(BIN),
@@ -274,6 +281,8 @@ describe("verifyMacosSignature (mocked codesign)", () => {
         verify: {
           exitCode: 1,
           stdout: "",
+          // What an un-re-signed darwin-x64 compile gets: Bun's own release signature over
+          // the rewritten __BUN segment.
           stderr: `${BIN}: invalid signature (code or signature have been modified)\n`,
         },
       }),

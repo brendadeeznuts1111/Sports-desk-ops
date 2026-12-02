@@ -18,6 +18,7 @@ import { parseArgs } from "node:util";
 import { assertBuildTarget, type BuildTarget } from "../lib/build_constants.ts";
 import {
   BUN_COMPILE_TARGETS,
+  bunAdhocSignsOutput,
   type CompileBinaryOptions,
   compileBinary,
   CompileFailedError,
@@ -44,6 +45,10 @@ const USAGE =
 export function parseCompileBinaryCli(
   argv: readonly string[],
   hostPlatform: NodeJS.Platform = process.platform,
+  host: {
+    readonly arch: NodeJS.Architecture;
+    readonly env?: Record<string, string | undefined>;
+  } = { arch: process.arch, env: Bun.env },
 ): CompileBinaryCli | string {
   const dashDash = argv.indexOf("--");
   const own = dashDash < 0 ? argv : argv.slice(0, dashDash);
@@ -99,6 +104,15 @@ export function parseCompileBinaryCli(
     }
     if (!compilesForDarwin(rawTarget, hostPlatform)) {
       return `--verify-signature needs a darwin binary; --compile-target=${String(rawTarget)}`;
+    }
+    if (
+      rawPolicy === "local" &&
+      !bunAdhocSignsOutput(rawTarget, { platform: hostPlatform, ...host })
+    ) {
+      // Bun ad-hoc signs only arm64 Mach-O; x64 output keeps the Bun release binary's stale
+      // signature (and an opted-out build none), so `codesign --verify` would always fail.
+      // Re-sign it first and verify with `release`.
+      return "--verify-signature local needs an output Bun ad-hoc signs (darwin arm64, BUN_NO_CODESIGN_MACHO_BINARY unset)";
     }
   }
 
