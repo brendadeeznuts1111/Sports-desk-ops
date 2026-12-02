@@ -75,6 +75,7 @@ const SURFACES = [
   "row-hover",
   "table-header",
   "chip",
+  "inset",
 ].map((k) => `--sd-surface-${k}`);
 const TIERS = [
   "drop",

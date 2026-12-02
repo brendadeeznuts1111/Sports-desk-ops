@@ -349,7 +349,7 @@ describe("dark default parity with PR #548", () => {
     expect(changed).toEqual([]);
   });
 
-  it("only palette primitives and the five desk-role aliases were added, with dark-only values", () => {
+  it("only palette primitives and the six desk-role aliases were added, with dark-only values", () => {
     const added = Object.keys(now.root).filter((k) => !(k in base.root));
     const roles = added.filter((k) => !k.startsWith("--sd-palette-"));
     expect(roles.sort()).toEqual(
@@ -357,6 +357,7 @@ describe("dark default parity with PR #548", () => {
         "--sd-accent-link",
         "--sd-risk-elevated",
         "--sd-surface-chip",
+        "--sd-surface-inset",
         "--sd-text-on-accent",
         "--sd-text-subtle",
       ].sort(),
