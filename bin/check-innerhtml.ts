@@ -31,6 +31,7 @@ import { listSourceFiles } from "../lib/source_files.ts";
 import { loadCdnManifest } from "../lib/f402_cdn_pin.ts";
 import type { CdnManifest } from "../lib/f402_cdn_pin.ts";
 import { findSriIssues } from "../lib/f402_sri.ts";
+import { BunModuleBindings } from "../lib/bun_module_bindings.ts";
 
 const { values, positionals } = parseArgs({
   options: { verbose: { type: "boolean", default: false } },
@@ -47,49 +48,30 @@ const EXTERNAL_ASSET_TAG_RE =
 const SAFE_STATIC_LITERAL_RE = /^(['"])(?:\\+.|(?!\1)[^\\])*\1$/;
 const MARKDOWN_SINK_RE =
   /\b(?:(?:globalThis\.)?Bun\.markdown)\.(?:html|render)\s*\(/;
-const BUN_NAMED_IMPORT_RE = /\bimport\s+\{([^}]+)\}\s+from\s+["']bun["']/g;
-const BUN_NS_IMPORT_RE =
-  /\bimport\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from\s+["']bun["']/g;
-const BUN_MARKDOWN_DESTRUCTURE_RE =
-  /\bconst\s+\{([^}]+)\}\s*=\s*(?:globalThis\.)?Bun\b/g;
 
 function escapeRegexIdent(ident: string): string {
   return ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildMarkdownSinkRegexes(content: string): readonly RegExp[] {
+/**
+ * Sink patterns for this file: `Bun.markdown.*` plus every local the file binds to the same
+ * renderer through the `"bun"` module (`import { markdown as md } from "bun"`, `import * as ns`,
+ * `import B from "bun"`, `await import("bun")`, `require("bun")`) or a `Bun` destructure.
+ */
+function buildMarkdownSinkRegexes(
+  content: string,
+  file: string,
+): readonly RegExp[] {
   const regexes: RegExp[] = [MARKDOWN_SINK_RE];
-  const markdownAliases = new Set<string>();
-  const bunNsAliases = new Set<string>();
-
-  for (const m of content.matchAll(BUN_NAMED_IMPORT_RE)) {
-    for (const raw of m[1]?.split(",") ?? []) {
-      const cleaned = raw.trim().replace(/^type\s+/, "");
-      const asMatch = /^markdown(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(cleaned);
-      if (asMatch !== null) {
-        markdownAliases.add(asMatch[1] ?? "markdown");
-      }
-    }
-  }
-  for (const m of content.matchAll(BUN_MARKDOWN_DESTRUCTURE_RE)) {
-    for (const raw of m[1]?.split(",") ?? []) {
-      const colonMatch = /^markdown(?:\s*:\s*([A-Za-z_$][\w$]*))?$/.exec(
-        raw.trim(),
-      );
-      if (colonMatch !== null) {
-        markdownAliases.add(colonMatch[1] ?? "markdown");
-      }
-    }
-  }
-  for (const m of content.matchAll(BUN_NS_IMPORT_RE)) {
-    if (m[1] !== undefined) bunNsAliases.add(m[1]);
-  }
-
-  for (const alias of markdownAliases) {
+  // Only a file naming the renderer can alias it; skip the parse everywhere else.
+  if (!content.includes("markdown")) return regexes;
+  const bindings = BunModuleBindings.collect(content, file);
+  for (const alias of BunModuleBindings.aliasesFor(bindings, "markdown")) {
     const esc = escapeRegexIdent(alias);
     regexes.push(new RegExp(`(?<!\\.)\\b${esc}\\.(?:html|render)\\s*\\(`));
   }
-  for (const ns of bunNsAliases) {
+  for (const ns of bindings.namespaces) {
+    if (ns === BunModuleBindings.GLOBAL) continue;
     const esc = escapeRegexIdent(ns);
     regexes.push(
       new RegExp(`(?<!\\.)\\b${esc}\\.markdown\\.(?:html|render)\\s*\\(`),
@@ -139,7 +121,7 @@ function auditFile(content: string, relPath: string): string[] {
 
   const violations: string[] = [];
   const lines = content.split("\n");
-  const sinkRegexes = buildMarkdownSinkRegexes(content);
+  const sinkRegexes = buildMarkdownSinkRegexes(content, relPath);
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx]!;

@@ -18,6 +18,7 @@
  */
 
 import * as ts from "typescript";
+import { BunModuleBindings } from "./bun_module_bindings.ts";
 import { listSourceFiles } from "./source_files.ts";
 
 /** The exact upstream artifacts this table is written against. */
@@ -413,16 +414,7 @@ function isBunNamespaceExpression(
   expr: ts.Expression,
   bunNamespaces: ReadonlySet<string>,
 ): boolean {
-  if (ts.isIdentifier(expr) && bunNamespaces.has(expr.text)) return true;
-  if (
-    ts.isPropertyAccessExpression(expr) &&
-    ts.isIdentifier(expr.expression) &&
-    expr.expression.text === "globalThis" &&
-    expr.name.text === "Bun"
-  ) {
-    return true;
-  }
-  return false;
+  return BunModuleBindings.isNamespaceExpression(expr, bunNamespaces);
 }
 
 function isBunEntityPrefix(
@@ -513,7 +505,8 @@ function isBareWebGlobalReference(node: ts.Identifier): boolean {
  *
  * Tracks both `globalThis.Bun` (`Bun.<name>`, `globalThis.Bun.<name>`, `const { x } = Bun`)
  * and the `"bun"` module surface (`import { x, type T } from "bun"`, `import * as bunNs from "bun"`,
- * `export { x } from "bun"`, `import("bun").<Member>`), plus built-in `bun:*` submodules
+ * `export { x } from "bun"`, `import("bun").<Member>`, `await import("bun")` / `require("bun")`
+ * namespaces and destructures, and `const ns = Bun` aliases), plus built-in `bun:*` submodules
  * (`bun:sqlite`, `bun:jsc`, `bun:bundle`, `bun:ffi`, excluding `bun:test`) and
  * `TRACKED_WEB_GLOBAL_NAMES` (`globalThis.<Name>` or unshadowed bare identifiers).
  * Comments and string literals are ignored by construction.
@@ -554,7 +547,12 @@ export function scanBunShapeSource(
     scriptKindForFile(file),
   );
 
-  const bunNamespaces = new Set<string>(["Bun"]);
+  // Every local holding the whole surface, at any depth: `Bun`, `globalThis.Bun`, static
+  // `import * as ns` / `import B from "bun"`, `await import("bun")`, `require("bun")` and
+  // `const ns = Bun` aliases. Destructures of those are counted by the visitor below.
+  const bunNamespaces = new Set<string>(
+    BunModuleBindings.collectFromSourceFile(sf).namespaces,
+  );
   const submoduleNamespaces = new Map<string, string>();
   const shadowedWebGlobals = new Set<string>();
 

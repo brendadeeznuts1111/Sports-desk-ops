@@ -49,7 +49,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** type-only: declared, no runtime value
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_file_blob_contract.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_file_blob_contract.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_module_anchors.test.ts`
 
 #### Bun.embeddedFiles
 
@@ -516,7 +516,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (2):** `parse`, `stringify`
 - **Here:** `dsh-plugin-security/verify-load.mjs`, `dsh-plugin-ui/verify-load.mjs`
-- **Evidence:** `surface:YAML`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_loaders_and_import_attributes.test.ts`, `test:tests/bun_runtime.test.ts`
+- **Evidence:** `surface:YAML`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_loaders_and_import_attributes.test.ts`, `test:tests/bun_module_anchors.test.ts`
 
 ## Storage and scheduling
 
@@ -630,7 +630,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (3):** `delete`, `get`, `set`
 - **Here:** `scripts/secrets_r2.ts`, `scripts/verify-gslive-tickets.ts`
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_urls.test.ts`, `test:tests/r2_s3_client.test.ts`
+- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_module_anchors.test.ts`, `test:tests/bun_urls.test.ts`
 
 #### Bun.sql
 
@@ -1155,7 +1155,7 @@ Bun implements a broad subset of the browser `Window` surface as true globals on
 
 | Global                        | Category             | Topic               | `typeof`   | Static members                                               | Prototype members                                          | Here                                                                                 | Notes                                                                                                                                                                                                                                                            |
 | ----------------------------- | -------------------- | ------------------- | ---------- | ------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `URL`                         | URL                  | WHATWG URL          | `function` | `canParse`, `createObjectURL`, `parse`, `revokeObjectURL`    | 13 (snapshot)                                              | `packages/api/src/router.ts`, `lib/urls.ts` (+116)                                   | Full WHATWG URL (`URL.canParse`, `URL.parse`). `Bun.file(url)` accepts `file:` `URL` instances only (`new URL("s3://...")` throws `ERR_INVALID_URL_SCHEME`, whereas string `Bun.file("s3://bucket/key")` or `Bun.s3.file(...)` works) and ignores query strings. |
+| `URL`                         | URL                  | WHATWG URL          | `function` | `canParse`, `createObjectURL`, `parse`, `revokeObjectURL`    | 13 (snapshot)                                              | `packages/api/src/router.ts`, `lib/urls.ts` (+117)                                   | Full WHATWG URL (`URL.canParse`, `URL.parse`). `Bun.file(url)` accepts `file:` `URL` instances only (`new URL("s3://...")` throws `ERR_INVALID_URL_SCHEME`, whereas string `Bun.file("s3://bucket/key")` or `Bun.s3.file(...)` works) and ignores query strings. |
 | `URLPattern`                  | URL                  | URL routing         | `function` | —                                                            | 11 (snapshot)                                              | `src/lib/route_audit_table.ts`                                                       | WHATWG URLPattern matcher (`exec`, `test`).                                                                                                                                                                                                                      |
 | `URLSearchParams`             | URL                  | Query params        | `function` | —                                                            | 13 (snapshot)                                              | `lib/fantasy402_manager_wire.ts`, `client/auth/auth.js` (+50)                        | Standalone or via `url.searchParams`.                                                                                                                                                                                                                            |
 | `Blob`                        | Binary & Files       | Binary blob         | `function` | —                                                            | 17 (snapshot)                                              | `lib/blob_ingest.ts`, `lib/desk-parser.ts` (+21)                                     | Base of `BunFile`.                                                                                                                                                                                                                                               |

@@ -4,11 +4,14 @@
  *
  * Limits, stated so the gate is not mistaken for proof: it sees `process.env.NAME`,
  * `Bun.env.NAME`, `globalThis.Bun.env.NAME`, `import.meta.env.NAME`, `env["NAME"]`, and
- * module-imported `env.NAME` / `bunNs.env.NAME` (`import { env } from "bun"` /
- * `import * as bunNs from "bun"`). It does not see a name passed as a string to a helper
- * (`requireGsid` reads `GSLIVE_SESSION_ID` that way), and it cannot tell a credential from a
- * look-alike except by suffix.
+ * module-imported `env.NAME` / `bunNs.env.NAME` (`import { env } from "bun"`,
+ * `import * as bunNs from "bun"`, `import B from "bun"`, `await import("bun")`,
+ * `require("bun")`). It does not see a name passed as a string to a helper (`requireGsid` reads
+ * `GSLIVE_SESSION_ID` that way), and it cannot tell a credential from a look-alike except by
+ * suffix.
  */
+
+import { BunModuleBindings } from "./bun_module_bindings.ts";
 
 /** Always a credential: must be in the manifest, never allowlisted. */
 export const HARD_SECRET_SUFFIXES = [
@@ -44,48 +47,30 @@ const DOT_READ =
   /\b(?:process\.env|Bun\.env|globalThis\.Bun\.env|import\.meta\.env)\.([A-Z][A-Z0-9_]*)\b/g;
 const BRACKET_READ =
   /\b(?:process\.env|Bun\.env|globalThis\.Bun\.env|import\.meta\.env)\[\s*["']([A-Z][A-Z0-9_]*)["']\s*\]/g;
-const BUN_NAMED_IMPORT_RE = /\bimport\s+\{([^}]+)\}\s+from\s+["']bun["']/g;
-const BUN_NS_IMPORT_RE =
-  /\bimport\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from\s+["']bun["']/g;
-const BUN_ENV_DESTRUCTURE_RE =
-  /\bconst\s+\{([^}]+)\}\s*=\s*(?:globalThis\.)?Bun\b/g;
-
 function escapeRegexIdent(ident: string): string {
   return ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * Locals bound to `Bun.env` and to the whole Bun surface, from the `Bun` global or the `"bun"`
+ * module: `import { env as e } from "bun"`, `import * as ns` / `import B from "bun"`,
+ * `await import("bun")`, `require("bun")` and `const { env } = <namespace>`.
+ */
 function collectModuleEnvBindings(text: string): {
   readonly envAliases: Set<string>;
   readonly bunNsAliases: Set<string>;
 } {
-  const envAliases = new Set<string>();
-  const bunNsAliases = new Set<string>();
-
-  for (const m of text.matchAll(BUN_NAMED_IMPORT_RE)) {
-    const specifiers = m[1]?.split(",") ?? [];
-    for (const raw of specifiers) {
-      const cleaned = raw.trim().replace(/^type\s+/, "");
-      if (cleaned === "") continue;
-      const asMatch = /^env(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(cleaned);
-      if (asMatch !== null) {
-        envAliases.add(asMatch[1] ?? "env");
-      }
-    }
+  // Only a file naming `env` can read through an alias; skip the parse everywhere else.
+  if (!text.includes("env")) {
+    return { envAliases: new Set(), bunNsAliases: new Set() };
   }
-  for (const m of text.matchAll(BUN_ENV_DESTRUCTURE_RE)) {
-    const bindings = m[1]?.split(",") ?? [];
-    for (const raw of bindings) {
-      const cleaned = raw.trim();
-      const colonMatch = /^env(?:\s*:\s*([A-Za-z_$][\w$]*))?$/.exec(cleaned);
-      if (colonMatch !== null) {
-        envAliases.add(colonMatch[1] ?? "env");
-      }
-    }
-  }
-  for (const m of text.matchAll(BUN_NS_IMPORT_RE)) {
-    if (m[1] !== undefined) bunNsAliases.add(m[1]);
-  }
-  return { envAliases, bunNsAliases };
+  const bindings = BunModuleBindings.collect(text);
+  return {
+    envAliases: new Set(BunModuleBindings.aliasesFor(bindings, "env")),
+    bunNsAliases: new Set(
+      [...bindings.namespaces].filter((ns) => ns !== BunModuleBindings.GLOBAL),
+    ),
+  };
 }
 
 /** Every `env.NAME` / `env["NAME"]` read in one file, with its 1-based line. */
