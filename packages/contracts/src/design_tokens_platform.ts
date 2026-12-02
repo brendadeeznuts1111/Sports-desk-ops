@@ -1226,10 +1226,7 @@ export function formatWinUiColor(hex: string): string {
   return `#FF${clean}`;
 }
 
-export function formatSwiftUiColor(
-  hex: string,
-  displayP3?: string | undefined,
-): string {
+export function formatSwiftUiColor(hex: string, displayP3?: string): string {
   if (displayP3) {
     const match =
       /color\(\s*display-p3\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)/i.exec(
