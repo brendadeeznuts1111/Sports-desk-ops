@@ -888,7 +888,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_eval_patterns.test.ts",
       "test:tests/bun_urls.test.ts",
-      "test:tests/r2_s3_client.test.ts",
+      "test:tests/f402_secret_store.test.ts",
     ],
   },
   {

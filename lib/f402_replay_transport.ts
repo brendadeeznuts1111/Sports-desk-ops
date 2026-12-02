@@ -12,9 +12,15 @@ import {
   F402_BROWSER_HEADER_VALUE,
 } from "./f402_browser_headers.ts";
 import {
+  type F402FetchSessionPool,
+  f402FetchSessions,
+} from "./f402_fetch_sessions.ts";
+import {
+  loadF402Session,
+  primeF402Session,
   readF402Session,
   refreshF402Session,
-  writeF402Session,
+  saveF402Session,
 } from "./f402_session.ts";
 
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
@@ -64,7 +70,10 @@ export function warnIfDeprecatedCookieEnv(
 
 export interface F402ReplayTransport {
   readonly label:
-    "datastore-fetch-session" | "session-file" | "proxy" | "deprecated-cookie";
+    | "datastore-fetch-session"
+    | "session-file"
+    | "proxy"
+    | "deprecated-cookie";
   readonly state?: F402ReplayTransportStateKind;
   fetch(url: string, init: RequestInit): Promise<Response>;
   close(): Promise<void>;
@@ -75,7 +84,9 @@ export interface F402ReplayTransportOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Test seam: replace the Bun FetchSession wire call. */
   readonly fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
-  /** Test seam: replace 401 re-mint (default: `refreshF402Session` + `writeF402Session`). */
+  /** Per-origin FetchSession pool (default: the process-wide {@link f402FetchSessions}). */
+  readonly sessions?: F402FetchSessionPool;
+  /** Test seam: replace 401 re-mint (default: `refreshF402Session` + `saveF402Session`). */
   readonly refreshSession?: () => Promise<void>;
   readonly readSession?: () => ReturnType<typeof readF402Session>;
   /**
@@ -132,21 +143,20 @@ export async function createF402ReplayTransport(
     };
   }
 
-  const bunSession = new Bun.FetchSession({
-    tls: { rejectUnauthorized: true },
-  });
+  const sessions = options?.sessions ?? f402FetchSessions;
   const machine = createStateMachine<ReplayTransportSnapshot>({
     graph: F402_REPLAY_TRANSPORT_GRAPH,
     initial: { kind: "open" },
   });
 
+  if (options?.readSession === undefined) await primeF402Session();
   const readSession = options?.readSession ?? (() => readF402Session());
   let hasObservedSessionFile = readSession() !== null;
   const deprecatedCookie = env[DEPRECATED_F402_COOKIE_ENV]?.trim() ?? "";
 
   const wireFetch =
     options?.fetchImpl ??
-    ((url: string, init: RequestInit) => bunSession.fetch(url, init));
+    ((url: string, init: RequestInit) => sessions.fetch(url, init));
 
   async function fetchOnce(url: string, init: RequestInit): Promise<Response> {
     if (machine.kind === "closed") {
@@ -181,7 +191,7 @@ export async function createF402ReplayTransport(
       return;
     }
     const fresh = await refreshF402Session({ env });
-    writeF402Session(fresh);
+    await saveF402Session(fresh);
     hasObservedSessionFile = true;
   }
 
@@ -241,15 +251,20 @@ export async function createF402ReplayTransport(
       if (machine.kind !== "closed") {
         machine.transition({ kind: "closed" }, "close");
       }
-      await bunSession.close();
+      sessions.closeIdle();
     },
   };
 }
 
-/** @deprecated Prefer {@link createF402ReplayTransport}. */
-export function cookieHeaderFromEnv(env: NodeJS.ProcessEnv = Bun.env): string {
+/**
+ * @deprecated Prefer {@link createF402ReplayTransport}. Async so the keychain session store is
+ * loaded before the read (a store failure throws by name); no callers remain in this repo.
+ */
+export async function cookieHeaderFromEnv(
+  env: NodeJS.ProcessEnv = Bun.env,
+): Promise<string> {
   warnIfDeprecatedCookieEnv(env);
-  const session = readF402Session();
+  const session = await loadF402Session();
   if (session !== null) return session.cookieHeader;
   return env[DEPRECATED_F402_COOKIE_ENV]?.trim() ?? "";
 }

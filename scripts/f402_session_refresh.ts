@@ -28,7 +28,16 @@ import { readFileSync } from "node:fs";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { readF402Session } from "../lib/f402_session.ts";
+import {
+  F402KeychainUnavailable,
+  F402SecretError,
+} from "../lib/f402_secret_store.ts";
+import {
+  F402SessionStoreConfigError,
+  flushF402SessionWrites,
+  loadF402Session,
+  readF402Session,
+} from "../lib/f402_session.ts";
 import {
   canRenewSession,
   renewF402Session,
@@ -208,12 +217,26 @@ async function main(): Promise<RefreshExit> {
   );
   const nowMs = Date.now();
 
-  let session: Awaited<ReturnType<typeof readF402Session>> | null = null;
+  let session: Awaited<ReturnType<typeof loadF402Session>> | null = null;
   try {
-    session = readF402Session();
-  } catch {
-    // `readF402Session` is already defensive; a throw here would be a bug in that reader. Fall
-    // through with `session = null` so the decider classifies as "missing".
+    // File store: the 0600 file. F402_SESSION_STORE=keychain: the Bun.secrets entry.
+    session = await loadF402Session();
+  } catch (error) {
+    // No usable keychain, or an invalid F402_SESSION_STORE, is a runner fault: name it, exit 1.
+    if (
+      error instanceof F402KeychainUnavailable ||
+      error instanceof F402SessionStoreConfigError
+    ) {
+      process.stderr.write(
+        `[f402-session-refresh] ${error.name}: ${error.message}\n`,
+      );
+      return REFRESH_EXIT.runnerError;
+    }
+    // The store answered but refused this read: report it, then treat the session as missing.
+    if (!(error instanceof F402SecretError)) throw error;
+    process.stderr.write(
+      `[f402-session-refresh] ${error.name}: ${error.message}\n`,
+    );
   }
 
   const decision = decideRefresh(session, nowMs, options.graceMs);
@@ -302,7 +325,19 @@ async function main(): Promise<RefreshExit> {
     ? { ok: true, durationMs: 0 }
     : await spawnMint(options.ttlMinutes);
 
-  const postRead = readF402Session();
+  // After an in-process renew, writeF402Session already updated the in-process copy and
+  // queued the keychain write; flush so the entry lands before we exit, then read the copy.
+  // After a child-process mint, re-load from the store rather than this process's stale copy.
+  if (renewed) await flushF402SessionWrites();
+  const postRead = renewed
+    ? readF402Session()
+    : await loadF402Session().catch((error: unknown) => {
+        if (!(error instanceof F402SecretError)) throw error;
+        process.stderr.write(
+          `[f402-session-refresh] post-mint read: ${error.name}: ${error.message}\n`,
+        );
+        return null;
+      });
   const postDecision = decideRefresh(postRead, Date.now(), options.graceMs);
   const postWindow = tokenWindowFromSession(postRead);
   const ok = mint.ok && !postDecision.shouldRefresh;
