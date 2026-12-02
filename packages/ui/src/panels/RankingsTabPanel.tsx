@@ -1,4 +1,4 @@
-import type React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { styles } from "../dashboard_styles.ts";
 import {
   type NormalizedRankingsResult,
@@ -9,6 +9,57 @@ import type { RankingsFilter } from "../types.ts";
 import { PopulationStrip } from "./PopulationStrip.tsx";
 
 export type RankingsSourceStatus = "pending" | "ready" | "unavailable";
+
+export interface SeparatedTierClassification {
+  readonly tierLabelShort: string;
+  readonly classification: string;
+}
+
+/**
+ * Split combined rankings metadata (`tier` / `tierLabel`) into separate
+ * Classification text and Tier label values for distinct table columns.
+ */
+export function splitTierAndClassification(
+  tier: string,
+  tierLabel: string,
+): SeparatedTierClassification {
+  const rawTier = tier.trim();
+  const rawLabel = tierLabel.trim();
+
+  // Standard format: "Tier 3: Disciplined Sharp" or "Tier 2 - Steam Syndicate"
+  const prefixed = /^(Tier\s+\d+)\s*[:\-–—]\s*(.+)$/i.exec(rawLabel);
+  if (prefixed) {
+    const num = /\d+/.exec(prefixed[1] ?? "")?.[0];
+    return {
+      tierLabelShort: num ? `Tier ${num}` : prefixed[1]!.trim(),
+      classification: prefixed[2]!.trim(),
+    };
+  }
+
+  // Parse tier code such as "TIER_3" or "TIER_3_SHARP_DISCIPLINED"
+  const codeMatch = /^TIER_(\d+)(?:_(.+))?$/i.exec(rawTier);
+  const tierLabelShort = codeMatch ? `Tier ${codeMatch[1]}` : rawTier || "—";
+
+  if (
+    rawLabel &&
+    rawLabel.toUpperCase() !== rawTier.toUpperCase() &&
+    !/^Tier\s+\d+$/i.test(rawLabel)
+  ) {
+    return { tierLabelShort, classification: rawLabel };
+  }
+
+  if (codeMatch?.[2]) {
+    const humanized = codeMatch[2]
+      .split("_")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(" ");
+    return { tierLabelShort, classification: humanized };
+  }
+
+  // Signal Honesty: if the source carried only a tier code with no classification text, show "—"
+  return { tierLabelShort, classification: "—" };
+}
 
 export interface RankingsTabPanelProps {
   readonly rankingsSearch: string;
@@ -98,6 +149,35 @@ export function RankingsTabPanel({
   const players = rankings?.players ?? [];
   const conduits = rankings?.conduits ?? [];
   const unmeasured = "—";
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(100);
+
+  const filteredPlayers = useMemo(() => {
+    const q = rankingsSearch.toLowerCase();
+    return players.filter((p) => {
+      const matchesSearch =
+        !q ||
+        p.id.toLowerCase().includes(q) ||
+        p.agentId.toLowerCase().includes(q) ||
+        p.masterAgent.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (rankingsFilter === "CONDUITS") return p.isProxy;
+      if (rankingsFilter === "TIER3") return p.tier === "TIER_3";
+      if (rankingsFilter === "WHALES") return p.handleUsd >= 1000000;
+      return true;
+    });
+  }, [players, rankingsSearch, rankingsFilter]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [rankingsSearch, rankingsFilter, players.length, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredPlayers.length / pageSize));
+  const safePage = Math.min(page, totalPages - 1);
+  const pagedPlayers = filteredPlayers.slice(
+    safePage * pageSize,
+    (safePage + 1) * pageSize,
+  );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
       <RankingsSourceNotice
@@ -186,12 +266,93 @@ export function RankingsTabPanel({
       <div style={styles.tableCard}>
         <div style={styles.tableHeader}>
           <h3 style={styles.tableTitle}>
-            🏆 30-Day Sharp Bettor Rankings & Downline Profiling
+            🏆 30-Day Sharp Bettor Rankings & Downline Profiling (
+            {filteredPlayers.length.toLocaleString()})
           </h3>
           <span style={{ fontSize: "11px", color: "#64748b" }}>
             Streaming batched evaluation (50k lines/chunk) · autoExecute: false
           </span>
         </div>
+
+        {filteredPlayers.length > pageSize ? (
+          <div
+            data-rankings-pagination="true"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              padding: "6px 12px",
+              borderBottom: "1px solid #1e293b",
+              fontSize: "11px",
+              color: "#94a3b8",
+            }}
+          >
+            <span>
+              Showing {(safePage * pageSize + 1).toLocaleString()}–
+              {Math.min(
+                (safePage + 1) * pageSize,
+                filteredPlayers.length,
+              ).toLocaleString()}{" "}
+              of {filteredPlayers.length.toLocaleString()}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <label style={{ color: "#64748b" }}>
+                Rows:{" "}
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value) || 100)}
+                  style={{
+                    backgroundColor: "#0f172a",
+                    color: "#e2e8f0",
+                    border: "1px solid #334155",
+                    borderRadius: "4px",
+                    padding: "2px 6px",
+                    fontSize: "11px",
+                  }}
+                >
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={250}>250</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={safePage === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                style={{
+                  padding: "2px 8px",
+                  borderRadius: "4px",
+                  border: "1px solid #334155",
+                  backgroundColor: "#1e293b",
+                  color: safePage === 0 ? "#475569" : "#e2e8f0",
+                  cursor: safePage === 0 ? "default" : "pointer",
+                }}
+              >
+                ← Prev
+              </button>
+              <span>
+                Page {safePage + 1} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages - 1}
+                onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                style={{
+                  padding: "2px 8px",
+                  borderRadius: "4px",
+                  border: "1px solid #334155",
+                  backgroundColor: "#1e293b",
+                  color: safePage >= totalPages - 1 ? "#475569" : "#e2e8f0",
+                  cursor: safePage >= totalPages - 1 ? "default" : "pointer",
+                }}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div style={styles.tableScroll}>
           <table style={styles.table}>
@@ -205,7 +366,8 @@ export function RankingsTabPanel({
                 <th style={styles.th}>Stake Gini</th>
                 <th style={styles.th}>Alert Rate</th>
                 <th style={styles.th}>Composite Score</th>
-                <th style={styles.th}>Classification & Tier</th>
+                <th style={styles.th}>Classification</th>
+                <th style={styles.th}>Tier</th>
                 <th style={styles.th}>Risk Directives</th>
                 <th style={styles.th}>Actions</th>
               </tr>
@@ -214,7 +376,7 @@ export function RankingsTabPanel({
               {players.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     data-rankings-empty="players"
                     style={{
                       ...styles.td,
@@ -230,22 +392,10 @@ export function RankingsTabPanel({
                   </td>
                 </tr>
               ) : null}
-              {players
-                .filter((p) => {
-                  const q = rankingsSearch.toLowerCase();
-                  const matchesSearch =
-                    !q ||
-                    p.id.toLowerCase().includes(q) ||
-                    p.agentId.toLowerCase().includes(q) ||
-                    p.masterAgent.toLowerCase().includes(q);
-                  if (!matchesSearch) return false;
-                  if (rankingsFilter === "CONDUITS") return p.isProxy;
-                  if (rankingsFilter === "TIER3") return p.tier === "TIER_3";
-                  if (rankingsFilter === "WHALES")
-                    return p.handleUsd >= 1000000;
-                  return true;
-                })
-                .map((p) => (
+              {pagedPlayers.map((p) => {
+                const { tierLabelShort, classification } =
+                  splitTierAndClassification(p.tier, p.tierLabel);
+                return (
                   <tr key={p.id}>
                     <td style={styles.td}>
                       <span style={{ fontWeight: 700, color: "#38bdf8" }}>
@@ -385,10 +535,44 @@ export function RankingsTabPanel({
                       >
                         {p.score.toFixed(2)}
                       </span>
+                      {typeof p.clvBps === "number" &&
+                      Number.isFinite(p.clvBps) ? (
+                        <div
+                          style={{
+                            ...styles.custSub,
+                            color:
+                              p.clvBps > 0
+                                ? "#4ade80"
+                                : p.clvBps < 0
+                                  ? "#f87171"
+                                  : "#94a3b8",
+                          }}
+                        >
+                          CLV: {p.clvBps > 0 ? `+${p.clvBps}` : `${p.clvBps}`}{" "}
+                          bps
+                        </div>
+                      ) : null}
                     </td>
-                    <td style={styles.td}>
-                      <span style={styles.tierBadge(p.tier)}>
-                        {p.tierLabel}
+                    <td style={styles.td} data-ranking-classification="true">
+                      <span
+                        style={{
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          color: "#e2e8f0",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {classification}
+                      </span>
+                    </td>
+                    <td style={styles.td} data-ranking-tier="true">
+                      <span
+                        style={{
+                          ...styles.tierBadge(p.tier),
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {tierLabelShort}
                       </span>
                     </td>
                     <td style={styles.td}>
@@ -412,7 +596,8 @@ export function RankingsTabPanel({
                       </button>
                     </td>
                   </tr>
-                ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

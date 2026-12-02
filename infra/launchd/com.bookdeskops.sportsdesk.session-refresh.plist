@@ -5,9 +5,11 @@
 
   Supervises `scripts/f402_session_refresh.ts` on a 5-minute interval so the 21-minute server
   bearer cannot silently kill the bridge. The script is idempotent — when the session is fresh
-  it is a no-op and the exit code is 0; it only spawns `session_login.ts --from-keychain` (the
-  TTL is a cap; a bearer session's file expiry is the JWT `exp` minus 2 minutes) when the current
-  session is missing, expired, or within 5 min of expiring.
+  it is a no-op and the exit code is 0. While the current bearer is still live it renews it
+  through `POST /cloud/api/System/renewToken` (no browser); it only spawns
+  `session_login.ts --from-keychain` (the TTL is a cap; a bearer session's file expiry is the
+  JWT `exp` minus 2 minutes) when renewal is impossible — the session is missing, expired, or
+  within 5 min of expiring with no live token to renew.
 
   Runs Bun directly with `--no-env-file`: credentials come from the login keychain
   (`--from-keychain`), not from `.env.op`/`op`. This keeps the refresher independent of the
