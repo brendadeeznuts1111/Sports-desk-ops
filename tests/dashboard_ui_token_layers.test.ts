@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import ts from "typescript";
 
 const root = resolve(import.meta.dir, "..");
 const read = (rel: string): Promise<string> =>
@@ -39,10 +40,31 @@ const uiSourceFiles = [
 ]
   .filter((rel) => !/\.generated\.|\.test\.|\.d\.ts$/u.test(rel))
   .sort();
+/**
+ * TS/TSX with comments removed by the TypeScript printer, so a string or JSX text that
+ * merely contains a comment opener (e.g. the `/static/*` route label) cannot hide the
+ * rest of the file from the raw-hex and var() guards the way a regex stripper does.
+ */
+const stripTsComments = (rel: string, src: string): string =>
+  ts
+    .createPrinter({ removeComments: true })
+    .printFile(
+      ts.createSourceFile(
+        rel,
+        src,
+        ts.ScriptTarget.Latest,
+        false,
+        rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      ),
+    );
 const uiSources = new Map(
   await Promise.all(
     uiSourceFiles.map(
-      async (rel) => [rel, await read(`packages/ui/src/${rel}`)] as const,
+      async (rel) =>
+        [
+          rel,
+          stripTsComments(rel, await read(`packages/ui/src/${rel}`)),
+        ] as const,
     ),
   ),
 );

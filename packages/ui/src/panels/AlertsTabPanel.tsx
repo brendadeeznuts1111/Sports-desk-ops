@@ -17,7 +17,13 @@ import type {
   TierStyleConfig,
 } from "../types.ts";
 import { AlertAuditDetail } from "./AlertAuditDetail.tsx";
-import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
+import {
+  flexColumn,
+  flexRow,
+  monoText,
+  textTone,
+  tint,
+} from "../style_primitives.ts";
 
 export interface AlertsTabPanelProps {
   readonly alertToast: AlertToastState | null;
@@ -625,11 +631,7 @@ export function AlertsTabPanel({
                         <td style={styles.td}>
                           {isDead ? (
                             <div
-                              style={{
-                                fontSize: "11px",
-                                color: "var(--sd-palette-red-400)",
-                                fontFamily: "var(--sd-font-mono)",
-                              }}
+                              style={monoText("--sd-palette-red-400", "11px")}
                             >
                               ❌{" "}
                               {alert.finalError ??

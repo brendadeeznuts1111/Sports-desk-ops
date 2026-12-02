@@ -36,6 +36,7 @@ import type {
   TierStyleConfig,
 } from "../types.ts";
 import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface TicketInspectorPanelProps {
   readonly wager: LiveWager;
@@ -49,6 +50,17 @@ export interface TicketInspectorPanelProps {
   readonly onRunPtyCommand?: ((command: string) => void) | undefined;
   readonly tiersConfig: TierStyleConfig | null;
 }
+
+const LINK_ACTION_BTN: React.CSSProperties = {
+  ...styles.actionBtn,
+  textDecoration: "none",
+  color: "var(--sd-palette-slate-900)",
+};
+
+const ACTION_BTN_SM: React.CSSProperties = {
+  ...styles.actionBtn,
+  fontSize: "11px",
+};
 
 export function TicketInspectorPanel({
   wager,
@@ -140,11 +152,7 @@ export function TicketInspectorPanel({
           {shadowHref ? (
             <a
               href={shadowHref}
-              style={{
-                ...styles.actionBtn,
-                textDecoration: "none",
-                color: "var(--sd-palette-slate-900)",
-              }}
+              style={LINK_ACTION_BTN}
               title="Open shadow-pricing slice for this sport / subsport"
             >
               📊 Shadow slice
@@ -170,12 +178,8 @@ export function TicketInspectorPanel({
             href={bookdeskTrace}
             target="_blank"
             rel="noreferrer"
-            style={{
-              ...styles.actionBtn,
-              textDecoration: "none",
-              color: "var(--sd-palette-slate-900)",
-            }}
-            title="BookDeskOps serve-local customer weblog join with traceTicket"
+            style={LINK_ACTION_BTN}
+            title={UI_COPY.weblogTraceLinkTitle}
           >
             📓 Weblog trace
           </a>
@@ -457,8 +461,7 @@ export function TicketInspectorPanel({
               color: "var(--sd-palette-slate-500)",
             }}
           >
-            BookDeskOps join hydrates Manager getWebLog + traceTicket for
-            forensic correlate (local serve-local).
+            {UI_COPY.weblogJoinNote}
           </div>
         </div>
 
@@ -467,28 +470,28 @@ export function TicketInspectorPanel({
           <div style={flexColumn("6px")}>
             <button
               type="button"
-              style={{ ...styles.actionBtn, fontSize: "11px" }}
+              style={ACTION_BTN_SM}
               onClick={() => runPty(ticketPtyProfileCommand(wager.customerId))}
             >
               profile --radar
             </button>
             <button
               type="button"
-              style={{ ...styles.actionBtn, fontSize: "11px" }}
+              style={ACTION_BTN_SM}
               onClick={() => runPty(ticketPtyWagersCommand(wager.customerId))}
             >
               profile --wagers
             </button>
             <button
               type="button"
-              style={{ ...styles.actionBtn, fontSize: "11px" }}
+              style={ACTION_BTN_SM}
               onClick={() => runPty(ticketPtyFindCommand(wager.customerId))}
             >
               find {wager.customerId}
             </button>
             <button
               type="button"
-              style={{ ...styles.actionBtn, fontSize: "11px" }}
+              style={ACTION_BTN_SM}
               onClick={() =>
                 runPty(ticketPtyFindSportCommand(wager.subSport ?? wager.sport))
               }

@@ -10,7 +10,7 @@ import {
   dashboardApiUrl,
 } from "../config/dashboard.ts";
 import { styles } from "../dashboard_styles.ts";
-import { tint } from "../style_primitives.ts";
+import { flexRow, textTone, tint } from "../style_primitives.ts";
 
 export interface ThresholdsPanelProps {
   /** Optional live feed update ISO timestamp used for SLA freshness calculation. */
@@ -83,6 +83,16 @@ const API_ROUTE_ENTRIES: readonly (readonly [string, string])[] = [
   ["health", DASHBOARD_API.health],
 ];
 
+const INK_BADGE: React.CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  padding: "2px 8px",
+  borderRadius: "4px",
+  backgroundColor: "var(--sd-palette-ink-481)",
+  border: "1px solid var(--sd-palette-slate-800)",
+};
+
 /**
  * Renders the dispatch thresholds, feed routes, and SLA budgets inlined from
  * `packages/ui/src/config/dashboard.toml`.
@@ -135,21 +145,8 @@ export function ThresholdsPanel({
         borderLeft: `3px solid ${badgeColors.accent}`,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: "10px 14px",
-        }}
-      >
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-          }}
-        >
+      <div style={flexRow("10px 14px", { wrap: true, center: true })}>
+        <div style={flexRow("8px", { center: true, inline: true })}>
           <span style={styles.dnsLabel}>⚙ Dispatch thresholds:</span>
           <span
             title={`Evaluating ${freshness.sourceLabel} timestamp against ${DASHBOARD_FRESHNESS.stale_after_minutes}m stale / ${DASHBOARD_FRESHNESS.critical_after_minutes}m critical SLA`}
@@ -171,21 +168,13 @@ export function ThresholdsPanel({
 
         <span
           title="Composite percentile gate & 10-point sharp rating floors"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "5px",
-            padding: "2px 8px",
-            borderRadius: "4px",
-            backgroundColor: "var(--sd-palette-ink-481)",
-            border: "1px solid var(--sd-palette-slate-800)",
-          }}
+          style={INK_BADGE}
         >
           Sharp:{" "}
-          <b style={{ color: "var(--sd-text-primary)" }}>
+          <b style={textTone("--sd-text-primary")}>
             {DASHBOARD_THRESHOLDS.sharp}
           </b>
-          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
+          <span style={textTone("--sd-text-muted", "11px")}>
             (score &ge;{DASHBOARD_THRESHOLDS.sharp_score} · elite &ge;
             {DASHBOARD_THRESHOLDS.elite_sharp_score})
           </span>
@@ -193,53 +182,32 @@ export function ThresholdsPanel({
 
         <span
           title="Minimum consensus movement delta and CLV alert floor"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "5px",
-            padding: "2px 8px",
-            borderRadius: "4px",
-            backgroundColor: "var(--sd-palette-ink-481)",
-            border: "1px solid var(--sd-palette-slate-800)",
-          }}
+          style={INK_BADGE}
         >
           Steam:{" "}
-          <b style={{ color: "var(--sd-text-primary)" }}>
+          <b style={textTone("--sd-text-primary")}>
             {DASHBOARD_THRESHOLDS.steam}
           </b>
-          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
+          <span style={textTone("--sd-text-muted", "11px")}>
             ({steamPct} · CLV &ge;{DASHBOARD_THRESHOLDS.clv_alert_bps} bps)
           </span>
         </span>
 
         <span
           title="High-risk single wager & sub-agent conduit concentration alert gates"
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "5px",
-            padding: "2px 8px",
-            borderRadius: "4px",
-            backgroundColor: "var(--sd-palette-ink-481)",
-            border: "1px solid var(--sd-palette-slate-800)",
-          }}
+          style={INK_BADGE}
         >
           Risk Gate:{" "}
-          <b style={{ color: "var(--sd-text-primary)" }}>
+          <b style={textTone("--sd-text-primary")}>
             ${DASHBOARD_THRESHOLDS.high_risk_wager_usd.toLocaleString("en-US")}
           </b>
-          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
+          <span style={textTone("--sd-text-muted", "11px")}>
             (conduit &ge;{DASHBOARD_THRESHOLDS.conduit_concentration_pct}%)
           </span>
         </span>
 
         <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "6px",
-          }}
+          style={flexRow("6px", { wrap: true, center: true, inline: true })}
         >
           <span>Leagues ({DASHBOARD_LEAGUES.names.length}):</span>
           {DASHBOARD_LEAGUES.names.map((league) => {
@@ -319,19 +287,19 @@ export function ThresholdsPanel({
         >
           <span>
             Schema:{" "}
-            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               {DASHBOARD_META.schema}
             </code>
           </span>
           <span>
             Snapshot:{" "}
-            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               {DASHBOARD_META.generated_at}
             </code>
           </span>
           <span>
             Polling:{" "}
-            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               dash {DASHBOARD_FRESHNESS.poll_dashboard_seconds}s · wagers{" "}
               {DASHBOARD_FRESHNESS.poll_wagers_seconds}s · dns{" "}
               {DASHBOARD_FRESHNESS.poll_dns_seconds}s
@@ -339,7 +307,7 @@ export function ThresholdsPanel({
           </span>
           <span>
             Panels:{" "}
-            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               page {DASHBOARD_PANELS.customers_page_size} · wagers{" "}
               {DASHBOARD_PANELS.live_wagers_limit} · ticker{" "}
               {DASHBOARD_PANELS.ticker_max_rows}
@@ -347,14 +315,14 @@ export function ThresholdsPanel({
           </span>
           <span>
             API base:{" "}
-            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               {DASHBOARD_API.base || "same-origin"}
             </code>
           </span>
           {API_ROUTE_ENTRIES.map(([name, routePath]) => (
             <span key={name}>
               {name}:{" "}
-              <code style={{ color: "var(--sd-palette-sky-300)" }}>
+              <code style={textTone("--sd-palette-sky-300")}>
                 {dashboardApiUrl(routePath)}
               </code>
             </span>

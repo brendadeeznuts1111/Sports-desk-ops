@@ -1,6 +1,6 @@
 import React from "react";
 import { DASHBOARD_TAB_SPECS } from "./types.ts";
-import { tint } from "./style_primitives.ts";
+import { flexRow, textTone, tint } from "./style_primitives.ts";
 
 export interface ErrorBoundaryProps {
   readonly children: React.ReactNode;
@@ -112,29 +112,10 @@ export class ErrorBoundary extends React.Component<
         }}
       >
         <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-          }}
+          style={flexRow("10px", { wrap: true, center: true, between: true })}
         >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "10px",
-            }}
-          >
-            <span
-              style={{
-                fontSize: "15px",
-                fontWeight: 700,
-                color: "var(--sd-palette-red-300)",
-              }}
-            >
+          <div style={flexRow("10px", { wrap: true, center: true })}>
+            <span style={textTone("--sd-palette-red-300", "15px", 700)}>
               ⚠️ Panel Render Error
             </span>
             {panelName && (
@@ -218,14 +199,7 @@ export class ErrorBoundary extends React.Component<
           </details>
         )}
 
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "10px",
-          }}
-        >
+        <div style={flexRow("10px", { wrap: true, center: true })}>
           <button
             type="button"
             data-error-boundary-retry="true"

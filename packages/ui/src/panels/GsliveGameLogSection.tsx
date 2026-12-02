@@ -19,7 +19,7 @@ import {
   type GsliveGameRow,
   type GsliveGameSortKey,
 } from "../gslive_game_log.ts";
-import { tint } from "../style_primitives.ts";
+import { flexRow, scrollY, textTone, tint } from "../style_primitives.ts";
 
 export interface GsliveGameLogSectionProps {
   readonly games: readonly GsliveGameRow[];
@@ -85,6 +85,12 @@ function tierDot(tier: string): string {
   if (tier === "LATENCY") return "⚠️";
   return "·";
 }
+
+const EMPTY_NOTE: React.CSSProperties = {
+  padding: "10px",
+  fontSize: "11px",
+  color: "var(--sd-text-muted)",
+};
 
 export function GsliveGameLogSection({
   games,
@@ -222,13 +228,7 @@ export function GsliveGameLogSection({
             padding: "8px 10px 6px",
           }}
         >
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: "12px",
-              color: "var(--sd-palette-slate-200)",
-            }}
-          >
+          <span style={textTone("--sd-palette-slate-200", "12px", 700)}>
             🎮 GSLIVE Game Log
           </span>
           <span
@@ -314,17 +314,9 @@ export function GsliveGameLogSection({
           </span>
         </div>
         {displayGames.length === 0 ? (
-          <div
-            style={{
-              padding: "10px",
-              fontSize: "11px",
-              color: "var(--sd-text-muted)",
-            }}
-          >
-            No GSLIVE tickets in this capture.
-          </div>
+          <div style={EMPTY_NOTE}>No GSLIVE tickets in this capture.</div>
         ) : (
-          <div style={{ maxHeight: "240px", overflowY: "auto" }}>
+          <div style={scrollY("240px")}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
@@ -399,19 +391,15 @@ export function GsliveGameLogSection({
                         }}
                       >
                         <div
-                          style={{
-                            color: "var(--sd-palette-slate-200)",
-                            fontWeight: 600,
-                          }}
+                          style={textTone(
+                            "--sd-palette-slate-200",
+                            undefined,
+                            600,
+                          )}
                         >
                           {game.event}
                         </div>
-                        <div
-                          style={{
-                            color: "var(--sd-palette-slate-500)",
-                            fontSize: "10px",
-                          }}
-                        >
+                        <div style={textTone("--sd-palette-slate-500", "10px")}>
                           {game.sport} · {game.betTypes.join(" / ") || "—"} ·{" "}
                           {alertSummary(game.alertCounts)} ·{" "}
                           {game.uniqueCustomers} cust · top3{" "}
@@ -435,10 +423,7 @@ export function GsliveGameLogSection({
                               {game.avgClvCents.toFixed(1)}¢
                             </div>
                             <div
-                              style={{
-                                color: "var(--sd-palette-slate-500)",
-                                fontSize: "10px",
-                              }}
+                              style={textTone("--sd-palette-slate-500", "10px")}
                               title="Best closing-line edge on a single ticket"
                             >
                               max{" "}
@@ -482,16 +467,10 @@ export function GsliveGameLogSection({
             padding: "8px 10px 6px",
           }}
         >
-          <span
-            style={{
-              fontWeight: 700,
-              fontSize: "12px",
-              color: "var(--sd-palette-slate-200)",
-            }}
-          >
+          <span style={textTone("--sd-palette-slate-200", "12px", 700)}>
             🗒️ GSLIVE Event Log
           </span>
-          <span style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          <span style={flexRow("4px", { center: true })}>
             {EVENT_FILTERS.map((filter) => (
               <button
                 key={filter.id}
@@ -563,19 +542,13 @@ export function GsliveGameLogSection({
           </span>
         </div>
         {visibleEvents.length === 0 ? (
-          <div
-            style={{
-              padding: "10px",
-              fontSize: "11px",
-              color: "var(--sd-text-muted)",
-            }}
-          >
+          <div style={EMPTY_NOTE}>
             {events.length === 0
               ? "No GSLIVE events for this scope."
               : `No events match the ${eventFilter} filter.`}
           </div>
         ) : (
-          <div style={{ maxHeight: "240px", overflowY: "auto" }}>
+          <div style={scrollY("240px")}>
             {visibleEvents.map((event) =>
               onSelectEvent === undefined ? (
                 <div
@@ -694,7 +667,7 @@ function EventSummary({
       }}
       title={`${event.ticketId} · ${sanitizeCaptureText(event.event)} · ${sanitizeCaptureText(event.selection)} ${sanitizeCaptureText(event.lineDisplay)}`}
     >
-      <span style={{ color: "var(--sd-palette-slate-200)", fontWeight: 600 }}>
+      <span style={textTone("--sd-palette-slate-200", undefined, 600)}>
         {tierDot(event.alertTier)} {event.customerId}
       </span>{" "}
       {fresh ? (
@@ -709,7 +682,7 @@ function EventSummary({
           NEW
         </span>
       ) : null}{" "}
-      <span style={{ color: "var(--sd-text-secondary)" }}>
+      <span style={textTone("--sd-text-secondary")}>
         {sanitizeCaptureText(event.event)} ·{" "}
         {sanitizeCaptureText(event.selection)}{" "}
         {event.lineDisplay !== event.selection

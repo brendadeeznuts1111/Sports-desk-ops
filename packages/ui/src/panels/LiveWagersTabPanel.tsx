@@ -49,7 +49,17 @@ import type {
   WagerSortField,
   WagersWireContractSummary,
 } from "../types.ts";
-import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
+import {
+  flexColumn,
+  flexRow,
+  monoText,
+  plainLink,
+  textSize,
+  textTone,
+  textWeight,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export interface LiveWagersTabPanelProps {
   readonly wagers?: readonly LiveWager[] | undefined;
@@ -196,6 +206,12 @@ function describeEmptyWagers(
       return `${provenance.label} returned no wagers (${endpoint}).`;
   }
 }
+
+const SORTABLE_TH: React.CSSProperties = {
+  ...styles.th,
+  cursor: "pointer",
+  userSelect: "none",
+};
 
 export function LiveWagersTabPanel({
   wagers = [],
@@ -675,12 +691,7 @@ export function LiveWagersTabPanel({
               ).toLocaleString()}
             </b>
           </span>
-          <span
-            style={{
-              color: "var(--sd-text-muted)",
-              fontFamily: "var(--sd-font-mono)",
-            }}
-          >
+          <span style={monoText("--sd-text-muted")}>
             source={liveBetsSnapshot.dataSource}
             {liveBetsSnapshot.fallbackUsed ? " (sample fallback)" : ""}
           </span>
@@ -838,7 +849,7 @@ export function LiveWagersTabPanel({
                   gap: "8px",
                 }}
               >
-                <span style={{ fontWeight: 700, fontSize: "12px" }}>
+                <span style={textSize("12px", 700)}>
                   {profile.channel === "gslive" ? "🔴" : "🧩"} {profile.label}
                 </span>
                 <span style={textTone("--sd-text-muted", "11px")}>
@@ -1108,11 +1119,7 @@ export function LiveWagersTabPanel({
             <thead>
               <tr>
                 <th
-                  style={{
-                    ...styles.th,
-                    cursor: "pointer",
-                    userSelect: "none",
-                  }}
+                  style={SORTABLE_TH}
                   onClick={() => onWagerSort("timestamp")}
                   title="Sort by Timestamp"
                 >
@@ -1153,11 +1160,7 @@ export function LiveWagersTabPanel({
                   Market Selection
                 </th>
                 <th
-                  style={{
-                    ...styles.th,
-                    cursor: "pointer",
-                    userSelect: "none",
-                  }}
+                  style={SORTABLE_TH}
                   onClick={() => onWagerSort("riskUsd")}
                   title="Sort by Risk Amount"
                 >
@@ -1169,11 +1172,7 @@ export function LiveWagersTabPanel({
                     : ""}
                 </th>
                 <th
-                  style={{
-                    ...styles.th,
-                    cursor: "pointer",
-                    userSelect: "none",
-                  }}
+                  style={SORTABLE_TH}
                   onClick={() => onWagerSort("clvCents")}
                   title="Sort by CLV Edge"
                 >
@@ -1185,11 +1184,7 @@ export function LiveWagersTabPanel({
                     : ""}
                 </th>
                 <th
-                  style={{
-                    ...styles.th,
-                    cursor: "pointer",
-                    userSelect: "none",
-                  }}
+                  style={SORTABLE_TH}
                   onClick={() => onWagerSort("alertTier")}
                   title="Sort by Alert Severity"
                 >
@@ -1279,11 +1274,7 @@ export function LiveWagersTabPanel({
                         href={`https://fantasy402.com/manager.html?customer=${w.customerId}`}
                         target="_blank"
                         rel="noreferrer"
-                        style={{
-                          color: "var(--sd-text-muted)",
-                          textDecoration: "none",
-                          fontSize: "11px",
-                        }}
+                        style={plainLink("--sd-text-muted", "11px")}
                         onClick={(e) => e.stopPropagation()}
                         title="Open in Fantasy402 Manager Portal"
                       >
@@ -1295,11 +1286,7 @@ export function LiveWagersTabPanel({
                     <div>
                       <a
                         href={getLocalAgentHref(w.agentId)}
-                        style={{
-                          color: "var(--sd-state-accent)",
-                          textDecoration: "none",
-                          fontWeight: 600,
-                        }}
+                        style={plainLink("--sd-state-accent", undefined, 600)}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (
@@ -1312,7 +1299,7 @@ export function LiveWagersTabPanel({
                             onSelectAgent(w.agentId);
                           }
                         }}
-                        title="Open SportsDesk Agent Inspector"
+                        title={UI_COPY.agentInspectorLinkTitle}
                       >
                         {w.agentId} ↗
                       </a>
@@ -1320,15 +1307,15 @@ export function LiveWagersTabPanel({
                     <div style={styles.custSub}>Master: {w.masterAgent}</div>
                   </td>
                   <td style={styles.td}>
-                    <div style={{ fontWeight: 600 }}>{w.sport || "—"}</div>
+                    <div style={textWeight(600)}>{w.sport || "—"}</div>
                   </td>
                   {showSubSportColumn ? (
                     <td style={styles.td}>
-                      <div style={{ fontWeight: 600 }}>{w.subSport ?? "—"}</div>
+                      <div style={textWeight(600)}>{w.subSport ?? "—"}</div>
                     </td>
                   ) : null}
                   <td style={styles.td}>
-                    <div style={{ fontWeight: 600 }}>{w.betType}</div>
+                    <div style={textWeight(600)}>{w.betType}</div>
                     {w.ticketWriter ? (
                       <div style={styles.custSub}>
                         via {sanitizeCaptureText(w.ticketWriter)}
@@ -1336,7 +1323,7 @@ export function LiveWagersTabPanel({
                     ) : null}
                   </td>
                   <td style={styles.td} data-wager-event={w.ticketId}>
-                    <div style={{ fontWeight: 600 }}>{w.event}</div>
+                    <div style={textWeight(600)}>{w.event}</div>
                   </td>
                   <td style={styles.td} data-wager-market={w.ticketId}>
                     <div style={textTone("--sd-state-warn", undefined, 700)}>
@@ -1344,7 +1331,7 @@ export function LiveWagersTabPanel({
                     </div>
                   </td>
                   <td style={styles.td}>
-                    <div style={{ fontWeight: 600 }}>
+                    <div style={textWeight(600)}>
                       ${w.riskUsd.toLocaleString()}
                       {w.riskUsd >= HIGH_RISK_WAGER_USD ? (
                         <span

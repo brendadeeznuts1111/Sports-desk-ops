@@ -11,6 +11,7 @@ import type React from "react";
 import { useState } from "react";
 import { resetApiUsage, useApiUsage } from "../api_usage.ts";
 import { styles } from "../dashboard_styles.ts";
+import { flexRow, scrollX, textTone } from "../style_primitives.ts";
 
 const VISIBLE_ROWS = 14;
 
@@ -63,7 +64,7 @@ export function ApiUsageCard(): React.ReactElement {
             {usage.pending > 0 ? ` · ${usage.pending} pending` : ""}
           </span>
         </h3>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div style={flexRow("8px", { center: true })}>
           <span style={styles.kpiSub}>
             normalized routes only · no query values or customer ids
           </span>
@@ -109,7 +110,7 @@ export function ApiUsageCard(): React.ReactElement {
         </div>
       ) : (
         <>
-          <div style={{ overflowX: "auto" }}>
+          <div style={scrollX()}>
             <table style={styles.table}>
               <thead>
                 <tr>
@@ -140,12 +141,7 @@ export function ApiUsageCard(): React.ReactElement {
                 {rows.map((row) => (
                   <tr key={row.key} data-api-usage-row={row.key}>
                     <td style={styles.td}>
-                      <code
-                        style={{
-                          fontSize: "11px",
-                          color: "var(--sd-text-secondary)",
-                        }}
-                      >
+                      <code style={textTone("--sd-text-secondary", "11px")}>
                         {row.key}
                       </code>
                     </td>

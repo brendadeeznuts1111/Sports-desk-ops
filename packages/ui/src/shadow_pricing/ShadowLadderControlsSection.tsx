@@ -12,6 +12,7 @@ import type {
   SubSportFilter,
 } from "@sportsdesk-ops/contracts/shadow-pricing";
 import { CLIENT_PRESETS, formatSignedUsd, formatUsd } from "./shared.tsx";
+import { flexRow, textSize, textTone } from "../style_primitives.ts";
 
 export interface ShadowLadderControlsSectionProps {
   readonly payload: ShadowPricingDashboardPayload;
@@ -33,6 +34,15 @@ export interface ShadowLadderControlsSectionProps {
     subSport: SubSportFilter,
   ) => void;
 }
+
+const BLOCK_LABEL: React.CSSProperties = { display: "block" };
+
+const SLIDER_LABEL_ROW: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  fontSize: "12px",
+  marginBottom: "6px",
+};
 
 export function ShadowLadderControlsSection({
   payload,
@@ -78,7 +88,7 @@ export function ShadowLadderControlsSection({
             marginBottom: "8px",
           }}
         >
-          <strong style={{ fontSize: "14px" }}>
+          <strong style={textSize("14px")}>
             🔒 {payload.policyRecommendation.headline}
           </strong>
           <span className="sd-pill sd-pill-blocked sd-mono">
@@ -94,7 +104,7 @@ export function ShadowLadderControlsSection({
         >
           {payload.policyRecommendation.rationale}
         </p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+        <div style={flexRow("8px", { wrap: true })}>
           <button
             type="button"
             className="sd-preset-btn"
@@ -135,7 +145,7 @@ export function ShadowLadderControlsSection({
             marginBottom: "14px",
           }}
         >
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <div style={flexRow("8px", { wrap: true })}>
             {CLIENT_PRESETS.map((preset) => {
               const active =
                 ladderKey3 === preset.ladderKey3 &&
@@ -171,9 +181,9 @@ export function ShadowLadderControlsSection({
           </div>
 
           {/* Reprice Mode Toggle */}
-          <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+          <div style={flexRow("6px", { center: true })}>
             <span
-              style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}
+              style={textTone("--sd-text-muted", "11px")}
               title="Price Floor preserves steeper juice (-145/-150) already paid on 1.0–1.5pt buys; Exact Ladder matches ./bin/dx shadow-price verbatim."
             >
               Mode:
@@ -205,19 +215,12 @@ export function ShadowLadderControlsSection({
             gap: "14px",
           }}
         >
-          <label className="sd-card-cli" style={{ display: "block" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                marginBottom: "6px",
-              }}
-            >
+          <label className="sd-card-cli" style={BLOCK_LABEL}>
+            <div style={SLIDER_LABEL_ROW}>
               <span>Key 3 Odds (Fair: -138)</span>
               <strong
                 className="sd-mono"
-                style={{ color: "var(--sd-tier-rec-bias)" }}
+                style={textTone("--sd-tier-rec-bias")}
               >
                 {ladderKey3}
               </strong>
@@ -233,19 +236,12 @@ export function ShadowLadderControlsSection({
             />
           </label>
 
-          <label className="sd-card-cli" style={{ display: "block" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                marginBottom: "6px",
-              }}
-            >
+          <label className="sd-card-cli" style={BLOCK_LABEL}>
+            <div style={SLIDER_LABEL_ROW}>
               <span>Key 7 Odds (Fair: -132)</span>
               <strong
                 className="sd-mono"
-                style={{ color: "var(--sd-tier-rec-bias)" }}
+                style={textTone("--sd-tier-rec-bias")}
               >
                 {ladderKey7}
               </strong>
@@ -261,19 +257,12 @@ export function ShadowLadderControlsSection({
             />
           </label>
 
-          <label className="sd-card-cli" style={{ display: "block" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                marginBottom: "6px",
-              }}
-            >
+          <label className="sd-card-cli" style={BLOCK_LABEL}>
+            <div style={SLIDER_LABEL_ROW}>
               <span>Key 10/14/21 (Fair: -123)</span>
               <strong
                 className="sd-mono"
-                style={{ color: "var(--sd-tier-rec-bias)" }}
+                style={textTone("--sd-tier-rec-bias")}
               >
                 {ladderKey14_21}
               </strong>
@@ -289,20 +278,10 @@ export function ShadowLadderControlsSection({
             />
           </label>
 
-          <label className="sd-card-cli" style={{ display: "block" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                marginBottom: "6px",
-              }}
-            >
+          <label className="sd-card-cli" style={BLOCK_LABEL}>
+            <div style={SLIDER_LABEL_ROW}>
               <span>Retail Elasticity Drop</span>
-              <strong
-                className="sd-mono"
-                style={{ color: "var(--sd-tier-steam)" }}
-              >
+              <strong className="sd-mono" style={textTone("--sd-tier-steam")}>
                 {Math.round(retailElasticity * 100)}%
               </strong>
             </div>
@@ -317,20 +296,10 @@ export function ShadowLadderControlsSection({
             />
           </label>
 
-          <label className="sd-card-cli" style={{ display: "block" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                fontSize: "12px",
-                marginBottom: "6px",
-              }}
-            >
+          <label className="sd-card-cli" style={BLOCK_LABEL}>
+            <div style={SLIDER_LABEL_ROW}>
               <span>Sharp Min Legs</span>
-              <strong
-                className="sd-mono"
-                style={{ color: "var(--sd-route-sharp)" }}
-              >
+              <strong className="sd-mono" style={textTone("--sd-route-sharp")}>
                 {minVolume} legs
               </strong>
             </div>
@@ -350,7 +319,7 @@ export function ShadowLadderControlsSection({
       {/* 4 Headline Point-Buy Cohort KPI Cards */}
       <div className="sd-grid-4">
         <div className="sd-card">
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             SLICE POINT-BUY HANDLE
           </div>
           <div
@@ -363,18 +332,18 @@ export function ShadowLadderControlsSection({
           >
             {formatUsd(sim.summary.totalStakedUsd)}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             {sim.summary.totalAnalyzedLegs.toLocaleString()} buy legs ·{" "}
             {sim.summary.totalSettledLegs.toLocaleString()} settled · Actual
             P&amp;L{" "}
-            <strong style={{ color: "var(--sd-theme-emerald)" }}>
+            <strong style={textTone("--sd-theme-emerald")}>
               {formatSignedUsd(sim.summary.actualDeskPnlUsd)}
             </strong>
           </div>
         </div>
 
         <div className="sd-card">
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             SHARP SYNDICATE DELTA ({sim.sharpCohort.bettorCount} ACCTS)
           </div>
           <div
@@ -391,7 +360,7 @@ export function ShadowLadderControlsSection({
           >
             {formatSignedUsd(sharpDelta)}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             {sim.sharpCohort.legCount.toLocaleString()} legs (
             {formatUsd(sim.sharpCohort.stakedUsd)}) · Actual{" "}
             {formatSignedUsd(sim.sharpCohort.actualDeskPnlUsd)}
@@ -399,7 +368,7 @@ export function ShadowLadderControlsSection({
         </div>
 
         <div className="sd-card">
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             RETAIL ELASTICITY IMPACT (
             {Math.round(sim.retailCohort.elasticityAssumed * 100)}% DROP)
           </div>
@@ -417,7 +386,7 @@ export function ShadowLadderControlsSection({
           >
             {formatSignedUsd(retailDelta)}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             {sim.retailCohort.bettorCount.toLocaleString()} retail bettors ·{" "}
             {sim.retailCohort.legCount.toLocaleString()} legs (
             {formatUsd(sim.retailCohort.stakedUsd)})
@@ -425,7 +394,7 @@ export function ShadowLadderControlsSection({
         </div>
 
         <div className="sd-card">
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             NET COUNTERFACTUAL DESK DELTA
           </div>
           <div
@@ -442,7 +411,7 @@ export function ShadowLadderControlsSection({
           >
             {formatSignedUsd(netDelta)}
           </div>
-          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
+          <div style={textTone("--sd-text-muted", "11px")}>
             Shadow P&amp;L: {formatSignedUsd(sim.summary.shadowDeskPnlUsd)}{" "}
             {payload.breakevenElasticityPct !== null
               ? `· Breakeven @ ${payload.breakevenElasticityPct}% drop`
@@ -473,7 +442,7 @@ export function ShadowLadderControlsSection({
             marginBottom: "4px",
           }}
         >
-          <strong style={{ fontSize: "13px" }}>
+          <strong style={textSize("13px")}>
             🎯 Desk Policy Recommendation:{" "}
             {payload.policyRecommendation.headline}
           </strong>
@@ -482,7 +451,7 @@ export function ShadowLadderControlsSection({
             {payload.policyRecommendation.recommendedMaxKeyRiskUsd.toLocaleString()}
           </span>
         </div>
-        <div style={{ fontSize: "12px", color: "var(--sd-text-muted)" }}>
+        <div style={textTone("--sd-text-muted", "12px")}>
           {payload.policyRecommendation.rationale}
         </div>
       </div>

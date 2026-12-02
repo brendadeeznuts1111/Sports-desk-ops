@@ -9,7 +9,7 @@ import { ApiUsageCard } from "./ApiUsageCard.tsx";
 import { ReverseDnsForensicsCard } from "./ReverseDnsForensicsCard.tsx";
 import { ThresholdsPanel } from "./ThresholdsPanel.tsx";
 import { VIZ_COLORS } from "../viz/perceptual.ts";
-import { tint } from "../style_primitives.ts";
+import { flexRow, monoText, textTone, tint } from "../style_primitives.ts";
 
 const DNS_CACHE_CAPACITY = DASHBOARD_PANELS.dns_cache_capacity;
 
@@ -129,6 +129,25 @@ const pillStyle = (
   whiteSpace: "nowrap",
 });
 
+const TOOLBAR_END: React.CSSProperties = {
+  marginLeft: "auto",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "8px",
+  flexWrap: "wrap",
+};
+
+const ACCENT_CHIP_BTN: React.CSSProperties = {
+  padding: "3px 8px",
+  borderRadius: "4px",
+  backgroundColor: tint("--sd-state-accent", 10),
+  color: "var(--sd-palette-sky-300)",
+  fontSize: "11px",
+  fontWeight: 600,
+  border: `1px solid ${tint("--sd-state-accent", 30)}`,
+  cursor: "pointer",
+};
+
 export function SurveillanceTabPanel({
   dnsData,
   dnsRefreshing = false,
@@ -226,21 +245,8 @@ export function SurveillanceTabPanel({
             gap: "10px",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              gap: "12px 16px",
-            }}
-          >
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-              }}
-            >
+          <div style={flexRow("12px 16px", { wrap: true, center: true })}>
+            <div style={flexRow("8px", { center: true, inline: true })}>
               <span style={styles.dnsLabel}>🌐 Bun.dns Cache Telemetry:</span>
               <span
                 style={pillStyle(
@@ -254,11 +260,7 @@ export function SurveillanceTabPanel({
             </div>
 
             <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-              }}
+              style={flexRow("6px", { center: true, inline: true })}
               title={`${dnsData.telemetry.size} of ${DNS_CACHE_CAPACITY} LRU cache slots occupied (${dnsSummary.capacityPct}%)`}
             >
               <span>
@@ -290,7 +292,7 @@ export function SurveillanceTabPanel({
                   }}
                 />
               </span>
-              <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
+              <span style={textTone("--sd-text-muted", "11px")}>
                 ({dnsSummary.capacityPct}%)
               </span>
             </span>
@@ -342,22 +344,10 @@ export function SurveillanceTabPanel({
               TTL: <b>{dnsData.telemetry.defaultTtlSeconds}s</b>
             </span>
 
-            <div
-              style={{
-                marginLeft: "auto",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                flexWrap: "wrap",
-              }}
-            >
+            <div style={TOOLBAR_END}>
               {dnsSummary.observedUtc && (
                 <span
-                  style={{
-                    color: "var(--sd-text-muted)",
-                    fontSize: "11px",
-                    fontFamily: "var(--sd-font-mono)",
-                  }}
+                  style={monoText("--sd-text-muted", "11px")}
                   title="Server snapshot timestamp"
                 >
                   {dnsSummary.observedUtc}
@@ -367,16 +357,7 @@ export function SurveillanceTabPanel({
                 <button
                   type="button"
                   onClick={() => setHostsExpanded((prev) => !prev)}
-                  style={{
-                    padding: "3px 8px",
-                    borderRadius: "4px",
-                    backgroundColor: tint("--sd-state-accent", 10),
-                    color: "var(--sd-palette-sky-300)",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    border: `1px solid ${tint("--sd-state-accent", 30)}`,
-                    cursor: "pointer",
-                  }}
+                  style={ACCENT_CHIP_BTN}
                 >
                   {hostsExpanded ? "▴" : "▾"} Prefetched Hosts (
                   {dnsSummary.targets.length})
@@ -400,9 +381,7 @@ export function SurveillanceTabPanel({
           </div>
 
           {dnsError && (
-            <div
-              style={{ color: "var(--sd-palette-red-300)", fontSize: "11px" }}
-            >
+            <div style={textTone("--sd-palette-red-300", "11px")}>
               DNS refresh warning: {dnsError}
             </div>
           )}
@@ -436,11 +415,11 @@ export function SurveillanceTabPanel({
                       fontSize: "11px",
                     }}
                   >
-                    <code style={{ color: "var(--sd-palette-slate-200)" }}>
+                    <code style={textTone("--sd-palette-slate-200")}>
                       {endpoint}
                     </code>
                     {target.serviceName && (
-                      <span style={{ color: "var(--sd-palette-slate-500)" }}>
+                      <span style={textTone("--sd-palette-slate-500")}>
                         {target.serviceName}
                       </span>
                     )}
@@ -474,7 +453,7 @@ export function SurveillanceTabPanel({
             flex: "1 1 280px",
           }}
         >
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <div style={flexRow("8px", { wrap: true })}>
             <input
               style={styles.input}
               value={reverseIp}
@@ -533,16 +512,8 @@ export function SurveillanceTabPanel({
               color: "var(--sd-text-secondary)",
             }}
           >
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-              }}
-            >
-              <span
-                style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
-              >
+            <div style={flexRow("8px", { center: true, inline: true })}>
+              <span style={textTone("--sd-text-primary", undefined, 700)}>
                 📝 Surveillance Brief
               </span>
               <span
@@ -601,28 +572,16 @@ export function SurveillanceTabPanel({
             {data.renderDurationMs !== undefined && (
               <span title="Measured native Markdown parse and render duration">
                 Render:{" "}
-                <b style={{ color: "var(--sd-palette-emerald-400)" }}>
+                <b style={textTone("--sd-palette-emerald-400")}>
                   {data.renderDurationMs.toFixed(2)} ms
                 </b>
               </span>
             )}
 
-            <div
-              style={{
-                marginLeft: "auto",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                flexWrap: "wrap",
-              }}
-            >
+            <div style={TOOLBAR_END}>
               {briefSummary.updatedUtc && (
                 <span
-                  style={{
-                    color: "var(--sd-text-muted)",
-                    fontSize: "11px",
-                    fontFamily: "var(--sd-font-mono)",
-                  }}
+                  style={monoText("--sd-text-muted", "11px")}
                   title="Server snapshot timestamp"
                 >
                   {briefSummary.updatedUtc}
@@ -633,16 +592,7 @@ export function SurveillanceTabPanel({
                   <button
                     type="button"
                     onClick={() => setOutlineExpanded((prev) => !prev)}
-                    style={{
-                      padding: "3px 8px",
-                      borderRadius: "4px",
-                      backgroundColor: tint("--sd-state-accent", 10),
-                      color: "var(--sd-palette-sky-300)",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                      border: `1px solid ${tint("--sd-state-accent", 30)}`,
-                      cursor: "pointer",
-                    }}
+                    style={ACCENT_CHIP_BTN}
                   >
                     {outlineExpanded ? "▴" : "▾"} Outline (
                     {briefSummary.sections.length})
