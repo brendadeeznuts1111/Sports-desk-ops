@@ -56,7 +56,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_file_blob_contract.test.ts",
       "test:tests/bun_globals_map_summaries.test.ts",
-      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/bun_module_anchors.test.ts",
     ],
   },
   {
@@ -732,7 +732,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:YAML",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_loaders_and_import_attributes.test.ts",
-      "test:tests/bun_runtime.test.ts",
+      "test:tests/bun_module_anchors.test.ts",
     ],
   },
   {
@@ -888,8 +888,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_eval_patterns.test.ts",
+      "test:tests/bun_module_anchors.test.ts",
       "test:tests/bun_urls.test.ts",
-      "test:tests/r2_s3_client.test.ts",
     ],
   },
   {
