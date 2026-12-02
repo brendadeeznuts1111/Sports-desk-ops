@@ -14,6 +14,7 @@ import { LoopbackAddress } from "../lib/loopback.ts";
 import {
   SPORTSDESK_MCP_SERVER_NAME,
   SPORTSDESK_MCP_SERVER_VERSION,
+  SportsdeskMcpDiscovery,
   SportsdeskMcpWireError,
   createSportsdeskMcpHttpHandler,
   resolveMcpAllowedOrigins,
@@ -24,6 +25,12 @@ const EXIT_OK = 0;
 const EXIT_USAGE = 2;
 const DEFAULT_STANDALONE_PORT = 4021;
 const MAX_MCP_BODY_BYTES = 1 << 20;
+/** Headers on the CLI's own `/health` and 404/405 responses (the `/mcp` handler adds its own). */
+const CLI_RESPONSE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+});
 
 export interface StandaloneMcpCliConfig {
   readonly help: boolean;
@@ -218,10 +225,21 @@ export function startStandaloneMcpServer(
       if (url.pathname === "/mcp") {
         return mcpHandler.handleRequest(req);
       }
-      if (
-        url.pathname === "/health" &&
-        (req.method === "GET" || req.method === "HEAD")
-      ) {
+      if (SportsdeskMcpDiscovery.matches(url.pathname)) {
+        return SportsdeskMcpDiscovery.respond(req, {
+          authRequired: mcpHandler.requireAuth,
+        });
+      }
+      if (url.pathname === "/health") {
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          return Response.json(
+            { error: "Method Not Allowed", pathname: url.pathname },
+            {
+              status: 405,
+              headers: { ...CLI_RESPONSE_HEADERS, Allow: "GET, HEAD" },
+            },
+          );
+        }
         const body = {
           status: "ok",
           service: `${SPORTSDESK_MCP_SERVER_NAME}-mcp`,
@@ -230,13 +248,11 @@ export function startStandaloneMcpServer(
           authRequired: mcpHandler.requireAuth,
           activeSessions: mcpHandler.getActiveSessionCount(),
         };
-        return Response.json(body, {
-          headers: { "Cache-Control": "no-store" },
-        });
+        return Response.json(body, { headers: CLI_RESPONSE_HEADERS });
       }
       return Response.json(
         { error: "Not Found", pathname: url.pathname },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
+        { status: 404, headers: CLI_RESPONSE_HEADERS },
       );
     },
   });
