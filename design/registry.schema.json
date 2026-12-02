@@ -99,10 +99,12 @@
           "required": ["dark", "light"],
           "properties": {
             "dark": { "enum": ["shipped"] },
-            "light": { "enum": ["planned", "opt-in", "shipped"] }
+            "light": { "enum": ["planned", "opt-in", "shipped"] },
+            "high-contrast": { "enum": ["planned", "opt-in", "shipped"] }
           }
         },
         "light_selector": { "type": "string" },
+        "high_contrast_selector": { "type": "string" },
         "forbidden_prefixes": {
           "type": "array",
           "items": { "type": "string", "pattern": "^--[a-z]{2,4}-$" }
@@ -126,6 +128,65 @@
         "legacy_unprefixed_aliases": {
           "type": "array",
           "items": { "type": "string", "pattern": "^--[a-z][a-z0-9-]*$" }
+        },
+        "variants": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "build",
+            "gate",
+            "artifacts",
+            "density",
+            "size",
+            "surface",
+            "status"
+          ],
+          "properties": {
+            "source": { "type": "string" },
+            "build": { "type": "string" },
+            "gate": { "type": "string" },
+            "artifacts": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string" }
+            },
+            "density": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "attribute",
+                "default",
+                "values",
+                "compact_selector"
+              ],
+              "properties": {
+                "attribute": { "const": "data-density" },
+                "default": { "const": "comfortable" },
+                "values": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": { "enum": ["comfortable", "compact"] }
+                },
+                "compact_selector": { "type": "string" }
+              }
+            },
+            "size": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "enum": ["sm", "md", "lg"] }
+            },
+            "surface": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z]+$" }
+            },
+            "status": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z]+$" }
+            }
+          }
         }
       }
     },

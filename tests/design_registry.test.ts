@@ -358,11 +358,16 @@ describe("design registry manifest", () => {
     ).toContain("tokens.light_selector");
   });
 
-  test("registry.json records the opt-in light theme, spec prefixes and publish packages", () => {
+  test("registry.json records the opt-in light and high-contrast themes, spec prefixes and publish packages", () => {
     const m = manifest() as unknown as RegistryManifest & {
       publish: { packages: string[] };
     };
-    expect(m.tokens.themes).toEqual({ dark: "shipped", light: "opt-in" });
+    // lib/design_registry.ts types only dark/light; the schema also allows high-contrast.
+    expect(m.tokens.themes as Readonly<Record<string, string>>).toEqual({
+      dark: "shipped",
+      light: "opt-in",
+      "high-contrast": "opt-in",
+    });
     expect(m.tokens.forbidden_prefixes).toEqual(["--sdo-", "--bdo-"]);
     expect(m.publish.packages).toEqual([
       "@sportsdesk-ops/tokens",
@@ -371,5 +376,7 @@ describe("design registry manifest", () => {
     const ids = m.components.map((c) => c.id);
     expect(ids).toContain("sd.primitive.style-primitives");
     expect(ids).toContain("sd.style.dashboard-styles");
+    expect(ids).toContain("sd.primitive.density-preference");
+    expect(ids).toContain("sd.primitive.design-variants");
   });
 });
