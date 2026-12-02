@@ -228,7 +228,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
+- **Here:** `scripts/gen_tokens_gate.ts`, `lib/spawn_sync_bounded.ts`
 - **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/audit_fetch_options.test.ts`
 
 #### Bun.stderr
