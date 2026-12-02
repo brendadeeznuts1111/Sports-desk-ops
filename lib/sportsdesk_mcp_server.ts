@@ -19,6 +19,8 @@
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -3815,6 +3817,336 @@ export function verifyMcpBearerAuth(
   return { ok: true };
 }
 
+/**
+ * Failure to build a safe discovery manifest (a mutating tool, or content that looks like a secret
+ * or an internal filesystem path). Fail closed: the endpoint answers 500 instead of publishing it.
+ */
+export class SportsdeskMcpManifestError extends Error {
+  override readonly name = "SportsdeskMcpManifestError";
+  readonly code = "ERR_MCP_MANIFEST_INVALID" as const;
+
+  constructor(detail: string) {
+    super(`ERR_MCP_MANIFEST_INVALID: ${detail}`);
+  }
+}
+
+export interface SportsdeskMcpManifestTool {
+  readonly name: string;
+  readonly title: string | null;
+  readonly description: string | null;
+  readonly inputSchema: unknown;
+  readonly outputSchema: unknown;
+  readonly annotations: unknown;
+}
+
+export interface SportsdeskMcpDiscoveryManifest {
+  readonly schemaVersion: 1;
+  readonly name: typeof SPORTSDESK_MCP_SERVER_NAME;
+  readonly version: typeof SPORTSDESK_MCP_SERVER_VERSION;
+  readonly description: string;
+  readonly readOnly: true;
+  readonly transports: readonly [
+    {
+      readonly type: "streamable-http";
+      readonly path: "/mcp";
+      readonly modes: readonly ["stateful", "stateless"];
+      readonly sessionHeader: "Mcp-Session-Id";
+      readonly readOnly: true;
+    },
+  ];
+  readonly capabilities: {
+    readonly tools: {
+      readonly readOnly: true;
+      readonly mutating: readonly [];
+      readonly count: number;
+    };
+  };
+  readonly auth: {
+    readonly required: boolean;
+    readonly schemes: readonly "bearer"[];
+    readonly credentialsPublished: false;
+  };
+  readonly endpoints: readonly [
+    {
+      readonly path: "/mcp";
+      readonly methods: readonly ["GET", "POST", "DELETE"];
+      readonly access: "auth-gated" | "public";
+      readonly readOnly: true;
+    },
+    {
+      readonly path: "/.well-known/mcp.json";
+      readonly methods: readonly ["GET"];
+      readonly access: "public";
+      readonly readOnly: true;
+    },
+  ];
+  readonly tools: readonly SportsdeskMcpManifestTool[];
+}
+
+export interface SportsdeskMcpDiscoveryOptions {
+  /** Mirror the handler's `requireAuth` so the manifest never overstates the gate (default: true). */
+  readonly authRequired?: boolean | undefined;
+}
+
+/**
+ * Read-only `GET /.well-known/mcp.json` discovery document, same shape as the `document-proxy`
+ * manifest (`schemaVersion`, `name`, `version`, `readOnly`, `transports`, `capabilities`, `auth`,
+ * `endpoints`) plus the advertised tool catalog. The catalog is read from the real server through
+ * an in-memory `tools/list`, so it cannot drift from what `/mcp` serves. Static-only namespace.
+ */
+export class SportsdeskMcpDiscovery {
+  static readonly PATH = "/.well-known/mcp.json" as const;
+  static readonly ALLOW = "GET" as const;
+  /** Headers on every discovery response, success or error. */
+  static readonly HEADERS: Readonly<Record<string, string>> = Object.freeze({
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+  });
+
+  /** Absolute paths, file URLs, and credential-shaped text must never reach the document. */
+  private static readonly FORBIDDEN_CONTENT: readonly RegExp[] = [
+    /file:\/\//iu,
+    /(?:^|[\s"'`(=])\/(?:home|Users|root|tmp|var|etc|opt|workspace)\//u,
+    /[A-Za-z]:\\\\/u,
+    /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/iu,
+    /\b[0-9a-f]{40,}\b/iu,
+  ];
+
+  private static toolCatalog: Promise<
+    readonly SportsdeskMcpManifestTool[]
+  > | null = null;
+
+  private constructor() {}
+
+  static matches(pathname: string): boolean {
+    return pathname === SportsdeskMcpDiscovery.PATH;
+  }
+
+  /** Tool catalog as `tools/list` serves it, cached for the process (the catalog is static). */
+  static listTools(): Promise<readonly SportsdeskMcpManifestTool[]> {
+    SportsdeskMcpDiscovery.toolCatalog ??=
+      SportsdeskMcpDiscovery.readToolCatalog().catch((error: unknown) => {
+        SportsdeskMcpDiscovery.toolCatalog = null;
+        throw error;
+      });
+    return SportsdeskMcpDiscovery.toolCatalog;
+  }
+
+  private static async readToolCatalog(): Promise<
+    readonly SportsdeskMcpManifestTool[]
+  > {
+    const server = createSportsdeskMcpServer();
+    const client = new Client({
+      name: `${SPORTSDESK_MCP_SERVER_NAME}-discovery`,
+      version: SPORTSDESK_MCP_SERVER_VERSION,
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const tools: SportsdeskMcpManifestTool[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await client.listTools(cursor ? { cursor } : undefined);
+        for (const tool of page.tools) {
+          tools.push(
+            Object.freeze({
+              name: tool.name,
+              title: tool.title ?? null,
+              description: tool.description ?? null,
+              inputSchema: tool.inputSchema,
+              outputSchema: tool.outputSchema ?? null,
+              annotations: tool.annotations ?? null,
+            }),
+          );
+        }
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      return Object.freeze(tools);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+
+  /** Builds and validates the manifest; throws `SportsdeskMcpManifestError` rather than publish. */
+  static async build(
+    options: SportsdeskMcpDiscoveryOptions = {},
+  ): Promise<SportsdeskMcpDiscoveryManifest> {
+    const authRequired = options.authRequired ?? true;
+    const tools = await SportsdeskMcpDiscovery.listTools();
+    for (const tool of tools) {
+      const annotations = tool.annotations as {
+        readOnlyHint?: boolean;
+        destructiveHint?: boolean;
+      } | null;
+      if (
+        annotations?.readOnlyHint !== true ||
+        annotations.destructiveHint === true
+      ) {
+        throw new SportsdeskMcpManifestError(
+          `tool ${tool.name} is not annotated read-only`,
+        );
+      }
+    }
+    const manifest: SportsdeskMcpDiscoveryManifest = {
+      schemaVersion: 1,
+      name: SPORTSDESK_MCP_SERVER_NAME,
+      version: SPORTSDESK_MCP_SERVER_VERSION,
+      description:
+        "Read-only operations spine: routing provenance, bridge catalog, slippage checks, frame decode, and desk snapshots.",
+      readOnly: true,
+      transports: [
+        {
+          type: "streamable-http",
+          path: "/mcp",
+          modes: ["stateful", "stateless"],
+          sessionHeader: "Mcp-Session-Id",
+          readOnly: true,
+        },
+      ],
+      capabilities: {
+        tools: { readOnly: true, mutating: [], count: tools.length },
+      },
+      auth: {
+        required: authRequired,
+        schemes: authRequired ? ["bearer"] : [],
+        credentialsPublished: false,
+      },
+      endpoints: [
+        {
+          path: "/mcp",
+          methods: ["GET", "POST", "DELETE"],
+          access: authRequired ? "auth-gated" : "public",
+          readOnly: true,
+        },
+        {
+          path: SportsdeskMcpDiscovery.PATH,
+          methods: ["GET"],
+          access: "public",
+          readOnly: true,
+        },
+      ],
+      tools,
+    };
+    const serialized = JSON.stringify(manifest);
+    for (const pattern of SportsdeskMcpDiscovery.FORBIDDEN_CONTENT) {
+      if (pattern.test(serialized)) {
+        throw new SportsdeskMcpManifestError(
+          "manifest content matched a forbidden path or credential pattern",
+        );
+      }
+    }
+    return manifest;
+  }
+
+  /** Full HTTP behavior for the discovery path: `GET` only, everything else a clean 405. */
+  static async respond(
+    req: Request,
+    options: SportsdeskMcpDiscoveryOptions = {},
+  ): Promise<Response> {
+    if (req.method !== "GET") {
+      return Response.json(
+        {
+          error: {
+            code: "METHOD_NOT_ALLOWED",
+            message: `Method not allowed; use ${SportsdeskMcpDiscovery.ALLOW} ${SportsdeskMcpDiscovery.PATH}.`,
+          },
+        },
+        {
+          status: 405,
+          headers: {
+            ...SportsdeskMcpDiscovery.HEADERS,
+            Allow: SportsdeskMcpDiscovery.ALLOW,
+          },
+        },
+      );
+    }
+    try {
+      return Response.json(await SportsdeskMcpDiscovery.build(options), {
+        headers: SportsdeskMcpDiscovery.HEADERS,
+      });
+    } catch {
+      // Never echo the cause: it can name tools or matched content.
+      return Response.json(
+        {
+          error: {
+            code: "MANIFEST_UNAVAILABLE",
+            message: "Discovery manifest is unavailable.",
+          },
+        },
+        { status: 500, headers: SportsdeskMcpDiscovery.HEADERS },
+      );
+    }
+  }
+}
+
+/** Shared HTTP hardening constants for `/mcp` responses. Static-only namespace. */
+export class SportsdeskMcpHttpPolicy {
+  /** Added to every `/mcp` response on top of CORS and `Cache-Control`/`nosniff`. */
+  static readonly BASELINE_HEADERS: Readonly<Record<string, string>> =
+    Object.freeze({
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Frame-Options": "DENY",
+    });
+
+  /** JSON-RPC `-32603` for a handler fault; the message is fixed so no internals leak. */
+  static internalError(extraHeaders: Record<string, string>): Response {
+    return jsonRpcErrorResponse(500, -32603, "Internal error", extraHeaders);
+  }
+
+  /**
+   * The SDK transport echoes `String(error)` into JSON-RPC `error.data` on parse failures. Drop any
+   * string `data` from JSON error bodies so internals never reach the client; the numeric code and
+   * the fixed message stay, so clients see the same deterministic error.
+   */
+  static async redactErrorData(response: Response): Promise<Response> {
+    const contentType = (
+      response.headers.get("content-type") ?? ""
+    ).toLowerCase();
+    if (
+      response.status < 400 ||
+      response.body === null ||
+      !contentType.includes("application/json")
+    ) {
+      return response;
+    }
+    const text = await response.text();
+    let body = text;
+    try {
+      const parsed = JSON.parse(text) as {
+        error?: { data?: unknown } | null;
+      } | null;
+      if (
+        typeof parsed?.error === "object" &&
+        parsed.error !== null &&
+        typeof parsed.error.data === "string"
+      ) {
+        delete parsed.error.data;
+        body = JSON.stringify(parsed);
+      }
+    } catch {
+      // Not JSON after all: pass the original text through unchanged.
+    }
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
+  private constructor() {}
+}
+
 export interface SportsdeskMcpHttpHandlerOptions {
   /** Run without `Mcp-Session-Id` state; each request uses an isolated server/transport pair. */
   readonly stateless?: boolean | undefined;
@@ -3861,6 +4193,7 @@ function buildMcpSecurityHeaders(
     "Access-Control-Expose-Headers": MCP_EXPOSE_HEADERS,
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
+    ...SportsdeskMcpHttpPolicy.BASELINE_HEADERS,
     Vary: "Origin, Authorization",
   };
   const origin = req.headers.get("origin");
@@ -4240,6 +4573,18 @@ export function createSportsdeskMcpHttpHandler(
     }
   }
 
+  /** Turns an unexpected throw into a deterministic JSON-RPC 500 with the security headers. */
+  async function guardInternalErrors(
+    secHeaders: Record<string, string>,
+    run: () => Promise<Response>,
+  ): Promise<Response> {
+    try {
+      return await SportsdeskMcpHttpPolicy.redactErrorData(await run());
+    } catch {
+      return SportsdeskMcpHttpPolicy.internalError(secHeaders);
+    }
+  }
+
   async function handleRequest(req: Request): Promise<Response> {
     const secHeaders = buildMcpSecurityHeaders(req, allowedOrigins);
 
@@ -4316,7 +4661,9 @@ export function createSportsdeskMcpHttpHandler(
           },
         );
       }
-      return handleStatelessRequest(req, secHeaders);
+      return guardInternalErrors(secHeaders, () =>
+        handleStatelessRequest(req, secHeaders),
+      );
     }
 
     if (
@@ -4330,7 +4677,9 @@ export function createSportsdeskMcpHttpHandler(
       });
     }
 
-    return handleStatefulRequest(req, secHeaders);
+    return guardInternalErrors(secHeaders, () =>
+      handleStatefulRequest(req, secHeaders),
+    );
   }
 
   async function closeAll(): Promise<void> {
