@@ -39,21 +39,36 @@ export function f402ServerDateYmd(epochMs: number): string {
 }
 
 function serverZoneOffsetMsAt(epochMs: number): number {
-  const parts = SERVER_ZONE_PARTS.formatToParts(new Date(epochMs));
-  const part = (type: string): number => {
-    const value = parts.find((entry) => entry.type === type)?.value;
-    return value === undefined ? Number.NaN : Number(value);
-  };
-  return (
-    Date.UTC(
-      part("year"),
-      part("month") - 1,
-      part("day"),
-      part("hour"),
-      part("minute"),
-      part("second"),
-    ) - epochMs
-  );
+  // One pass over the parts, no per-field lookup. A missing part stays `NaN`, as before.
+  let year = Number.NaN;
+  let month = Number.NaN;
+  let day = Number.NaN;
+  let hour = Number.NaN;
+  let minute = Number.NaN;
+  let second = Number.NaN;
+  for (const part of SERVER_ZONE_PARTS.formatToParts(new Date(epochMs))) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value);
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "second":
+        second = Number(part.value);
+        break;
+    }
+  }
+  return Date.UTC(year, month - 1, day, hour, minute, second) - epochMs;
 }
 
 /**
