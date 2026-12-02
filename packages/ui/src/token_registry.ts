@@ -207,7 +207,10 @@ const PRESENTATION: Readonly<
 };
 
 function axisForGroup(group: GeneratedTokenGroup): TokenAxisValue {
-  if (group === "ui" || group === "surfaces") return "surfaces";
+  // Palette primitives back desk chrome (surfaces, borders, text), so they share its axis.
+  if (group === "ui" || group === "surfaces" || group === "palette") {
+    return "surfaces";
+  }
   return group;
 }
 

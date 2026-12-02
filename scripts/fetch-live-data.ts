@@ -23,6 +23,7 @@ import {
   MANAGER_USER_AGENT,
   writeJsonFileIfChanged,
 } from "../lib/manager_fetch.ts";
+import { assertManagerRequestAllowed } from "../lib/manager_tools_allowlist.ts";
 
 export interface FetchLiveDataOptions {
   readonly outPath: string;
@@ -41,6 +42,7 @@ export async function fetchLiveData(options: FetchLiveDataOptions): Promise<{
     "user-agent": MANAGER_USER_AGENT,
   };
   if (options.cookieHeader.trim() !== "") headers.cookie = options.cookieHeader;
+  assertManagerRequestAllowed({ method: "GET", url: GSLIVE_LIVE_DATA_URL });
   const response = await (options.fetchImpl ?? fetch)(GSLIVE_LIVE_DATA_URL, {
     headers,
     redirect: "manual",

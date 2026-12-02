@@ -16,6 +16,7 @@ import {
   READ_ONLY_OPS,
   type ReadOnlyOp,
 } from "./allowlist.ts";
+import { normalizeF402AgentId } from "../../lib/f402_agent_id.ts";
 import { isPlainObject } from "./json.ts";
 import { redactUrlForLog } from "./redact.ts";
 import type { Env, HttpMethod, OperationRef } from "./types.ts";
@@ -212,7 +213,7 @@ export function formatIsoDate(date: Date): string {
  * part of this type: only identity/date values needed to shape a read request.
  */
 export function resolveCaptureVars(env: Env, now: Date): CaptureVars {
-  const agentID = env["F402_AGENT_ID"]?.trim() ?? "";
+  const agentID = normalizeF402AgentId(env["F402_AGENT_ID"]);
   const agentOwner = env["F402_AGENT_OWNER"]?.trim();
   const customerID = env["F402_CUSTOMER_ID"]?.trim();
   const ip = env["F402_CAPTURE_IP"]?.trim();

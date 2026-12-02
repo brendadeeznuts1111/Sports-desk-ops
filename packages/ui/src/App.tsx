@@ -48,6 +48,7 @@ import {
   ShiftHandoffModal,
   SurveillanceTabPanel,
   TerminalTabPanel,
+  ThemeToggle,
 } from "./panels/index.tsx";
 import {
   debugDashboardTrace,
@@ -63,6 +64,7 @@ import {
   DESK_API_ROUTES,
   deskApiUrl,
 } from "./api_routes.ts";
+import { startDashboardWsLifecycle } from "./ws_connection_machine.ts";
 import { browserDeskRequestHeaders } from "./api_request.ts";
 import { DASHBOARD_META } from "./config/dashboard.ts";
 import { TOKENS_TOML_VERSION } from "./tokens.registry.generated.ts";
@@ -134,6 +136,7 @@ import {
   type WagerSortField,
   type WagersWireContractSummary,
 } from "./types.ts";
+import { flexRow, textTone, tint } from "./style_primitives.ts";
 
 export * from "./types.ts";
 export { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -952,15 +955,18 @@ export function App(): React.ReactElement {
         };
       })
       .then((json) => {
-        if (json?.targets) {
-          debugDashboardTrace("loaded DCE build matrix", json);
-          setBuildMatrixRows(json.targets);
-          setBuildMatrixGeneratedAt(
-            typeof json.generatedAt === "string" ? json.generatedAt : null,
+        if (!Array.isArray(json?.targets)) {
+          throw new Error(
+            `GET /api/build-matrix${force ? "?refresh=1" : ""} returned malformed payload (missing targets array)`,
           );
-          setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
-          setBuildMatrixStaticDir(json.staticDir ?? null);
         }
+        debugDashboardTrace("loaded DCE build matrix", json);
+        setBuildMatrixRows(json.targets);
+        setBuildMatrixGeneratedAt(
+          typeof json.generatedAt === "string" ? json.generatedAt : null,
+        );
+        setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
+        setBuildMatrixStaticDir(json.staticDir ?? null);
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -1415,6 +1421,10 @@ export function App(): React.ReactElement {
                 typeof json.timestamp === "number"
                   ? json.timestamp
                   : Date.now(),
+              truncated: json.truncated === true,
+              ...(typeof json.outputBytes === "number"
+                ? { outputBytes: json.outputBytes }
+                : {}),
             },
           ]);
         }
@@ -1568,84 +1578,57 @@ export function App(): React.ReactElement {
   useEffect(() => {
     void fetchDashboard();
 
-    // Hot-reload WebSocket connection with React StrictMode-safe lifecycle
-    let isMounted = true;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-
-    ws.onopen = () => {
-      if (isMounted) {
-        setConnected(true);
-        try {
-          ws.send(
-            JSON.stringify({
-              action: "subscribe",
-              topics: [
-                "dashboard",
-                "live-bets",
-                "syndicate-alerts",
-                "tiers-updated",
-              ],
-            }),
-          );
-        } catch {
-          // signal-honesty: intentional-ignore-ws-subscribe-on-closing
-        }
-      } else {
-        ws.close();
-      }
-    };
-    ws.onclose = () => {
-      if (isMounted) setConnected(false);
-    };
-    ws.onmessage = (event) => {
-      if (!isMounted || typeof event.data !== "string") return;
-      const action = parseDashboardWsSignal(event.data);
-      switch (action.kind) {
-        case "reload":
-          void fetchDashboard();
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          void fetchCustomersCohorts();
-          void fetchRankings();
-          void fetchTiersConfig();
-          break;
-        case "dashboard-updated":
-          void fetchDashboard();
-          break;
-        case "wagers-updated":
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          break;
-        case "tiers-updated":
-          if (action.tiers) {
-            setTiersConfig(action.tiers as unknown as TierStyleConfig);
-          } else {
+    const lifecycle = startDashboardWsLifecycle({
+      url: `${protocol}//${window.location.host}/ws`,
+      subscribeTopics: [
+        "dashboard",
+        "live-bets",
+        "syndicate-alerts",
+        "tiers-updated",
+      ],
+      onConnectedChange: setConnected,
+      onTextMessage: (raw) => {
+        const action = parseDashboardWsSignal(raw);
+        switch (action.kind) {
+          case "reload":
+            void fetchDashboard();
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            void fetchCustomersCohorts();
+            void fetchRankings();
             void fetchTiersConfig();
-          }
-          break;
-        case "alerts-updated":
-          fetchAlerts();
-          fetchHealth();
-          break;
-        case "automations-updated":
-          void fetchR2Pipeline(true);
-          break;
-        case "ack":
-        case "ignore":
-          break;
-      }
-    };
+            break;
+          case "dashboard-updated":
+            void fetchDashboard();
+            break;
+          case "wagers-updated":
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            break;
+          case "tiers-updated":
+            if (action.tiers) {
+              setTiersConfig(action.tiers as unknown as TierStyleConfig);
+            } else {
+              void fetchTiersConfig();
+            }
+            break;
+          case "alerts-updated":
+            fetchAlerts();
+            fetchHealth();
+            break;
+          case "automations-updated":
+            void fetchR2Pipeline(true);
+            break;
+          case "ack":
+          case "ignore":
+            break;
+        }
+      },
+    });
 
     return () => {
-      isMounted = false;
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      } else if (ws.readyState === WebSocket.CONNECTING) {
-        // Wait for handshake to finish before closing to avoid browser
-        // "WebSocket is closed before the connection is established" warning in React StrictMode
-        ws.onopen = () => ws.close();
-      }
+      lifecycle.dispose();
     };
   }, []);
 
@@ -2157,32 +2140,32 @@ export function App(): React.ReactElement {
   const daemonPill =
     daemonState === "online"
       ? {
-          color: "#4ade80",
-          border: "rgba(74, 222, 128, 0.35)",
-          bg: "rgba(34, 197, 94, 0.1)",
+          color: "var(--sd-state-ok)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
           label: `● API :4020 (${daemonLatency}ms)`,
           title: `SportsDesk Daemon :4020 online (${daemonLatency}ms) · Click to inspect Daemon & R2 diagnostics`,
         }
       : daemonState === "degraded"
         ? {
-            color: "#fbbf24",
-            border: "rgba(245, 158, 11, 0.45)",
-            bg: "rgba(245, 158, 11, 0.12)",
+            color: "var(--sd-palette-amber-400)",
+            border: tint("--sd-state-warn", 45),
+            bg: tint("--sd-state-warn", 12),
             label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"}${daemonCause ? ` · ${daemonCause}` : ""} (${daemonLatency}ms)`,
             title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""} · Click to inspect Daemon & R2 diagnostics`,
           }
         : daemonState === "offline"
           ? {
-              color: "#fbbf24",
-              border: "rgba(245, 158, 11, 0.35)",
-              bg: "rgba(245, 158, 11, 0.08)",
+              color: "var(--sd-palette-amber-400)",
+              border: tint("--sd-state-warn", 35),
+              bg: tint("--sd-state-warn", 8),
               label: `○ API :4020 Offline${daemonCause ? ` · ${daemonCause}` : ""}`,
               title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"}) · Click to inspect Daemon & R2 diagnostics`,
             }
           : {
-              color: "#94a3b8",
-              border: "rgba(148, 163, 184, 0.3)",
-              bg: "rgba(15, 23, 42, 0.85)",
+              color: "var(--sd-text-muted)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
               label: "◌ API :4020 Probing...",
               title:
                 "SportsDesk Daemon :4020 probing... · Click to inspect Daemon & R2 diagnostics",
@@ -2190,26 +2173,26 @@ export function App(): React.ReactElement {
   const r2StatusUi =
     r2PipelineData?.overallStatus === "fresh"
       ? {
-          color: "#4ade80",
-          border: "rgba(74, 222, 128, 0.35)",
-          bg: "rgba(34, 197, 94, 0.1)",
+          color: "var(--sd-state-ok)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
         }
       : r2PipelineData?.overallStatus === "stale"
         ? {
-            color: "#fbbf24",
-            border: "rgba(245, 158, 11, 0.4)",
-            bg: "rgba(245, 158, 11, 0.1)",
+            color: "var(--sd-palette-amber-400)",
+            border: tint("--sd-state-warn", 40),
+            bg: tint("--sd-state-warn", 10),
           }
         : r2PipelineData
           ? {
-              color: "#f87171",
-              border: "rgba(248, 113, 113, 0.4)",
-              bg: "rgba(239, 68, 68, 0.1)",
+              color: "var(--sd-palette-red-400)",
+              border: tint("--sd-risk-exposure", 40),
+              bg: tint("--sd-palette-red-500", 10),
             }
           : {
-              color: "#94a3b8",
-              border: "rgba(148, 163, 184, 0.3)",
-              bg: "rgba(15, 23, 42, 0.85)",
+              color: "var(--sd-text-muted)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
             };
   const footerTs = formatFooterTimestamp(data?.updatedAt);
 
@@ -2230,22 +2213,22 @@ export function App(): React.ReactElement {
     .join("; ");
   const systemHealthUi = isHealthError
     ? {
-        border: "#ef4444",
-        bg: "rgba(239, 68, 68, 0.15)",
-        color: "#f87171",
+        border: "var(--sd-palette-red-500)",
+        bg: tint("--sd-palette-red-500", 15),
+        color: "var(--sd-palette-red-400)",
         label: alertsStatus === "degraded" ? "🚨 DEGRADED" : "🚨 AUTH DOWN",
       }
     : isHealthWarn
       ? {
-          border: "#f59e0b",
-          bg: "rgba(245, 158, 11, 0.15)",
-          color: "#fbbf24",
+          border: "var(--sd-state-warn)",
+          bg: tint("--sd-state-warn", 15),
+          color: "var(--sd-palette-amber-400)",
           label: alertsStatus === "warning" ? "⚠️ WARNING" : "⚠️ DEGRADED",
         }
       : {
-          border: "#22c55e",
-          bg: "rgba(34, 197, 94, 0.15)",
-          color: "#4ade80",
+          border: "var(--sd-palette-green-500)",
+          bg: tint("--sd-palette-green-500", 15),
+          color: "var(--sd-state-ok)",
           label: "● System OK",
         };
 
@@ -2300,6 +2283,7 @@ export function App(): React.ReactElement {
             ))}
           </nav>
           <div className="sd-header-status">
+            <ThemeToggle />
             <span
               style={styles.badge(connected)}
               title={connected ? "Live Hot-Reload Connected" : "Disconnected"}
@@ -2323,15 +2307,15 @@ export function App(): React.ReactElement {
               alignItems: "center",
               gap: "8px",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span
               data-local-spa-pill="true"
               style={styles.telemetryPill(
-                "#38bdf8",
-                "rgba(56, 189, 248, 0.35)",
-                "rgba(56, 189, 248, 0.1)",
+                "var(--sd-state-accent)",
+                tint("--sd-state-accent", 35),
+                tint("--sd-state-accent", 10),
               )}
             >
               ● Local :{localPort} SPA
@@ -2427,9 +2411,9 @@ export function App(): React.ReactElement {
             </div>
             <span
               style={styles.telemetryPill(
-                "#fbbf24",
-                "rgba(245, 158, 11, 0.35)",
-                "rgba(245, 158, 11, 0.1)",
+                "var(--sd-palette-amber-400)",
+                tint("--sd-state-warn", 35),
+                tint("--sd-state-warn", 10),
               )}
               title="autoExecute: false invariant active — human operator confirmation required"
             >
@@ -2439,12 +2423,11 @@ export function App(): React.ReactElement {
               <span
                 style={{
                   ...styles.telemetryPill(
-                    "#f1f5f9",
-                    "rgba(51, 65, 85, 0.85)",
-                    "#0f172a",
+                    "var(--sd-text-primary)",
+                    tint("--sd-border-emphasis", 85),
+                    "var(--sd-palette-slate-900)",
                   ),
-                  fontFamily:
-                    "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+                  fontFamily: "var(--sd-font-mono)",
                 }}
               >
                 🕒 {clockTime}
@@ -2480,7 +2463,7 @@ export function App(): React.ReactElement {
             >
               <span>{systemHealthUi.label}</span>
               {healthData?.alerts && (
-                <span style={{ color: "#94a3b8", fontSize: "10px" }}>
+                <span style={textTone("--sd-text-muted", "10px")}>
                   (DLQ: {healthData.alerts.dead} · Backlog:{" "}
                   {healthData.alerts.backlog})
                 </span>
@@ -2497,9 +2480,9 @@ export function App(): React.ReactElement {
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                background: "#1e293b",
-                color: "#94a3b8",
-                border: "1px solid #334155",
+                background: "var(--sd-palette-slate-800)",
+                color: "var(--sd-text-muted)",
+                border: "1px solid var(--sd-palette-slate-700)",
                 cursor: "pointer",
               }}
               title="Operator Shift Summary Handoff"
@@ -2515,9 +2498,12 @@ export function App(): React.ReactElement {
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                background: "#1e293b",
-                color: quickLinkCopyState === "failed" ? "#fca5a5" : "#4ade80",
-                border: "1px solid #334155",
+                background: "var(--sd-palette-slate-800)",
+                color:
+                  quickLinkCopyState === "failed"
+                    ? "var(--sd-palette-red-300)"
+                    : "var(--sd-state-ok)",
+                border: "1px solid var(--sd-palette-slate-700)",
                 cursor: "pointer",
               }}
               title="Copy this exact view — tab, filters, sort and overlay — as a shareable link"
@@ -2538,9 +2524,9 @@ export function App(): React.ReactElement {
                   borderRadius: "6px",
                   fontSize: "11px",
                   fontWeight: 600,
-                  background: "#1e293b",
-                  color: "#94a3b8",
-                  border: "1px solid #334155",
+                  background: "var(--sd-palette-slate-800)",
+                  color: "var(--sd-text-muted)",
+                  border: "1px solid var(--sd-palette-slate-700)",
                   cursor: "pointer",
                 }}
                 title="Reset tab, filters, sort and overlays to defaults"
@@ -2650,8 +2636,8 @@ export function App(): React.ReactElement {
                 fontSize: "10px",
                 padding: "1px 5px",
                 borderRadius: "8px",
-                backgroundColor: "#ef4444",
-                color: "#ffffff",
+                backgroundColor: "var(--sd-palette-red-500)",
+                color: "var(--sd-palette-white)",
                 fontWeight: 700,
                 marginLeft: "4px",
               }}
@@ -2686,8 +2672,8 @@ export function App(): React.ReactElement {
                   fontSize: "10px",
                   padding: "1px 5px",
                   borderRadius: "8px",
-                  backgroundColor: "#ef4444",
-                  color: "#ffffff",
+                  backgroundColor: "var(--sd-palette-red-500)",
+                  color: "var(--sd-palette-white)",
                   fontWeight: 700,
                   marginLeft: "4px",
                 }}
@@ -2723,8 +2709,8 @@ export function App(): React.ReactElement {
                   fontSize: "10px",
                   padding: "1px 5px",
                   borderRadius: "8px",
-                  backgroundColor: "#f59e0b",
-                  color: "#090d16",
+                  backgroundColor: "var(--sd-state-warn)",
+                  color: "var(--sd-palette-ink-365)",
                   fontWeight: 700,
                   marginLeft: "4px",
                 }}
@@ -2775,24 +2761,17 @@ export function App(): React.ReactElement {
           justifyContent: "space-between",
           gap: "6px 10px",
           padding: "6px 24px",
-          backgroundColor: "#0b1120",
-          borderBottom: "1px solid #1e293b",
+          backgroundColor: "var(--sd-surface-card)",
+          borderBottom: "1px solid var(--sd-palette-slate-800)",
           fontSize: "11px",
-          color: "#cbd5e1",
+          color: "var(--sd-text-secondary)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "8px 12px",
-          }}
-        >
+        <div style={flexRow("8px 12px", { wrap: true, center: true })}>
           <span
             style={{
               fontWeight: 700,
-              color: "#38bdf8",
+              color: "var(--sd-state-accent)",
               textTransform: "uppercase",
               letterSpacing: "0.04em",
             }}
@@ -2807,14 +2786,14 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "1px solid rgba(251, 191, 36, 0.45)"
-                : "1px solid rgba(56, 189, 248, 0.35)",
+                ? `1px solid ${tint("--sd-risk-watch", 45)}`
+                : `1px solid ${tint("--sd-state-accent", 35)}`,
               backgroundColor: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "rgba(251, 191, 36, 0.14)"
-                : "rgba(56, 189, 248, 0.1)",
+                ? tint("--sd-risk-watch", 14)
+                : tint("--sd-state-accent", 10),
               color: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "#fde68a"
-                : "#7dd3fc",
+                ? "var(--sd-palette-amber-200)"
+                : "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2838,7 +2817,9 @@ export function App(): React.ReactElement {
               data-quickjump-feed-age="true"
               style={{
                 marginLeft: "4px",
-                color: quickJumpFeed.stale ? "#fbbf24" : "#64748b",
+                color: quickJumpFeed.stale
+                  ? "var(--sd-palette-amber-400)"
+                  : "var(--sd-palette-slate-500)",
                 fontWeight: 400,
               }}
               title={feedFreshnessTitle(quickJumpFeed, wagersProvenance.label)}
@@ -2860,9 +2841,9 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(234, 179, 8, 0.4)",
-              backgroundColor: "rgba(234, 179, 8, 0.12)",
-              color: "#facc15",
+              border: `1px solid ${tint("--sd-palette-yellow-500", 40)}`,
+              backgroundColor: tint("--sd-palette-yellow-500", 12),
+              color: "var(--sd-palette-yellow-400)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2883,9 +2864,9 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.1)",
-              color: "#e2e8f0",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 10),
+              color: "var(--sd-palette-slate-200)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",
@@ -2902,9 +2883,9 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(56, 189, 248, 0.35)",
-              backgroundColor: "rgba(56, 189, 248, 0.1)",
-              color: "#38bdf8",
+              border: `1px solid ${tint("--sd-state-accent", 35)}`,
+              backgroundColor: tint("--sd-state-accent", 10),
+              color: "var(--sd-state-accent)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",
@@ -2929,16 +2910,16 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: quickJumpNcaabActive
                 ? "1px solid #fbbf24"
-                : "1px solid rgba(245, 158, 11, 0.35)",
+                : `1px solid ${tint("--sd-state-warn", 35)}`,
               backgroundColor: quickJumpNcaabActive
-                ? "rgba(245, 158, 11, 0.26)"
-                : "rgba(245, 158, 11, 0.12)",
+                ? tint("--sd-state-warn", 26)
+                : tint("--sd-state-warn", 12),
               color: "#fbbf24",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpNcaabActive
-                ? "0 0 0 1px rgba(251, 191, 36, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-risk-watch", 35)}`
                 : undefined,
             }}
             title="Filter Live Wagers to College Basketball (NCAAB 1H & Game)"
@@ -2987,16 +2968,16 @@ export function App(): React.ReactElement {
                   borderRadius: "999px",
                   border: channelActive
                     ? "1px solid #d8b4fe"
-                    : "1px solid rgba(192, 132, 252, 0.35)",
+                    : `1px solid ${tint("--sd-palette-purple-400", 35)}`,
                   backgroundColor: channelActive
-                    ? "rgba(192, 132, 252, 0.26)"
-                    : "rgba(192, 132, 252, 0.12)",
+                    ? tint("--sd-palette-purple-400", 26)
+                    : tint("--sd-palette-purple-400", 12),
                   color: "#d8b4fe",
                   fontSize: "11px",
                   fontWeight: 600,
                   cursor: "pointer",
                   boxShadow: channelActive
-                    ? "0 0 0 1px rgba(216, 180, 254, 0.35)"
+                    ? `0 0 0 1px ${tint("--sd-palette-purple-300", 35)}`
                     : undefined,
                 }}
                 title={channel.title}
@@ -3018,16 +2999,16 @@ export function App(): React.ReactElement {
               borderRadius: "999px",
               border: quickJumpAuditActive
                 ? "1px solid #4ade80"
-                : "1px solid rgba(34, 197, 94, 0.38)",
+                : `1px solid ${tint("--sd-palette-green-500", 38)}`,
               backgroundColor: quickJumpAuditActive
-                ? "rgba(34, 197, 94, 0.26)"
-                : "rgba(34, 197, 94, 0.12)",
+                ? tint("--sd-palette-green-500", 26)
+                : tint("--sd-palette-green-500", 12),
               color: "#4ade80",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpAuditActive
-                ? "0 0 0 1px rgba(74, 222, 128, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-state-ok", 35)}`
                 : undefined,
             }}
             title="Inspect BRT106 (BGMASTER / BILLY666) 3-endpoint portal & figureDate reconciliation"
@@ -3102,8 +3083,8 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.12)",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 12),
               color: "#cbd5e1",
               fontSize: "11px",
               fontWeight: 600,

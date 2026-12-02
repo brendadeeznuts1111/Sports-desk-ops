@@ -15,6 +15,7 @@ import { DASHBOARD_FRESHNESS } from "../config/dashboard.ts";
 import { formatProvenanceBadge } from "../hydration.ts";
 import { getLocalAgentHref, getLocalCustomerHref } from "../links.ts";
 import type { BetTickerApiResponse } from "../types.ts";
+import { flexColumn, flexRow, textTone, tint } from "../style_primitives.ts";
 
 export interface BetTickerTabPanelProps {
   readonly data: BetTickerApiResponse | null;
@@ -154,7 +155,7 @@ export function BetTickerTabPanel({
   const health = data?.captureHealth;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+    <div style={flexColumn("18px")}>
       {/* Signal Honesty Provenance Banner */}
       <div
         style={{
@@ -165,20 +166,13 @@ export function BetTickerTabPanel({
           gap: "10px",
           padding: "10px 14px",
           borderRadius: "8px",
-          backgroundColor: "rgba(30, 41, 59, 0.85)",
-          border: `1px solid ${provenanceBadge?.border ?? "#334155"}`,
+          backgroundColor: tint("--sd-border-subtle", 85),
+          border: `1px solid ${provenanceBadge?.border ?? "var(--sd-palette-slate-700)"}`,
           fontSize: "12px",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ fontWeight: 700, color: "#f8fafc" }}>
+        <div style={flexRow("10px", { wrap: true, center: true })}>
+          <span style={textTone("--sd-palette-slate-50", undefined, 700)}>
             📡 Bet-Ticker (`getBetTicker`) + Bridge 3a Telemetry
           </span>
           {provenanceBadge && (
@@ -197,31 +191,38 @@ export function BetTickerTabPanel({
             </span>
           )}
           {data?.provenance.sourcePath && (
-            <span style={{ color: "#94a3b8", fontFamily: "monospace" }}>
+            <span
+              style={{
+                color: "var(--sd-text-muted)",
+                fontFamily: "var(--sd-font-mono)",
+              }}
+            >
               {data.provenance.sourcePath}
             </span>
           )}
           {health?.available && (
-            <span style={{ color: "#94a3b8" }}>
+            <span style={textTone("--sd-text-muted")}>
               Capture:{" "}
-              <strong style={{ color: "#e2e8f0" }}>{health.status}</strong> (
-              {formatRelativeAge(health.ageSeconds)})
+              <strong style={textTone("--sd-palette-slate-200")}>
+                {health.status}
+              </strong>{" "}
+              ({formatRelativeAge(health.ageSeconds)})
             </span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div style={flexRow("8px", { center: true })}>
           <a
             href="/live-bets"
             target="_blank"
             rel="noreferrer"
             style={{
               ...styles.actionBtn,
-              backgroundColor: "#1e293b",
-              border: "1px solid rgba(56, 189, 248, 0.45)",
+              backgroundColor: "var(--sd-palette-slate-800)",
+              border: `1px solid ${tint("--sd-state-accent", 45)}`,
               padding: "5px 10px",
               fontSize: "12px",
               textDecoration: "none",
-              color: "#38bdf8",
+              color: "var(--sd-state-accent)",
               display: "inline-flex",
               alignItems: "center",
               whiteSpace: "nowrap",
@@ -246,9 +247,9 @@ export function BetTickerTabPanel({
           style={{
             padding: "10px 14px",
             borderRadius: "8px",
-            border: "1px solid #ef4444",
-            backgroundColor: "rgba(239, 68, 68, 0.14)",
-            color: "#fca5a5",
+            border: "1px solid var(--sd-palette-red-500)",
+            backgroundColor: tint("--sd-palette-red-500", 14),
+            color: "var(--sd-palette-red-300)",
             fontSize: "12px",
           }}
         >
@@ -276,7 +277,9 @@ export function BetTickerTabPanel({
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Sentinel ALERT Mirror Twins</div>
-          <div style={{ ...styles.kpiVal, color: "#fbbf24" }}>
+          <div
+            style={{ ...styles.kpiVal, color: "var(--sd-palette-amber-400)" }}
+          >
             {data?.localFeed.sentinelNoiseCount ?? 0} excluded
           </div>
           <div style={styles.kpiSub}>
@@ -287,7 +290,7 @@ export function BetTickerTabPanel({
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Pending Slate (Report/Pending)</div>
-          <div style={{ ...styles.kpiVal, color: "#38bdf8" }}>
+          <div style={{ ...styles.kpiVal, color: "var(--sd-state-accent)" }}>
             {pending?.available
               ? `${pending.pendingCount} wagers (${pending.gameCount} rows)`
               : "Unavailable"}
@@ -306,10 +309,10 @@ export function BetTickerTabPanel({
               ...styles.kpiVal,
               color:
                 bridge?.state === "fresh"
-                  ? "#4ade80"
+                  ? "var(--sd-state-ok)"
                   : bridge?.state === "stale"
-                    ? "#f59e0b"
-                    : "#f87171",
+                    ? "var(--sd-state-warn)"
+                    : "var(--sd-palette-red-400)",
             }}
           >
             {bridge?.available
@@ -325,7 +328,7 @@ export function BetTickerTabPanel({
                   href={bridge.publicUrl}
                   target="_blank"
                   rel="noreferrer"
-                  style={{ color: "#38bdf8" }}
+                  style={textTone("--sd-state-accent")}
                 >
                   latest.json ↗
                 </a>
@@ -386,7 +389,7 @@ export function BetTickerTabPanel({
                     style={{
                       cursor: "pointer",
                       backgroundColor: active
-                        ? "rgba(56, 189, 248, 0.14)"
+                        ? tint("--sd-state-accent", 14)
                         : undefined,
                     }}
                   >
@@ -394,7 +397,9 @@ export function BetTickerTabPanel({
                       <span
                         style={{
                           fontWeight: 700,
-                          color: bucket.isSentinelNoise ? "#fbbf24" : "#f1f5f9",
+                          color: bucket.isSentinelNoise
+                            ? "var(--sd-palette-amber-400)"
+                            : "var(--sd-text-primary)",
                         }}
                       >
                         {sanitizeCaptureText(bucket.writer)}
@@ -404,7 +409,7 @@ export function BetTickerTabPanel({
                           style={{
                             marginLeft: "6px",
                             fontSize: "10px",
-                            color: "#fbbf24",
+                            color: "var(--sd-palette-amber-400)",
                           }}
                         >
                           (Sentinel Noise)
@@ -462,15 +467,17 @@ export function BetTickerTabPanel({
                     style={{
                       cursor: "pointer",
                       backgroundColor: active
-                        ? "rgba(56, 189, 248, 0.14)"
+                        ? tint("--sd-state-accent", 14)
                         : undefined,
                     }}
                   >
                     <td style={styles.td}>
-                      <code style={{ color: "#38bdf8", fontWeight: 700 }}>
+                      <code
+                        style={textTone("--sd-state-accent", undefined, 700)}
+                      >
                         {wt.wagerType}
                       </code>{" "}
-                      <span style={{ color: "#94a3b8", fontSize: "11px" }}>
+                      <span style={textTone("--sd-text-muted", "11px")}>
                         {wt.label}
                       </span>
                     </td>
@@ -501,14 +508,7 @@ export function BetTickerTabPanel({
             aria-label="Filter Bet-Ticker rows"
           />
         </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            flexWrap: "wrap",
-          }}
-        >
+        <div style={flexRow("8px", { wrap: true, center: true })}>
           <button
             type="button"
             style={styles.filterPill(
@@ -537,9 +537,9 @@ export function BetTickerTabPanel({
                 fontSize: "11px",
                 padding: "3px 8px",
                 borderRadius: "999px",
-                backgroundColor: "rgba(30, 41, 59, 0.9)",
-                border: "1px solid #334155",
-                color: "#cbd5e1",
+                backgroundColor: tint("--sd-border-subtle", 90),
+                border: "1px solid var(--sd-palette-slate-700)",
+                color: "var(--sd-text-secondary)",
               }}
             >
               {rule}: <b>{count}</b>
@@ -559,21 +559,14 @@ export function BetTickerTabPanel({
                 marginLeft: "8px",
                 fontSize: "11px",
                 fontWeight: 400,
-                color: "#64748b",
+                color: "var(--sd-palette-slate-500)",
               }}
             >
               Showing {visibleTickets.length} of {sortedTickets.length} filtered
               · {data?.localFeed.rawRowCount ?? 0} captured
             </span>
           </h3>
-          <div
-            style={{
-              display: "flex",
-              gap: "8px",
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
-          >
+          <div style={flexRow("8px", { wrap: true, center: true })}>
             <span style={styles.kpiSub}>
               autoExecute: false · Sentinel `ALERT`/`BLOCKED` stakes excluded
               from book volume
@@ -589,9 +582,12 @@ export function BetTickerTabPanel({
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                backgroundColor: "rgba(34, 197, 94, 0.12)",
-                border: "1px solid rgba(34, 197, 94, 0.38)",
-                color: sortedTickets.length === 0 ? "#475569" : "#4ade80",
+                backgroundColor: tint("--sd-palette-green-500", 12),
+                border: `1px solid ${tint("--sd-palette-green-500", 38)}`,
+                color:
+                  sortedTickets.length === 0
+                    ? "var(--sd-palette-slate-600)"
+                    : "var(--sd-state-ok)",
                 cursor: sortedTickets.length === 0 ? "default" : "pointer",
               }}
             >
@@ -695,7 +691,7 @@ export function BetTickerTabPanel({
                     style={{
                       ...styles.td,
                       textAlign: "center",
-                      color: "#94a3b8",
+                      color: "var(--sd-text-muted)",
                       padding: "24px",
                     }}
                   >
@@ -706,7 +702,12 @@ export function BetTickerTabPanel({
                 visibleTickets.map((t) => (
                   <tr key={`${t.ticketId}-${t.ticketWriter}`}>
                     <td style={styles.td}>
-                      <div style={{ fontWeight: 700, fontFamily: "monospace" }}>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontFamily: "var(--sd-font-mono)",
+                        }}
+                      >
                         #{t.ticketId}
                       </div>
                       <div style={styles.custSub}>{t.insertedAt ?? "—"}</div>
@@ -719,9 +720,11 @@ export function BetTickerTabPanel({
                           fontSize: "11px",
                           fontWeight: 700,
                           backgroundColor: t.isSentinelNoise
-                            ? "rgba(245, 158, 11, 0.16)"
-                            : "rgba(56, 189, 248, 0.15)",
-                          color: t.isSentinelNoise ? "#fbbf24" : "#38bdf8",
+                            ? tint("--sd-state-warn", 16)
+                            : tint("--sd-state-accent", 15),
+                          color: t.isSentinelNoise
+                            ? "var(--sd-palette-amber-400)"
+                            : "var(--sd-state-accent)",
                         }}
                       >
                         {sanitizeCaptureText(t.ticketWriter)}
@@ -731,7 +734,7 @@ export function BetTickerTabPanel({
                           style={{
                             marginLeft: "4px",
                             fontSize: "10px",
-                            color: "#f87171",
+                            color: "var(--sd-palette-red-400)",
                             fontWeight: 700,
                           }}
                         >
@@ -740,19 +743,13 @@ export function BetTickerTabPanel({
                       )}
                     </td>
                     <td style={styles.td} data-bet-ticker-type={t.ticketId}>
-                      <code style={{ fontSize: "11px", color: "#cbd5e1" }}>
+                      <code style={textTone("--sd-text-secondary", "11px")}>
                         {t.wagerType}
                       </code>
                       <div style={styles.custSub}>{t.wagerTypeLabel}</div>
                     </td>
                     <td style={styles.td}>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "6px",
-                        }}
-                      >
+                      <div style={flexRow("6px", { center: true })}>
                         <a
                           href={getLocalCustomerHref(t.customerId)}
                           onClick={(e) => {
@@ -771,7 +768,7 @@ export function BetTickerTabPanel({
                           target="_blank"
                           rel="noreferrer"
                           style={{
-                            color: "#64748b",
+                            color: "var(--sd-palette-slate-500)",
                             textDecoration: "none",
                             fontSize: "11px",
                           }}
@@ -791,7 +788,7 @@ export function BetTickerTabPanel({
                           }
                         }}
                         style={{
-                          color: "#38bdf8",
+                          color: "var(--sd-state-accent)",
                           fontWeight: 600,
                           textDecoration: "none",
                         }}
@@ -816,21 +813,14 @@ export function BetTickerTabPanel({
                     <td style={styles.td}>
                       <div>{formatUsd(t.amountWageredCents)}</div>
                       {t.volumeDiffers && (
-                        <div style={{ fontSize: "11px", color: "#fbbf24" }}>
+                        <div style={textTone("--sd-palette-amber-400", "11px")}>
                           Vol: {formatUsd(t.volumeAmountCents)}
                         </div>
                       )}
                     </td>
                     <td style={styles.td}>{formatUsd(t.toWinAmountCents)}</td>
                     <td style={styles.td}>
-                      <div
-                        style={{
-                          display: "flex",
-                          gap: "4px",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                        }}
-                      >
+                      <div style={flexRow("4px", { wrap: true, center: true })}>
                         {t.alertFlags.map((flag) => (
                           <span
                             key={flag}
@@ -840,12 +830,12 @@ export function BetTickerTabPanel({
                               borderRadius: "4px",
                               backgroundColor:
                                 flag === "ALERT_SENTINEL_TWIN"
-                                  ? "rgba(245, 158, 11, 0.2)"
-                                  : "rgba(239, 68, 68, 0.16)",
+                                  ? tint("--sd-state-warn", 20)
+                                  : tint("--sd-palette-red-500", 16),
                               color:
                                 flag === "ALERT_SENTINEL_TWIN"
-                                  ? "#fbbf24"
-                                  : "#fca5a5",
+                                  ? "var(--sd-palette-amber-400)"
+                                  : "var(--sd-palette-red-300)",
                             }}
                           >
                             {flag}
@@ -879,9 +869,9 @@ export function BetTickerTabPanel({
               gap: "10px",
               flexWrap: "wrap",
               padding: "8px 14px",
-              borderTop: "1px solid #1e293b",
+              borderTop: "1px solid var(--sd-palette-slate-800)",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span>

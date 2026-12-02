@@ -99,4 +99,32 @@ describe("createF402ReplayTransport", () => {
     expect(cookieReads).toBe(3);
     await transport.close();
   });
+
+  test("remintOn401: false returns the 401 without refreshing", async () => {
+    let calls = 0;
+    let refreshed = 0;
+    const transport = await createF402ReplayTransport({
+      env: { ...baseEnv },
+      readSession: () => ({
+        cookieHeader: "session=test",
+        cookieNames: ["session"],
+        obtainedAtIso: new Date().toISOString(),
+        expiresAtIso: new Date(Date.now() + 3_600_000).toISOString(),
+      }),
+      fetchImpl: async () => {
+        calls += 1;
+        return new Response("", { status: 401 });
+      },
+      refreshSession: async () => {
+        refreshed += 1;
+      },
+      remintOn401: false,
+    });
+
+    const response = await transport.fetch("https://f402.example/x", {});
+    expect(response.status).toBe(401);
+    expect(calls).toBe(1);
+    expect(refreshed).toBe(0);
+    await transport.close();
+  });
 });

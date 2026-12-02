@@ -1,6 +1,7 @@
 import type React from "react";
 import { formatRelativeAge } from "../relative_time.ts";
 import type { DashboardAlertRecord } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 export interface AlertAuditDetailProps {
   readonly alert: DashboardAlertRecord;
@@ -19,12 +20,18 @@ function field(label: string, value: React.ReactNode): React.ReactElement {
         lineHeight: 1.7,
       }}
     >
-      <span style={{ color: "#64748b", minWidth: "86px", flexShrink: 0 }}>
+      <span
+        style={{
+          color: "var(--sd-palette-slate-500)",
+          minWidth: "86px",
+          flexShrink: 0,
+        }}
+      >
         {label}
       </span>
       <span
         style={{
-          color: "#e2e8f0",
+          color: "var(--sd-palette-slate-200)",
           minWidth: 0,
           overflowWrap: "anywhere",
         }}
@@ -41,8 +48,8 @@ function card(): React.CSSProperties {
     minWidth: 0,
     padding: "10px 12px",
     borderRadius: "6px",
-    border: "1px solid #1e293b",
-    backgroundColor: "rgba(2, 6, 23, 0.55)",
+    border: "1px solid var(--sd-palette-slate-800)",
+    backgroundColor: tint("--sd-palette-slate-950", 55),
   };
 }
 
@@ -78,7 +85,7 @@ export function AlertAuditDetail({
             fontSize: "10px",
             fontWeight: 700,
             letterSpacing: "0.05em",
-            color: "#38bdf8",
+            color: "var(--sd-state-accent)",
             marginBottom: "6px",
           }}
         >
@@ -99,7 +106,7 @@ export function AlertAuditDetail({
             fontSize: "10px",
             fontWeight: 700,
             letterSpacing: "0.05em",
-            color: "#c084fc",
+            color: "var(--sd-palette-purple-400)",
             marginBottom: "6px",
           }}
         >
@@ -121,7 +128,7 @@ export function AlertAuditDetail({
             fontSize: "10px",
             fontWeight: 700,
             letterSpacing: "0.05em",
-            color: "#4ade80",
+            color: "var(--sd-state-ok)",
             marginBottom: "6px",
           }}
         >

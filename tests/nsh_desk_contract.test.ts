@@ -367,12 +367,9 @@ describe("packages/nsh-desk model and capability contracts", () => {
       "-o",
       "/repo/packages/nsh-desk/.nsh/out",
     ]);
-    expect(buildNshArgv(appDir, ["build", "-o", "/tmp/custom-out"])).toEqual([
-      "build",
-      appDir,
-      "-o",
-      "/tmp/custom-out",
-    ]);
+    expect(
+      buildNshArgv(appDir, ["build", "-o", "/fixtures/custom-out"]),
+    ).toEqual(["build", appDir, "-o", "/fixtures/custom-out"]);
     expect(buildNshArgv(appDir, ["package-web"])).toEqual([
       "package",
       appDir,
@@ -382,8 +379,15 @@ describe("packages/nsh-desk model and capability contracts", () => {
       "/repo/packages/nsh-desk/.nsh/out/web",
     ]);
     expect(
-      buildNshArgv(appDir, ["package-web", "-o", "/tmp/web-dist"]),
-    ).toEqual(["package", appDir, "--target", "web", "-o", "/tmp/web-dist"]);
+      buildNshArgv(appDir, ["package-web", "-o", "/fixtures/web-dist"]),
+    ).toEqual([
+      "package",
+      appDir,
+      "--target",
+      "web",
+      "-o",
+      "/fixtures/web-dist",
+    ]);
     expect(
       buildNshArgv(appDir, [
         "publish",
@@ -1408,7 +1412,7 @@ describe("packages/nsh-desk model and capability contracts", () => {
   });
 
   test("DESK_ENDPOINT_CATALOG achieves 100% route parity with services/sportsdesk_webview_server.ts", async () => {
-    expect(DESK_ENDPOINT_CATALOG.length).toBe(52);
+    expect(DESK_ENDPOINT_CATALOG.length).toBe(53);
     expect(PARSER_WORKBENCH_PRESETS.length).toBe(9);
 
     const registeredPaths = new Set<string>();

@@ -15,6 +15,7 @@ import type {
 } from "./customer_profile.ts";
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { positionIdentity } from "./position_identity.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 import { extractRotationFromText } from "./rotation_normalizer.ts";
 import { usdFromWireCents } from "./wire_money.ts";
 
@@ -163,7 +164,7 @@ function livePosition(row: JsonRow): PositionRow | null {
   const selection = text(row.ShortDesc) ?? text(row.shortDesc);
   const sport = sportOfDescription(selection);
   const market = text(row.WagerType) ?? text(row.wagerType);
-  const vip = (text(row.VIP) ?? text(row.vip)) === "1";
+  const vip = isF402VipFlag(row.VIP) || isF402VipFlag(row.vip);
   const rotation =
     selection === null
       ? null

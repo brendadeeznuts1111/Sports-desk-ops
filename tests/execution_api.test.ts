@@ -8,6 +8,11 @@ import {
   type ExecutionFixtureFetch,
 } from "./fixtures/execution/fixture_fetch.ts";
 import { appendExecutionApproval } from "../lib/execution_approvals.ts";
+import { useWatchlistFromCheckoutFeed } from "./helpers/synthetic_watchlist.ts";
+
+// Issue #304: the roster is configured, not a source literal. These routes derive signals from
+// the committed feed artifact, so watch the accounts that artifact names (read at runtime).
+useWatchlistFromCheckoutFeed();
 
 /**
  * The execution API, fully offline: Kalshi + Polymarket fixtures through the server seams, a temp

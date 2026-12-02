@@ -28,6 +28,7 @@ import {
 } from "../token_registry.ts";
 import { buildBookdeskopsDirectoryRouteHref } from "../desk_quick_jump.ts";
 import type { BuildMatrixRow, StaticDirectoryProbeSummary } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 export { HOUDINI_TOKENS } from "../token_registry.ts";
 export type { HoudiniTokenSpec, TokenAxis } from "../token_registry.ts";
@@ -51,11 +52,11 @@ export interface BuildMatrixDrawerProps {
 /** A probe payload older than this is still shown, but marked stale. */
 const STALE_AFTER_MS = 10 * 60 * 1000;
 
-const MUTED_TEXT = "var(--sd-text-muted, #94a3b8)";
-const SAVED_COLOR = "var(--sd-state-ok, #4ade80)";
-const WARN_COLOR = "var(--sd-state-warn, #f59e0b)";
-const DANGER_COLOR = "var(--sd-state-danger, #ff7878)";
-const ACCENT_COLOR = "var(--sd-state-accent, #38bdf8)";
+const MUTED_TEXT = "var(--sd-text-muted)";
+const SAVED_COLOR = "var(--sd-state-ok)";
+const WARN_COLOR = "var(--sd-state-warn)";
+const DANGER_COLOR = "var(--sd-state-danger)";
+const ACCENT_COLOR = "var(--sd-state-accent)";
 
 const VISUALLY_HIDDEN: React.CSSProperties = {
   position: "absolute",
@@ -523,8 +524,8 @@ export function BuildMatrixDrawer({
       aria-labelledby="build-matrix-heading"
       style={{
         padding: "14px 24px",
-        backgroundColor: "var(--sd-surface-cli, #04070e)",
-        borderBottom: "1px solid var(--sd-surface-border, #1e293b)",
+        backgroundColor: "var(--sd-surface-cli)",
+        borderBottom: "1px solid var(--sd-surface-border)",
       }}
     >
       <div
@@ -794,9 +795,9 @@ export function BuildMatrixDrawer({
                   fontSize: "11px",
                   padding: "4px 8px",
                   borderRadius: "6px",
-                  border: "1px solid var(--sd-surface-border, #243247)",
-                  backgroundColor: "var(--sd-surface-cli, #04070e)",
-                  color: "var(--sd-text-primary, #f1f5f9)",
+                  border: "1px solid var(--sd-surface-border)",
+                  backgroundColor: "var(--sd-surface-cli)",
+                  color: "var(--sd-text-primary)",
                 }}
               />
             </label>
@@ -949,8 +950,8 @@ export function BuildMatrixDrawer({
               color: DANGER_COLOR,
               padding: "6px 10px",
               borderRadius: "6px",
-              border: "1px solid rgba(239, 68, 68, 0.4)",
-              backgroundColor: "rgba(239, 68, 68, 0.08)",
+              border: `1px solid ${tint("--sd-palette-red-500", 40)}`,
+              backgroundColor: tint("--sd-palette-red-500", 8),
             }}
           >
             <span>⚠️ DCE Matrix probe error: {error}</span>
@@ -996,11 +997,11 @@ export function BuildMatrixDrawer({
                 alignItems: "center",
                 gap: "4px 12px",
                 fontSize: "11px",
-                color: "var(--sd-text-secondary, #cbd5e1)",
+                color: "var(--sd-text-secondary)",
                 padding: "6px 10px",
                 borderRadius: "6px",
-                border: "1px solid var(--sd-surface-border, #1e293b)",
-                backgroundColor: "rgba(16, 185, 129, 0.06)",
+                border: "1px solid var(--sd-surface-border)",
+                backgroundColor: tint("--sd-palette-emerald-500", 6),
               }}
             >
               <span>
@@ -1079,7 +1080,12 @@ export function BuildMatrixDrawer({
                       key={r.target}
                       style={
                         isActiveTarget
-                          ? { backgroundColor: "rgba(16, 185, 129, 0.08)" }
+                          ? {
+                              backgroundColor: tint(
+                                "--sd-palette-emerald-500",
+                                8,
+                              ),
+                            }
                           : undefined
                       }
                     >
@@ -1093,7 +1099,7 @@ export function BuildMatrixDrawer({
                           textTransform: "none",
                           letterSpacing: 0,
                           backgroundColor: "transparent",
-                          color: "var(--sd-text-primary, #f1f5f9)",
+                          color: "var(--sd-text-primary)",
                         }}
                       >
                         <strong>{r.target}</strong>{" "}
@@ -1102,7 +1108,7 @@ export function BuildMatrixDrawer({
                             style={{
                               marginLeft: "6px",
                               fontSize: "10px",
-                              color: "#10b981",
+                              color: "var(--sd-palette-emerald-500)",
                               fontWeight: 700,
                             }}
                           >
@@ -1202,7 +1208,7 @@ export function BuildMatrixDrawer({
                             height: "3px",
                             marginTop: "4px",
                             borderRadius: "2px",
-                            backgroundColor: "rgba(148, 163, 184, 0.18)",
+                            backgroundColor: tint("--sd-text-muted", 18),
                           }}
                         >
                           <span
@@ -1256,9 +1262,9 @@ export function BuildMatrixDrawer({
                   fontSize: "11px",
                   padding: "6px 10px",
                   borderRadius: "6px",
-                  border: "1px solid var(--sd-surface-border, #1e293b)",
-                  backgroundColor: "rgba(56, 189, 248, 0.06)",
-                  color: "var(--sd-text-secondary, #cbd5e1)",
+                  border: "1px solid var(--sd-surface-border)",
+                  backgroundColor: tint("--sd-state-accent", 6),
+                  color: "var(--sd-text-secondary)",
                 }}
               >
                 <span>

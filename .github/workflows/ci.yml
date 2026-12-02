@@ -69,7 +69,7 @@ jobs:
         run: |
           echo "::error::fail_on_purpose=true — failing on purpose to exercise scripts/ci/notify_failure.ts"
           exit 1
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # git pin tests: commit must exist in this repo
           fetch-depth: 0
@@ -78,7 +78,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Cache Bun install artifacts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -91,7 +91,7 @@ jobs:
       - name: Verify CI gates (lockfile, credentials, gitattributes)
         run: bun ./scripts/verify_ci_gates.ts
       - name: Audit harness validator pin (deepseek-harness checkout)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: deepseek-ai/deepseek-harness
           ref: ${{ env.HARNESS_VALIDATOR_REF }}
@@ -120,7 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -143,7 +143,7 @@ jobs:
             exit "$debug_rc"
           fi
       - name: Cache Bun install artifacts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -178,12 +178,17 @@ jobs:
       # `bun audit fix` bumped @hono/node-server to 2.1.6 and overrides carried
       # got to 11.8.5 and ws to 5.2.5 (both were pinned by @ganchrowsci/gs-sdk's
       # transitive diffusion/got ranges). Blocking from here on.
-      # 2026-11-17: `audit:deps` ignores one advisory — GHSA-fc5q-39xc-vjpf
-      # (CVE-2026-112366, high, picomatch <= 4.0.7, first_patched_version: null;
-      # advisory updated 2026-11-17T15:56Z). Resolved path is dev-only:
-      # @hughescr/stryker-bun-runner > tinyglobby > fdir > picomatch. Remove the
+      # 2026-11-17 to 2026-12-02: `audit:deps` ignored GHSA-fc5q-39xc-vjpf (picomatch
+      # <= 4.0.7, high, dev-only via @hughescr/stryker-bun-runner > tinyglobby > fdir).
+      # GitHub withdrew the advisory 2026-11-18T15:38Z and `bun audit` no longer
+      # reports it, so the ignore is gone and no advisory is suppressed. Policy kept:
+      # add an ignore only for an unpatched dev-only advisory, and drop the
       # --ignore when a patched release ships (#313). `--omit=dev` is not used:
       # dev coverage stays on.
+      # 2026-12-02: overrides bumped to clear bun audit — cross-spawn 7.0.6 ->
+      # 7.1.2 (GHSA-ghv9-86vm-4v8m), minimatch 11.0.1 -> 11.0.10
+      # (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4), ws 5.2.5 -> 5.2.8
+      # (GHSA-37g9-w4hg-h9qr). GHSA-fc5q-39xc-vjpf ignore unchanged (#313).
       - name: Dependency audit
         timeout-minutes: 2
         run: bun run audit:deps
@@ -237,7 +242,7 @@ jobs:
           CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
         run: GITHUB_BASE_REF="$CI_BASE_BRANCH" bash scripts/ci/test-changed-plugins.sh
       - name: Cache NSH v0.5.0 toolchain & TypeScript 7 cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .agents/tools/nsh
@@ -256,14 +261,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: canary
       - name: Cache Bun install artifacts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -279,6 +284,9 @@ jobs:
       - name: Native lint (type-aware)
         timeout-minutes: 5
         run: bun run lint:native:type-aware
+      - name: Verify lint surface (preflight)
+        timeout-minutes: 2
+        run: bun run lint:verify-surface
 
   code-mode:
     # Property-based + mutation gate for the Code Mode profile tools. Unlike the PR ratchet this
@@ -294,7 +302,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -308,7 +316,7 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: bash scripts/ci/changed-code.sh
       - name: Cache Bun install artifacts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -328,7 +336,7 @@ jobs:
         run: bun run ci:code-mode
       - name: Upload mutation report
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report
           path: reports/mutation
@@ -362,7 +370,7 @@ jobs:
     # first failure, so a red step must be a red run.
     continue-on-error: false
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # audit:release compares docs/releases.json against the tags that exist. A shallow
           # clone does not carry the older docs-v* tags, even with fetch-tags, and the repo is
@@ -373,7 +381,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Cache Bun install artifacts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -467,7 +475,7 @@ jobs:
         timeout-minutes: 3
         run: bun bin/check-signal-honesty.ts --verbose
       - name: Cache NSH v0.5.0 toolchain & TypeScript 7 cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .agents/tools/nsh
@@ -482,7 +490,7 @@ jobs:
           CI: "true"
         run: bun run schema:gate
       - name: Audit harness validator pin (deepseek-harness checkout)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: deepseek-ai/deepseek-harness
           ref: ${{ env.HARNESS_VALIDATOR_REF }}
@@ -517,7 +525,7 @@ jobs:
         run: bun test scripts/capture/webview.test.ts scripts/capture/cookies.test.ts
       - name: Archive Test Results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
           path: junit-report.xml
@@ -540,7 +548,7 @@ jobs:
     steps:
       # Deliberately no `bun install`: the cases this reports on include a broken lockfile or a
       # bad dependency pin, and the notifier must run when the install is what failed.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false

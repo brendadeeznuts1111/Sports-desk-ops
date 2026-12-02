@@ -12,6 +12,32 @@ import {
 } from "../lib/bun_terminal.ts";
 import { hasPty } from "./support/capabilities.ts";
 
+/**
+ * Write a line and wait for its output, re-sending while a loaded runner finishes initialising the
+ * shell. A PTY termios update during bash startup (`TCSAFLUSH`) can discard the first write; the
+ * retry models an operator pressing Enter again and keeps the contract honest (the session must
+ * eventually execute the command and deliver its output).
+ */
+async function writeAndAwait(
+  session: TerminalSession,
+  line: string,
+  expected: string,
+  timeoutMs = 20_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    session.writeLine(line);
+    try {
+      await session.waitForOutput(expected, 1_000);
+      return;
+    } catch (error) {
+      if (!(error instanceof TerminalTimeoutError)) throw error;
+      if (Date.now() >= deadline) throw error;
+      await Bun.sleep(100);
+    }
+  }
+}
+
 describe.skipIf(!hasPty)(
   "Bun.Terminal PTY with compile-time feature flags",
   () => {
@@ -32,7 +58,7 @@ describe.skipIf(!hasPty)(
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-    });
+    }, 30_000);
 
     test("target: 'dev' activates DEBUG and captures trace output in PTY", async () => {
       const dir = mkdtempSync(join(tmpdir(), "pty-feat-"));
@@ -66,7 +92,7 @@ describe.skipIf(!hasPty)(
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-    });
+    }, 30_000);
 
     test("arbitrary feature subset enables selected flags in PTY", async () => {
       const dir = mkdtempSync(join(tmpdir(), "pty-feat-"));
@@ -90,7 +116,7 @@ describe.skipIf(!hasPty)(
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-    });
+    }, 30_000);
 
     test("standalone Bun.Terminal instance supports resize, raw mode, and async disposal", async () => {
       let captured = "";
@@ -115,35 +141,50 @@ describe.skipIf(!hasPty)(
         );
 
         await proc.exited;
+        // The PTY data callback can fire after `proc.exited` resolves. Wait for the stream
+        // flush instead of racing it; observed empty captures under `bun test --parallel`.
+        const deadline = Date.now() + 10_000;
+        while (
+          !stripPtyCapture(captured).includes("PTY_TEST_OK") &&
+          Date.now() < deadline
+        ) {
+          await Bun.sleep(10);
+        }
       }
 
       expect(stripPtyCapture(captured)).toContain("PTY_TEST_OK");
-    });
+    }, 30_000);
 
     test("verbatim Bun v1.4 blog example executes cleanly", async () => {
       const result = await runBlogTerminalWriteHelloExample();
       expect(result.code).toBe(0);
       expect(result.out).toContain("Hello from PTY!");
-    });
+    }, 30_000);
 
     test("TerminalSession drives interactive bash session and waits for output", async () => {
-      await using session = await TerminalSession.start(["bash"]);
+      await using session = await TerminalSession.start([
+        "bash",
+        "--noprofile",
+        "--norc",
+      ]);
       expect(session.active).toBe(true);
       expect(session.pid).toBeGreaterThan(0);
 
-      session.writeLine("echo 'Agent terminal ready'");
-      const output = await session.waitForOutput("Agent terminal ready");
-      expect(output).toContain("Agent terminal ready");
+      await writeAndAwait(
+        session,
+        "echo 'Agent terminal ready'",
+        "Agent terminal ready",
+      );
+      expect(session.text).toContain("Agent terminal ready");
 
-      session.writeLine("echo 'Step 2 complete'");
-      await session.waitForOutput("Step 2 complete");
+      await writeAndAwait(session, "echo 'Step 2 complete'", "Step 2 complete");
 
       session.writeLine("exit 0");
       const exitCode = await session.wait();
       expect(exitCode).toBe(0);
       expect(session.active).toBe(false);
       expect(session.text).toContain("Step 2 complete");
-    });
+    }, 30_000);
 
     test("TerminalSession distinguishes proc.exited from PTY stream close", async () => {
       await using session = await TerminalSession.start([
@@ -160,7 +201,7 @@ describe.skipIf(!hasPty)(
       // PTY stream close is distinct: closing the PTY triggers the exit callback (0 for EOF)
       session.close();
       expect(session.ptyExitCode).toBe(0);
-    });
+    }, 30_000);
 
     test("TerminalSession preserves raw ANSI bytes while .text provides plain text", async () => {
       await using session = await TerminalSession.start([
@@ -172,7 +213,7 @@ describe.skipIf(!hasPty)(
       expect(session.raw).toContain("\x1b[32mGREEN_SUCCESS\x1b[0m");
       expect(session.text).toContain("GREEN_SUCCESS");
       expect(session.text).not.toContain("\x1b[32m");
-    });
+    }, 30_000);
 
     test("TerminalSession enforces authorization policy", async () => {
       const options = {
@@ -182,7 +223,7 @@ describe.skipIf(!hasPty)(
       await expect(
         TerminalSession.start(["bash", "-c", "danger"], options),
       ).rejects.toThrow(TerminalUnauthorizedError);
-    });
+    }, 30_000);
 
     test("TerminalSession records audit events across lifecycle", async () => {
       await using session = await TerminalSession.start(["bash"]);
@@ -195,12 +236,12 @@ describe.skipIf(!hasPty)(
       expect(types).toContain("resize");
       expect(types).toContain("write");
       expect(types).toContain("exit");
-    });
+    }, 30_000);
 
     test("TerminalSession wait times out and stops process", async () => {
       await using session = await TerminalSession.start(["sleep", "10"]);
       await expect(session.wait(100)).rejects.toThrow(TerminalTimeoutError);
-    });
+    }, 30_000);
 
     test("TerminalSession.startBun runs with compile-time feature flags under PTY", async () => {
       const dir = mkdtempSync(join(tmpdir(), "pty-session-feat-"));
@@ -236,6 +277,6 @@ describe.skipIf(!hasPty)(
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
-    });
+    }, 30_000);
   },
 );

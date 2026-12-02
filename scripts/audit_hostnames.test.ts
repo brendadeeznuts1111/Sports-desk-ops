@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import {
+  F402_CANONICAL_MUTATION_URL,
+  F402_CANONICAL_VIG_URL,
+} from "../lib/f402_manager.ts";
+import { REPORT_PENDING_URL } from "../lib/f402_live_pending.ts";
+import { F402_TICKER_URL } from "../lib/f402_live_ticker.ts";
 import { AUDITED_ENDPOINTS_CACHE } from "../lib/hostname_surface_audit.ts";
+import { PPM_FEED_URL } from "../lib/ppm_socket_feed.ts";
 import {
   auditRepositoryHostnames,
   bump,
@@ -113,6 +120,76 @@ describe("scripts/audit_hostnames", () => {
       originDomainId: "ORIGIN_STORAGE_R2_LAKEHOUSE",
       venueId: "lakehouse",
     });
+  });
+
+  test("classifyHostname treats pandora.ganchrow.com as production and spandora.ganchrow.com as vendor staging", () => {
+    expect(classifyHostname("pandora.ganchrow.com")).toEqual({
+      role: "source",
+      originDomainId: "ORIGIN_SPORTSBOOK_GSLIVE_PARTNER118",
+      venueId: "gslive_partner118",
+      category: "Ganchrow PPM Push Feed",
+    });
+    expect(classifyHostname("PANDORA.Ganchrow.com").role).toBe("source");
+    expect(classifyHostname("spandora.ganchrow.com")).toEqual({
+      role: "vendor",
+      originDomainId: null,
+      venueId: null,
+      category: "Ganchrow PPM Push Feed (Vendor Staging)",
+    });
+    expect(classifyHostname("evil-pandora.ganchrow.com").role).toBe(
+      "unclassified",
+    );
+    expect(classifyHostname("pandora.ganchrow.com.example.net").role).toBe(
+      "unclassified",
+    );
+  });
+
+  test("PPM_FEED_URL targets the production pandora host, not vendor staging", () => {
+    const { hostname } = new URL(PPM_FEED_URL);
+    expect(hostname).toBe("pandora.ganchrow.com");
+    expect(classifyHostname(hostname).role).toBe("source");
+    expect(classifyHostname(hostname).venueId).toBe("gslive_partner118");
+  });
+
+  test("classifyHostname covers all three Fantasy402 hosts behind /cloud/api/Manager/*", () => {
+    const f402 = {
+      role: "source",
+      originDomainId: "ORIGIN_SPORTSBOOK_FANTASY402",
+      venueId: "f402",
+    } as const;
+    for (const host of [
+      "fantasy402.com",
+      "www.fantasy402.com",
+      "cloud.fantasy402.com",
+    ]) {
+      expect(classifyHostname(host)).toMatchObject(f402);
+    }
+    expect(classifyHostname("cloud.fantasy402.com").category).toBe(
+      "Fantasy402 Cloud Mutation Boundary",
+    );
+    expect(classifyHostname("www.fantasy402.com").category).toBe(
+      "Fantasy402 Agent & Player API",
+    );
+    expect(classifyHostname("evil-fantasy402.com").role).toBe("unclassified");
+    expect(classifyHostname("cloud.fantasy402.com.example.net").role).toBe(
+      "unclassified",
+    );
+  });
+
+  test("every Fantasy402 URL constant in lib classifies as the f402 venue", () => {
+    for (const url of [
+      F402_CANONICAL_MUTATION_URL,
+      F402_CANONICAL_VIG_URL,
+      F402_TICKER_URL,
+      REPORT_PENDING_URL,
+    ]) {
+      const { hostname } = new URL(url);
+      const row = classifyHostname(hostname);
+      expect({ url, venueId: row.venueId }).toEqual({ url, venueId: "f402" });
+    }
+    expect(new URL(F402_CANONICAL_MUTATION_URL).hostname).toBe(
+      "cloud.fantasy402.com",
+    );
   });
 
   test("auditRepositoryHostnames discovers and classifies real repo sources", async () => {

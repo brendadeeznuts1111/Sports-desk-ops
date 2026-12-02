@@ -1,12 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  GSLIVE_DOCUMENTED_PARTNER_ID,
   GSLIVE_OPENAPI_EXTENSION,
   renderGSLiveDocsMarkdown,
 } from "../lib/gslive_api_docs.ts";
-import {
-  GSLIVE_MANAGER_ORIGIN,
-  GSLIVE_PARTNER_ID,
-} from "../lib/gslive_manager_watchlist.ts";
+import { GSLIVE_MANAGER_ORIGIN } from "../lib/gslive_manager_watchlist.ts";
 
 const extension = GSLIVE_OPENAPI_EXTENSION["x-sportsdesk-gslive"];
 const surfaces = extension.surfaces;
@@ -21,7 +19,7 @@ describe("GSLIVE_OPENAPI_EXTENSION", () => {
     expect(extension.origin).toBe(GSLIVE_MANAGER_ORIGIN);
     expect(extension.origin).toBe("https://plive.sportswidgets.pro");
     expect(extension.managerPath).toBe("/manager-tools/");
-    expect(extension.partnerId).toBe(Number(GSLIVE_PARTNER_ID));
+    expect(extension.partnerId).toBe(GSLIVE_DOCUMENTED_PARTNER_ID);
     expect(extension.partnerId).toBe(118);
     expect(extension.cli).toBe("./bin/dx gslive <LOGIN>");
     expect(extension.contractDoc).toBe("docs/gs-manager-contracts.md");

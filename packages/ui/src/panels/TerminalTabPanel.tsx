@@ -2,6 +2,7 @@ import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { renderAnsiReact } from "../ansi.tsx";
 import { styles } from "../dashboard_styles.ts";
+import { formatBytes } from "../format_bytes.ts";
 import { suggestTerminalCommands } from "../terminal_catalog.ts";
 import {
   formatTerminalTranscript,
@@ -10,15 +11,16 @@ import {
   terminalTranscriptFilename,
 } from "../terminal_transcript.ts";
 import type { TerminalCategory, TerminalHistoryEntry } from "../types.ts";
+import { tint } from "../style_primitives.ts";
 
 /** Output longer than this collapses to a preview so one verbose command cannot bury the log. */
 const TERMINAL_OUTPUT_PREVIEW_LINES = 40;
 
 const ENTRY_ACTION_STYLE: React.CSSProperties = {
-  backgroundColor: "rgba(15, 23, 42, 0.6)",
-  border: "1px solid rgba(51, 65, 85, 0.7)",
+  backgroundColor: tint("--sd-surface-chip", 60),
+  border: `1px solid ${tint("--sd-border-emphasis", 70)}`,
   borderRadius: "4px",
-  color: "#94a3b8",
+  color: "var(--sd-text-muted)",
   cursor: "pointer",
   fontSize: "11px",
   padding: "2px 6px",
@@ -273,9 +275,9 @@ export function TerminalTabPanel({
       {/* Window title bar */}
       <div style={styles.terminalBar}>
         <div style={styles.terminalWindowButtons}>
-          <span style={styles.terminalDot("#ef4444")} />
-          <span style={styles.terminalDot("#f59e0b")} />
-          <span style={styles.terminalDot("#10b981")} />
+          <span style={styles.terminalDot("var(--sd-palette-red-500)")} />
+          <span style={styles.terminalDot("var(--sd-state-warn)")} />
+          <span style={styles.terminalDot("var(--sd-palette-emerald-500)")} />
           <span style={styles.terminalTitle}>
             SportsDesk Operator Terminal · Bun.Terminal (PTY) + Bun.spawn
           </span>
@@ -297,9 +299,8 @@ export function TerminalTabPanel({
           <span
             style={{
               fontSize: "11px",
-              color: "#4ade80",
-              fontFamily:
-                "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+              color: "var(--sd-state-ok)",
+              fontFamily: "var(--sd-font-mono)",
             }}
           >
             ● PTY Engine Ready
@@ -314,9 +315,9 @@ export function TerminalTabPanel({
               fontSize: "11px",
               ...(wrapLines
                 ? {
-                    backgroundColor: "rgba(56, 189, 248, 0.16)",
-                    border: "1px solid rgba(56, 189, 248, 0.45)",
-                    color: "#7dd3fc",
+                    backgroundColor: tint("--sd-state-accent", 16),
+                    border: `1px solid ${tint("--sd-state-accent", 45)}`,
+                    color: "var(--sd-palette-sky-300)",
                   }
                 : {}),
             }}
@@ -359,8 +360,8 @@ export function TerminalTabPanel({
           flexDirection: "column",
           gap: "8px",
           padding: "8px 12px",
-          borderBottom: "1px solid #1e293b",
-          backgroundColor: "#0b1222",
+          borderBottom: "1px solid var(--sd-palette-slate-800)",
+          backgroundColor: "var(--sd-palette-ink-559)",
         }}
       >
         <div
@@ -374,7 +375,7 @@ export function TerminalTabPanel({
           <span
             style={{
               fontSize: "11px",
-              color: "#64748b",
+              color: "var(--sd-palette-slate-500)",
               marginRight: "4px",
             }}
           >
@@ -396,7 +397,7 @@ export function TerminalTabPanel({
           <span
             style={{
               fontSize: "11px",
-              color: "#64748b",
+              color: "var(--sd-palette-slate-500)",
               alignSelf: "center",
               marginRight: "4px",
             }}
@@ -421,7 +422,11 @@ export function TerminalTabPanel({
 
       {/* ANSI-aware history filter */}
       <div style={styles.terminalFilterBar}>
-        <span style={{ fontSize: "11px", color: "#64748b" }}>Filter</span>
+        <span
+          style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
+        >
+          Filter
+        </span>
         <input
           data-terminal-filter="true"
           type="text"
@@ -473,7 +478,9 @@ export function TerminalTabPanel({
             <div style={styles.terminalPromptLine}>
               <span>
                 sportsdesk&gt;{" "}
-                <span style={{ color: "#f8fafc" }}>{item.command}</span>
+                <span style={{ color: "var(--sd-palette-slate-50)" }}>
+                  {item.command}
+                </span>
               </span>
               <div
                 style={{
@@ -497,14 +504,17 @@ export function TerminalTabPanel({
                     borderRadius: "4px",
                     border: `1px solid ${
                       item.exitCode === 0
-                        ? "rgba(74, 222, 128, 0.35)"
-                        : "rgba(248, 113, 113, 0.35)"
+                        ? tint("--sd-state-ok", 35)
+                        : tint("--sd-risk-exposure", 35)
                     }`,
                     backgroundColor:
                       item.exitCode === 0
-                        ? "rgba(34, 197, 94, 0.12)"
-                        : "rgba(239, 68, 68, 0.14)",
-                    color: item.exitCode === 0 ? "#4ade80" : "#f87171",
+                        ? tint("--sd-palette-green-500", 12)
+                        : tint("--sd-palette-red-500", 14),
+                    color:
+                      item.exitCode === 0
+                        ? "var(--sd-state-ok)"
+                        : "var(--sd-palette-red-400)",
                   }}
                 >
                   exit {item.exitCode}
@@ -552,6 +562,19 @@ export function TerminalTabPanel({
               }
             >
               {renderAnsiReact(visibleOutput(idx, item.stdout))}
+              {item.truncated === true && (
+                <div
+                  data-terminal-truncated="true"
+                  style={{
+                    marginTop: "6px",
+                    color: "var(--sd-palette-amber-400)",
+                    fontSize: "11px",
+                  }}
+                >
+                  ⚠ Output truncated — showing the tail of a{" "}
+                  {formatBytes(item.outputBytes)} run.
+                </div>
+              )}
             </div>
             {!filterResult.active &&
               item.stdout.split("\n").length >
@@ -559,8 +582,8 @@ export function TerminalTabPanel({
                 <div
                   style={{
                     padding: "6px 12px 10px",
-                    borderTop: "1px solid rgba(30, 41, 59, 0.6)",
-                    backgroundColor: "rgba(15, 23, 42, 0.45)",
+                    borderTop: `1px solid ${tint("--sd-border-subtle", 60)}`,
+                    backgroundColor: tint("--sd-surface-chip", 45),
                   }}
                 >
                   <button
@@ -568,9 +591,9 @@ export function TerminalTabPanel({
                     style={{
                       padding: "4px 10px",
                       borderRadius: "5px",
-                      border: "1px solid rgba(56, 189, 248, 0.35)",
-                      backgroundColor: "rgba(56, 189, 248, 0.12)",
-                      color: "#7dd3fc",
+                      border: `1px solid ${tint("--sd-state-accent", 35)}`,
+                      backgroundColor: tint("--sd-state-accent", 12),
+                      color: "var(--sd-palette-sky-300)",
                       fontSize: "11px",
                       fontWeight: 600,
                       cursor: "pointer",
@@ -589,7 +612,7 @@ export function TerminalTabPanel({
         {filterResult.active && filterResult.matches.length === 0 && (
           <div style={styles.terminalEmpty} data-terminal-empty="true">
             <span>No history matches “{filterResult.query}”.</span>
-            <span style={{ color: "#64748b" }}>
+            <span style={{ color: "var(--sd-palette-slate-500)" }}>
               {filterResult.totalEntries} command
               {filterResult.totalEntries === 1 ? "" : "s"} searched.
             </span>
@@ -605,7 +628,7 @@ export function TerminalTabPanel({
         )}
 
         {terminalLoading && (
-          <div style={{ color: "#38bdf8", padding: "8px 0" }}>
+          <div style={{ color: "var(--sd-state-accent)", padding: "8px 0" }}>
             <span>sportsdesk&gt; </span>
             <span style={{ opacity: 0.8 }}>
               Executing in native Bun.Terminal PTY...
@@ -625,9 +648,9 @@ export function TerminalTabPanel({
               display: "block",
               padding: "4px 10px",
               borderRadius: "6px",
-              border: "1px solid rgba(56, 189, 248, 0.4)",
-              backgroundColor: "rgba(56, 189, 248, 0.16)",
-              color: "#7dd3fc",
+              border: `1px solid ${tint("--sd-state-accent", 40)}`,
+              backgroundColor: tint("--sd-state-accent", 16),
+              color: "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -730,8 +753,8 @@ export function TerminalTabPanel({
             disabled={terminalLoading}
             style={{
               ...styles.actionBtn,
-              backgroundColor: "#0284c7",
-              borderColor: "#38bdf8",
+              backgroundColor: "var(--sd-palette-sky-600)",
+              borderColor: "var(--sd-state-accent)",
               cursor: "pointer",
             }}
           >

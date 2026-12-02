@@ -128,11 +128,16 @@ Repository lint uses native `bun lint`, which ships on the canary (1.4.5+) but
 not on the pinned Bun 1.4.5. `bun run lint:check` is the read-only gate and
 `bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
 `bun-canary`, or `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
+`lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
+(`bun run nsh:check`; install `nsh` with `bash scripts/ci/install-nsh.sh`).
 CI's lint gate is the required `lint-native` job; `bun run verify:fast` fails
 when it cannot lint changed files (`--no-lint` is an explicit opt-out).
 
 Run `bun run format` to format the repository or `bun run format:check` for a
-read-only check. `bunfig.toml` preserves the existing 80-column, two-space,
+read-only check; `bun run format:changed` checks formatting and semantics only
+for files changed against the default branch, `bun run format:doctor` reports how
+Bun interprets the `[fmt]` config, and `bun run format:files` lists the files the
+formatter owns. `bunfig.toml` preserves the existing 80-column, two-space,
 double-quote style with semicolons. Run `bun run typecheck` for Bun's native
 strict, no-emit checker; `tsconfig.json` makes the previous inferred compiler
 defaults explicit and includes the repository's source, tests, and declarations.

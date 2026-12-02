@@ -1,4 +1,4 @@
-# Bun shape contracts — the 134 shapes this repository calls
+# Bun shape contracts — the 140 shapes this repository calls
 
 The single source of truth is layered, and nothing here restates upstream text: **declarations** come from `bun-types@1.4.5` (the surface the reference site renders), **behaviour** from probes against the local `Bun 1.4.5` binary (`tests/bun_baseline.json`), **property attributes** from the pinned Bun commit `a7733435cf`. When they disagree: declarations win on names and signatures, the Bun source wins on attributes, and the measured binary wins on behaviour.
 
@@ -17,7 +17,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - `Bun.argv` is an array, `Bun.env` an object, `Bun.main` a string — `proc.shell`.
 - `Bun.stdin` / `Bun.stdout` are Blob-like with `text()`; nothing here reads them — `proc.stdio`.
 - `Bun.nanoseconds()` is a monotonic, process-relative counter (within 50 ms of `process.uptime()`), and `Bun.sleepSync(5)` blocks for at least 5 ms — `proc.timing`.
-- `Bun.spawnSync(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.
+- `spawnSyncBounded(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.
 - `Bun.which` honours a `PATH` override; `Bun.resolveSync` resolves against a directory; `Bun.fileURLToPath("file:///tmp/x.ts")` → `/tmp/x.ts`; `Bun.openInEditor` is a 1-arity function — `proc.paths`.
 - `Bun.Terminal` is a constructor; `Bun.FileSink` has no runtime value — `proc.terminal`.
 
@@ -85,7 +85,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/gc)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `scripts/bench_bridge3a_workload.ts`, `scripts/bench_bridge3b_workload.ts`
-- **Evidence:** `test:tests/bun_test_patterns.test.ts`, `test:tests/f402_bet_ticker_delta.test.ts`, `test:tests/nsh_frame_evidence.test.ts`, `test:tests/unit/contract_39_als_gc_retention.test.ts`
+- **Evidence:** `test:tests/bun_test_patterns.test.ts`, `test:tests/f402_bet_ticker_delta.test.ts`, `test:tests/nsh_frame_evidence.test.ts`, `test:tests/rbac_scope_retention.test.ts`
 
 #### Bun.generateHeapSnapshot
 
@@ -215,20 +215,20 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawn)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `cli/sportsdesk_cli.ts`, `lib/bun_terminal.ts`
-- **Evidence:** `surface:spawn`, `test:lib/bun_terminal.test.ts`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:scripts/wagers_by_state_history.test.ts`
+- **Evidence:** `surface:spawn`, `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:lib/bun_terminal.test.ts`, `test:scripts/r2_manifest_cas_promote.test.ts`
 
 #### Bun.SpawnOptions (type)
 
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/child-process#reference))
 - **Shape:** type-only: declared, no runtime value
-- **Here:** `lib/bun_terminal.ts`
+- **Here:** `lib/bun_terminal.ts`, `lib/spawn_sync_bounded.ts`
 - **Evidence:** `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_shapes_types.test-d.ts`
 
 #### Bun.spawnSync
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `scripts/gdocs_template_instantiate.ts`, `scripts/dx_workspaces.ts`
+- **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
 - **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/audit_fetch_options.test.ts`
 
 #### Bun.stderr
@@ -298,7 +298,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** type-only: declared, no runtime value
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/agent_diagnostics.test.ts`, `test:tests/auth_and_rate_limit.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`
+- **Evidence:** `test:tests/agent_diagnostics.test.ts`, `test:tests/auth_and_rate_limit.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_globals_map.test.ts`
 
 #### Bun.write
 
@@ -318,7 +318,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/color)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/token_automation.ts`, `cli/sportsdesk_cli.ts`
-- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/token_automation.test.ts`, `test:tests/token_theme_registry.test.ts`, `test:tests/verify_tokens.test.ts`
+- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/token_automation.test.ts`, `test:tests/token_theme_registry.test.ts`, `test:tests/token_watch_theme_store.test.ts`
 
 #### Bun.ColorInput (type)
 
@@ -347,7 +347,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Members (2):** `custom`, `table`
 - **Here:** `lib/bitwise_pattern_inspect.ts`, `lib/cli_inspect.ts`
-- **Evidence:** `test:lib/f402_credentials_policy.test.ts`, `test:lib/wager_soa.test.ts`, `test:tests/bitwise_pattern_inspect.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:lib/f402_credentials_policy.test.ts`, `test:lib/wager_soa.test.ts`, `test:tests/bitwise_pattern_inspect.test.ts`
 
 #### Bun.markdown
 
@@ -355,7 +355,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (4):** `ansi`, `html`, `react`, `render`
 - **Here:** `lib/token_automation.ts`, `lib/cli_markdown_renderer.ts`
-- **Evidence:** `surface:markdown`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/ansi_markdown_theme.test.ts`, `test:tests/bun_aspects_contract.test.ts` · deep dive: [§12](./bun_server_runtime_shapes_runbook.md)
+- **Evidence:** `surface:markdown`, `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/ansi_markdown_theme.test.ts` · deep dive: [§12](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.sliceAnsi
 
@@ -376,7 +376,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/stripANSI)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `bin/bun_surface.ts`, `lib/terminal_format.ts`
-- **Evidence:** `surface:stripANSI`, `test:lib/wagers_capture_config.test.ts`, `test:scripts/gslive_wagers_by_state.test.ts`, `test:tests/ansi_markdown_theme.test.ts`
+- **Evidence:** `surface:stripANSI`, `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:lib/wagers_capture_config.test.ts`, `test:scripts/gslive_wagers_by_state.test.ts`
 
 #### Bun.wrapAnsi
 
@@ -407,7 +407,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/CookieMap)
 - **Shape:** value: `function` · writable false · enumerable true
 - **Instance members (11):** `delete`, `entries`, `forEach`, `get`, `has`, `keys`, `set`, `size`, `toJSON`, `toSetCookieHeaders`, `values`
-- **Here:** `lib/cookie_jar.ts`, `bin/bun_surface.ts`
+- **Here:** `lib/cookie_jar.ts`, `lib/http_auth.ts`
 - **Evidence:** `surface:CookieMap`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_request_contract.test.ts`
 
 #### Bun.deepEquals
@@ -460,7 +460,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (2):** `parse`, `stringify`
 - **Here:** `bin/bun_surface.ts`, `lib/bun_xml_golden_ast.ts`
-- **Evidence:** `surface:JSON5`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/language_coverage.test.ts`
+- **Evidence:** `surface:JSON5`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_v144_hardened_surfaces.test.ts`
 
 #### Bun.JSONC
 
@@ -468,7 +468,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (1):** `parse`
 - **Here:** `lib/pm_policy.ts`, `scripts/bun_native_rules.ts`
-- **Evidence:** `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_radix_literal_rounding.test.ts`, `test:tests/react_version_pairing.test.ts`
+- **Evidence:** `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_radix_literal_rounding.test.ts`, `test:tests/language_coverage.test.ts`
 
 #### Bun.JSONL
 
@@ -500,7 +500,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (4):** `scan`, `scanImports`, `transform`, `transformSync`
 - **Here:** `bin/bun_surface.ts`, `lib/code_mode.ts`
-- **Evidence:** `surface:Transpiler`, `test:tests/nsh_desk_contract.test.ts`, `test:tests/status_page.test.ts`
+- **Evidence:** `surface:Transpiler`, `test:tests/nsh_desk_contract.test.ts`, `test:tests/status_page.test.ts`, `test:workers/ppm-live-ticks/tests/ppm_live_ticks_worker.test.ts`
 
 #### Bun.XML
 
@@ -530,8 +530,8 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Members (1):** `write`
 - **Instance members (4):** `blob`, `bytes`, `extract`, `files`
-- **Here:** `lib/eod_archive.ts`, `bin/bun_surface.ts`
-- **Evidence:** `surface:Archive`, `test:tests/bun_archive_contract.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_eval_patterns.test.ts`
+- **Here:** `lib/eod_archive.ts`, `src/lib/udp_archive_blob.ts`
+- **Evidence:** `surface:Archive`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/bun_archive_contract.test.ts`, `test:tests/bun_builtin_replacements.test.ts`
 
 #### Bun.cron
 
@@ -571,7 +571,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (9):** `delete`, `exists`, `file`, `list`, `presign`, `size`, `stat`, `unlink`, `write`
 - **Here:** `src/runtime-preflight.ts`, `scripts/verify-gslive-tickets.ts`
-- **Evidence:** `surface:s3`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_runtime_contracts.test.ts`, `test:tests/bun_s3client_contract.test.ts`
+- **Evidence:** `surface:s3`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_runtime_contracts.test.ts`, `test:tests/bun_s3_inspect.test.ts`
 
 #### Bun.S3Client
 
@@ -689,7 +689,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** type-only: declared, no runtime value
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_surface_cli.test.ts`
+- **Evidence:** `test:tests/bun_globals_map.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_surface_cli.test.ts`
 
 #### Bun.CSRF
 
@@ -697,7 +697,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (2):** `generate`, `verify`
 - **Here:** `bin/bun_surface.ts`, `lib/csrf.ts`
-- **Evidence:** `surface:CSRF`, `test:tests/bun_csrf_contract.test.ts`, `test:tests/bun_v144_hardened_surfaces.test.ts`
+- **Evidence:** `surface:CSRF`, `test:tests/bun_csrf_contract.test.ts`, `test:tests/bun_v144_hardened_surfaces.test.ts`, `test:tests/http_auth.test.ts`
 
 #### Bun.deflateSync
 
@@ -712,7 +712,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/gunzipSync)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/ppm_socket_feed.ts`, `lib/eod_archive.ts`
-- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/eod_archive.test.ts`, `test:tests/http_compression.test.ts`, `test:tests/language_coverage.test.ts`
+- **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_v144_hardened_surfaces.test.ts`, `test:tests/eod_archive.test.ts`, `test:tests/http_compression.test.ts`
 
 #### Bun.gzipSync
 
@@ -913,6 +913,20 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - `Bun.dns` is an object; the reference documents only `lookup`/`prefetch`/`getCacheStats` while the binary also has 15 resolver methods — see the drift section in ../bun-upstream-reference.md.
 - `Bun.Server`, `Bun.FetchProxyOption`, and `Bun.FetchSessionInit` are types (`Server<WebSocketData>` takes a type argument).
 
+#### Bun.BinaryType (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/blog/bun-v0.7.0#nodebuffer-is-now-the-default-binarytype))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `src/lib/binary_type.ts`
+- **Evidence:** `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/binary_type.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_socket_contracts.test.ts`
+
+#### Bun.BinaryTypeList (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (declaration only)
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `src/lib/binary_type.ts`
+- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+
 #### Bun.BunRequest (type)
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/BunRequest)
@@ -941,7 +955,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** type-only: declared, no runtime value
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_globals_map.test.ts`, `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.fetch
 
@@ -986,7 +1000,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/listen)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `bin/bun_surface.ts`
+- **Here:** `bin/bun_surface.ts`, `scripts/diff-bun-docs-vs-types.ts`
 - **Evidence:** `surface:listen`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_socket_contract.test.ts`, `test:tests/bun_socket_contracts.test.ts` · deep dive: [§8.1](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.MatchedRoute (type)
@@ -1000,7 +1014,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/serve)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/docs_server.ts`, `services/sportsdesk_webview_server.ts`
+- **Here:** `services/sportsdesk_webview_server.ts`, `lib/docs_server.ts`
 - **Evidence:** `surface:serve`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:scripts/wagers_by_state_history.test.ts` · deep dive: [§2](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.Serve (type)
@@ -1008,7 +1022,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/Serve)
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `services/live_bets_typed_server.ts`
-- **Evidence:** `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_surface_cli.test.ts`, `test:tests/live_bets_typed_server.test.ts`
+- **Evidence:** `test:tests/bun_globals_map.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_surface_cli.test.ts`, `test:tests/live_bets_typed_server.test.ts`
 
 #### Bun.Server (type)
 
@@ -1017,12 +1031,33 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Here:** `services/sportsdesk_webview_server.ts`, `services/blob_and_live_bets_server.ts`
 - **Evidence:** `test:tests/bench_server.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_shapes_manifest.test.ts` · deep dive: [§2](./bun_server_runtime_shapes_runbook.md)
 
+#### Bun.ServerWebSocket (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/http/websockets#reference))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/raw_http_proxy.ts`, `packages/api/src/ws.ts`
+- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_reference_symbols.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+
+#### Bun.SocketHandler (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (declaration only)
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `src/lib/binary_type.ts`
+- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_socket_contracts.test.ts`
+
+#### Bun.udp (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/networking/udp))
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `src/lib/udp_telemetry.ts`
+- **Evidence:** `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/binary_type.test.ts`, `test:tests/bun_globals_map.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+
 #### Bun.udpSocket
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/udpSocket)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `bin/bun_surface.ts`
-- **Evidence:** `surface:udpSocket`, `test:tests/bun_capabilities.test.ts` · deep dive: [§8.3](./bun_server_runtime_shapes_runbook.md)
+- **Here:** `src/lib/udp_telemetry.ts`, `bin/bun_surface.ts`
+- **Evidence:** `surface:udpSocket`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_socket_contracts.test.ts` · deep dive: [§8.3](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.WebSocket (type, declared-only)
 
@@ -1030,7 +1065,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** type-only: declared, no runtime value
 - **Status:** declared-only — in the declaration surface, called nowhere; the gate flips this entry the moment it is used
 - **Here:** no call site
-- **Evidence:** `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/blob_live_bets_trace.test.ts`, `test:tests/bun_141_runtime.test.ts`, `test:tests/bun_aspects_contract.test.ts`
+- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/blob_live_bets_trace.test.ts`, `test:tests/bun_141_runtime.test.ts`
+
+#### Bun.WebSocketOptions (type)
+
+- **Source:** declared in `bun-types@1.4.5` · no reference page (declaration only)
+- **Shape:** type-only: declared, no runtime value
+- **Here:** `lib/raw_http_proxy.ts`
+- **Evidence:** `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_websocket_options.test.ts`, `test:tests/raw_http_proxy.test.ts`
 
 ## Image and WebView
 
@@ -1077,7 +1119,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/revision)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `lib/bun_runtime.ts`, `packages/sportsdesk-ops/src/bin/bun-surface.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`, `test:tests/bun_runtime.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`, `test:tests/bun_release_channel.test.ts`
 
 #### Bun.version
 
@@ -1101,7 +1143,7 @@ Non-test production imports from `bun:sqlite`, `bun:jsc`, and `bun:bundle` are i
 - **`bun:jsc` → `estimateShallowMemoryUsageOf`** (runtime export) — here: `bin/bun_surface.ts`, `lib/f402_hierarchy_memory.ts` · evidence: `surface:bun:jsc.estimateShallowMemoryUsageOf`
 - **`bun:jsc` → `heapStats`** (runtime export) — here: `bin/bun_surface.ts`, `scripts/bench_bridge3a_workload.ts` · evidence: `surface:bun:jsc.heapStats`, `test:tests/f402_bet_ticker_delta.test.ts`
 - **`bun:sqlite` → `constants`** (runtime export) — here: `bin/bun_surface.ts`, `lib/sportsdesk_sqlite.ts` · evidence: `surface:bun:sqlite.constants`
-- **`bun:sqlite` → `Database`** (runtime export) — here: `bin/bun_surface.ts`, `cli/review.ts` · evidence: `surface:bun:sqlite.Database`, `test:tests/bun_loaders_and_import_attributes.test.ts`, `test:tests/candidate_cli.test.ts`, `test:tests/code_mode/profile_query.differential.test.ts`
+- **`bun:sqlite` → `Database`** (runtime export) — here: `bin/bun_surface.ts`, `cli/review.ts` · evidence: `surface:bun:sqlite.Database`, `test:tests/bun_loaders_and_import_attributes.test.ts`, `test:tests/bun_sqlite_hooks.test.ts`, `test:tests/candidate_cli.test.ts`
 
 ## Window-adjacent Web globals (`globalThis`)
 
@@ -1113,31 +1155,31 @@ Bun implements a broad subset of the browser `Window` surface as true globals on
 
 | Global                        | Category             | Topic               | `typeof`   | Static members                                               | Prototype members                                          | Here                                                                                 | Notes                                                                                                                                                                                                                                                            |
 | ----------------------------- | -------------------- | ------------------- | ---------- | ------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `URL`                         | URL                  | WHATWG URL          | `function` | `canParse`, `createObjectURL`, `parse`, `revokeObjectURL`    | 13 (snapshot)                                              | `packages/api/src/router.ts`, `lib/urls.ts` (+106)                                   | Full WHATWG URL (`URL.canParse`, `URL.parse`). `Bun.file(url)` accepts `file:` `URL` instances only (`new URL("s3://...")` throws `ERR_INVALID_URL_SCHEME`, whereas string `Bun.file("s3://bucket/key")` or `Bun.s3.file(...)` works) and ignores query strings. |
+| `URL`                         | URL                  | WHATWG URL          | `function` | `canParse`, `createObjectURL`, `parse`, `revokeObjectURL`    | 13 (snapshot)                                              | `packages/api/src/router.ts`, `lib/urls.ts` (+112)                                   | Full WHATWG URL (`URL.canParse`, `URL.parse`). `Bun.file(url)` accepts `file:` `URL` instances only (`new URL("s3://...")` throws `ERR_INVALID_URL_SCHEME`, whereas string `Bun.file("s3://bucket/key")` or `Bun.s3.file(...)` works) and ignores query strings. |
 | `URLPattern`                  | URL                  | URL routing         | `function` | —                                                            | 11 (snapshot)                                              | `src/lib/route_audit_table.ts`                                                       | WHATWG URLPattern matcher (`exec`, `test`).                                                                                                                                                                                                                      |
-| `URLSearchParams`             | URL                  | Query params        | `function` | —                                                            | 13 (snapshot)                                              | `lib/fantasy402_manager_wire.ts`, `client/auth/auth.js` (+47)                        | Standalone or via `url.searchParams`.                                                                                                                                                                                                                            |
-| `Blob`                        | Binary & Files       | Binary blob         | `function` | —                                                            | 17 (snapshot)                                              | `lib/blob_ingest.ts`, `lib/desk-parser.ts` (+16)                                     | Base of `BunFile`.                                                                                                                                                                                                                                               |
+| `URLSearchParams`             | URL                  | Query params        | `function` | —                                                            | 13 (snapshot)                                              | `lib/fantasy402_manager_wire.ts`, `client/auth/auth.js` (+49)                        | Standalone or via `url.searchParams`.                                                                                                                                                                                                                            |
+| `Blob`                        | Binary & Files       | Binary blob         | `function` | —                                                            | 17 (snapshot)                                              | `lib/blob_ingest.ts`, `lib/desk-parser.ts` (+21)                                     | Base of `BunFile`.                                                                                                                                                                                                                                               |
 | `File`                        | Binary & Files       | Web file            | `function` | —                                                            | 17 (snapshot)                                              | `lib/market_edge_engine.ts`, `scripts/enrich_bets_from_figure_date.ts` (+2)          | Web File constructor; base alongside `Blob`.                                                                                                                                                                                                                     |
 | `CompressionStream`           | Web Streams          | Stream compression  | `function` | —                                                            | `readable`, `writable`                                     | `lib/desk-parser.ts`                                                                 | WHATWG streaming compressor (`gzip`, `deflate`, `deflate-raw`).                                                                                                                                                                                                  |
-| `DecompressionStream`         | Web Streams          | Stream compression  | `function` | —                                                            | `readable`, `writable`                                     | `lib/f402_weblog.ts`, `packages/sportsdesk-ops/src/bridge/bridge_3c_reader.ts` (+4)  | WHATWG streaming decompressor (`gzip`, `deflate`, `deflate-raw`).                                                                                                                                                                                                |
-| `ReadableStream`              | Web Streams          | Byte streams        | `function` | `from`                                                       | 11 (snapshot)                                              | `lib/desk-parser.ts`, `packages/sportsdesk-ops/src/bridge/bridge_3c_reader.ts` (+13) | Direct and byte streams (`ReadableStream.from`).                                                                                                                                                                                                                 |
+| `DecompressionStream`         | Web Streams          | Stream compression  | `function` | —                                                            | `readable`, `writable`                                     | `lib/f402_weblog.ts`, `packages/sportsdesk-ops/src/bridge/bridge_3c_reader.ts` (+5)  | WHATWG streaming decompressor (`gzip`, `deflate`, `deflate-raw`).                                                                                                                                                                                                |
+| `ReadableStream`              | Web Streams          | Byte streams        | `function` | `from`                                                       | 11 (snapshot)                                              | `lib/desk-parser.ts`, `packages/sportsdesk-ops/src/bridge/bridge_3c_reader.ts` (+15) | Direct and byte streams (`ReadableStream.from`).                                                                                                                                                                                                                 |
 | `ReadableStreamDefaultReader` | Web Streams          | Byte streams        | `function` | —                                                            | `cancel`, `closed`, `read`, `readMany`, `releaseLock`      | `types/bun-api.d.ts`                                                                 | Default stream reader (`read`, `readMany`, `cancel`, `releaseLock`).                                                                                                                                                                                             |
 | `TransformStream`             | Web Streams          | Byte streams        | `function` | —                                                            | `readable`, `writable`                                     | `lib/desk-parser.ts`                                                                 | WHATWG transform stream.                                                                                                                                                                                                                                         |
 | `WritableStream`              | Web Streams          | Byte streams        | `function` | —                                                            | `abort`, `close`, `getWriter`, `locked`                    | declared-only                                                                        | WHATWG writable stream.                                                                                                                                                                                                                                          |
 | `atob`                        | Encoding             | Base64              | `function` | —                                                            | —                                                          | `lib/f402_browser_token_manager.ts`                                                  | Base64 decode.                                                                                                                                                                                                                                                   |
 | `btoa`                        | Encoding             | Base64              | `function` | —                                                            | —                                                          | declared-only                                                                        | Base64 encode.                                                                                                                                                                                                                                                   |
-| `TextDecoder`                 | Encoding             | Text encoding       | `function` | —                                                            | `decode`, `encoding`, `fatal`, `ignoreBOM`                 | `scripts/pin_cdn_assets.ts`, `lib/f402_cdn_pin.ts` (+50)                             | UTF-8 / text decoder.                                                                                                                                                                                                                                            |
+| `TextDecoder`                 | Encoding             | Text encoding       | `function` | —                                                            | `decode`, `encoding`, `fatal`, `ignoreBOM`                 | `scripts/pin_cdn_assets.ts`, `lib/f402_cdn_pin.ts` (+53)                             | UTF-8 / text decoder.                                                                                                                                                                                                                                            |
 | `TextDecoderStream`           | Encoding             | Streaming decode    | `function` | —                                                            | `encoding`, `fatal`, `ignoreBOM`, `readable`, `writable`   | `lib/token_watch_native.ts`                                                          | WHATWG streaming text decoder.                                                                                                                                                                                                                                   |
-| `TextEncoder`                 | Encoding             | Text encoding       | `function` | —                                                            | `encode`, `encodeInto`, `encoding`                         | `services/sportsdesk_webview_server.ts`, `lib/desk-parser.ts` (+48)                  | UTF-8 encoder.                                                                                                                                                                                                                                                   |
-| `AbortController`             | HTTP & Fetch         | Cancellation        | `function` | —                                                            | `abort`, `signal`                                          | `dsh-plugin-sidebar/client.js`, `dsh-plugin-watchlist-autobet/client.js` (+8)        | Cancellation controller for fetch/streams/timers.                                                                                                                                                                                                                |
-| `AbortSignal`                 | HTTP & Fetch         | Cancellation        | `function` | `abort`, `any`, `timeout`                                    | 7 (snapshot)                                               | `lib/fantasy402_manager_wire.ts`, `services/sportsdesk_telegram_bot.ts` (+63)        | Cancellation signal (`AbortSignal.timeout`, `any`, `abort`).                                                                                                                                                                                                     |
-| `fetch`                       | HTTP & Fetch         | Fetch client        | `function` | `preconnect`                                                 | —                                                          | `docs/graph.js`, `lib/gslive_auto_session.ts` (+106)                                 | Standard Fetch API (`fetch.preconnect` extension in Bun).                                                                                                                                                                                                        |
+| `TextEncoder`                 | Encoding             | Text encoding       | `function` | —                                                            | `encode`, `encodeInto`, `encoding`                         | `services/sportsdesk_webview_server.ts`, `lib/desk-parser.ts` (+52)                  | UTF-8 encoder.                                                                                                                                                                                                                                                   |
+| `AbortController`             | HTTP & Fetch         | Cancellation        | `function` | —                                                            | `abort`, `signal`                                          | `dsh-plugin-sidebar/client.js`, `dsh-plugin-watchlist-autobet/client.js` (+9)        | Cancellation controller for fetch/streams/timers.                                                                                                                                                                                                                |
+| `AbortSignal`                 | HTTP & Fetch         | Cancellation        | `function` | `abort`, `any`, `timeout`                                    | 7 (snapshot)                                               | `lib/f402_document_proxy_client.ts`, `lib/fantasy402_manager_wire.ts` (+68)          | Cancellation signal (`AbortSignal.timeout`, `any`, `abort`).                                                                                                                                                                                                     |
+| `fetch`                       | HTTP & Fetch         | Fetch client        | `function` | `preconnect`                                                 | —                                                          | `docs/graph.js`, `lib/gslive_auto_session.ts` (+112)                                 | Standard Fetch API (`fetch.preconnect` extension in Bun).                                                                                                                                                                                                        |
 | `FormData`                    | HTTP & Fetch         | Multipart           | `function` | `from`                                                       | 11 (snapshot)                                              | declared-only                                                                        | Multipart form container (`FormData.from`).                                                                                                                                                                                                                      |
-| `Headers`                     | HTTP & Fetch         | HTTP primitives     | `function` | —                                                            | 13 (snapshot)                                              | `lib/http_compression.ts`, `scripts/capture/provenance_helpers.ts` (+10)             | Case-insensitive HTTP headers map.                                                                                                                                                                                                                               |
+| `Headers`                     | HTTP & Fetch         | HTTP primitives     | `function` | —                                                            | 13 (snapshot)                                              | `lib/http_compression.ts`, `lib/raw_http_proxy.ts` (+11)                             | Case-insensitive HTTP headers map.                                                                                                                                                                                                                               |
 | `HTMLRewriter`                | HTTP & Fetch         | HTML streaming      | `function` | —                                                            | `on`, `onDocument`, `transform`                            | `lib/ticket_html.ts`, `bin/bun_surface.ts` (+2)                                      | Cloudflare-compatible streaming HTML transformer (`on`, `onDocument`, `transform`).                                                                                                                                                                              |
-| `Request`                     | HTTP & Fetch         | HTTP primitives     | `function` | —                                                            | 22 (snapshot)                                              | `packages/api/src/router.ts`, `services/sportsdesk_webview_server.ts` (+19)          | Standard Fetch `Request`.                                                                                                                                                                                                                                        |
-| `Response`                    | HTTP & Fetch         | HTTP primitives     | `function` | `error`, `json`, `redirect`                                  | 17 (snapshot)                                              | `services/sportsdesk_webview_server.ts`, `packages/api/src/router.ts` (+79)          | Standard Fetch `Response` (`Response.json`, `error`, `redirect`).                                                                                                                                                                                                |
-| `WebSocket`                   | HTTP & Fetch         | WebSocket           | `function` | `CLOSED`, `CLOSING`, `CONNECTING`, `OPEN`                    | 26 (snapshot)                                              | `packages/ui/src/App.tsx`, `services/sportsdesk_webview_server.ts` (+6)              | Client WebSocket constructor (`CONNECTING`/`OPEN`/`CLOSING`/`CLOSED`).                                                                                                                                                                                           |
+| `Request`                     | HTTP & Fetch         | HTTP primitives     | `function` | —                                                            | 22 (snapshot)                                              | `packages/api/src/router.ts`, `services/sportsdesk_webview_server.ts` (+21)          | Standard Fetch `Request`.                                                                                                                                                                                                                                        |
+| `Response`                    | HTTP & Fetch         | HTTP primitives     | `function` | `error`, `json`, `redirect`                                  | 17 (snapshot)                                              | `services/sportsdesk_webview_server.ts`, `packages/api/src/router.ts` (+87)          | Standard Fetch `Response` (`Response.json`, `error`, `redirect`).                                                                                                                                                                                                |
+| `WebSocket`                   | HTTP & Fetch         | WebSocket           | `function` | `CLOSED`, `CLOSING`, `CONNECTING`, `OPEN`                    | 26 (snapshot)                                              | `lib/raw_http_proxy.ts`, `services/sportsdesk_webview_server.ts` (+9)                | Client WebSocket constructor (`CONNECTING`/`OPEN`/`CLOSING`/`CLOSED`).                                                                                                                                                                                           |
 | `BroadcastChannel`            | Workers & IPC        | Worker IPC          | `function` | —                                                            | 9 (snapshot)                                               | declared-only                                                                        | Pub/sub channel across workers in the same process.                                                                                                                                                                                                              |
 | `MessageChannel`              | Workers & IPC        | Worker IPC          | `function` | —                                                            | `port1`, `port2`                                           | declared-only                                                                        | Paired `MessagePort` channel.                                                                                                                                                                                                                                    |
 | `MessagePort`                 | Workers & IPC        | Worker IPC          | `function` | —                                                            | 11 (snapshot)                                              | declared-only                                                                        | Cross-worker messaging endpoint.                                                                                                                                                                                                                                 |
@@ -1145,26 +1187,26 @@ Bun implements a broad subset of the browser `Window` surface as true globals on
 | `self`                        | Workers & IPC        | Global alias        | `object`   | `globalThis` alias                                           | —                                                          | `client/overlay/security-seams.preload.js`, `lib/desk_enhanced_health.ts`            | Worker-compatible alias for `globalThis` (`self === globalThis`).                                                                                                                                                                                                |
 | `structuredClone`             | Workers & IPC        | Deep clone          | `function` | —                                                            | —                                                          | `scripts/apply_captures.ts`                                                          | Deep structured clone.                                                                                                                                                                                                                                           |
 | `Worker`                      | Workers & IPC        | Worker threads      | `function` | —                                                            | 16 (snapshot)                                              | `lib/f402_agent_graph_layouts.ts`                                                    | JS worker thread alternative to `Bun.spawn`.                                                                                                                                                                                                                     |
-| `crypto`                      | WebCrypto            | WebCrypto           | `object`   | `getRandomValues`, `randomUUID`, `subtle`, `timingSafeEqual` | —                                                          | `lib/auth.ts`, `lib/f402_hierarchy_hash.ts` (+15)                                    | WebCrypto (`getRandomValues`, `randomUUID`, `subtle`, `timingSafeEqual`).                                                                                                                                                                                        |
+| `crypto`                      | WebCrypto            | WebCrypto           | `object`   | `getRandomValues`, `randomUUID`, `subtle`, `timingSafeEqual` | —                                                          | `workers/ppm-live-ticks/src/clocks.ts`, `lib/auth.ts` (+17)                          | WebCrypto (`getRandomValues`, `randomUUID`, `subtle`, `timingSafeEqual`).                                                                                                                                                                                        |
 | `CryptoKey`                   | WebCrypto            | WebCrypto           | `function` | —                                                            | `algorithm`, `extractable`, `type`, `usages`               | `types/bun-api.d.ts`                                                                 | WebCrypto key handle.                                                                                                                                                                                                                                            |
-| `SubtleCrypto`                | WebCrypto            | WebCrypto           | `function` | `supports`                                                   | 17 (snapshot)                                              | declared-only                                                                        | WebCrypto subtle operations (`SubtleCrypto.supports`).                                                                                                                                                                                                           |
-| `clearInterval`               | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `packages/ui/src/App.tsx`, `docs/graph.js` (+14)                                     | Cancels a `setInterval` handle.                                                                                                                                                                                                                                  |
-| `clearTimeout`                | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `dsh-plugin-sidebar/client.js`, `dsh-plugin-sidebar/index.js` (+31)                  | Cancels a `setTimeout` handle.                                                                                                                                                                                                                                   |
-| `performance`                 | Timers & Performance | High-res timing     | `object`   | 21 (snapshot)                                                | —                                                          | `cli/sportsdesk_bet_flags_cli.ts`, `lib/code_mode.ts` (+22)                          | High-resolution timing (`now`, `mark`, `measure`, `eventLoopUtilization`).                                                                                                                                                                                       |
+| `SubtleCrypto`                | WebCrypto            | WebCrypto           | `function` | `supports`                                                   | 17 (snapshot)                                              | `workers/ppm-live-ticks/src/clocks.ts`                                               | WebCrypto subtle operations (`SubtleCrypto.supports`).                                                                                                                                                                                                           |
+| `clearInterval`               | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `packages/ui/src/App.tsx`, `docs/graph.js` (+17)                                     | Cancels a `setInterval` handle.                                                                                                                                                                                                                                  |
+| `clearTimeout`                | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `dsh-plugin-sidebar/client.js`, `dsh-plugin-sidebar/index.js` (+35)                  | Cancels a `setTimeout` handle.                                                                                                                                                                                                                                   |
+| `performance`                 | Timers & Performance | High-res timing     | `object`   | 21 (snapshot)                                                | —                                                          | `cli/sportsdesk_bet_flags_cli.ts`, `lib/code_mode.ts` (+23)                          | High-resolution timing (`now`, `mark`, `measure`, `eventLoopUtilization`).                                                                                                                                                                                       |
 | `queueMicrotask`              | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `services/sportsdesk_webview_server.ts`                                              | Microtask queue scheduler.                                                                                                                                                                                                                                       |
-| `setInterval`                 | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `docs/graph.js`, `packages/ui/src/App.tsx` (+15)                                     | Standard repeating timer.                                                                                                                                                                                                                                        |
-| `setTimeout`                  | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `packages/ui/src/App.tsx`, `lib/bun_terminal.ts` (+38)                               | Standard timer.                                                                                                                                                                                                                                                  |
+| `setInterval`                 | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `docs/graph.js`, `packages/ui/src/App.tsx` (+18)                                     | Standard repeating timer.                                                                                                                                                                                                                                        |
+| `setTimeout`                  | Timers & Performance | Timers & microtasks | `function` | —                                                            | —                                                          | `packages/ui/src/App.tsx`, `lib/bun_terminal.ts` (+42)                               | Standard timer.                                                                                                                                                                                                                                                  |
 | `Temporal`                    | Timers & Performance | Date & time         | `object`   | 9 (snapshot)                                                 | —                                                          | `lib/desk-parser.ts`, `scripts/batch_rank_all_players.ts`                            | TC39 `Temporal` namespace (`Instant`, `PlainDate`, `ZonedDateTime`, `Duration`).                                                                                                                                                                                 |
 | `alert`                       | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `packages/ui/src/panels/AlertsTabPanel.tsx`, `packages/ui/src/alert_audit.ts` (+14)  | CLI-friendly prompt (not a browser dialog).                                                                                                                                                                                                                      |
 | `confirm`                     | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `dsh-plugin-security/index.js`, `dsh-plugin-watchlist-autobet/verify-load.mjs` (+1)  | CLI-friendly y/n confirmation (not a browser dialog).                                                                                                                                                                                                            |
-| `console`                     | Console & CLI        | Structured logging  | `object`   | 30 (snapshot)                                                | —                                                          | `cli/sportsdesk_cli.ts`, `scripts/governance_check.ts` (+316)                        | Structured console (`log`, `warn`, `error`, `table`, `write`).                                                                                                                                                                                                   |
+| `console`                     | Console & CLI        | Structured logging  | `object`   | 30 (snapshot)                                                | —                                                          | `cli/sportsdesk_cli.ts`, `scripts/governance_check.ts` (+326)                        | Structured console (`log`, `warn`, `error`, `table`, `write`).                                                                                                                                                                                                   |
 | `navigator`                   | Console & CLI        | Runtime info        | `object`   | `hardwareConcurrency`, `platform`, `userAgent`               | —                                                          | `dsh-plugin-sidebar/client.js`, `packages/ui/src/clipboard.ts` (+2)                  | Runtime hardware/platform info (`hardwareConcurrency`, `platform`, `userAgent`).                                                                                                                                                                                 |
 | `prompt`                      | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `scripts/create_operator.ts`, `scripts/secrets_github.ts`                            | CLI-friendly stdin line prompt (not a browser dialog).                                                                                                                                                                                                           |
-| `CloseEvent`                  | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 24 (snapshot)                                              | declared-only                                                                        | WebSocket close event.                                                                                                                                                                                                                                           |
+| `CloseEvent`                  | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 24 (snapshot)                                              | `workers/ppm-live-ticks/src/collector_do.ts`                                         | WebSocket close event.                                                                                                                                                                                                                                           |
 | `CustomEvent`                 | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 23 (snapshot)                                              | declared-only                                                                        | Typed `detail` event.                                                                                                                                                                                                                                            |
 | `ErrorEvent`                  | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 26 (snapshot)                                              | declared-only                                                                        | Error event payload.                                                                                                                                                                                                                                             |
 | `Event`                       | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 21 (snapshot)                                              | `packages/ui/src/desk_quick_jump.ts`                                                 | DOM-free `Event` base class.                                                                                                                                                                                                                                     |
 | `EventTarget`                 | Events               | DOM-free events     | `function` | —                                                            | `addEventListener`, `dispatchEvent`, `removeEventListener` | declared-only                                                                        | DOM-free event dispatcher.                                                                                                                                                                                                                                       |
-| `MessageEvent`                | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 27 (snapshot)                                              | `scripts/capture/webview.ts`                                                         | Worker/WebSocket message event.                                                                                                                                                                                                                                  |
-| `reportError`                 | Realms & Errors      | Error hooks         | `function` | —                                                            | —                                                          | declared-only                                                                        | Unhandled error reporting hook.                                                                                                                                                                                                                                  |
+| `MessageEvent`                | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 27 (snapshot)                                              | `scripts/capture/webview.ts`, `workers/ppm-live-ticks/src/collector_do.ts`           | Worker/WebSocket message event.                                                                                                                                                                                                                                  |
+| `reportError`                 | Realms & Errors      | Error hooks         | `function` | —                                                            | —                                                          | `lib/threshold_alert_runtime.ts`                                                     | Unhandled error reporting hook.                                                                                                                                                                                                                                  |
 | `ShadowRealm`                 | Realms & Errors      | Isolated realms     | `function` | —                                                            | `evaluate`, `importValue`                                  | declared-only                                                                        | Stage 3 isolated evaluation realm.                                                                                                                                                                                                                               |
