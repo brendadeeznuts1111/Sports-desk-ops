@@ -110,6 +110,15 @@ export function classifyHostname(host: string): HostClassification {
     };
   }
 
+  if (h === "cloud.fantasy402.com") {
+    return {
+      role: "source",
+      originDomainId: "ORIGIN_SPORTSBOOK_FANTASY402",
+      venueId: "f402",
+      category: "Fantasy402 Cloud Mutation Boundary",
+    };
+  }
+
   if (h === "fantasy402.com" || h === "www.fantasy402.com") {
     return {
       role: "source",

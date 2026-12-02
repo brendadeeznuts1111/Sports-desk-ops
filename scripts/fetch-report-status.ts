@@ -11,7 +11,6 @@
  */
 
 import {
-  DEFAULT_MANAGER_PARTNER_ID,
   defaultManagerWindow,
   formatManagerProbeTable,
   isBlockingManagerStatus,
@@ -19,13 +18,18 @@ import {
   type GsliveManagerWindow,
 } from "../lib/gslive_manager_endpoints.ts";
 import { gsliveCookieNames } from "../lib/gslive_session_health.ts";
+import {
+  MANAGER_PARTNER_ID_ENV,
+  resolveManagerPartnerId,
+} from "../lib/manager_tools_config.ts";
 import { bootstrapGanchrowSession } from "./fetch-bet-tally.ts";
 
 export interface ReportStatusArgs {
   readonly window: GsliveManagerWindow;
   readonly json: boolean;
   readonly outPath: string | null;
-  readonly partnerId: number;
+  /** `--partner`; null means "resolve from GSLIVE_PARTNER_ID at run time" (no library default). */
+  readonly partnerId: number | null;
 }
 
 function usage(): void {
@@ -36,7 +40,7 @@ Probe the read-only Manager Tools endpoints and print a status matrix.
 Options:
   --from <epoch-seconds>   window start (default: now - 7d)
   --to <epoch-seconds>     window end (default: now)
-  --partner <id>           partner id (default ${DEFAULT_MANAGER_PARTNER_ID})
+  --partner <id>           partner id (default: $${MANAGER_PARTNER_ID_ENV}; required when unset)
   --json                   machine-readable document
   --out <path>             write the JSON document to a file
   -h, --help
@@ -59,7 +63,7 @@ export function parseStatusArgs(
   let to = defaults.toEpochSec;
   let json = false;
   let outPath: string | null = null;
-  let partnerId = DEFAULT_MANAGER_PARTNER_ID;
+  let partnerId: number | null = null;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") return null;
@@ -86,7 +90,7 @@ export function parseStatusArgs(
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) {
     throw new Error("--from/--to must be epoch seconds with from < to");
   }
-  if (!Number.isFinite(partnerId) || partnerId <= 0) {
+  if (partnerId !== null && (!Number.isFinite(partnerId) || partnerId <= 0)) {
     throw new Error("--partner must be a positive number");
   }
   return {
@@ -112,6 +116,10 @@ export async function main(
     usage();
     return 0;
   }
+  // Throws ManagerPartnerIdMissingError before any network call when neither is configured.
+  const partnerId = resolveManagerPartnerId(
+    parsed.partnerId === null ? {} : { partnerId: parsed.partnerId },
+  );
   const cookie = cookieHeader();
   // v4 report GETs work cookie-only for the session probe, but this account's report reads
   // return the login HTML unless the per-run `x-gs-session` handshake is present. Mint it from
@@ -130,7 +138,7 @@ export async function main(
     cookieHeader: cookie,
     ...(sessionGate !== "" ? { xGsSession: sessionGate } : {}),
     window: parsed.window,
-    partnerId: parsed.partnerId,
+    partnerId,
   });
   const blocking = endpoints.filter((endpoint) =>
     isBlockingManagerStatus(endpoint.status),
@@ -144,7 +152,7 @@ export async function main(
     success: blocking.length === 0,
     generatedAt,
     window: parsed.window,
-    partnerId: parsed.partnerId,
+    partnerId,
     session: {
       configured: cookie !== "",
       cookieNames: gsliveCookieNames(cookie),
