@@ -2,7 +2,7 @@
 
 Operational and governance standard for token compilation, design systems, verification gates, agent sandbox boundaries, and subprocess execution.
 
-Pinned runtime: Bun 1.4.4+38afee6c8. Observed `Bun.color` output shapes below were checked on this build.
+Current pin: Bun 1.4.5+a7733435c. Observed `Bun.color` output shapes below were first checked on the earlier `1.4.4+38afee6c8` build.
 
 ---
 
@@ -32,7 +32,7 @@ All design tokens, RGB color channels, and semantic styling originate strictly f
 Design tokens span three distinct rendering surfaces compiled synchronously by `scripts/generate_tokens.ts`:
 
 1. **Terminal / CLI Surface (24-bit TrueColor ANSI via `Bun.color`)**:
-   - `Bun.color(raw, "number")` returns a JavaScript `number` (`typeof` is `"number"`; the domain name `ColorHexInt` is a branded alias of `number`, not a distinct runtime shape): the 24-bit packed value `0xRRGGBB`. On the pinned Bun (`bun --revision` → `1.4.4+38afee6c8`), `Bun.color("#f59e0b", "number")` returns `16096779` (`0xf59e0b`): a non-negative 24-bit integer with alpha dropped (`#f59e0b80` returns the same number). This shape is observed behavior, not documented in Bun's reference.
+   - `Bun.color(raw, "number")` returns a JavaScript `number` (`typeof` is `"number"`; the domain name `ColorHexInt` is a branded alias of `number`, not a distinct runtime shape): the 24-bit packed value `0xRRGGBB`. On the then-pinned Bun (`bun --revision` → `1.4.4+38afee6c8`), `Bun.color("#f59e0b", "number")` returns `16096779` (`0xf59e0b`): a non-negative 24-bit integer with alpha dropped (`#f59e0b80` returns the same number). This shape is observed behavior, not documented in Bun's reference.
    - `Bun.color(raw, "[rgba]")` returns a channel array (`[245, 158, 11, 255]`), not a packed integer.
    - DirectColor ANSI escape sequences come from `Bun.color` directly:
      ```typescript

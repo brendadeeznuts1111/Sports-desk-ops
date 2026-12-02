@@ -7,6 +7,10 @@ The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first meas
 builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
 so. Re-check any version-scoped claim against the pin before relying on it.
 
+Landed and in-flight engineering standards (runtime pin, `Bun.semver`, MCP discovery,
+WebP metadata, Keychain signing, F402 / PLIVE read-only pipelines, core-vs-brand
+separation, and code style) are in [docs/engineering-standards.md](docs/engineering-standards.md).
+
 ## Verification loop
 
 ### Inner loop — during development
@@ -150,7 +154,7 @@ with `bun run audit:tool-calls`.
 
 **Bun toolchain**
 
-- **Linting is native `bun lint` on a canary runtime only.** Stable 1.4.4 has no native
+- **Linting is native `bun lint` on a canary runtime only.** Stable 1.4.5 has no native
   linter: `bun lint` resolves to the package `"lint"` script (which would rewrite files), and
   `--no-script` is forwarded to that script rather than bypassing it. The repo therefore has no
   oxlint dependency; `lint`, `lint:check`, `lint:canary` and `lint:bun` all resolve a native
@@ -169,13 +173,16 @@ with `bun run audit:tool-calls`.
   an `if` condition or ternary (`feature("FLAG") ? true : false`). Passing it to functions like
   `expect()` or `expectTypeOf()` fails at parse time. Testing `--feature=FLAG` requires subprocess spawning
   (`Bun.spawnSync`); flags cannot be toggled mid-process.
-- **`Bun.semver` vs npm `semver`:** `Bun.semver.satisfies` takes only `(version, range)` and does
-  NOT support `{ includePrerelease: true }` (the third argument is ignored). A range is also
+- **`Bun.semver` is the standing standard.** All first-party version comparisons and range
+  checks use native `Bun.semver` (`Bun.semver.satisfies` / `Bun.semver.order`). Do not
+  hand-roll a comparator and do not add a third-party semver dependency for desk code.
+  `Bun.semver.satisfies` takes only `(version, range)` and does NOT support
+  `{ includePrerelease: true }` (the third argument is ignored). A range is also
   **tuple-bound for prereleases**: `satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false` even
   though that build is newer than the floor. Gate a floor with
   `Bun.semver.order(v, "1.4.4-0") >= 0` — see `lib/manager_fetch.ts`. The npm `semver` package in
   `devDependencies` is required by `tests/market_index.test.ts` to match upstream Harness install
-  behaviour. Do not swap it out.
+  behaviour (`includePrerelease: true`). Do not swap it out.
 - **Never `bun x <name>` for a bin this repo declares.** `bun x` only prefers the local link; when
   `node_modules/.bin/<name>` is missing — a fresh worktree, or a bin added in the same commit — it
   resolves the **name on the npm registry** and runs that package instead. Measured 2026-11-18:
@@ -373,6 +380,10 @@ the code being merged (observed 2026-11-15 on a PR recreated against `main`).
   not be read whole in a request path; stream them or crop a test slice.
 - Run `bun run audit:data-handling` before adding a collection or a >1 MB artifact to a hot path.
   The audit is advisory; the tests above are the contracts.
+- **New core logic stays generic.** Do not add new brand or tenant identifiers to core
+  modules, schemas, or fault codes. Brand copy belongs in the brand layer. Prefer classes
+  with static methods over a pile of module-level helpers, and fail closed (named error
+  codes, no skipped checks). See [docs/engineering-standards.md](docs/engineering-standards.md).
 
 ## Doc ownership
 
