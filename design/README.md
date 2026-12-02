@@ -42,3 +42,12 @@ token).
 - Desk roles (`--sd-surface-backdrop`, `--sd-border-subtle`, `--sd-scrollbar-*`, `--sd-risk-*`, …)
   are `[aliases.dashboard]` entries pointing at semantic or palette tokens. Prefer semantic tokens;
   reach for a palette primitive only when no semantic role fits.
+
+## Cross-repo registry manifest
+
+`registry.json` (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
+document-proxy and scratch-ui: CSS-prefix ownership (`--sd-` enforced, `--dp-` reserved),
+semantic token roles, zero-collision component IDs (`<owner>.<kind>.<name>`), per-component
+reuse/regenerate disposition and hydration boundary, and the publishing path. Consumers keep no
+copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registry` validates it
+(`tests/design_registry.test.ts`).

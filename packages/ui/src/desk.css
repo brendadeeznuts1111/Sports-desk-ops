@@ -104,14 +104,14 @@ button.sd-kpi-card:hover {
 .sd-terminal-output,
 .profiles-wrap,
 .detail-panel {
-  --scrollbar-track-current: var(--sd-scrollbar-track);
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track);
   scrollbar-width: thin;
-  scrollbar-color: var(--sd-scrollbar-thumb) var(--scrollbar-track-current);
+  scrollbar-color: var(--sd-scrollbar-thumb) var(--sd-scrollbar-track-current);
 }
 
 .sd-terminal-body,
 .sd-terminal-output {
-  --scrollbar-track-current: var(--sd-scrollbar-track-terminal);
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track-terminal);
 }
 
 .sd-terminal-body::-webkit-scrollbar,
@@ -126,7 +126,7 @@ button.sd-kpi-card:hover {
 .sd-terminal-output::-webkit-scrollbar-track,
 .profiles-wrap::-webkit-scrollbar-track,
 .detail-panel::-webkit-scrollbar-track {
-  background: var(--scrollbar-track-current);
+  background: var(--sd-scrollbar-track-current);
 }
 
 .sd-terminal-body::-webkit-scrollbar-thumb,

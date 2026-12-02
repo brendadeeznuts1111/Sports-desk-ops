@@ -95,6 +95,16 @@ describe("dashboard design tokens: single generated vocabulary", () => {
     }
   });
 
+  test("every custom property declared in dashboard stylesheets uses the --sd- prefix", () => {
+    const unprefixed: string[] = [];
+    for (const [rel, css] of sheets) {
+      for (const name of declared(css)) {
+        if (!name.startsWith("--sd-")) unprefixed.push(`${rel}: ${name}`);
+      }
+    }
+    expect(unprefixed).toEqual([]);
+  });
+
   test("packages/ui TS/TSX code carries zero raw hex colours", () => {
     const offenders = [...uiSources]
       .map(
