@@ -13,7 +13,9 @@
  *   GET  /api/v3/manager-tools/common/                            common payload (fetch-common)
  *   GET  /manager-tools/translations/v2/getI18nResources/index.php i18n bundle (fetch-i18n)
  *   GET  /live/data                                               public catalog (fetch-live-data)
- *   POST /manager-tools/ajax.php                                  body.action === "getBetReport"
+ *   POST /manager-tools/ajax.php                                  body.action === "getBetReport";
+ *                                                                  a body dateFilterBy must be
+ *                                                                  calcTime or logTime
  *   POST /api/v3/manager-tools/signin/                            body exactly {checkSession:true}
  *
  * Never: credential sign-in (`username`/`password` bodies), `logout`, `addBetLogEntries`,
@@ -24,6 +26,8 @@
  * (set by `bun test`) so local stand-in servers keep working in unit tests; they cannot reach
  * the book. The deny-list (log API, write actions, credential bodies) still applies there.
  */
+
+import { isDateFilterBy } from "./plive_date_filter.ts";
 
 export const MANAGER_TOOLS_ORIGIN = "https://plive.sportswidgets.pro" as const;
 
@@ -328,6 +332,17 @@ export function assertManagerRequestAllowed(
           method,
           target,
           `ajax action "${shown}" is not allow-listed`,
+        );
+      }
+      if (
+        body !== null &&
+        "dateFilterBy" in body &&
+        !isDateFilterBy(body["dateFilterBy"])
+      ) {
+        throw new EndpointNotAllowedError(
+          method,
+          target,
+          `dateFilterBy ${JSON.stringify(body["dateFilterBy"]) ?? "<unset>"} is not calcTime or logTime`,
         );
       }
       return route.id;

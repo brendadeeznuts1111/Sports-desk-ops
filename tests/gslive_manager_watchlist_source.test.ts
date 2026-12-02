@@ -334,6 +334,25 @@ describe("buildGsLiveGetBetReportPayload defaults", () => {
     expect(payload.partnerUserId).toBe("");
     expect(payload.agent).toBe("SYNTH_AGENT_B");
   });
+
+  test("dateFilterBy defaults to calcTime, accepts logTime, and refuses betTime", () => {
+    expect(
+      buildGsLiveGetBetReportPayload({ agentId: "SYNTH_AGENT_B" }).dateFilterBy,
+    ).toBe("calcTime");
+    expect(
+      buildGsLiveGetBetReportPayload({
+        agentId: "SYNTH_AGENT_B",
+        dateFilterBy: "logTime",
+      }).dateFilterBy,
+    ).toBe("logTime");
+    expect(() =>
+      buildGsLiveGetBetReportPayload({
+        agentId: "SYNTH_AGENT_B",
+        // @ts-expect-error betTime is a hash-route value, never a body value
+        dateFilterBy: "betTime",
+      }),
+    ).toThrow(/unknown dateFilterBy "betTime"/);
+  });
 });
 
 /* -------------------------------------------------------------------------- */

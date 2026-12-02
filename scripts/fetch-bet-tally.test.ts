@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
+import { DateFilterByError } from "../lib/plive_date_filter.ts";
 
 import {
   ALL_STATES,
@@ -152,9 +153,11 @@ describe("dateFilterBy: calcTime = grade time, logTime = bet time", () => {
     ).toBe("logTime");
   });
 
-  test("the type rejects betTime at compile time", () => {
-    // @ts-expect-error betTime is a hash-route value, not a getBetReport body value
-    buildBetReportPayload({ ...WINDOW, dateFilterBy: "betTime" });
+  test("the type rejects betTime at compile time, and the builder at run time", () => {
+    expect(() =>
+      // @ts-expect-error betTime is a hash-route value, not a getBetReport body value
+      buildBetReportPayload({ ...WINDOW, dateFilterBy: "betTime" }),
+    ).toThrow(DateFilterByError);
   });
 
   test("runBetTally POSTs logTime in the body and reports it back", async () => {

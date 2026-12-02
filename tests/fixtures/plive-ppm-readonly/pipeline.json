@@ -1,0 +1,104 @@
+{
+  "note": "Synthetic fixture: invented event ids, agent codes and ticket ids. Shapes follow the read-only wire captures; no book data.",
+  "frames": {
+    "liveObject": {
+      "isDiff": false,
+      "ti": 1,
+      "payload": {
+        "id": "SYNTH_EVENT_1",
+        "c": {
+          "m": {
+            "101": { "o": { "1": 1.91, "2": [1.95, 2.0] } },
+            "102": { "o": { "over": 1.87, "under": "not-a-price" } }
+          },
+          "h1": { "201": { "o": { "1": 2.4 } } }
+        },
+        "m": {
+          "gp": 2,
+          "ht": 0,
+          "m": [3, 1],
+          "s": 1,
+          "t": 1520,
+          "tu": 1790000000000
+        }
+      }
+    },
+    "liveArray": {
+      "isDiff": true,
+      "ti": 2,
+      "payload": {
+        "id": "SYNTH_EVENT_2",
+        "c": [1.8, 2.05],
+        "m": { "gp": 1, "m": [0, 2], "t": 600, "tu": 1790000000500 }
+      }
+    },
+    "prematchEmpty": {
+      "isDiff": false,
+      "ti": 3,
+      "payload": { "id": "SYNTH_EVENT_3", "c": [], "m": null }
+    }
+  },
+  "downline": [
+    { "agentCode": "SYNTH_MASTER", "parentAgentCode": null },
+    { "agentCode": "SYNTH_AGENT_B", "parentAgentCode": "SYNTH_MASTER" },
+    { "agentCode": "SYNTH_AGENT_A", "parentAgentCode": "SYNTH_MASTER" },
+    { "agentCode": "SYNTH_AGENT_A1", "parentAgentCode": "SYNTH_AGENT_A" },
+    { "agentCode": "SYNTH_OTHER", "parentAgentCode": null }
+  ],
+  "betReportRows": [
+    {
+      "betGroupId": "SYNTH_T1_STRAIGHT",
+      "bet": "150.00",
+      "betGroupToWin": "100.00",
+      "betGroupResult": "100.00"
+    },
+    {
+      "betGroupId": "SYNTH_T2_PARLAY",
+      "bet": "30.00",
+      "betGroupToWin": "180.00",
+      "betGroupResult": "-30.00"
+    },
+    {
+      "betGroupId": "SYNTH_T2_PARLAY",
+      "bet": "30.00",
+      "betGroupToWin": "180.00",
+      "betGroupResult": "-30.00"
+    },
+    {
+      "betGroupId": "SYNTH_T2_PARLAY",
+      "bet": "30.00",
+      "betGroupToWin": "180.00",
+      "betGroupResult": "-30.00"
+    },
+    {
+      "betGroupId": "SYNTH_T3_PUSH",
+      "bet": "50.00",
+      "betGroupToWin": "45.45",
+      "betGroupResult": "0.00"
+    },
+    {
+      "betGroupId": "SYNTH_T4_PENDING",
+      "bet": "20.00",
+      "betGroupToWin": "36.00",
+      "betGroupResult": null
+    }
+  ],
+  "summaryRows": [
+    {
+      "bet": 165.45,
+      "risk": 220,
+      "toWin": 181.45,
+      "profit": -100,
+      "legCount": "3",
+      "wagerCount": 3
+    },
+    {
+      "bet": 30,
+      "risk": 30,
+      "toWin": 180,
+      "profit": 30,
+      "legCount": "3",
+      "wagerCount": 1
+    }
+  ]
+}
