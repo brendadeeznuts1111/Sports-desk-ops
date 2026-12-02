@@ -419,11 +419,11 @@ button.sd-kpi-card:hover {
   --sd-surface-selected: var(--sd-palette-ink-1109);
   --sd-surface-border: var(--sd-palette-slate-500);
   --sd-border-strong: var(--sd-palette-slate-200);
-  --sd-focus-ring: var(--sd-palette-yellow-400);
+  --sd-focus-ring: var(--sd-palette-sky-300);
   --sd-focus-ring-offset: var(--sd-palette-black);
   --sd-text-primary: var(--sd-palette-white);
-  --sd-text-secondary: var(--sd-palette-slate-50);
-  --sd-text-muted: var(--sd-palette-slate-200);
+  --sd-text-secondary: var(--sd-palette-slate-200);
+  --sd-text-muted: var(--sd-palette-gray-300);
   --sd-sla-fresh: var(--sd-palette-green-300);
   --sd-sla-fresh-bg: var(--sd-palette-black);
   --sd-sla-fresh-border: var(--sd-palette-green-500);
@@ -469,6 +469,7 @@ button.sd-kpi-card:hover {
   --sd-surface-backdrop: var(--sd-palette-gray-950);
   --sd-surface-row-hover: var(--sd-palette-slate-800);
   --sd-surface-table-header: var(--sd-palette-ink-254);
+  --sd-surface-inset: var(--sd-palette-slate-900);
   --sd-border-subtle: var(--sd-palette-slate-500);
   --sd-border-emphasis: var(--sd-palette-slate-200);
   --sd-text-hover: var(--sd-palette-white);
