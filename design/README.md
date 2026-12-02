@@ -1,11 +1,17 @@
 # Design token SSOT
 
-- `tokens.toml` — authoritative neuron tokens, surfaces, ingestion lanes, routes, UI chrome
+- `tokens.toml` (**v1.9.0**, schema `sportsdesk-tokens/v1`) — authoritative neuron tokens,
+  surfaces, ingestion lanes, routes, UI chrome
+- `registry.json` (**v1.2.0**, schema `registry.schema.json`) — cross-repo contract (prefixes,
+  token roles, component IDs, variants, publish path)
 - `domain-branded-types.ts` — generated branded primitives and registry sections (`bun run gen:tokens`)
 - `packages/ui/src/tokens.registry.generated.ts` — generated palette/alias data the Build-Matrix
   drawer renders and the dashboard footer reads its token version from
 
 Evidence and OpenAPI cite **`domain-branded-types.ts`** by filename (line numbers match this file).
+
+The design toolchain is official Bun **1.4.5+**: `bun run gen:tokens`, `bun design/variants.ts`,
+`bun design/preview/build.ts` and `bun run check:design-registry`.
 
 ## `:root` alias layer
 
@@ -76,7 +82,17 @@ token).
   same `color-mix(in srgb, var(--sd-…) p%, transparent)` that `tint()` emits, and
   `tests/fixtures/ui_rgba_tint_map.json` pins each migrated rgb to its token's dark value.
 
-## Variants: density, size, surface, status, high-contrast (opt-in)
+## Variants: theme, density, size, surface, status
+
+Semantic values (defaults emit nothing and leave the DOM untouched):
+
+- **Theme:** `dark` (default `:root`) · `light` (`:root[data-theme="light"]`, from `[themes.light]`)
+  · `high-contrast` (`:root[data-theme="high-contrast"]`, from `[variants]`).
+- **Density:** `comfortable` (default) · `compact` (`:root[data-density="compact"]`).
+- **Size:** `sm` · `md` (default) · `lg`.
+- **Surface:** `canvas` · `sunken` · `inset` · `card` · `elevated` (`SURFACE_VARIANTS`; `inset`
+  reads `--sd-surface-inset`).
+- **Status / tone:** `ok` · `warn` · `danger` · `info` · `accent` · `neutral` (`STATUS_VARIANTS`).
 
 `[variants]` in `tokens.toml` is built by `design/variants.ts`, not by `gen:tokens` (which ignores
 the table, so the generated dark `:root` and `[themes.light]` stay byte-identical;
@@ -100,9 +116,30 @@ does not emit and non-palette theme values. `tests/theme_variants_contrast.test.
 high-contrast to AAA text, AA status/tier colours and 3:1 borders on every surface, never below
 dark or light.
 
+## Contrast & colour guardrails
+
+Pinned by `tests/verify_tokens.test.ts`, `tests/tokens_light_theme.test.ts`,
+`tests/theme_variants_contrast.test.ts` and the design-preview live audit (`runAudit` in
+`design/preview/client.js`):
+
+- Body text is WCAG 2.1 AA (>= 4.5:1) on every surface in dark and light.
+- High-contrast primary, secondary and muted text are WCAG 2.1 **AAA (>= 7:1)** on every surface,
+  with three distinct shades and same-direction OKLCH lightness steps (>= 0.04).
+- Accent vs warn is CIEDE2000 **ΔE00 >= 7.0** in every theme (high-contrast accent is non-amber).
+- The `inset` surface keeps an OKLCH lightness step **|ΔL| >= 0.02** from canvas, card and elevated.
+- Focus ring (`--sd-focus-ring`) and error border (`--sd-state-danger`) meet WCAG 2.1 SC 1.4.11
+  **>= 3:1** on every surface an interactive element can sit on.
+
+## Presentation copy (tokens stay brand-neutral)
+
+Product and app display strings live only in `packages/ui/src/presentation_copy.ts` (`UI_COPY`).
+They are not coupled to design tokens, `style_primitives.ts`, or the variant pipeline: those
+layers stay on `--sd-*` semantic roles. Copy changes are a one-file edit;
+`tests/ui_inline_style_dupes.test.ts` holds the isolation.
+
 ## Cross-repo registry manifest
 
-`registry.json` (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
+`registry.json` **v1.2.0** (schema: `registry.schema.json`) is the contract shared by Sports-desk-ops,
 document-proxy and scratch-ui: CSS-prefix ownership (`--sd-` enforced, `--dp-` reserved),
 semantic token roles, zero-collision component IDs (`<owner>.<kind>.<name>`), per-component
 reuse/regenerate disposition and hydration boundary, the light and high-contrast theme states and
@@ -113,7 +150,11 @@ copy of `tokens.toml`, `design/` or `packages/ui`. `bun run check:design-registr
 
 ## Static design preview (`design/preview/`)
 
-`bun design/preview/build.ts` builds the static preview served on `design-preview.bookdeskops.com`
-straight from `tokens.generated.css`, `desk.css`, `design_variants.generated.ts` and
-`design/preview/client.js` (no vendored copies); `--check` builds in memory and runs the fail-closed
-audit. See `design/preview/README.md`.
+`bun design/preview/build.ts` (Bun 1.4.5+) builds the static preview served on
+`design-preview.bookdeskops.com` (`sd.pattern.design-preview` in `registry.json` v1.2.0) straight
+from `tokens.generated.css` (tokens.toml v1.9.0), `desk.css`, `design_variants.generated.ts`,
+`design/preview/features.ts` and `design/preview/client.js` (no vendored copies). `--check` builds
+in memory and runs the fail-closed audit (CSP `connect-src 'none'` / `font-src 'none'`, zero raw
+hex, synthetic content only). It covers all 3 themes × 2 densities, the 5 surface tiers and 6
+status tones, plus the states matrix, ops stress rows, `#compare=` panes, CVD filters, reduced
+motion and viewport presets. See `design/preview/README.md`.

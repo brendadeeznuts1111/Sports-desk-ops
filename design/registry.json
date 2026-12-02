@@ -326,7 +326,7 @@
       "disposition": "reuse",
       "scope": "shared",
       "hydration": "client-only",
-      "rationale": "Static design preview runtime (design-preview.bookdeskops.com; built by design/preview/build.ts from tokens.generated.css, desk.css and design_variants.generated.ts, no vendored copies). Toggles data-theme / data-density only, reads getComputedStyle() for live hex/OKLCH readouts and WCAG 2.1 + CIEDE2000 audit badges, t/d/s/r shortcuts and click-to-copy var(--sd-*). Zero network (connect-src 'none'), zero hex, synthetic data only; tests/design_preview_*.test.ts."
+      "rationale": "Static design preview runtime (design-preview.bookdeskops.com; built by design/preview/build.ts from tokens.generated.css, desk.css and design_variants.generated.ts, no vendored copies). Toggles data-theme / data-density only, reads getComputedStyle() for live hex/OKLCH readouts and WCAG 2.1 + CIEDE2000 audit badges, t/d/s/r shortcuts and click-to-copy var(--sd-*); PR 2 adds an interactive states matrix, synthetic ops stress rows with inline SVG, #compare= same-origin split panes, CVD feColorMatrix filters, reduced motion and viewport width presets (design/preview/features.ts). Zero network (connect-src 'none'), zero hex, synthetic data only; tests/design_preview_*.test.ts."
     },
     {
       "id": "sd.style.dashboard-styles",

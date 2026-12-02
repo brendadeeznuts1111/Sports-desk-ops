@@ -187,6 +187,8 @@ describe("live audit (client.js runAudit) on the shipped tokens", () => {
         ["inset-step", "pass"],
         ["tone-collisions", "pass"],
         ["tone-contrast", "pass"],
+        ["focus-ring", "pass"],
+        ["error-border", "pass"],
       ]);
     });
 
