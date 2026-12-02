@@ -369,3 +369,119 @@ button.sd-kpi-card:hover {
 .live-alert-pulse {
   animation: alertPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
+
+/* @generated design-variants:begin (design/tokens.toml [variants]; bun design/variants.ts --write). DO NOT EDIT BY HAND. */
+
+/* Density: compact (variants.density.compact). Opt-in via <html data-density="compact">;
+   comfortable is the literal geometry above and emits nothing. */
+:root[data-density="compact"] {
+  --sd-density-gap: 4px;
+  --sd-density-pad-y: 4px;
+  --sd-density-pad-x: 16px;
+  --sd-density-section-gap: 8px;
+  --sd-density-section-margin: 10px;
+  --sd-density-row-height: 28px;
+  --sd-density-chip-font: 10px;
+  --sd-density-chip-pad-y: 1px;
+  --sd-density-chip-pad-x: 6px;
+  --sd-density-chip-gap: 3px;
+}
+
+:root[data-density="compact"] .sd-ops-toolbar {
+  padding: var(--sd-density-pad-y) var(--sd-density-pad-x);
+  gap: var(--sd-density-gap);
+}
+
+:root[data-density="compact"] .kpi-strip {
+  gap: var(--sd-density-section-gap);
+  margin-bottom: var(--sd-density-section-margin);
+}
+
+:root[data-density="compact"] .chip {
+  gap: var(--sd-density-chip-gap);
+  padding: var(--sd-density-chip-pad-y) var(--sd-density-chip-pad-x);
+  font-size: var(--sd-density-chip-font);
+}
+
+:root[data-density="compact"] .profiles-wrap tbody tr {
+  height: var(--sd-density-row-height);
+}
+
+/* Theme: high-contrast (variants.themes.high-contrast). Opt-in via <html data-theme="high-contrast">. */
+:root[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --sd-surface-bg: var(--sd-palette-black);
+  --sd-surface-cli: var(--sd-palette-black);
+  --sd-surface-card: var(--sd-palette-ink-254);
+  --sd-surface-elevated: var(--sd-palette-ink-436);
+  --sd-surface-hover: var(--sd-palette-slate-800);
+  --sd-surface-raised: var(--sd-palette-slate-900);
+  --sd-surface-selected: var(--sd-palette-ink-1109);
+  --sd-surface-border: var(--sd-palette-slate-500);
+  --sd-border-strong: var(--sd-palette-slate-200);
+  --sd-focus-ring: var(--sd-palette-yellow-400);
+  --sd-focus-ring-offset: var(--sd-palette-black);
+  --sd-text-primary: var(--sd-palette-white);
+  --sd-text-secondary: var(--sd-palette-slate-50);
+  --sd-text-muted: var(--sd-palette-slate-200);
+  --sd-sla-fresh: var(--sd-palette-green-300);
+  --sd-sla-fresh-bg: var(--sd-palette-black);
+  --sd-sla-fresh-border: var(--sd-palette-green-500);
+  --sd-sla-warn: var(--sd-palette-sky-300);
+  --sd-sla-warn-bg: var(--sd-palette-black);
+  --sd-sla-warn-border: var(--sd-palette-sky-600);
+  --sd-sla-stale: var(--sd-palette-amber-300);
+  --sd-sla-stale-bg: var(--sd-palette-black);
+  --sd-sla-stale-border: var(--sd-palette-amber-400);
+  --sd-sla-poison: var(--sd-palette-red-300);
+  --sd-sla-poison-bg: var(--sd-palette-black);
+  --sd-sla-poison-border: var(--sd-palette-red-400);
+  --sd-cas-committed: var(--sd-palette-green-300);
+  --sd-cas-committed-bg: var(--sd-palette-black);
+  --sd-cas-committed-border: var(--sd-palette-green-500);
+  --sd-cas-retry: var(--sd-palette-sky-300);
+  --sd-cas-retry-bg: var(--sd-palette-black);
+  --sd-cas-retry-border: var(--sd-palette-sky-600);
+  --sd-cas-conflict: var(--sd-palette-amber-300);
+  --sd-cas-conflict-bg: var(--sd-palette-black);
+  --sd-cas-conflict-border: var(--sd-palette-amber-400);
+  --sd-cas-quarantined: var(--sd-palette-red-300);
+  --sd-cas-quarantined-bg: var(--sd-palette-black);
+  --sd-cas-quarantined-border: var(--sd-palette-red-400);
+  --sd-tier-drop: var(--sd-palette-gray-300);
+  --sd-tier-retail: var(--sd-palette-sky-300);
+  --sd-tier-blocked: var(--sd-palette-slate-50);
+  --sd-tier-gateway: var(--sd-palette-emerald-300);
+  --sd-tier-alert: var(--sd-palette-red-300);
+  --sd-tier-steam: var(--sd-palette-amber-300);
+  --sd-tier-whale: var(--sd-palette-green-300);
+  --sd-tier-rec-bias: var(--sd-palette-blue-400);
+  --sd-tier-live-cws: var(--sd-palette-cyan-glow);
+  --sd-tier-phone: var(--sd-palette-violet-300);
+  --sd-tier-house: var(--sd-palette-sky-100);
+  --sd-route-devig: var(--sd-palette-sky-200);
+  --sd-route-sharp: var(--sd-palette-purple-300);
+  --sd-route-pending: var(--sd-palette-orange-400);
+  --sd-route-manager: var(--sd-palette-red-400);
+  --sd-risk-exposure: var(--sd-palette-red-300);
+  --sd-risk-watch: var(--sd-palette-yellow-400);
+  --sd-risk-elevated: var(--sd-palette-orange-400);
+  --sd-surface-backdrop: var(--sd-palette-gray-950);
+  --sd-surface-row-hover: var(--sd-palette-slate-800);
+  --sd-surface-table-header: var(--sd-palette-ink-254);
+  --sd-border-subtle: var(--sd-palette-slate-500);
+  --sd-border-emphasis: var(--sd-palette-slate-200);
+  --sd-text-hover: var(--sd-palette-white);
+  --sd-accent-link-hover: var(--sd-palette-sky-100);
+  --sd-accent-soft: var(--sd-palette-sky-200);
+  --sd-scrollbar-thumb: var(--sd-palette-slate-200);
+  --sd-scrollbar-thumb-hover: var(--sd-palette-white);
+  --sd-scrollbar-track: var(--sd-palette-black);
+  --sd-scrollbar-track-terminal: var(--sd-palette-black);
+  --sd-surface-chip: var(--sd-palette-black);
+  --sd-text-on-accent: var(--sd-palette-black);
+  --sd-text-subtle: var(--sd-palette-slate-200);
+  --sd-accent-link: var(--sd-palette-sky-300);
+}
+
+/* @generated design-variants:end */

@@ -6,7 +6,7 @@
  */
 import type React from "react";
 import { useState } from "react";
-import { toggleChip } from "../style_primitives.ts";
+import { chipBox, toggleChip } from "../style_primitives.ts";
 import {
   type SdTheme,
   type ThemeRoot,
@@ -29,17 +29,20 @@ export interface ThemeToggleProps {
   readonly root?: ThemeRoot | null;
 }
 
-const LABEL: Record<SdTheme, string> = { dark: "Dark", light: "Light" };
-const ICON: Record<SdTheme, string> = { dark: "☾", light: "☀" };
+const LABEL: Record<SdTheme, string> = {
+  dark: "Dark",
+  light: "Light",
+  "high-contrast": "High contrast",
+};
+const ICON: Record<SdTheme, string> = {
+  dark: "☾",
+  light: "☀",
+  "high-contrast": "◐",
+};
 
+/** `chipBox()` (md, comfortable) + the toggle's font, line height and cursor. */
 const baseStyle: React.CSSProperties = {
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "4px",
-  padding: "2px 8px",
-  borderRadius: "999px",
-  fontSize: "11px",
-  fontWeight: 600,
+  ...chipBox(),
   fontFamily: "var(--sd-font-sans)",
   lineHeight: 1.4,
   cursor: "pointer",

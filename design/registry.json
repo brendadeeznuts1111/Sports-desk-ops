@@ -1,7 +1,7 @@
 {
   "$schema": "./registry.schema.json",
   "schema": "design-registry/v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "source_of_truth": {
     "toml": "design/tokens.toml",
     "generated_css": "src/dashboard/tokens.generated.css",
@@ -68,9 +68,11 @@
   "tokens": {
     "themes": {
       "dark": "shipped",
-      "light": "opt-in"
+      "light": "opt-in",
+      "high-contrast": "opt-in"
     },
     "light_selector": ":root[data-theme=\"light\"]",
+    "high_contrast_selector": ":root[data-theme=\"high-contrast\"]",
     "forbidden_prefixes": ["--sdo-", "--bdo-"],
     "roles": [
       {
@@ -132,6 +134,54 @@
       {
         "role": "font.mono",
         "token": "--sd-font-mono"
+      },
+      {
+        "role": "surface.elevated",
+        "token": "--sd-surface-elevated"
+      },
+      {
+        "role": "surface.sunken",
+        "token": "--sd-surface-backdrop"
+      },
+      {
+        "role": "border.subtle",
+        "token": "--sd-border-subtle"
+      },
+      {
+        "role": "border.strong",
+        "token": "--sd-border-strong"
+      },
+      {
+        "role": "accent.link",
+        "token": "--sd-accent-link"
+      },
+      {
+        "role": "space.grid",
+        "token": "--sd-layout-grid-unit"
+      },
+      {
+        "role": "space.card",
+        "token": "--sd-layout-card-padding"
+      },
+      {
+        "role": "radius.badge",
+        "token": "--sd-layout-radius-badge"
+      },
+      {
+        "role": "radius.card",
+        "token": "--sd-layout-radius-card"
+      },
+      {
+        "role": "radius.modal",
+        "token": "--sd-layout-radius-modal"
+      },
+      {
+        "role": "density.comfortable",
+        "token": "--sd-layout-row-height-comfortable"
+      },
+      {
+        "role": "density.compact",
+        "token": "--sd-layout-row-height-compact"
       }
     ],
     "legacy_unprefixed_aliases": [
@@ -154,7 +204,25 @@
       "--purple",
       "--text",
       "--text-secondary"
-    ]
+    ],
+    "variants": {
+      "source": "design/tokens.toml [variants]",
+      "build": "bun design/variants.ts --write",
+      "gate": "tests/design_variants_build.test.ts (bun design/variants.ts exits 1 on drift)",
+      "artifacts": [
+        "packages/ui/src/desk.css",
+        "packages/ui/src/design_variants.generated.ts"
+      ],
+      "density": {
+        "attribute": "data-density",
+        "default": "comfortable",
+        "values": ["comfortable", "compact"],
+        "compact_selector": ":root[data-density=\"compact\"]"
+      },
+      "size": ["sm", "md", "lg"],
+      "surface": ["canvas", "sunken", "inset", "card", "elevated"],
+      "status": ["ok", "warn", "danger", "info", "accent", "neutral"]
+    }
   },
   "components": [
     {
@@ -209,7 +277,7 @@
       "disposition": "reuse",
       "scope": "shared",
       "hydration": "none",
-      "rationale": "Token-only style primitives: token(), tint() (color-mix of a token, theme-following), hairline(), SURFACES/surface(), TONES/toneChip(), toggleChip(), and the Round 4 layout/text bags textTone(), flexRow(), flexColumn(). No hex, rgba, effects or network; imports only react types. Every former rgba() literal in packages/ui (309) is now a tint() of an --sd-* token."
+      "rationale": "Token-only style primitives: token(), tint() (color-mix of a token, theme-following), hairline(), SURFACES/surface(), TONES/toneChip(), toggleChip(); the Round 4-5 layout/text bags textTone(), monoText(), plainLink(), textSize(), textWeight(), alignText(), flexRow(), flexColumn(), scrollX(), scrollY(); and the Round 6 typed variants surfaceVariant(canvas|sunken|inset|card|elevated), chipBox(sm|md|lg, comfortable|compact), statusChip(ok|warn|danger|info|accent|neutral) and densityBox() read from sd.primitive.design-variants. Defaults (md, comfortable) return the shipped literal geometry. No hex, rgba, effects or network; imports only react types and sd.primitive.design-variants. Every former rgba() literal in packages/ui (309) is a tint() of an --sd-* token."
     },
     {
       "id": "sd.primitive.theme-preference",
@@ -218,7 +286,7 @@
       "disposition": "reuse",
       "scope": "shared",
       "hydration": "none",
-      "rationale": "Pure theme preference helpers: parseTheme, read/writeStoredTheme (localStorage key sd-theme, every access guarded for missing/throwing storage and invalid values), applyTheme/initTheme/setTheme/toggleTheme syncing data-theme on <html>. No imports, effects or network; no stored preference = DOM untouched = dark default."
+      "rationale": "Pure theme preference helpers: parseTheme (dark | light | high-contrast), read/writeStoredTheme (localStorage key sd-theme, every access guarded for missing/throwing storage and invalid values), applyTheme/initTheme/setTheme/toggleTheme syncing data-theme on <html>. initTheme is the single boot hook and also restores sd.primitive.density-preference. Imports only sd.primitive.density-preference and sd.primitive.design-variants; no effects or network; no stored preference = DOM untouched = dark comfortable default."
     },
     {
       "id": "sd.panel.theme-toggle",
@@ -227,7 +295,25 @@
       "disposition": "reuse",
       "scope": "shared",
       "hydration": "client-only",
-      "rationale": "Single aria-pressed button (pressed = light) with a decorative icon and an explicit aria-label. Colours from toggleChip() (tokens only, zero hex/rgba); imports only react, sd.primitive.style-primitives and sd.primitive.theme-preference. Mounted in the App header status cluster."
+      "rationale": "Single aria-pressed button (pressed = light) with a decorative icon and an explicit aria-label; a stored high-contrast theme shows as High contrast and toggles back to dark. Box from chipBox() (md, comfortable; byte-identical to the former literal), colours from toggleChip() (tokens only, zero hex/rgba); imports only react, sd.primitive.style-primitives and sd.primitive.theme-preference. Mounted in the App header status cluster."
+    },
+    {
+      "id": "sd.primitive.density-preference",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/density.ts",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "none",
+      "rationale": "Pure density preference helpers: parseDensity (comfortable | compact), read/writeStoredDensity (localStorage key sd-density, every access guarded), applyDensity/initDensity/setDensity/toggleDensity syncing data-density on <html>. No globals: storage and root are passed in (initTheme passes localStorage and document.documentElement at boot). Imports only sd.primitive.design-variants; unset = DOM untouched = comfortable."
+    },
+    {
+      "id": "sd.primitive.design-variants",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/design_variants.generated.ts",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "none",
+      "rationale": "Generated by design/variants.ts from design/tokens.toml [variants]: DENSITY_VARIANTS, SIZE_VARIANTS, SURFACE_VARIANTS, STATUS_VARIANTS and HIGH_CONTRAST_OVERRIDES as const tables (px integers and --sd-* token names only). No imports, hex, effects or network; tests/design_variants_build.test.ts fails on drift."
     },
     {
       "id": "sd.style.dashboard-styles",
@@ -434,7 +520,7 @@
       "disposition": "reuse",
       "scope": "domain",
       "hydration": "static",
-      "rationale": "Token-only desk chrome (focus, tables, scrollbars). No raw hex, and every var() resolves to a generated token."
+      "rationale": "Token-only desk chrome (focus, tables, scrollbars). No raw hex, and every var() resolves to a generated token or a --sd-density-* property declared in the same file. Ends with the design/variants.ts block (opt-in :root[data-density=\"compact\"] geometry and :root[data-theme=\"high-contrast\"] palette map); the default render matches no variant selector."
     },
     {
       "id": "sd.css.dashboard",
@@ -481,7 +567,8 @@
       "design/registry.json",
       "design/registry.schema.json",
       "src/dashboard/tokens.generated.css",
-      "packages/ui/src/tokens.registry.generated.ts"
+      "packages/ui/src/tokens.registry.generated.ts",
+      "packages/ui/src/design_variants.generated.ts"
     ],
     "steps": [
       "Source of truth is design/tokens.toml in Sports-desk-ops; run bun run gen:tokens and gen:tokens:gate.",
