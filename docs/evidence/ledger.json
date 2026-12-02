@@ -2515,7 +2515,7 @@
     }
   ],
   "citationAnchors": {
-    "services/sportsdesk_webview_server.ts:259-278": "return isLoopbackAddress(address);",
+    "services/sportsdesk_webview_server.ts:259-278": "return LoopbackAddress.isPeer(address);",
     "services/sportsdesk_webview_server.ts:847-861": "export function resolveAllowedOrigins(",
     "services/blob_and_live_bets_server.ts:523-547": "\"/api/v1/ws-tickets\": {",
     "services/blob_and_live_bets_server.ts:548-594": "\"/api/v1/live-bets\": {",

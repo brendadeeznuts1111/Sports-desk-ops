@@ -8,9 +8,10 @@ import {
 } from "../services/sportsdesk_webview_server.ts";
 
 /**
- * A unix socket has no peer address, and `isLoopbackAddress(null)` reads that as "local".
+ * A unix socket has no peer address. `LoopbackAddress.isPeer(null)` is false (fail-closed), because
+ * reading "no address" as "local" was the original defect, not a shortcut worth keeping.
  *
- * That shortcut is right for `server.fetch()` and wrong for the deployment: the systemd unit
+ * The old shortcut was wrong for the deployment: the systemd unit
  * points the daemon at `/run/sportsdesk/webview.sock` and Nginx proxies the whole domain to it,
  * so every remote client arrived with `requestIP() === null` and every `pii` route answered 200.
  * Measured before the fix: `/api/live-bets` 3,250 B, `/api/agent-tree` 94,091 B, `/graph`
@@ -26,11 +27,18 @@ const PROXIED_TRUSTING: Ingress = { proxied: true, trustProxy: true };
 
 describe("peerIsTrusted", () => {
   test("a direct listener trusts loopback and only loopback", () => {
-    expect(peerIsTrusted(null, DIRECT)).toBe(true);
     expect(peerIsTrusted("127.0.0.1", DIRECT)).toBe(true);
     expect(peerIsTrusted("::1", DIRECT)).toBe(true);
     expect(peerIsTrusted("192.168.1.92", DIRECT)).toBe(false);
     expect(peerIsTrusted("203.0.113.9", DIRECT)).toBe(false);
+  });
+
+  test("a direct listener fails closed when it has no usable peer address", () => {
+    expect(peerIsTrusted(null, DIRECT)).toBe(false);
+    expect(peerIsTrusted(undefined, DIRECT)).toBe(false);
+    expect(peerIsTrusted("", DIRECT)).toBe(false);
+    expect(peerIsTrusted("::", DIRECT)).toBe(false);
+    expect(peerIsTrusted("0.0.0.0", DIRECT)).toBe(false);
   });
 
   test("a proxied listener trusts nothing, even a loopback peer", () => {

@@ -1,30 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  isLoopbackAddress,
-  startServer,
-} from "../services/sportsdesk_webview_server.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
+import { startServer } from "../services/sportsdesk_webview_server.ts";
 
-describe("isLoopbackAddress", () => {
+describe("LoopbackAddress.isPeer", () => {
   test("accepts every local form Bun can report", () => {
     for (const address of [
       "127.0.0.1",
       "127.0.0.53",
       "::1",
-      "::",
       "0:0:0:0:0:0:0:1",
       "::ffff:127.0.0.1",
-      "localhost",
-      " 127.0.0.1 ",
-      "[::1]",
     ]) {
-      expect(isLoopbackAddress(address)).toBe(true);
+      expect(LoopbackAddress.isPeer(address)).toBe(true);
     }
   });
 
-  test("treats a unix socket (no address) as local", () => {
-    expect(isLoopbackAddress(null)).toBe(true);
-    expect(isLoopbackAddress(undefined)).toBe(true);
-    expect(isLoopbackAddress("")).toBe(true);
+  test("fails closed on a missing, empty or unspecified peer", () => {
+    for (const address of [null, undefined, "", "::", "0.0.0.0", "localhost"]) {
+      expect(LoopbackAddress.isPeer(address)).toBe(false);
+    }
   });
 
   test("rejects LAN and public peers", () => {
@@ -36,7 +30,7 @@ describe("isLoopbackAddress", () => {
       "203.0.113.7",
       "fe80::1",
     ]) {
-      expect(isLoopbackAddress(address)).toBe(false);
+      expect(LoopbackAddress.isPeer(address)).toBe(false);
     }
   });
 });
