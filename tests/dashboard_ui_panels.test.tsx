@@ -1740,15 +1740,19 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(tickerHtml).toContain("NFL");
     expect(tickerHtml).toContain("1L");
     expect(tickerHtml).toContain("Chiefs -3");
-    // /live-bets header link must contrast against its dark pill background rather than inheriting #38bdf8 on #38bdf8.
+    // /live-bets header link must contrast against its dark pill background rather than inheriting the accent on an accent fill.
     const liveBetsLinkMatch = /<a href="\/live-bets"[^>]*>.*?<\/a>/.exec(
       tickerHtml,
     );
     expect(liveBetsLinkMatch).not.toBeNull();
     expect(liveBetsLinkMatch?.[0]).toContain("Open /live-bets");
-    expect(liveBetsLinkMatch?.[0]).toContain("background-color:#1e293b");
-    expect(liveBetsLinkMatch?.[0]).toContain("color:#38bdf8");
-    expect(liveBetsLinkMatch?.[0]).not.toContain("background-color:#38bdf8");
+    expect(liveBetsLinkMatch?.[0]).toContain(
+      "background-color:var(--sd-palette-slate-800)",
+    );
+    expect(liveBetsLinkMatch?.[0]).toContain("color:var(--sd-state-accent)");
+    expect(liveBetsLinkMatch?.[0]).not.toContain(
+      "background-color:var(--sd-state-accent)",
+    );
 
     const r2Html = renderToStaticMarkup(
       React.createElement(R2PipelineTabPanel, {
@@ -1836,13 +1840,13 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(degradedR2Html).toContain("F402 session expired");
     expect(degradedR2Html).not.toContain("Offline");
     expect(degradedR2Html).toContain(
-      'href="/live-bets" target="_blank" rel="noreferrer" style="padding:4px 10px;border-radius:6px;background-color:rgba(56, 189, 248, 0.12);color:#38bdf8',
+      'href="/live-bets" target="_blank" rel="noreferrer" style="padding:4px 10px;border-radius:6px;background-color:rgba(56, 189, 248, 0.12);color:var(--sd-state-accent)',
     );
     expect(degradedR2Html).toContain("📈 Live Bets / Scoreboard ↗");
     expect(degradedR2Html).toContain("🕸️ Hierarchy Graph ↗");
     expect(degradedR2Html).toContain("🩺 Ops Status ↗");
     expect(degradedR2Html).not.toContain(
-      "background-color:#38bdf8;color:#38bdf8",
+      "background-color:var(--sd-state-accent);color:var(--sd-state-accent)",
     );
 
     const automationsR2Html = renderToStaticMarkup(
@@ -2553,7 +2557,9 @@ describe("UI style polish, contrast & responsive strip ergonomics", () => {
     );
     expect(html).toContain("Open Standalone /agent/NOLAWOLF ↗");
     expect(html).toContain("background-color:rgba(56, 189, 248, 0.12)");
-    expect(html).not.toContain("background-color:#38bdf8;color:#38bdf8");
+    expect(html).not.toContain(
+      "background-color:var(--sd-state-accent);color:var(--sd-state-accent)",
+    );
   });
 
   test("CustomersTabPanel keeps COMPUTED LIVE badge and Hide Formulas toggle single-line", () => {

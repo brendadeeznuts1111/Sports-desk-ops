@@ -42,8 +42,8 @@ export function ShiftHandoffModal({
         style={{
           width: "580px",
           maxWidth: "100%",
-          backgroundColor: "#0d1527",
-          border: "1px solid #1e293b",
+          backgroundColor: "var(--sd-palette-ink-694)",
+          border: "1px solid var(--sd-palette-slate-800)",
           borderRadius: "12px",
           boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.5)",
           overflow: "hidden",
@@ -53,7 +53,7 @@ export function ShiftHandoffModal({
         <div
           style={{
             padding: "16px 20px",
-            borderBottom: "1px solid #1e293b",
+            borderBottom: "1px solid var(--sd-palette-slate-800)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -63,10 +63,16 @@ export function ShiftHandoffModal({
           <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
             <span style={{ fontSize: "18px" }}>📋</span>
             <div>
-              <h3 style={{ margin: 0, fontSize: "16px", color: "#f8fafc" }}>
+              <h3
+                style={{
+                  margin: 0,
+                  fontSize: "16px",
+                  color: "var(--sd-palette-slate-50)",
+                }}
+              >
                 Operator Shift Handoff Summary
               </h3>
-              <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+              <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
                 Surveillance alerts, DLQ disposition, and security audit log
               </div>
             </div>
@@ -77,7 +83,7 @@ export function ShiftHandoffModal({
             style={{
               background: "transparent",
               border: "none",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
               fontSize: "18px",
               cursor: "pointer",
               padding: "4px 8px",
@@ -102,16 +108,16 @@ export function ShiftHandoffModal({
               display: "flex",
               gap: "10px",
               alignItems: "center",
-              background: "#131d35",
+              background: "var(--sd-palette-ink-1109)",
               padding: "10px 14px",
               borderRadius: "8px",
-              border: "1px solid #1e293b",
+              border: "1px solid var(--sd-palette-slate-800)",
             }}
           >
             <label
               style={{
                 fontSize: "12px",
-                color: "#94a3b8",
+                color: "var(--sd-text-muted)",
                 fontWeight: 600,
               }}
             >
@@ -121,9 +127,9 @@ export function ShiftHandoffModal({
               value={shiftOperator}
               onChange={(e) => onShiftOperatorChange(e.target.value)}
               style={{
-                background: "#070b14",
-                border: "1px solid #334155",
-                color: "#f1f5f9",
+                background: "var(--sd-surface-bg)",
+                border: "1px solid var(--sd-palette-slate-700)",
+                color: "var(--sd-text-primary)",
                 padding: "4px 8px",
                 borderRadius: "4px",
                 fontSize: "12px",
@@ -140,9 +146,9 @@ export function ShiftHandoffModal({
                 borderRadius: "4px",
                 fontSize: "12px",
                 fontWeight: 600,
-                background: "#2563eb",
+                background: "var(--sd-palette-blue-600)",
                 border: "none",
-                color: "#ffffff",
+                color: "var(--sd-palette-white)",
                 cursor: shiftLoading ? "wait" : "pointer",
               }}
             >
@@ -156,7 +162,7 @@ export function ShiftHandoffModal({
               display: "flex",
               justifyContent: "space-between",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span>
@@ -178,8 +184,8 @@ export function ShiftHandoffModal({
           >
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -187,7 +193,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -197,20 +203,25 @@ export function ShiftHandoffModal({
                 style={{
                   fontSize: "20px",
                   fontWeight: 700,
-                  color: "#38bdf8",
+                  color: "var(--sd-state-accent)",
                 }}
               >
                 {shiftSummary?.totalAlerts ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 Classified by TOML risk engine
               </div>
             </div>
 
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -218,7 +229,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -228,20 +239,25 @@ export function ShiftHandoffModal({
                 style={{
                   fontSize: "20px",
                   fontWeight: 700,
-                  color: "#4ade80",
+                  color: "var(--sd-state-ok)",
                 }}
               >
                 {shiftSummary?.deliveredAlerts ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 200 OK from Bot API
               </div>
             </div>
 
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -249,7 +265,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -261,21 +277,26 @@ export function ShiftHandoffModal({
                   fontWeight: 700,
                   color:
                     (shiftSummary?.deadLetterAlerts ?? 0) > 0
-                      ? "#f87171"
-                      : "#4ade80",
+                      ? "var(--sd-palette-red-400)"
+                      : "var(--sd-state-ok)",
                 }}
               >
                 {shiftSummary?.deadLetterAlerts ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 Exceeded retry ceiling
               </div>
             </div>
 
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -283,7 +304,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -293,20 +314,25 @@ export function ShiftHandoffModal({
                 style={{
                   fontSize: "20px",
                   fontWeight: 700,
-                  color: "#c084fc",
+                  color: "var(--sd-palette-purple-400)",
                 }}
               >
                 {shiftSummary?.acknowledgedAlerts ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 Cleared via Ack or Replay
               </div>
             </div>
 
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -314,7 +340,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -324,20 +350,25 @@ export function ShiftHandoffModal({
                 style={{
                   fontSize: "20px",
                   fontWeight: 700,
-                  color: "#fbbf24",
+                  color: "var(--sd-palette-amber-400)",
                 }}
               >
                 {shiftSummary?.failedAttempts ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 429 backoff or network retries
               </div>
             </div>
 
             <div
               style={{
-                background: "#0a1020",
-                border: "1px solid #1e293b",
+                background: "var(--sd-palette-ink-487)",
+                border: "1px solid var(--sd-palette-slate-800)",
                 borderRadius: "8px",
                 padding: "12px 14px",
               }}
@@ -345,7 +376,7 @@ export function ShiftHandoffModal({
               <div
                 style={{
                   fontSize: "11px",
-                  color: "#94a3b8",
+                  color: "var(--sd-text-muted)",
                   marginBottom: "4px",
                 }}
               >
@@ -355,12 +386,17 @@ export function ShiftHandoffModal({
                 style={{
                   fontSize: "20px",
                   fontWeight: 700,
-                  color: "#e2e8f0",
+                  color: "var(--sd-palette-slate-200)",
                 }}
               >
                 {shiftSummary?.terminalCommandsCount ?? 0}
               </div>
-              <div style={{ fontSize: "10px", color: "#64748b" }}>
+              <div
+                style={{
+                  fontSize: "10px",
+                  color: "var(--sd-palette-slate-500)",
+                }}
+              >
                 Interactive terminal forensics
               </div>
             </div>
@@ -377,14 +413,14 @@ export function ShiftHandoffModal({
                   : "rgba(34, 197, 94, 0.1)",
               border: `1px solid ${
                 (shiftSummary?.deadLetterAlerts ?? 0) > 0
-                  ? "#ef4444"
-                  : "#22c55e"
+                  ? "var(--sd-palette-red-500)"
+                  : "var(--sd-palette-green-500)"
               }`,
               fontSize: "12px",
               color:
                 (shiftSummary?.deadLetterAlerts ?? 0) > 0
-                  ? "#f87171"
-                  : "#4ade80",
+                  ? "var(--sd-palette-red-400)"
+                  : "var(--sd-state-ok)",
             }}
           >
             {(shiftSummary?.deadLetterAlerts ?? 0) > 0
@@ -397,7 +433,7 @@ export function ShiftHandoffModal({
         <div
           style={{
             padding: "12px 20px",
-            borderTop: "1px solid #1e293b",
+            borderTop: "1px solid var(--sd-palette-slate-800)",
             display: "flex",
             justifyContent: "flex-end",
             background: "rgba(15, 23, 42, 0.6)",
@@ -411,9 +447,9 @@ export function ShiftHandoffModal({
               borderRadius: "6px",
               fontSize: "12px",
               fontWeight: 600,
-              background: "#1e293b",
-              border: "1px solid #334155",
-              color: "#f1f5f9",
+              background: "var(--sd-palette-slate-800)",
+              border: "1px solid var(--sd-palette-slate-700)",
+              color: "var(--sd-text-primary)",
               cursor: "pointer",
             }}
           >

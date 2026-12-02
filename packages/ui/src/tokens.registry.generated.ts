@@ -1,14 +1,14 @@
 /**
  * @file packages/ui/src/tokens.registry.generated.ts
- * @description Generated from design/tokens.toml (v1.5.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.6.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
 /** tokens.toml SSOT version this module was generated from. */
-export const TOKENS_TOML_VERSION = "1.5.0" as const;
+export const TOKENS_TOML_VERSION = "1.6.0" as const;
 
 export type GeneratedTokenGroup =
-  "surfaces" | "ui" | "sla" | "ingestion" | "routes";
+  "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
 
 export interface GeneratedToken {
   /** `--sd-*` custom property name. */
@@ -71,6 +71,52 @@ export const CANONICAL_TOKENS: readonly GeneratedToken[] = [
   { token: "--sd-route-sharp", hex: "#c892ff", group: "routes" },
   { token: "--sd-route-pending", hex: "#fb923c", group: "routes" },
   { token: "--sd-route-manager", hex: "#ff758f", group: "routes" },
+  { token: "--sd-palette-slate-50", hex: "#f8fafc", group: "palette" },
+  { token: "--sd-palette-slate-200", hex: "#e2e8f0", group: "palette" },
+  { token: "--sd-palette-slate-500", hex: "#64748b", group: "palette" },
+  { token: "--sd-palette-slate-600", hex: "#475569", group: "palette" },
+  { token: "--sd-palette-slate-700", hex: "#334155", group: "palette" },
+  { token: "--sd-palette-slate-800", hex: "#1e293b", group: "palette" },
+  { token: "--sd-palette-slate-900", hex: "#0f172a", group: "palette" },
+  { token: "--sd-palette-ink-254", hex: "#060913", group: "palette" },
+  { token: "--sd-palette-ink-338", hex: "#070c18", group: "palette" },
+  { token: "--sd-palette-ink-365", hex: "#090d16", group: "palette" },
+  { token: "--sd-palette-ink-374", hex: "#080d1a", group: "palette" },
+  { token: "--sd-palette-ink-412", hex: "#090e1c", group: "palette" },
+  { token: "--sd-palette-ink-481", hex: "#091020", group: "palette" },
+  { token: "--sd-palette-ink-487", hex: "#0a1020", group: "palette" },
+  { token: "--sd-palette-ink-549", hex: "#0b1220", group: "palette" },
+  { token: "--sd-palette-ink-559", hex: "#0b1222", group: "palette" },
+  { token: "--sd-palette-ink-631", hex: "#0b1424", group: "palette" },
+  { token: "--sd-palette-ink-694", hex: "#0d1527", group: "palette" },
+  { token: "--sd-palette-ink-944", hex: "#111a2e", group: "palette" },
+  { token: "--sd-palette-ink-1109", hex: "#131d35", group: "palette" },
+  { token: "--sd-palette-red-300", hex: "#fca5a5", group: "palette" },
+  { token: "--sd-palette-red-400", hex: "#f87171", group: "palette" },
+  { token: "--sd-palette-red-500", hex: "#ef4444", group: "palette" },
+  { token: "--sd-palette-orange-400", hex: "#fb923c", group: "palette" },
+  { token: "--sd-palette-amber-200", hex: "#fde68a", group: "palette" },
+  { token: "--sd-palette-amber-300", hex: "#fcd34d", group: "palette" },
+  { token: "--sd-palette-amber-400", hex: "#fbbf24", group: "palette" },
+  { token: "--sd-palette-yellow-400", hex: "#facc15", group: "palette" },
+  { token: "--sd-palette-green-300", hex: "#86efac", group: "palette" },
+  { token: "--sd-palette-green-500", hex: "#22c55e", group: "palette" },
+  { token: "--sd-palette-emerald-300", hex: "#6ee7b7", group: "palette" },
+  { token: "--sd-palette-emerald-400", hex: "#34d399", group: "palette" },
+  { token: "--sd-palette-emerald-500", hex: "#10b981", group: "palette" },
+  { token: "--sd-palette-sky-100", hex: "#e0f2fe", group: "palette" },
+  { token: "--sd-palette-sky-200", hex: "#bae6fd", group: "palette" },
+  { token: "--sd-palette-sky-300", hex: "#7dd3fc", group: "palette" },
+  { token: "--sd-palette-sky-600", hex: "#0284c7", group: "palette" },
+  { token: "--sd-palette-cyan-500", hex: "#06b6d4", group: "palette" },
+  { token: "--sd-palette-blue-400", hex: "#60a5fa", group: "palette" },
+  { token: "--sd-palette-blue-500", hex: "#3b82f6", group: "palette" },
+  { token: "--sd-palette-blue-600", hex: "#2563eb", group: "palette" },
+  { token: "--sd-palette-violet-300", hex: "#c4b5fd", group: "palette" },
+  { token: "--sd-palette-violet-400", hex: "#a78bfa", group: "palette" },
+  { token: "--sd-palette-purple-400", hex: "#c084fc", group: "palette" },
+  { token: "--sd-palette-purple-500", hex: "#a855f7", group: "palette" },
+  { token: "--sd-palette-white", hex: "#ffffff", group: "palette" },
 ];
 
 /** `:root` aliases in emission order (legacy first, then dashboard). */
@@ -116,6 +162,81 @@ export const TOKEN_ALIASES: readonly GeneratedAlias[] = [
   { alias: "--sd-state-danger", target: "--sd-tier-alert", scope: "dashboard" },
   { alias: "--sd-state-info", target: "--sd-tier-phone", scope: "dashboard" },
   { alias: "--sd-state-accent", target: "--sd-focus-ring", scope: "dashboard" },
+  {
+    alias: "--sd-surface-backdrop",
+    target: "--sd-palette-ink-694",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-surface-row-hover",
+    target: "--sd-palette-ink-1109",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-surface-table-header",
+    target: "--sd-palette-slate-900",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-border-subtle",
+    target: "--sd-palette-slate-800",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-border-emphasis",
+    target: "--sd-palette-slate-700",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-text-hover",
+    target: "--sd-palette-slate-50",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-accent-link-hover",
+    target: "--sd-palette-sky-300",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-accent-soft",
+    target: "--sd-palette-sky-200",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-scrollbar-thumb",
+    target: "--sd-palette-slate-700",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-scrollbar-thumb-hover",
+    target: "--sd-palette-slate-600",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-scrollbar-track",
+    target: "--sd-palette-ink-365",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-scrollbar-track-terminal",
+    target: "--sd-palette-ink-254",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-risk-exposure",
+    target: "--sd-palette-red-400",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-risk-retained",
+    target: "--sd-tier-whale",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-risk-watch",
+    target: "--sd-palette-amber-400",
+    scope: "dashboard",
+  },
 ];
 
 /** Untyped `:root` declarations for [layout], [motion] and [cas_states]. */
@@ -151,4 +272,16 @@ export const ROOT_OPTION_DECLARATIONS: readonly string[] = [
   "  --sd-cas-quarantined-bg: #2d161d;",
   "  --sd-cas-quarantined-border: #ff7878;",
   '  --sd-cas-quarantined-glyph: "⛔";',
+  "  --sd-font-sans:",
+  '    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu,',
+  '    Cantarell, "Helvetica Neue", sans-serif;',
+  "  --sd-font-mono:",
+  '    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",',
+  "    monospace;",
+  "  --sd-z-sticky-header: 10;",
+  "  --sd-z-frozen-col: 11;",
+  "  --sd-z-inspector: 20;",
+  "  --sd-z-pty: 30;",
+  "  --sd-z-banner: 40;",
+  "  --sd-z-modal: 50;",
 ];

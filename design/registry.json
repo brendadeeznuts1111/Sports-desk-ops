@@ -1,0 +1,479 @@
+{
+  "$schema": "./registry.schema.json",
+  "schema": "design-registry/v1",
+  "version": "1.0.0",
+  "source_of_truth": {
+    "toml": "design/tokens.toml",
+    "generated_css": "src/dashboard/tokens.generated.css",
+    "generated_module": "packages/ui/src/tokens.registry.generated.ts",
+    "generator": "scripts/generate_tokens.ts",
+    "gate": "bun run gen:tokens:gate"
+  },
+  "owners": [
+    {
+      "id": "sd",
+      "css_prefix": "--sd-",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "state": "enforced",
+      "note": "Every generated token, alias and component-local custom property in this repo uses --sd-."
+    },
+    {
+      "id": "dp",
+      "css_prefix": "--dp-",
+      "repo": "bw496915-cmyk/document-proxy",
+      "state": "reserved",
+      "note": "document-proxy currently declares unprefixed names (--bg, --border, --muted, --danger, --primary, --font-sans, --text-sm...). Migrating to --dp- needs a change to PR #105's branch and an owner decision."
+    }
+  ],
+  "consumers": [
+    {
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "kind": "repo",
+      "mode": "owner",
+      "owns_tokens": true,
+      "owner_id": "sd",
+      "hydration": "client-only",
+      "theme": "dark-only",
+      "observed": {
+        "entry": "src/dashboard/index.tsx createRoot; static/*.html are snapshots; lib/markdown_react_ssr.ts renderToString only"
+      },
+      "note": "No hydrateRoot anywhere. hydration.ts is data-feed normalisation, not React hydration."
+    },
+    {
+      "repo": "bw496915-cmyk/document-proxy",
+      "kind": "repo",
+      "mode": "consume",
+      "owns_tokens": false,
+      "hydration": "client-only",
+      "theme": "light-dark",
+      "observed": {
+        "entry": "src/index.html loads src/App.tsx, which mounts with document.getElementById('root') and DOM calls (no React)",
+        "fonts": "system stacks only"
+      },
+      "note": "Consumes tokens under the reserved --dp- prefix once migrated; today it keeps its own unprefixed set."
+    },
+    {
+      "repo": "bw496915-cmyk/scratch-ui",
+      "kind": "repo",
+      "mode": "consume",
+      "owns_tokens": false,
+      "hydration": "client-only",
+      "theme": "dark-only",
+      "observed": {
+        "shape": "stale 2026-11-22 snapshot of Sports-desk-ops (564 files, 238 shared paths, byte-identical design/tokens.toml v1.5.0, package name sportsdesk-ops)"
+      },
+      "note": "Must not carry its own design/ or packages/ui copy; consume the published registry artifacts instead."
+    }
+  ],
+  "tokens": {
+    "themes": {
+      "dark": "shipped",
+      "light": "planned"
+    },
+    "roles": [
+      {
+        "role": "surface.bg",
+        "token": "--sd-surface-bg",
+        "light": null
+      },
+      {
+        "role": "surface.card",
+        "token": "--sd-surface-card",
+        "light": null
+      },
+      {
+        "role": "surface.cli",
+        "token": "--sd-surface-cli",
+        "light": null
+      },
+      {
+        "role": "surface.border",
+        "token": "--sd-surface-border",
+        "light": null
+      },
+      {
+        "role": "text.primary",
+        "token": "--sd-text-primary",
+        "light": null
+      },
+      {
+        "role": "text.secondary",
+        "token": "--sd-text-secondary",
+        "light": null
+      },
+      {
+        "role": "text.muted",
+        "token": "--sd-text-muted",
+        "light": null
+      },
+      {
+        "role": "state.ok",
+        "token": "--sd-state-ok",
+        "light": null
+      },
+      {
+        "role": "state.warn",
+        "token": "--sd-state-warn",
+        "light": null
+      },
+      {
+        "role": "state.danger",
+        "token": "--sd-state-danger",
+        "light": null
+      },
+      {
+        "role": "state.info",
+        "token": "--sd-state-info",
+        "light": null
+      },
+      {
+        "role": "state.accent",
+        "token": "--sd-state-accent",
+        "light": null
+      },
+      {
+        "role": "focus.ring",
+        "token": "--sd-focus-ring",
+        "light": null
+      },
+      {
+        "role": "font.sans",
+        "token": "--sd-font-sans",
+        "light": null
+      },
+      {
+        "role": "font.mono",
+        "token": "--sd-font-mono",
+        "light": null
+      }
+    ],
+    "legacy_unprefixed_aliases": [
+      "--accent",
+      "--amber",
+      "--bg",
+      "--bg-cli",
+      "--border",
+      "--border-strong",
+      "--card",
+      "--card-elevated",
+      "--card-hover",
+      "--card-raised",
+      "--card-selected",
+      "--cyan",
+      "--danger",
+      "--emerald",
+      "--focus-ring",
+      "--muted",
+      "--purple",
+      "--text",
+      "--text-secondary"
+    ]
+  },
+  "components": [
+    {
+      "id": "sd.primitive.error-boundary",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/ErrorBoundary.tsx",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "client-only",
+      "rationale": "No effects or network, imports only react and the tab-spec list, tokens only. Only brand coupling is the console.error prefix, which should become a prop."
+    },
+    {
+      "id": "sd.primitive.ansi",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/ansi.tsx",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "none",
+      "rationale": "Pure ANSI-to-React renderer: no effects, imports only react and links.ts, zero hex. Usable by any consumer that shows terminal output."
+    },
+    {
+      "id": "sd.panel.wire-contract-chip",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/WireContractChip.tsx",
+      "disposition": "reuse",
+      "scope": "domain",
+      "hydration": "none",
+      "rationale": "Props-driven chip, no effects, imports only react and types. Domain-specific (wire contracts) but needs no changes."
+    },
+    {
+      "id": "sd.panel.alert-audit-detail",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/AlertAuditDetail.tsx",
+      "disposition": "reuse",
+      "scope": "domain",
+      "hydration": "none",
+      "rationale": "Props-driven detail view, no effects, imports only react, types and relative_time."
+    },
+    {
+      "id": "sd.modal.shift-handoff",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/ShiftHandoffModal.tsx",
+      "disposition": "reuse",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "Props-driven modal with no effects or network; tokens only."
+    },
+    {
+      "id": "sd.style.dashboard-styles",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/dashboard_styles.ts",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "none",
+      "rationale": "1069 lines of inline style objects and tone maps. Regenerate as registry-driven classes (card, badge, table, chip) so panels stop carrying per-element style={}."
+    },
+    {
+      "id": "sd.shell.app",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/App.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "3547-line shell with 22 effects and 87 inline styles mixing routing, polling, header and tab chrome. Rebuild from registry shell, tab and header primitives. Mounted with createRoot; there is no server render."
+    },
+    {
+      "id": "sd.panel.customers",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/CustomersTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "2500 lines and 181 inline styles; table, filters and drilldown share no primitives. Regenerate from registry table and card primitives."
+    },
+    {
+      "id": "sd.panel.live-wagers",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/LiveWagersTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "1533 lines, 129 inline styles, 5 effects. Same table and chip patterns as the other tabs."
+    },
+    {
+      "id": "sd.panel.r2-pipeline",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/R2PipelineTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "1443 lines, 114 inline styles. No effects, but the layout is hand-rolled cards and grids that registry primitives replace."
+    },
+    {
+      "id": "sd.panel.bet-ticker",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/BetTickerTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "954 lines, 124 inline styles."
+    },
+    {
+      "id": "sd.panel.alerts",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/AlertsTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "846 lines, 84 inline styles; status colours repeat the status-chip pattern."
+    },
+    {
+      "id": "sd.panel.rankings",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/RankingsTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "802 lines, 113 inline styles; two components in one file."
+    },
+    {
+      "id": "sd.panel.surveillance",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/SurveillanceTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "772 lines, 50 inline styles."
+    },
+    {
+      "id": "sd.panel.terminal",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/TerminalTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "766 lines, PTY and scrollbar chrome. Regenerate the chrome, keep the PTY transport."
+    },
+    {
+      "id": "sd.panel.build-matrix-drawer",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/BuildMatrixDrawer.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "1309 lines and 68 inline styles. It renders the registry itself, so it should be the first consumer of registry-generated primitives."
+    },
+    {
+      "id": "sd.panel.ticket-inspector",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/TicketInspectorPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "661 lines, 104 inline styles, with no effects. Seven local imports tie it to wager display logic; split the view from the logic."
+    },
+    {
+      "id": "sd.panel.gslive-game-log",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/GsliveGameLogSection.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "752 lines, 42 inline styles."
+    },
+    {
+      "id": "sd.panel.slice-metrics",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/SliceMetricsViews.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "707 lines, 37 inline styles."
+    },
+    {
+      "id": "sd.panel.shadow-pricing",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/ShadowPricingPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "585 lines with 3 effects."
+    },
+    {
+      "id": "sd.modal.agent-inspector",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/AgentInspectorModal.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "358 lines, 48 inline styles. The modal chrome should come from a registry modal primitive."
+    },
+    {
+      "id": "sd.panel.bun-assets",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/BunAssetsTabPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "224 lines, 3 effects."
+    },
+    {
+      "id": "sd.panel.api-usage",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/ApiUsageCard.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "Presentational, but it imports dashboard_styles.ts, so it cannot move verbatim until the styles are regenerated."
+    },
+    {
+      "id": "sd.panel.thresholds",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/ThresholdsPanel.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "Presentational, but it imports dashboard_styles.ts and the dashboard config."
+    },
+    {
+      "id": "sd.panel.reverse-dns-forensics",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/ReverseDnsForensicsCard.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "Imports repo-root lib/reverse_dns_forensics.ts, which escapes the package boundary. Split the pure view from the lib call."
+    },
+    {
+      "id": "sd.panel.population-strip",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/panels/PopulationStrip.tsx",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "client-only",
+      "rationale": "Reads a bundled JSON data file directly. Make it props-driven."
+    },
+    {
+      "id": "sd.css.reset",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/styles/reset.css",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "static",
+      "rationale": "Token-only box-sizing, body font and reduced-motion guard, with no domain selectors. Ships as-is."
+    },
+    {
+      "id": "sd.css.desk",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "packages/ui/src/desk.css",
+      "disposition": "reuse",
+      "scope": "domain",
+      "hydration": "static",
+      "rationale": "Token-only desk chrome (focus, tables, scrollbars). No raw hex, and every var() resolves to a generated token."
+    },
+    {
+      "id": "sd.css.dashboard",
+      "repo": "bw496915-cmyk/Sports-desk-ops",
+      "source": "src/dashboard/dashboard.css",
+      "disposition": "reuse",
+      "scope": "domain",
+      "hydration": "static",
+      "rationale": "Token-only operational chrome for the dashboard; zero raw hex."
+    },
+    {
+      "id": "dp.pattern.ui-class-registry",
+      "repo": "bw496915-cmyk/document-proxy",
+      "source": "src/App.tsx",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "client-only",
+      "rationale": "UI_CLASS / BADGE_CLASS registry from document-proxy PR #105. This is the class-registry pattern the shared primitives should follow. Not existence-checked here."
+    },
+    {
+      "id": "dp.css.tokens",
+      "repo": "bw496915-cmyk/document-proxy",
+      "source": "src/index.css",
+      "disposition": "reuse",
+      "scope": "shared",
+      "hydration": "static",
+      "rationale": "Layered CSS (motion-override, tokens, base, components) with light/dark via prefers-color-scheme. It is the only light/dark-ready token source today, and it still uses unprefixed names. Not existence-checked here."
+    },
+    {
+      "id": "dp.style.dev-status-inline",
+      "repo": "bw496915-cmyk/document-proxy",
+      "source": "src/f402-lane.ts",
+      "disposition": "regenerate",
+      "scope": "domain",
+      "hydration": "static",
+      "rationale": "The /dev/status page inlines its own CSS with raw hex, and scripts/secrets.ts does the same. Generate both from registry tokens. Not existence-checked here."
+    }
+  ],
+  "publish": {
+    "status": "workspace-only",
+    "package": "@sportsdesk-ops/ui",
+    "artifacts": [
+      "design/tokens.toml",
+      "design/registry.json",
+      "design/registry.schema.json",
+      "src/dashboard/tokens.generated.css",
+      "packages/ui/src/tokens.registry.generated.ts"
+    ],
+    "steps": [
+      "Source of truth is design/tokens.toml in Sports-desk-ops; run bun run gen:tokens and gen:tokens:gate.",
+      "Run bun run check:design-registry to validate the manifest, prefixes, IDs and reuse rules.",
+      "Publish the artifacts as a versioned package (name and registry to be chosen by the owner); packages/ui is currently private and workspace-only.",
+      "document-proxy and scratch-ui pin that version and import tokens.generated.css; they keep no copy of tokens.toml, packages/ui or design/."
+    ]
+  }
+}

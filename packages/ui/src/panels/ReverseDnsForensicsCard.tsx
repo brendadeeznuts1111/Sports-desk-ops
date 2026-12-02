@@ -25,31 +25,44 @@ export function ReverseDnsForensicsCard({
         backgroundColor: highRisk
           ? "rgba(127, 29, 29, 0.25)"
           : "rgba(6, 78, 59, 0.2)",
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+        fontFamily: "var(--sd-font-mono)",
         fontSize: "12px",
         lineHeight: 1.55,
-        color: "#e2e8f0",
+        color: "var(--sd-palette-slate-200)",
         whiteSpace: "pre-wrap",
       }}
     >
       {lines.map((line, idx) => {
         if (idx === 0) {
           return (
-            <div key={line} style={{ fontWeight: 700, color: "#38bdf8" }}>
+            <div
+              key={line}
+              style={{ fontWeight: 700, color: "var(--sd-state-accent)" }}
+            >
               {line}
             </div>
           );
         }
         if (line.includes("Classification")) {
           return (
-            <div key={line} style={{ color: highRisk ? "#fca5a5" : "#86efac" }}>
+            <div
+              key={line}
+              style={{
+                color: highRisk
+                  ? "var(--sd-palette-red-300)"
+                  : "var(--sd-palette-green-300)",
+              }}
+            >
               {line}
             </div>
           );
         }
         if (line.includes("Desk note")) {
           return (
-            <div key={line} style={{ color: "#94a3b8", marginTop: "4px" }}>
+            <div
+              key={line}
+              style={{ color: "var(--sd-text-muted)", marginTop: "4px" }}
+            >
               {line}
             </div>
           );

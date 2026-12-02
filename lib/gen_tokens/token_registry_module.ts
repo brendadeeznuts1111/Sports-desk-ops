@@ -6,7 +6,7 @@
  */
 
 export type RegistryModuleGroup =
-  "surfaces" | "ui" | "sla" | "ingestion" | "routes";
+  "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
 
 export type RegistryModuleToken = {
   readonly token_name: string;
@@ -66,7 +66,8 @@ export type GeneratedTokenGroup =
   | "ui"
   | "sla"
   | "ingestion"
-  | "routes";
+  | "routes"
+  | "palette";
 
 export interface GeneratedToken {
   /** \`--sd-*\` custom property name. */

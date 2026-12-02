@@ -291,11 +291,11 @@ describe("wagers.toml — Live Wagers tab policy SSOT", () => {
 
   test("CLV ramp thresholds drive the tone helper used by the table and inspector", () => {
     const { clv_hot_cents, clv_warm_cents } = WAGERS_THRESHOLDS;
-    expect(clvEdgeTone(clv_hot_cents)).toBe("#ef4444");
-    expect(clvEdgeTone(clv_hot_cents - 1)).toBe("#f59e0b");
-    expect(clvEdgeTone(clv_warm_cents - 1)).toBe("#f59e0b");
-    expect(clvEdgeTone(0)).toBe("#4ade80");
-    expect(clvEdgeTone(-2)).toBe("#4ade80");
+    expect(clvEdgeTone(clv_hot_cents)).toBe("var(--sd-palette-red-500)");
+    expect(clvEdgeTone(clv_hot_cents - 1)).toBe("var(--sd-state-warn)");
+    expect(clvEdgeTone(clv_warm_cents - 1)).toBe("var(--sd-state-warn)");
+    expect(clvEdgeTone(0)).toBe("var(--sd-state-ok)");
+    expect(clvEdgeTone(-2)).toBe("var(--sd-state-ok)");
   });
 });
 

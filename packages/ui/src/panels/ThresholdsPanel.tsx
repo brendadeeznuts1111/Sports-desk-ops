@@ -102,23 +102,23 @@ export function ThresholdsPanel({
   const badgeColors =
     freshness.state === "critical"
       ? {
-          accent: "#ef4444",
-          fg: "#fca5a5",
+          accent: "var(--sd-palette-red-500)",
+          fg: "var(--sd-palette-red-300)",
           bg: "rgba(239, 68, 68, 0.16)",
           border: "rgba(248, 113, 113, 0.45)",
           label: "CRITICAL",
         }
       : freshness.state === "stale"
         ? {
-            accent: "#f59e0b",
-            fg: "#fbbf24",
+            accent: "var(--sd-state-warn)",
+            fg: "var(--sd-palette-amber-400)",
             bg: "rgba(245, 158, 11, 0.16)",
             border: "rgba(251, 191, 36, 0.4)",
             label: "STALE",
           }
         : {
-            accent: "#10b981",
-            fg: "#34d399",
+            accent: "var(--sd-palette-emerald-500)",
+            fg: "var(--sd-palette-emerald-400)",
             bg: "rgba(16, 185, 129, 0.14)",
             border: "rgba(52, 211, 153, 0.4)",
             label: "FRESH",
@@ -176,13 +176,15 @@ export function ThresholdsPanel({
             gap: "5px",
             padding: "2px 8px",
             borderRadius: "4px",
-            backgroundColor: "#091020",
-            border: "1px solid #1e293b",
+            backgroundColor: "var(--sd-palette-ink-481)",
+            border: "1px solid var(--sd-palette-slate-800)",
           }}
         >
           Sharp:{" "}
-          <b style={{ color: "#f1f5f9" }}>{DASHBOARD_THRESHOLDS.sharp}</b>
-          <span style={{ color: "#94a3b8", fontSize: "11px" }}>
+          <b style={{ color: "var(--sd-text-primary)" }}>
+            {DASHBOARD_THRESHOLDS.sharp}
+          </b>
+          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
             (score &ge;{DASHBOARD_THRESHOLDS.sharp_score} · elite &ge;
             {DASHBOARD_THRESHOLDS.elite_sharp_score})
           </span>
@@ -196,13 +198,15 @@ export function ThresholdsPanel({
             gap: "5px",
             padding: "2px 8px",
             borderRadius: "4px",
-            backgroundColor: "#091020",
-            border: "1px solid #1e293b",
+            backgroundColor: "var(--sd-palette-ink-481)",
+            border: "1px solid var(--sd-palette-slate-800)",
           }}
         >
           Steam:{" "}
-          <b style={{ color: "#f1f5f9" }}>{DASHBOARD_THRESHOLDS.steam}</b>
-          <span style={{ color: "#94a3b8", fontSize: "11px" }}>
+          <b style={{ color: "var(--sd-text-primary)" }}>
+            {DASHBOARD_THRESHOLDS.steam}
+          </b>
+          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
             ({steamPct} · CLV &ge;{DASHBOARD_THRESHOLDS.clv_alert_bps} bps)
           </span>
         </span>
@@ -215,15 +219,15 @@ export function ThresholdsPanel({
             gap: "5px",
             padding: "2px 8px",
             borderRadius: "4px",
-            backgroundColor: "#091020",
-            border: "1px solid #1e293b",
+            backgroundColor: "var(--sd-palette-ink-481)",
+            border: "1px solid var(--sd-palette-slate-800)",
           }}
         >
           Risk Gate:{" "}
-          <b style={{ color: "#f1f5f9" }}>
+          <b style={{ color: "var(--sd-text-primary)" }}>
             ${DASHBOARD_THRESHOLDS.high_risk_wager_usd.toLocaleString("en-US")}
           </b>
-          <span style={{ color: "#94a3b8", fontSize: "11px" }}>
+          <span style={{ color: "var(--sd-text-muted)", fontSize: "11px" }}>
             (conduit &ge;{DASHBOARD_THRESHOLDS.conduit_concentration_pct}%)
           </span>
         </span>
@@ -253,7 +257,9 @@ export function ThresholdsPanel({
                       ? "rgba(56, 189, 248, 0.35)"
                       : "rgba(100, 116, 139, 0.35)"
                   }`,
-                  color: isPrimary ? "#e2e8f0" : "#94a3b8",
+                  color: isPrimary
+                    ? "var(--sd-palette-slate-200)"
+                    : "var(--sd-text-muted)",
                   fontWeight: 700,
                   fontSize: "11px",
                 }}
@@ -285,7 +291,7 @@ export function ThresholdsPanel({
               padding: "3px 8px",
               borderRadius: "4px",
               backgroundColor: "rgba(56, 189, 248, 0.1)",
-              color: "#7dd3fc",
+              color: "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
               border: "1px solid rgba(56, 189, 248, 0.3)",
@@ -305,24 +311,26 @@ export function ThresholdsPanel({
             alignItems: "center",
             gap: "8px 16px",
             paddingTop: "8px",
-            borderTop: "1px solid #1e293b",
+            borderTop: "1px solid var(--sd-palette-slate-800)",
             fontSize: "11px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
           }}
         >
           <span>
             Schema:{" "}
-            <code style={{ color: "#e2e8f0" }}>{DASHBOARD_META.schema}</code>
+            <code style={{ color: "var(--sd-palette-slate-200)" }}>
+              {DASHBOARD_META.schema}
+            </code>
           </span>
           <span>
             Snapshot:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={{ color: "var(--sd-palette-slate-200)" }}>
               {DASHBOARD_META.generated_at}
             </code>
           </span>
           <span>
             Polling:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={{ color: "var(--sd-palette-slate-200)" }}>
               dash {DASHBOARD_FRESHNESS.poll_dashboard_seconds}s · wagers{" "}
               {DASHBOARD_FRESHNESS.poll_wagers_seconds}s · dns{" "}
               {DASHBOARD_FRESHNESS.poll_dns_seconds}s
@@ -330,7 +338,7 @@ export function ThresholdsPanel({
           </span>
           <span>
             Panels:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={{ color: "var(--sd-palette-slate-200)" }}>
               page {DASHBOARD_PANELS.customers_page_size} · wagers{" "}
               {DASHBOARD_PANELS.live_wagers_limit} · ticker{" "}
               {DASHBOARD_PANELS.ticker_max_rows}
@@ -338,14 +346,14 @@ export function ThresholdsPanel({
           </span>
           <span>
             API base:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={{ color: "var(--sd-palette-slate-200)" }}>
               {DASHBOARD_API.base || "same-origin"}
             </code>
           </span>
           {API_ROUTE_ENTRIES.map(([name, routePath]) => (
             <span key={name}>
               {name}:{" "}
-              <code style={{ color: "#7dd3fc" }}>
+              <code style={{ color: "var(--sd-palette-sky-300)" }}>
                 {dashboardApiUrl(routePath)}
               </code>
             </span>

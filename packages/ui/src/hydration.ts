@@ -188,7 +188,7 @@ export function formatProvenanceBadge(
     case "live":
       return {
         badgeText: `● LIVE CAPTURE${suffix}`,
-        fg: "#4ade80",
+        fg: "var(--sd-state-ok)",
         bg: "rgba(34, 197, 94, 0.14)",
         border: "rgba(34, 197, 94, 0.4)",
         isLive: true,
@@ -197,7 +197,7 @@ export function formatProvenanceBadge(
     case "capture":
       return {
         badgeText: `● LOCAL CAPTURE${suffix}`,
-        fg: "#4ade80",
+        fg: "var(--sd-state-ok)",
         bg: "rgba(34, 197, 94, 0.14)",
         border: "rgba(34, 197, 94, 0.4)",
         isLive: false,
@@ -206,7 +206,7 @@ export function formatProvenanceBadge(
     case "fixture":
       return {
         badgeText: `◐ FIXTURE [not live]${suffix}`,
-        fg: "#fbbf24",
+        fg: "var(--sd-palette-amber-400)",
         bg: "rgba(245, 158, 11, 0.14)",
         border: "rgba(245, 158, 11, 0.4)",
         isLive: false,
@@ -216,7 +216,7 @@ export function formatProvenanceBadge(
     case "showcase":
       return {
         badgeText: `◌ SHOWCASE [not live]${suffix}`,
-        fg: "#fb923c",
+        fg: "var(--sd-palette-orange-400)",
         bg: "rgba(251, 146, 60, 0.14)",
         border: "rgba(251, 146, 60, 0.4)",
         isLive: false,
@@ -225,7 +225,7 @@ export function formatProvenanceBadge(
     case "pending":
       return {
         badgeText: "⋯ PENDING",
-        fg: "#38bdf8",
+        fg: "var(--sd-state-accent)",
         bg: "rgba(56, 189, 248, 0.14)",
         border: "rgba(56, 189, 248, 0.35)",
         isLive: false,
@@ -234,7 +234,7 @@ export function formatProvenanceBadge(
     case "unavailable":
       return {
         badgeText: "✕ UNAVAILABLE",
-        fg: "#f87171",
+        fg: "var(--sd-palette-red-400)",
         bg: "rgba(239, 68, 68, 0.15)",
         border: "rgba(239, 68, 68, 0.45)",
         isLive: false,

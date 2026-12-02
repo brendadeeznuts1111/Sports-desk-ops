@@ -124,7 +124,9 @@ function RankingsSourceNotice({
         border: unavailable
           ? "1px solid rgba(239, 68, 68, 0.4)"
           : "1px solid rgba(56, 189, 248, 0.35)",
-        color: unavailable ? "#fca5a5" : "#7dd3fc",
+        color: unavailable
+          ? "var(--sd-palette-red-300)"
+          : "var(--sd-palette-sky-300)",
         fontSize: "12px",
       }}
     >
@@ -214,7 +216,7 @@ export function RankingsTabPanel({
         </div>
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Proxy Conduits Detected</div>
-          <div style={{ ...styles.kpiVal, color: "#f87171" }}>
+          <div style={{ ...styles.kpiVal, color: "var(--sd-palette-red-400)" }}>
             {summary
               ? `${summary.conduitSubAgentCount.toLocaleString()} Agencies`
               : unmeasured}
@@ -269,7 +271,9 @@ export function RankingsTabPanel({
             🏆 30-Day Sharp Bettor Rankings & Downline Profiling (
             {filteredPlayers.length.toLocaleString()})
           </h3>
-          <span style={{ fontSize: "11px", color: "#64748b" }}>
+          <span
+            style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
+          >
             Streaming batched evaluation (50k lines/chunk) · autoExecute: false
           </span>
         </div>
@@ -284,9 +288,9 @@ export function RankingsTabPanel({
               justifyContent: "space-between",
               gap: "8px",
               padding: "6px 12px",
-              borderBottom: "1px solid #1e293b",
+              borderBottom: "1px solid var(--sd-palette-slate-800)",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span>
@@ -298,15 +302,15 @@ export function RankingsTabPanel({
               of {filteredPlayers.length.toLocaleString()}
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <label style={{ color: "#64748b" }}>
+              <label style={{ color: "var(--sd-palette-slate-500)" }}>
                 Rows:{" "}
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 100)}
                   style={{
-                    backgroundColor: "#0f172a",
-                    color: "#e2e8f0",
-                    border: "1px solid #334155",
+                    backgroundColor: "var(--sd-palette-slate-900)",
+                    color: "var(--sd-palette-slate-200)",
+                    border: "1px solid var(--sd-palette-slate-700)",
                     borderRadius: "4px",
                     padding: "2px 6px",
                     fontSize: "11px",
@@ -324,9 +328,12 @@ export function RankingsTabPanel({
                 style={{
                   padding: "2px 8px",
                   borderRadius: "4px",
-                  border: "1px solid #334155",
-                  backgroundColor: "#1e293b",
-                  color: safePage === 0 ? "#475569" : "#e2e8f0",
+                  border: "1px solid var(--sd-palette-slate-700)",
+                  backgroundColor: "var(--sd-palette-slate-800)",
+                  color:
+                    safePage === 0
+                      ? "var(--sd-palette-slate-600)"
+                      : "var(--sd-palette-slate-200)",
                   cursor: safePage === 0 ? "default" : "pointer",
                 }}
               >
@@ -342,9 +349,12 @@ export function RankingsTabPanel({
                 style={{
                   padding: "2px 8px",
                   borderRadius: "4px",
-                  border: "1px solid #334155",
-                  backgroundColor: "#1e293b",
-                  color: safePage >= totalPages - 1 ? "#475569" : "#e2e8f0",
+                  border: "1px solid var(--sd-palette-slate-700)",
+                  backgroundColor: "var(--sd-palette-slate-800)",
+                  color:
+                    safePage >= totalPages - 1
+                      ? "var(--sd-palette-slate-600)"
+                      : "var(--sd-palette-slate-200)",
                   cursor: safePage >= totalPages - 1 ? "default" : "pointer",
                 }}
               >
@@ -381,7 +391,7 @@ export function RankingsTabPanel({
                     style={{
                       ...styles.td,
                       textAlign: "center",
-                      color: "#94a3b8",
+                      color: "var(--sd-text-muted)",
                     }}
                   >
                     {rankingsStatus === "ready"
@@ -398,7 +408,12 @@ export function RankingsTabPanel({
                 return (
                   <tr key={p.id}>
                     <td style={styles.td}>
-                      <span style={{ fontWeight: 700, color: "#38bdf8" }}>
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          color: "var(--sd-state-accent)",
+                        }}
+                      >
                         #{p.rank}
                       </span>
                     </td>
@@ -436,7 +451,7 @@ export function RankingsTabPanel({
                           target="_blank"
                           rel="noreferrer"
                           style={{
-                            color: "#64748b",
+                            color: "var(--sd-palette-slate-500)",
                             textDecoration: "none",
                             fontSize: "11px",
                           }}
@@ -451,8 +466,8 @@ export function RankingsTabPanel({
                               padding: "1px 5px",
                               borderRadius: "3px",
                               backgroundColor: "rgba(239, 68, 68, 0.2)",
-                              border: "1px solid #ef4444",
-                              color: "#ef4444",
+                              border: "1px solid var(--sd-palette-red-500)",
+                              color: "var(--sd-palette-red-500)",
                               fontWeight: 700,
                             }}
                           >
@@ -478,7 +493,7 @@ export function RankingsTabPanel({
                             }
                           }}
                           style={{
-                            color: "#38bdf8",
+                            color: "var(--sd-state-accent)",
                             textDecoration: "none",
                           }}
                           title="Open SportsDesk Agent Inspector"
@@ -505,7 +520,10 @@ export function RankingsTabPanel({
                     <td style={styles.td}>
                       <span
                         style={{
-                          color: p.gini <= 0.15 ? "#4ade80" : "#f59e0b",
+                          color:
+                            p.gini <= 0.15
+                              ? "var(--sd-state-ok)"
+                              : "var(--sd-state-warn)",
                           fontWeight: 600,
                         }}
                       >
@@ -518,7 +536,10 @@ export function RankingsTabPanel({
                     <td style={styles.td}>
                       <span
                         style={{
-                          color: p.alertRate >= 50 ? "#ef4444" : "#94a3b8",
+                          color:
+                            p.alertRate >= 50
+                              ? "var(--sd-palette-red-500)"
+                              : "var(--sd-text-muted)",
                           fontWeight: 600,
                         }}
                       >
@@ -530,7 +551,10 @@ export function RankingsTabPanel({
                         style={{
                           fontSize: "14px",
                           fontWeight: 700,
-                          color: p.score >= 7.0 ? "#f59e0b" : "#38bdf8",
+                          color:
+                            p.score >= 7.0
+                              ? "var(--sd-state-warn)"
+                              : "var(--sd-state-accent)",
                         }}
                       >
                         {p.score.toFixed(2)}
@@ -542,10 +566,10 @@ export function RankingsTabPanel({
                             ...styles.custSub,
                             color:
                               p.clvBps > 0
-                                ? "#4ade80"
+                                ? "var(--sd-state-ok)"
                                 : p.clvBps < 0
-                                  ? "#f87171"
-                                  : "#94a3b8",
+                                  ? "var(--sd-palette-red-400)"
+                                  : "var(--sd-text-muted)",
                           }}
                         >
                           CLV: {p.clvBps > 0 ? `+${p.clvBps}` : `${p.clvBps}`}{" "}
@@ -558,7 +582,7 @@ export function RankingsTabPanel({
                         style={{
                           fontSize: "12px",
                           fontWeight: 600,
-                          color: "#e2e8f0",
+                          color: "var(--sd-palette-slate-200)",
                           whiteSpace: "nowrap",
                         }}
                       >
@@ -576,7 +600,12 @@ export function RankingsTabPanel({
                       </span>
                     </td>
                     <td style={styles.td}>
-                      <div style={{ fontSize: "11px", color: "#f87171" }}>
+                      <div
+                        style={{
+                          fontSize: "11px",
+                          color: "var(--sd-palette-red-400)",
+                        }}
+                      >
                         Limit: ${p.limitUsd.toLocaleString()}
                       </div>
                       <div style={styles.custSub}>Live Delay: 2-3s</div>
@@ -606,11 +635,15 @@ export function RankingsTabPanel({
       {/* Sub-Agent Proxy Conduits Section */}
       <div style={styles.tableCard}>
         <div style={styles.tableHeader}>
-          <h3 style={{ ...styles.tableTitle, color: "#f87171" }}>
+          <h3
+            style={{ ...styles.tableTitle, color: "var(--sd-palette-red-400)" }}
+          >
             🚨 Identified Agency Proxy Conduits (Top Customer Concentration ≥
             80%)
           </h3>
-          <span style={{ fontSize: "11px", color: "#64748b" }}>
+          <span
+            style={{ fontSize: "11px", color: "var(--sd-palette-slate-500)" }}
+          >
             Bypassing individual bettor limits via dedicated sub-agent conduits
           </span>
         </div>
@@ -637,7 +670,7 @@ export function RankingsTabPanel({
                     style={{
                       ...styles.td,
                       textAlign: "center",
-                      color: "#94a3b8",
+                      color: "var(--sd-text-muted)",
                     }}
                   >
                     {rankingsStatus === "ready"
@@ -651,7 +684,9 @@ export function RankingsTabPanel({
               {conduits.map((c) => (
                 <tr key={c.agentId}>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 700, color: "#f59e0b" }}>
+                    <span
+                      style={{ fontWeight: 700, color: "var(--sd-state-warn)" }}
+                    >
                       <a
                         href={getLocalAgentHref(c.agentId)}
                         onClick={(e) => {
@@ -666,7 +701,7 @@ export function RankingsTabPanel({
                           }
                         }}
                         style={{
-                          color: "#f59e0b",
+                          color: "var(--sd-state-warn)",
                           textDecoration: "none",
                         }}
                         title="Open SportsDesk Agent Inspector"
@@ -687,7 +722,12 @@ export function RankingsTabPanel({
                     <span>{c.wagers}</span>
                   </td>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 700, color: "#38bdf8" }}>
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        color: "var(--sd-state-accent)",
+                      }}
+                    >
                       <a
                         href={getLocalCustomerHref(c.topCust)}
                         onClick={(e) => {
@@ -702,7 +742,7 @@ export function RankingsTabPanel({
                           }
                         }}
                         style={{
-                          color: "#38bdf8",
+                          color: "var(--sd-state-accent)",
                           textDecoration: "none",
                         }}
                         title="Inspect Customer in SportsDesk Profiles"
@@ -714,7 +754,7 @@ export function RankingsTabPanel({
                         target="_blank"
                         rel="noreferrer"
                         style={{
-                          color: "#64748b",
+                          color: "var(--sd-palette-slate-500)",
                           textDecoration: "none",
                           fontSize: "11px",
                         }}
@@ -728,7 +768,10 @@ export function RankingsTabPanel({
                     <span
                       style={{
                         fontWeight: 700,
-                        color: c.concPct >= 95 ? "#ef4444" : "#f59e0b",
+                        color:
+                          c.concPct >= 95
+                            ? "var(--sd-palette-red-500)"
+                            : "var(--sd-state-warn)",
                       }}
                     >
                       {c.concPct.toFixed(1)}%
@@ -737,7 +780,7 @@ export function RankingsTabPanel({
                   <td style={styles.td}>
                     <div
                       style={{
-                        color: "#ef4444",
+                        color: "var(--sd-palette-red-500)",
                         fontWeight: 600,
                         fontSize: "12px",
                       }}

@@ -221,7 +221,13 @@ export function GsliveGameLogSection({
             padding: "8px 10px 6px",
           }}
         >
-          <span style={{ fontWeight: 700, fontSize: "12px", color: "#e2e8f0" }}>
+          <span
+            style={{
+              fontWeight: 700,
+              fontSize: "12px",
+              color: "var(--sd-palette-slate-200)",
+            }}
+          >
             🎮 GSLIVE Game Log
           </span>
           <span
@@ -230,7 +236,7 @@ export function GsliveGameLogSection({
               alignItems: "center",
               gap: "6px",
               fontSize: "10px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span
@@ -239,10 +245,10 @@ export function GsliveGameLogSection({
               }
               style={{
                 color: paused
-                  ? "#f59e0b"
+                  ? "var(--sd-state-warn)"
                   : connected === false
-                    ? "#94a3b8"
-                    : "#4ade80",
+                    ? "var(--sd-text-muted)"
+                    : "var(--sd-state-ok)",
                 fontWeight: 600,
                 whiteSpace: "nowrap",
               }}
@@ -268,7 +274,7 @@ export function GsliveGameLogSection({
                 background: "none",
                 border: "1px solid rgba(148, 163, 184, 0.35)",
                 borderRadius: "4px",
-                color: paused ? "#f59e0b" : "#94a3b8",
+                color: paused ? "var(--sd-state-warn)" : "var(--sd-text-muted)",
                 fontSize: "9px",
                 fontWeight: 700,
                 padding: "1px 6px",
@@ -292,7 +298,10 @@ export function GsliveGameLogSection({
                 background: "none",
                 border: "1px solid rgba(56, 189, 248, 0.35)",
                 borderRadius: "4px",
-                color: copyState === "game" ? "#4ade80" : "#7dd3fc",
+                color:
+                  copyState === "game"
+                    ? "var(--sd-state-ok)"
+                    : "var(--sd-palette-sky-300)",
                 fontSize: "9px",
                 fontWeight: 700,
                 padding: "1px 6px",
@@ -304,7 +313,13 @@ export function GsliveGameLogSection({
           </span>
         </div>
         {displayGames.length === 0 ? (
-          <div style={{ padding: "10px", fontSize: "11px", color: "#94a3b8" }}>
+          <div
+            style={{
+              padding: "10px",
+              fontSize: "11px",
+              color: "var(--sd-text-muted)",
+            }}
+          >
             No GSLIVE tickets in this capture.
           </div>
         ) : (
@@ -317,8 +332,8 @@ export function GsliveGameLogSection({
                       ...CELL,
                       position: "sticky",
                       top: 0,
-                      backgroundColor: "#0b1222",
-                      color: "#94a3b8",
+                      backgroundColor: "var(--sd-palette-ink-559)",
+                      color: "var(--sd-text-muted)",
                       textAlign: "left",
                       fontSize: "10px",
                       textTransform: "uppercase",
@@ -338,8 +353,10 @@ export function GsliveGameLogSection({
                           ...NUM,
                           position: "sticky",
                           top: 0,
-                          backgroundColor: "#0b1222",
-                          color: active ? "#7dd3fc" : "#94a3b8",
+                          backgroundColor: "var(--sd-palette-ink-559)",
+                          color: active
+                            ? "var(--sd-palette-sky-300)"
+                            : "var(--sd-text-muted)",
                           cursor: "pointer",
                           textAlign: "right",
                           fontSize: "10px",
@@ -380,10 +397,20 @@ export function GsliveGameLogSection({
                           minWidth: "180px",
                         }}
                       >
-                        <div style={{ color: "#e2e8f0", fontWeight: 600 }}>
+                        <div
+                          style={{
+                            color: "var(--sd-palette-slate-200)",
+                            fontWeight: 600,
+                          }}
+                        >
                           {game.event}
                         </div>
-                        <div style={{ color: "#64748b", fontSize: "10px" }}>
+                        <div
+                          style={{
+                            color: "var(--sd-palette-slate-500)",
+                            fontSize: "10px",
+                          }}
+                        >
                           {game.sport} · {game.betTypes.join(" / ") || "—"} ·{" "}
                           {alertSummary(game.alertCounts)} ·{" "}
                           {game.uniqueCustomers} cust · top3{" "}
@@ -407,7 +434,10 @@ export function GsliveGameLogSection({
                               {game.avgClvCents.toFixed(1)}¢
                             </div>
                             <div
-                              style={{ color: "#64748b", fontSize: "10px" }}
+                              style={{
+                                color: "var(--sd-palette-slate-500)",
+                                fontSize: "10px",
+                              }}
                               title="Best closing-line edge on a single ticket"
                             >
                               max{" "}
@@ -451,7 +481,13 @@ export function GsliveGameLogSection({
             padding: "8px 10px 6px",
           }}
         >
-          <span style={{ fontWeight: 700, fontSize: "12px", color: "#e2e8f0" }}>
+          <span
+            style={{
+              fontWeight: 700,
+              fontSize: "12px",
+              color: "var(--sd-palette-slate-200)",
+            }}
+          >
             🗒️ GSLIVE Event Log
           </span>
           <span style={{ display: "flex", alignItems: "center", gap: "4px" }}>
@@ -475,7 +511,10 @@ export function GsliveGameLogSection({
                     eventFilter === filter.id
                       ? "rgba(56, 189, 248, 0.16)"
                       : "transparent",
-                  color: eventFilter === filter.id ? "#7dd3fc" : "#94a3b8",
+                  color:
+                    eventFilter === filter.id
+                      ? "var(--sd-palette-sky-300)"
+                      : "var(--sd-text-muted)",
                 }}
               >
                 {filter.label}
@@ -490,7 +529,10 @@ export function GsliveGameLogSection({
                 background: "none",
                 border: "1px solid rgba(56, 189, 248, 0.35)",
                 borderRadius: "4px",
-                color: copyState === "events" ? "#4ade80" : "#7dd3fc",
+                color:
+                  copyState === "events"
+                    ? "var(--sd-state-ok)"
+                    : "var(--sd-palette-sky-300)",
                 fontSize: "9px",
                 fontWeight: 700,
                 padding: "1px 6px",
@@ -506,7 +548,7 @@ export function GsliveGameLogSection({
                 style={{
                   background: "none",
                   border: "none",
-                  color: "#38bdf8",
+                  color: "var(--sd-state-accent)",
                   fontSize: "10px",
                   cursor: "pointer",
                   padding: 0,
@@ -520,7 +562,13 @@ export function GsliveGameLogSection({
           </span>
         </div>
         {visibleEvents.length === 0 ? (
-          <div style={{ padding: "10px", fontSize: "11px", color: "#94a3b8" }}>
+          <div
+            style={{
+              padding: "10px",
+              fontSize: "11px",
+              color: "var(--sd-text-muted)",
+            }}
+          >
             {events.length === 0
               ? "No GSLIVE events for this scope."
               : `No events match the ${eventFilter} filter.`}
@@ -595,7 +643,7 @@ export function GsliveGameLogSection({
                   padding: "5px",
                   background: "none",
                   border: "none",
-                  color: "#38bdf8",
+                  color: "var(--sd-state-accent)",
                   fontSize: "10px",
                   cursor: "pointer",
                 }}
@@ -618,8 +666,8 @@ function EventTime({
   return (
     <span
       style={{
-        color: "#94a3b8",
-        fontFamily: "ui-monospace",
+        color: "var(--sd-text-muted)",
+        fontFamily: "var(--sd-font-mono)",
         whiteSpace: "nowrap",
       }}
     >
@@ -645,13 +693,13 @@ function EventSummary({
       }}
       title={`${event.ticketId} · ${sanitizeCaptureText(event.event)} · ${sanitizeCaptureText(event.selection)} ${sanitizeCaptureText(event.lineDisplay)}`}
     >
-      <span style={{ color: "#e2e8f0", fontWeight: 600 }}>
+      <span style={{ color: "var(--sd-palette-slate-200)", fontWeight: 600 }}>
         {tierDot(event.alertTier)} {event.customerId}
       </span>{" "}
       {fresh ? (
         <span
           style={{
-            color: "#4ade80",
+            color: "var(--sd-state-ok)",
             fontWeight: 800,
             fontSize: "9px",
             letterSpacing: "0.06em",
@@ -660,7 +708,7 @@ function EventSummary({
           NEW
         </span>
       ) : null}{" "}
-      <span style={{ color: "#cbd5e1" }}>
+      <span style={{ color: "var(--sd-text-secondary)" }}>
         {sanitizeCaptureText(event.event)} ·{" "}
         {sanitizeCaptureText(event.selection)}{" "}
         {event.lineDisplay !== event.selection
@@ -679,7 +727,7 @@ function EventAmount({
   return (
     <span
       style={{
-        color: "#94a3b8",
+        color: "var(--sd-text-muted)",
         textAlign: "right",
         whiteSpace: "nowrap",
       }}
@@ -689,7 +737,10 @@ function EventAmount({
         <span
           style={{
             marginLeft: "6px",
-            color: event.clvCents > 0 ? "#f87171" : "#4ade80",
+            color:
+              event.clvCents > 0
+                ? "var(--sd-palette-red-400)"
+                : "var(--sd-state-ok)",
           }}
         >
           {event.clvCents > 0 ? "+" : ""}

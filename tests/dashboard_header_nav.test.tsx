@@ -25,7 +25,9 @@ describe("dashboard header", () => {
     expect(html).toContain("padding:0.75rem 1.5rem");
     expect(html).toContain("background-color:rgba(11, 15, 25, 0.92)");
     expect(html).toContain("backdrop-filter:blur(12px)");
-    expect(html).toContain("border-bottom:1px solid #1e293b");
+    expect(html).toContain(
+      "border-bottom:1px solid var(--sd-palette-slate-800)",
+    );
     expect(html).toContain("16px 16px");
   });
 

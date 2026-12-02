@@ -172,6 +172,7 @@
     "build:dashboard": "bun run scripts/build_dashboard.ts",
     "build": "bun run scripts/build_dashboard.ts",
     "gen:tokens:gate": "bun run scripts/gen_tokens_gate.ts",
+    "check:design-registry": "bun run scripts/check_design_registry.ts",
     "verify:gen-tokens-gate": "bun run verification/gen-tokens-zero-drift-gate/run.ts",
     "check:fetch-init": "bun run bin/check-fetch-init.ts",
     "check:innerhtml": "bun run bin/check-innerhtml.ts",

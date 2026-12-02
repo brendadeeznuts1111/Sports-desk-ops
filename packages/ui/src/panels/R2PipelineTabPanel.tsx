@@ -96,7 +96,10 @@ function SlaSparkline({
   const y = (ageSeconds: number): number =>
     SPARK_HEIGHT - Math.min(1, ageSeconds / maxAge) * SPARK_HEIGHT;
   const last = points[points.length - 1]!;
-  const tone = last.ageSeconds > slaSeconds ? "#f87171" : "#4ade80";
+  const tone =
+    last.ageSeconds > slaSeconds
+      ? "var(--sd-palette-red-400)"
+      : "var(--sd-state-ok)";
   const polyline = points
     .map((p, i) => `${x(i).toFixed(1)},${y(p.ageSeconds).toFixed(1)}`)
     .join(" ");
@@ -113,7 +116,7 @@ function SlaSparkline({
         y1={y(slaSeconds).toFixed(1)}
         x2={SPARK_WIDTH}
         y2={y(slaSeconds).toFixed(1)}
-        stroke="#f59e0b"
+        stroke="var(--sd-state-warn)"
         strokeDasharray="3 3"
         strokeWidth={1}
       />
@@ -187,7 +190,7 @@ const SECTION_CARD_STYLE: React.CSSProperties = {
   borderRadius: "8px",
   padding: "14px 16px",
   backgroundColor: "rgba(15, 23, 42, 0.9)",
-  border: "1px solid #334155",
+  border: "1px solid var(--sd-palette-slate-700)",
   display: "flex",
   flexDirection: "column",
   gap: "12px",
@@ -207,7 +210,7 @@ const DAEMON_LINK_PILL_STYLE: React.CSSProperties = {
   textDecoration: "none",
   backgroundColor: "rgba(56, 189, 248, 0.12)",
   border: "1px solid rgba(56, 189, 248, 0.35)",
-  color: "#38bdf8",
+  color: "var(--sd-state-accent)",
 };
 
 function stateBadgeColors(state: R2SinkDetail["state"]): {
@@ -218,32 +221,32 @@ function stateBadgeColors(state: R2SinkDetail["state"]): {
 } {
   if (state === "fresh") {
     return {
-      fg: "#4ade80",
+      fg: "var(--sd-state-ok)",
       bg: "rgba(34, 197, 94, 0.16)",
-      border: "#22c55e",
+      border: "var(--sd-palette-green-500)",
       label: "🟢 FRESH",
     };
   }
   if (state === "stale") {
     return {
-      fg: "#fbbf24",
+      fg: "var(--sd-palette-amber-400)",
       bg: "rgba(245, 158, 11, 0.16)",
-      border: "#f59e0b",
+      border: "var(--sd-state-warn)",
       label: "🟠 STALE",
     };
   }
   if (state === "missing") {
     return {
-      fg: "#f87171",
+      fg: "var(--sd-palette-red-400)",
       bg: "rgba(239, 68, 68, 0.16)",
-      border: "#ef4444",
+      border: "var(--sd-palette-red-500)",
       label: "🔴 MISSING (404)",
     };
   }
   return {
-    fg: "#f87171",
+    fg: "var(--sd-palette-red-400)",
     bg: "rgba(239, 68, 68, 0.16)",
-    border: "#ef4444",
+    border: "var(--sd-palette-red-500)",
     label: "🔴 ERROR",
   };
 }
@@ -288,11 +291,14 @@ export function R2PipelineTabPanel({
   const daemonState = resolveDaemon4020State(daemon);
   const daemonBannerColor =
     daemonState === "online"
-      ? "#4ade80"
+      ? "var(--sd-state-ok)"
       : daemonState === "degraded"
-        ? "#fbbf24"
-        : "#fbbf24";
-  const daemonBannerBorder = daemonState === "online" ? "#22c55e" : "#f59e0b";
+        ? "var(--sd-palette-amber-400)"
+        : "var(--sd-palette-amber-400)";
+  const daemonBannerBorder =
+    daemonState === "online"
+      ? "var(--sd-palette-green-500)"
+      : "var(--sd-state-warn)";
   const daemonBannerLabel =
     daemonState === "online"
       ? `● SportsDesk Daemon :4020 Online (${daemon?.latencyMs ?? 1}ms)`
@@ -313,7 +319,7 @@ export function R2PipelineTabPanel({
           padding: "12px 16px",
           borderRadius: "8px",
           backgroundColor: "rgba(30, 41, 59, 0.85)",
-          border: "1px solid #334155",
+          border: "1px solid var(--sd-palette-slate-700)",
         }}
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -326,7 +332,11 @@ export function R2PipelineTabPanel({
             }}
           >
             <span
-              style={{ fontWeight: 700, fontSize: "14px", color: "#f8fafc" }}
+              style={{
+                fontWeight: 700,
+                fontSize: "14px",
+                color: "var(--sd-palette-slate-50)",
+              }}
             >
               ☁️ Cloudflare R2 Public Pipeline & Rollup Dereferencer
             </span>
@@ -339,16 +349,18 @@ export function R2PipelineTabPanel({
                   fontWeight: 700,
                   color:
                     data.overallStatus === "fresh"
-                      ? "#4ade80"
+                      ? "var(--sd-state-ok)"
                       : data.overallStatus === "stale"
-                        ? "#fbbf24"
-                        : "#f87171",
+                        ? "var(--sd-palette-amber-400)"
+                        : "var(--sd-palette-red-400)",
                   backgroundColor:
                     data.overallStatus === "fresh"
                       ? "rgba(34, 197, 94, 0.15)"
                       : "rgba(245, 158, 11, 0.15)",
                   border: `1px solid ${
-                    data.overallStatus === "fresh" ? "#22c55e" : "#f59e0b"
+                    data.overallStatus === "fresh"
+                      ? "var(--sd-palette-green-500)"
+                      : "var(--sd-state-warn)"
                   }`,
                 }}
               >
@@ -363,9 +375,9 @@ export function R2PipelineTabPanel({
                   borderRadius: "999px",
                   fontSize: "11px",
                   fontWeight: 700,
-                  color: "#fca5a5",
+                  color: "var(--sd-palette-red-300)",
                   backgroundColor: "rgba(239, 68, 68, 0.14)",
-                  border: "1px solid #ef4444",
+                  border: "1px solid var(--sd-palette-red-500)",
                 }}
               >
                 ⏱ {breachedSinks.length} Overdue · Worst{" "}
@@ -380,9 +392,9 @@ export function R2PipelineTabPanel({
                   borderRadius: "999px",
                   fontSize: "11px",
                   fontWeight: 700,
-                  color: "#f87171",
+                  color: "var(--sd-palette-red-400)",
                   backgroundColor: "rgba(239, 68, 68, 0.14)",
-                  border: "1px solid #ef4444",
+                  border: "1px solid var(--sd-palette-red-500)",
                 }}
               >
                 ⚠️ {data.dataStaleKeys.length}/{data.totalCount} Data Windows
@@ -390,7 +402,7 @@ export function R2PipelineTabPanel({
               </span>
             )}
           </div>
-          <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+          <div style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
             ADR #78 Signal Honesty: <b>Publish Age</b> (`Last-Modified` on{" "}
             <code>latest.json</code>) is tracked separately from{" "}
             <b>Data-Window Age</b> (covered event timestamps inside each
@@ -416,9 +428,9 @@ export function R2PipelineTabPanel({
           style={{
             padding: "10px 14px",
             borderRadius: "8px",
-            border: "1px solid #ef4444",
+            border: "1px solid var(--sd-palette-red-500)",
             backgroundColor: "rgba(239, 68, 68, 0.14)",
-            color: "#fca5a5",
+            color: "var(--sd-palette-red-300)",
             fontSize: "12px",
           }}
         >
@@ -431,9 +443,9 @@ export function R2PipelineTabPanel({
           style={{
             padding: "8px 12px",
             borderRadius: "8px",
-            border: "1px solid #f59e0b",
+            border: "1px solid var(--sd-state-warn)",
             backgroundColor: "rgba(245, 158, 11, 0.12)",
-            color: "#fcd34d",
+            color: "var(--sd-palette-amber-300)",
             fontSize: "11px",
           }}
         >
@@ -474,7 +486,9 @@ export function R2PipelineTabPanel({
             {daemonBannerLabel}
           </span>
           {daemon?.reason && daemonState !== "online" && (
-            <span style={{ color: "#94a3b8" }}>({daemon.reason})</span>
+            <span style={{ color: "var(--sd-text-muted)" }}>
+              ({daemon.reason})
+            </span>
           )}
           {authWarnings.map((warning) => (
             <span
@@ -484,9 +498,9 @@ export function R2PipelineTabPanel({
                 borderRadius: "999px",
                 fontSize: "10px",
                 fontWeight: 700,
-                color: "#fca5a5",
+                color: "var(--sd-palette-red-300)",
                 backgroundColor: "rgba(239, 68, 68, 0.14)",
-                border: "1px solid #ef4444",
+                border: "1px solid var(--sd-palette-red-500)",
                 whiteSpace: "nowrap",
               }}
             >
@@ -526,7 +540,7 @@ export function R2PipelineTabPanel({
         <div
           style={{
             ...SECTION_CARD_STYLE,
-            borderColor: "#f59e0b",
+            borderColor: "var(--sd-state-warn)",
             backgroundColor: "rgba(69, 26, 3, 0.28)",
           }}
         >
@@ -540,7 +554,11 @@ export function R2PipelineTabPanel({
             }}
           >
             <span
-              style={{ fontWeight: 700, fontSize: "13px", color: "#fbbf24" }}
+              style={{
+                fontWeight: 700,
+                fontSize: "13px",
+                color: "var(--sd-palette-amber-400)",
+              }}
             >
               🛠️ Pipeline Root-Cause &amp; Auth Remediation Triage (
               {blockerGroups.length} active{" "}
@@ -566,7 +584,7 @@ export function R2PipelineTabPanel({
                   padding: "8px 10px",
                   borderRadius: "6px",
                   backgroundColor: "rgba(15, 23, 42, 0.78)",
-                  border: `1px solid ${group.urgentAuth ? "#ef4444" : "#f59e0b"}`,
+                  border: `1px solid ${group.urgentAuth ? "var(--sd-palette-red-500)" : "var(--sd-state-warn)"}`,
                   fontSize: "11px",
                 }}
               >
@@ -574,16 +592,18 @@ export function R2PipelineTabPanel({
                   <div
                     style={{
                       fontWeight: 700,
-                      color: group.urgentAuth ? "#fca5a5" : "#fde68a",
+                      color: group.urgentAuth
+                        ? "var(--sd-palette-red-300)"
+                        : "var(--sd-palette-amber-200)",
                     }}
                   >
                     {group.headline} · Sinks: {group.sinkIds.join(", ")}
                   </div>
                   <div
                     style={{
-                      color: "#cbd5e1",
+                      color: "var(--sd-text-secondary)",
                       marginTop: "3px",
-                      fontFamily: "monospace",
+                      fontFamily: "var(--sd-font-mono)",
                       wordBreak: "break-word",
                     }}
                   >
@@ -596,7 +616,7 @@ export function R2PipelineTabPanel({
                     ...styles.actionBtn,
                     padding: "4px 8px",
                     fontSize: "11px",
-                    fontFamily: "monospace",
+                    fontFamily: "var(--sd-font-mono)",
                     maxWidth: "100%",
                   }}
                   onClick={() => {
@@ -651,7 +671,7 @@ export function R2PipelineTabPanel({
                     style={{
                       fontSize: "15px",
                       fontWeight: 700,
-                      color: "#f8fafc",
+                      color: "var(--sd-palette-slate-50)",
                     }}
                   >
                     {sink.label}
@@ -659,7 +679,7 @@ export function R2PipelineTabPanel({
                   <div
                     style={{
                       fontSize: "11px",
-                      color: "#94a3b8",
+                      color: "var(--sd-text-muted)",
                       marginTop: "2px",
                     }}
                   >
@@ -681,9 +701,9 @@ export function R2PipelineTabPanel({
                         borderRadius: "999px",
                         fontSize: "10px",
                         fontWeight: 700,
-                        color: "#fca5a5",
+                        color: "var(--sd-palette-red-300)",
                         backgroundColor: "rgba(239, 68, 68, 0.16)",
-                        border: "1px solid #ef4444",
+                        border: "1px solid var(--sd-palette-red-500)",
                         whiteSpace: "nowrap",
                       }}
                     >
@@ -697,9 +717,9 @@ export function R2PipelineTabPanel({
                         borderRadius: "999px",
                         fontSize: "10px",
                         fontWeight: 700,
-                        color: "#fca5a5",
+                        color: "var(--sd-palette-red-300)",
                         backgroundColor: "rgba(239, 68, 68, 0.16)",
-                        border: "1px solid #ef4444",
+                        border: "1px solid var(--sd-palette-red-500)",
                         whiteSpace: "nowrap",
                       }}
                       title={`Published ${formatAge(sink.sla?.breachSeconds ?? null)} past its ${formatSla(sink.slaSeconds)} SLA`}
@@ -737,27 +757,38 @@ export function R2PipelineTabPanel({
                 }}
               >
                 <div>
-                  <div style={{ color: "#64748b" }}>
+                  <div style={{ color: "var(--sd-palette-slate-500)" }}>
                     Publish Age (SLA {formatSla(sink.slaSeconds)})
                   </div>
                   <div
                     style={{
                       fontWeight: 700,
-                      color: sink.stale ? "#fbbf24" : "#4ade80",
+                      color: sink.stale
+                        ? "var(--sd-palette-amber-400)"
+                        : "var(--sd-state-ok)",
                     }}
                   >
                     {formatAge(sink.ageSeconds)}
                   </div>
-                  <div style={{ fontSize: "10px", color: "#64748b" }}>
+                  <div
+                    style={{
+                      fontSize: "10px",
+                      color: "var(--sd-palette-slate-500)",
+                    }}
+                  >
                     {slaTimingLine(sink)}
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "#64748b" }}>Data Window Age (#78)</div>
+                  <div style={{ color: "var(--sd-palette-slate-500)" }}>
+                    Data Window Age (#78)
+                  </div>
                   <div
                     style={{
                       fontWeight: 700,
-                      color: sink.dataStale ? "#f87171" : "#e2e8f0",
+                      color: sink.dataStale
+                        ? "var(--sd-palette-red-400)"
+                        : "var(--sd-palette-slate-200)",
                     }}
                   >
                     {formatAge(sink.dataAgeSeconds)}
@@ -765,8 +796,15 @@ export function R2PipelineTabPanel({
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "#64748b" }}>Last-Modified</div>
-                  <div style={{ fontWeight: 600, color: "#cbd5e1" }}>
+                  <div style={{ color: "var(--sd-palette-slate-500)" }}>
+                    Last-Modified
+                  </div>
+                  <div
+                    style={{
+                      fontWeight: 600,
+                      color: "var(--sd-text-secondary)",
+                    }}
+                  >
                     {sink.lastModified
                       ? new Date(sink.lastModified).toISOString().slice(0, 16) +
                         "Z"
@@ -797,10 +835,15 @@ export function R2PipelineTabPanel({
                       fontSize: "11px",
                     }}
                   >
-                    <span style={{ color: "#94a3b8" }}>
+                    <span style={{ color: "var(--sd-text-muted)" }}>
                       Freshness Trend · process-local
                     </span>
-                    <span style={{ fontWeight: 600, color: "#cbd5e1" }}>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: "var(--sd-text-secondary)",
+                      }}
+                    >
                       {series.samples.length >= 2
                         ? `${trend ?? "steady"} · ${series.samples.length} samples`
                         : series.samples.length === 1
@@ -812,7 +855,12 @@ export function R2PipelineTabPanel({
                     samples={series.samples}
                     slaSeconds={sink.slaSeconds}
                   />
-                  <div style={{ fontSize: "10px", color: "#64748b" }}>
+                  <div
+                    style={{
+                      fontSize: "10px",
+                      color: "var(--sd-palette-slate-500)",
+                    }}
+                  >
                     dashed line = {formatSla(sink.slaSeconds)} publish SLA
                     (above it = overdue) · oldest sample{" "}
                     {history.sampledSince
@@ -831,11 +879,11 @@ export function R2PipelineTabPanel({
                     flexWrap: "wrap",
                     gap: "6px",
                     fontSize: "11px",
-                    color: "#94a3b8",
+                    color: "var(--sd-text-muted)",
                   }}
                 >
                   <span>{sink.reason ?? ""}</span>
-                  <span style={{ fontFamily: "monospace" }}>
+                  <span style={{ fontFamily: "var(--sd-font-mono)" }}>
                     {sink.contentLength !== null
                       ? formatBytesDecimal(sink.contentLength)
                       : ""}
@@ -858,7 +906,12 @@ export function R2PipelineTabPanel({
                     gap: "4px",
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: "#fca5a5" }}>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      color: "var(--sd-palette-red-300)",
+                    }}
+                  >
                     {sink.diagnostic.headline}
                     {sink.diagnostic.failedJobIds.length > 0
                       ? ` (${sink.diagnostic.failedJobIds.join(", ")})`
@@ -866,8 +919,8 @@ export function R2PipelineTabPanel({
                   </div>
                   <div
                     style={{
-                      color: "#e2e8f0",
-                      fontFamily: "monospace",
+                      color: "var(--sd-palette-slate-200)",
+                      fontFamily: "var(--sd-font-mono)",
                       wordBreak: "break-word",
                     }}
                   >
@@ -896,13 +949,18 @@ export function R2PipelineTabPanel({
                         border: "1px solid rgba(51, 65, 85, 0.7)",
                       }}
                     >
-                      <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                      <div
+                        style={{
+                          fontSize: "10px",
+                          color: "var(--sd-text-muted)",
+                        }}
+                      >
                         {m.label}
                       </div>
                       <div
                         style={{
                           fontWeight: 600,
-                          color: "#f1f5f9",
+                          color: "var(--sd-text-primary)",
                           wordBreak: "break-word",
                         }}
                       >
@@ -921,7 +979,7 @@ export function R2PipelineTabPanel({
                   alignItems: "center",
                   flexWrap: "wrap",
                   gap: "8px",
-                  borderTop: "1px solid #334155",
+                  borderTop: "1px solid var(--sd-palette-slate-700)",
                   paddingTop: "10px",
                   fontSize: "11px",
                 }}
@@ -932,7 +990,7 @@ export function R2PipelineTabPanel({
                     target="_blank"
                     rel="noreferrer"
                     style={{
-                      color: "#38bdf8",
+                      color: "var(--sd-state-accent)",
                       textDecoration: "none",
                       fontWeight: 600,
                     }}
@@ -945,7 +1003,7 @@ export function R2PipelineTabPanel({
                       target="_blank"
                       rel="noreferrer"
                       style={{
-                        color: "#4ade80",
+                        color: "var(--sd-state-ok)",
                         textDecoration: "none",
                         fontWeight: 600,
                       }}
@@ -960,7 +1018,7 @@ export function R2PipelineTabPanel({
                     ...styles.actionBtn,
                     padding: "3px 8px",
                     fontSize: "11px",
-                    fontFamily: "monospace",
+                    fontFamily: "var(--sd-font-mono)",
                   }}
                   onClick={() => {
                     void copyText(sink.remediationCommand);
@@ -1000,7 +1058,11 @@ export function R2PipelineTabPanel({
               }}
             >
               <span
-                style={{ fontWeight: 700, fontSize: "13px", color: "#f8fafc" }}
+                style={{
+                  fontWeight: 700,
+                  fontSize: "13px",
+                  color: "var(--sd-palette-slate-50)",
+                }}
               >
                 🎫 GSLive Ticket Verification &amp; #private Redaction Canary
               </span>
@@ -1013,16 +1075,16 @@ export function R2PipelineTabPanel({
                     fontWeight: 700,
                     color:
                       ticketVerify.canaryPassed && ticketVerify.clientSealed
-                        ? "#4ade80"
-                        : "#f87171",
+                        ? "var(--sd-state-ok)"
+                        : "var(--sd-palette-red-400)",
                     backgroundColor:
                       ticketVerify.canaryPassed && ticketVerify.clientSealed
                         ? "rgba(34, 197, 94, 0.14)"
                         : "rgba(239, 68, 68, 0.14)",
                     border: `1px solid ${
                       ticketVerify.canaryPassed && ticketVerify.clientSealed
-                        ? "#22c55e"
-                        : "#ef4444"
+                        ? "var(--sd-palette-green-500)"
+                        : "var(--sd-palette-red-500)"
                     }`,
                   }}
                 >
@@ -1061,7 +1123,7 @@ export function R2PipelineTabPanel({
                   ...styles.actionBtn,
                   padding: "4px 8px",
                   fontSize: "11px",
-                  fontFamily: "monospace",
+                  fontFamily: "var(--sd-font-mono)",
                 }}
                 onClick={() => {
                   void copyText("bun run verify:gslive-tickets -- --dry-run");
@@ -1077,7 +1139,9 @@ export function R2PipelineTabPanel({
           </div>
 
           {verifyTicketsError && (
-            <div style={{ fontSize: "12px", color: "#f87171" }}>
+            <div
+              style={{ fontSize: "12px", color: "var(--sd-palette-red-400)" }}
+            >
               {verifyTicketsError}
             </div>
           )}
@@ -1093,44 +1157,67 @@ export function R2PipelineTabPanel({
                 }}
               >
                 <div style={METRIC_BOX_STYLE}>
-                  <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                  <div
+                    style={{ fontSize: "10px", color: "var(--sd-text-muted)" }}
+                  >
                     Actionable / Rows
                   </div>
-                  <div style={{ fontWeight: 700, color: "#f1f5f9" }}>
+                  <div
+                    style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
+                  >
                     {ticketVerify.actionableTickets} / {ticketVerify.totalRows}
                   </div>
                 </div>
                 <div style={METRIC_BOX_STYLE}>
-                  <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                  <div
+                    style={{ fontSize: "10px", color: "var(--sd-text-muted)" }}
+                  >
                     Wagered / Volume
                   </div>
-                  <div style={{ fontWeight: 700, color: "#f1f5f9" }}>
+                  <div
+                    style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
+                  >
                     {formatUsdCents(ticketVerify.totalWageredCents)} /{" "}
                     {formatUsdCents(ticketVerify.totalVolumeCents)}
                   </div>
                 </div>
                 <div style={METRIC_BOX_STYLE}>
-                  <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                  <div
+                    style={{ fontSize: "10px", color: "var(--sd-text-muted)" }}
+                  >
                     Sentinel Noise / ΔVol
                   </div>
-                  <div style={{ fontWeight: 700, color: "#f1f5f9" }}>
+                  <div
+                    style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
+                  >
                     {ticketVerify.sentinelNoiseCount} noise ·{" "}
                     {ticketVerify.volumeMismatchCount} Δ
                   </div>
                 </div>
                 <div style={METRIC_BOX_STYLE}>
-                  <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                  <div
+                    style={{ fontSize: "10px", color: "var(--sd-text-muted)" }}
+                  >
                     F402 / R2 Status
                   </div>
-                  <div style={{ fontWeight: 700, color: "#f1f5f9" }}>
+                  <div
+                    style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
+                  >
                     {ticketVerify.f402Status} / {ticketVerify.r2Status}
                   </div>
                 </div>
                 <div style={METRIC_BOX_STYLE}>
-                  <div style={{ fontSize: "10px", color: "#94a3b8" }}>
+                  <div
+                    style={{ fontSize: "10px", color: "var(--sd-text-muted)" }}
+                  >
                     Verified At
                   </div>
-                  <div style={{ fontWeight: 600, color: "#cbd5e1" }}>
+                  <div
+                    style={{
+                      fontWeight: 600,
+                      color: "var(--sd-text-secondary)",
+                    }}
+                  >
                     {ticketVerify.verifiedAt
                       ? `${ticketVerify.verifiedAt.slice(0, 16)}Z`
                       : "—"}
@@ -1141,8 +1228,8 @@ export function R2PipelineTabPanel({
                 <div
                   style={{
                     fontSize: "11px",
-                    color: "#94a3b8",
-                    fontFamily: "monospace",
+                    color: "var(--sd-text-muted)",
+                    fontFamily: "var(--sd-font-mono)",
                   }}
                 >
                   {ticketVerify.sourcePath
@@ -1158,14 +1245,16 @@ export function R2PipelineTabPanel({
               )}
             </>
           ) : (
-            <div style={{ fontSize: "12px", color: "#94a3b8" }}>
+            <div style={{ fontSize: "12px", color: "var(--sd-text-muted)" }}>
               No verification receipt recorded yet. Run Dry-Run Verify or{" "}
               <code>bun run verify:gslive-tickets -- --dry-run</code>.
             </div>
           )}
 
           {ticketVerify?.error && (
-            <div style={{ fontSize: "11px", color: "#fbbf24" }}>
+            <div
+              style={{ fontSize: "11px", color: "var(--sd-palette-amber-400)" }}
+            >
               {ticketVerify.error}
               {ticketVerify.remediation ? ` — ${ticketVerify.remediation}` : ""}
             </div>
@@ -1186,13 +1275,17 @@ export function R2PipelineTabPanel({
             }}
           >
             <span
-              style={{ fontWeight: 700, fontSize: "13px", color: "#f8fafc" }}
+              style={{
+                fontWeight: 700,
+                fontSize: "13px",
+                color: "var(--sd-palette-slate-50)",
+              }}
             >
               ⏱️ Scheduled Automations &amp; Bridge Rollups (
               {automations.schedules.filter((s) => s.gateReady).length}/
               {automations.schedules.length} gate-ready)
             </span>
-            <span style={{ fontSize: "11px", color: "#94a3b8" }}>
+            <span style={{ fontSize: "11px", color: "var(--sd-text-muted)" }}>
               Last bridge cycle:{" "}
               {automations.bridgeRollupUpdatedAt
                 ? `${automations.bridgeRollupUpdatedAt.slice(0, 16)}Z`
@@ -1210,11 +1303,13 @@ export function R2PipelineTabPanel({
                     borderRadius: "6px",
                     fontSize: "11px",
                     fontWeight: 600,
-                    color: job.ok ? "#4ade80" : "#f87171",
+                    color: job.ok
+                      ? "var(--sd-state-ok)"
+                      : "var(--sd-palette-red-400)",
                     backgroundColor: job.ok
                       ? "rgba(34, 197, 94, 0.12)"
                       : "rgba(239, 68, 68, 0.12)",
-                    border: `1px solid ${job.ok ? "#22c55e" : "#ef4444"}`,
+                    border: `1px solid ${job.ok ? "var(--sd-palette-green-500)" : "var(--sd-palette-red-500)"}`,
                   }}
                   title={job.error ?? `${job.durationMs}ms`}
                 >
@@ -1237,23 +1332,32 @@ export function R2PipelineTabPanel({
                 fontSize: "11px",
               }}
             >
-              <div style={{ fontWeight: 700, color: "#fca5a5" }}>
+              <div
+                style={{ fontWeight: 700, color: "var(--sd-palette-red-300)" }}
+              >
                 Failing Bridge Jobs ({failedBridgeJobs.length})
               </div>
               {failedBridgeJobs.map((job) => (
                 <div
                   key={job.id}
                   style={{
-                    fontFamily: "monospace",
-                    color: "#e2e8f0",
+                    fontFamily: "var(--sd-font-mono)",
+                    color: "var(--sd-palette-slate-200)",
                     wordBreak: "break-word",
                   }}
                 >
-                  <span style={{ color: "#f87171", fontWeight: 700 }}>
+                  <span
+                    style={{
+                      color: "var(--sd-palette-red-400)",
+                      fontWeight: 700,
+                    }}
+                  >
                     ✗ {job.id}
                   </span>{" "}
-                  <span style={{ color: "#94a3b8" }}>({job.label})</span>:{" "}
-                  {job.error ?? `exited with failure (${job.durationMs}ms)`}
+                  <span style={{ color: "var(--sd-text-muted)" }}>
+                    ({job.label})
+                  </span>
+                  : {job.error ?? `exited with failure (${job.durationMs}ms)`}
                 </div>
               ))}
             </div>
@@ -1287,7 +1391,9 @@ export function R2PipelineTabPanel({
                     gap: "6px",
                   }}
                 >
-                  <span style={{ fontWeight: 700, color: "#f1f5f9" }}>
+                  <span
+                    style={{ fontWeight: 700, color: "var(--sd-text-primary)" }}
+                  >
                     {sched.name}
                   </span>
                   <span
@@ -1296,27 +1402,34 @@ export function R2PipelineTabPanel({
                       borderRadius: "999px",
                       fontSize: "10px",
                       fontWeight: 700,
-                      color: sched.gateReady ? "#4ade80" : "#fbbf24",
+                      color: sched.gateReady
+                        ? "var(--sd-state-ok)"
+                        : "var(--sd-palette-amber-400)",
                       backgroundColor: sched.gateReady
                         ? "rgba(34, 197, 94, 0.12)"
                         : "rgba(245, 158, 11, 0.12)",
-                      border: `1px solid ${sched.gateReady ? "#22c55e" : "#f59e0b"}`,
+                      border: `1px solid ${sched.gateReady ? "var(--sd-palette-green-500)" : "var(--sd-state-warn)"}`,
                       whiteSpace: "nowrap",
                     }}
                   >
                     {sched.gateReady ? "READY" : "GATED"}
                   </span>
                 </div>
-                <div style={{ color: "#94a3b8", fontFamily: "monospace" }}>
+                <div
+                  style={{
+                    color: "var(--sd-text-muted)",
+                    fontFamily: "var(--sd-font-mono)",
+                  }}
+                >
                   {sched.scheduleTime} · {sched.tz} · {sched.owner}
                 </div>
                 {sched.lastTriggeredAt && (
-                  <div style={{ color: "#cbd5e1" }}>
+                  <div style={{ color: "var(--sd-text-secondary)" }}>
                     Last run: {sched.lastTriggeredAt.slice(0, 16)}Z
                   </div>
                 )}
                 {sched.missingRequirements.length > 0 && (
-                  <div style={{ color: "#fbbf24" }}>
+                  <div style={{ color: "var(--sd-palette-amber-400)" }}>
                     Missing: {sched.missingRequirements.join(", ")}
                   </div>
                 )}

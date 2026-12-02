@@ -53,13 +53,13 @@ function makeValidMinimalDoc(): Record<string, unknown> {
 }
 
 describe("parseTokensToml", () => {
-  it("parses production tokens.toml v1.5.0 with discriminated sla, thresholds, bridges, bitmasks, aliases, and bijective keymap", async () => {
+  it("parses production tokens.toml v1.6.0 with discriminated sla, thresholds, bridges, bitmasks, aliases, and bijective keymap", async () => {
     const tomlText = await Bun.file(
       resolve(rootDir, "design/tokens.toml"),
     ).text();
     const ssot = parseTokensToml(tomlText);
 
-    expect(ssot.meta.version).toBe("1.5.0");
+    expect(ssot.meta.version).toBe("1.6.0");
     expect(ssot.meta.schema).toBe("sportsdesk-tokens/v1");
     expect(ssot.meta.updated_at).toBe("2026-11-18T00:00:00Z");
     expect(ssot.surfaces).toHaveLength(2);
@@ -122,7 +122,7 @@ describe("parseTokensToml", () => {
     expect(ssot.aliases.legacy).toEqual([
       { alias: "--sd-theme-emerald", target: "--sd-tier-gateway" },
     ]);
-    expect(ssot.aliases.dashboard).toHaveLength(24);
+    expect(ssot.aliases.dashboard).toHaveLength(39);
     const dashboardAliases = ssot.aliases.dashboard.map((a) => a.alias);
     expect(dashboardAliases).toEqual(
       expect.arrayContaining([
@@ -147,7 +147,9 @@ describe("parseTokensToml", () => {
       ]),
       ...ssot.ingestion.map((t) => t.token_name),
       ...ssot.routes.map((t) => t.token_name),
+      ...Object.keys(ssot.palette ?? {}).map((n) => `--sd-palette-${n}`),
     ]);
+    expect(Object.keys(ssot.palette ?? {}).length).toBeGreaterThan(0);
     for (const alias of [...ssot.aliases.legacy, ...ssot.aliases.dashboard]) {
       expect(canonical.has(alias.alias)).toBe(false);
       expect(canonical.has(alias.target)).toBe(true);
@@ -223,6 +225,70 @@ describe("parseTokensToml", () => {
     };
     expect(() => parseTokensTomlFromParsed(duplicate)).toThrow(
       /ERR_TOKEN_ALIAS_DUPLICATE/,
+    );
+  });
+
+  it("validates dashboard palette primitives and design scales", () => {
+    const withUi = (): Record<string, unknown> => {
+      const doc = makeValidMinimalDoc();
+      doc.ui = {
+        surface_card: {
+          token_name: "--sd-surface-card",
+          hex: "#0b1120",
+          role: "surface",
+          description: "cards",
+        },
+      };
+      return doc;
+    };
+
+    const ok = withUi();
+    ok.palette = { "slate-800": "#1e293b", "ink-694": "#0d1527" };
+    ok.typography = {
+      sans: "system-ui, sans-serif",
+      mono: "ui-monospace, monospace",
+    };
+    ok.z_index = { modal: 50 };
+    ok.aliases = {
+      dashboard: { "--sd-border-subtle": "--sd-palette-slate-800" },
+    };
+    const ssot = parseTokensTomlFromParsed(ok);
+    expect(ssot.palette).toEqual({
+      "slate-800": "#1e293b",
+      "ink-694": "#0d1527",
+    });
+    expect(ssot.z_index).toEqual({ modal: 50 });
+
+    const chromeShadow = withUi();
+    chromeShadow.palette = { "slate-950": "#0b1120" };
+    expect(() => parseTokensTomlFromParsed(chromeShadow)).toThrow(
+      /ERR_TOKEN_PALETTE_SHADOWS_CHROME/,
+    );
+
+    const duplicate = withUi();
+    duplicate.palette = { "slate-800": "#1e293b", "ink-1": "#1e293b" };
+    expect(() => parseTokensTomlFromParsed(duplicate)).toThrow(
+      /ERR_TOKEN_PALETTE_DUPLICATE/,
+    );
+
+    const upper = withUi();
+    upper.palette = { "slate-800": "#1E293B" };
+    expect(() => parseTokensTomlFromParsed(upper)).toThrow(/lowercase #rrggbb/);
+
+    const webFont = withUi();
+    webFont.typography = { sans: 'url("https://fonts.example/x.woff2")' };
+    expect(() => parseTokensTomlFromParsed(webFont)).toThrow(/no url\(\)/);
+
+    const zRange = withUi();
+    zRange.z_index = { modal: 5000 };
+    expect(() => parseTokensTomlFromParsed(zRange)).toThrow(/0\.\.1000/);
+
+    const aliasToMissingPalette = withUi();
+    aliasToMissingPalette.aliases = {
+      dashboard: { "--sd-border-subtle": "--sd-palette-slate-800" },
+    };
+    expect(() => parseTokensTomlFromParsed(aliasToMissingPalette)).toThrow(
+      /ERR_TOKEN_ALIAS_TARGET_UNKNOWN/,
     );
   });
 
