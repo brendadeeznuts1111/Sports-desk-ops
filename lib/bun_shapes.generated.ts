@@ -40,10 +40,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.build",
     evidence: [
+      "test:tests/build_constants_registry.test.ts",
+      "test:tests/build_metadata.test.ts",
+      "test:tests/build_public_config_define.test.ts",
       "test:tests/bun_assets_build_latency.test.ts",
-      "test:tests/bun_bundle_namespace.test.ts",
-      "test:tests/bun_bundler_plugin_contract.test.ts",
-      "test:tests/bun_capabilities.test.ts",
     ],
   },
   {
@@ -718,9 +718,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.XML",
     evidence: [
       "surface:XML",
+      "test:tests/build_signed_pipeline.test.ts",
       "test:tests/bun_aspects_contract.test.ts",
       "test:tests/bun_builtin_replacements.test.ts",
-      "test:tests/bun_loaders_and_import_attributes.test.ts",
     ],
   },
   {
@@ -1557,9 +1557,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.revision",
     evidence: [
       "test:lib/f402_portal_runtime_pin.test.ts",
+      "test:tests/build_constants_registry.test.ts",
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_reference_cli.test.ts",
-      "test:tests/bun_release_channel.test.ts",
     ],
   },
   {
@@ -1571,7 +1571,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:lib/f402_portal_runtime_pin.test.ts",
       "test:scripts/wagers_by_state_capture.test.ts",
       "test:tests/blob_ingest.test.ts",
-      "test:tests/bun_capabilities.test.ts",
+      "test:tests/build_constants_registry.test.ts",
     ],
   },
   {

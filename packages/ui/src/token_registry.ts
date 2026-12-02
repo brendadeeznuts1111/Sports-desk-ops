@@ -9,7 +9,13 @@
  */
 
 import {
+  HIGH_CONTRAST_OVERRIDES,
+  HIGH_CONTRAST_SELECTOR,
+} from "./design_variants.generated.ts";
+import {
   CANONICAL_TOKENS,
+  LIGHT_THEME_OVERRIDES,
+  LIGHT_THEME_SELECTOR,
   ROOT_OPTION_DECLARATIONS,
   TOKEN_ALIASES,
   TOKENS_TOML_VERSION,
@@ -260,4 +266,54 @@ export function buildRegistryRootCss(): string {
     .join("\n");
   const options = ROOT_OPTION_DECLARATIONS.join("\n");
   return `:root {\n  color-scheme: dark;\n  /* Generated from tokens.toml (v${TOKENS_TOML_VERSION}) */\n${canonical}\n${legacy}\n\n  /* Semantic dashboard aliases mapped to canonical tokens.toml variables */\n${dashboard}\n${options}\n}\n`;
+}
+
+/** Opt-in theme variants layered over the dark `:root`. */
+export type ThemeVariantName = "light" | "high-contrast";
+
+export interface ThemeVariantSpec {
+  readonly selector: string;
+  readonly colorScheme: "light" | "dark";
+  /** Where the block is emitted (gen:tokens or design/variants.ts). */
+  readonly emittedIn: string;
+  readonly overrides: ReadonlyArray<{
+    readonly token: string;
+    readonly target: string;
+  }>;
+}
+
+/**
+ * Both opt-in theme maps from their generated registries: light from gen:tokens
+ * (`[themes.light]`), high-contrast from design/variants.ts
+ * (`[variants.themes.high-contrast]`). Same key set; values are palette primitives.
+ */
+export const THEME_VARIANTS: Readonly<
+  Record<ThemeVariantName, ThemeVariantSpec>
+> = {
+  light: {
+    selector: LIGHT_THEME_SELECTOR,
+    colorScheme: "light",
+    emittedIn: "src/dashboard/tokens.generated.css",
+    overrides: LIGHT_THEME_OVERRIDES,
+  },
+  "high-contrast": {
+    selector: HIGH_CONTRAST_SELECTOR,
+    colorScheme: "dark",
+    emittedIn: "packages/ui/src/desk.css",
+    overrides: Object.entries(HIGH_CONTRAST_OVERRIDES).map(
+      ([token, target]) => ({ token, target }),
+    ),
+  },
+};
+
+/**
+ * One theme block rebuilt from the registry data; byte-identical to the block the
+ * emitting stylesheet carries (tests/design_variants_build.test.ts).
+ */
+export function buildRegistryThemeCss(theme: ThemeVariantName): string {
+  const spec = THEME_VARIANTS[theme];
+  const decls = spec.overrides
+    .map((o) => `  ${o.token}: var(${o.target});\n`)
+    .join("");
+  return `${spec.selector} {\n  color-scheme: ${spec.colorScheme};\n${decls}}\n`;
 }

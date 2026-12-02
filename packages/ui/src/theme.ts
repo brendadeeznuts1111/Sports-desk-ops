@@ -4,13 +4,27 @@
  *
  * Dark is the default `:root` of tokens.generated.css; light is the opt-in
  * `:root[data-theme="light"]` override map generated from `design/tokens.toml`
- * `[themes.light]`. With no stored preference nothing touches the DOM, so the dark
- * default stays byte-for-byte what it was. Every storage access is guarded:
- * `localStorage` may be missing (SSR, tests), throw (Safari private mode, sandboxed
- * iframes, disabled storage) or hold a value written by an older build.
+ * `[themes.light]`, and high-contrast is the opt-in `:root[data-theme="high-contrast"]`
+ * map design/variants.ts emits into desk.css from `[variants.themes.high-contrast]`.
+ * With no stored preference nothing touches the DOM, so the dark default stays
+ * byte-for-byte what it was. Every storage access is guarded: `localStorage` may be
+ * missing (SSR, tests), throw (Safari private mode, sandboxed iframes, disabled
+ * storage) or hold a value written by an older build.
+ *
+ * `initTheme()` is the single boot hook (src/dashboard/index.tsx), so it also restores
+ * the stored desk density (`sd.primitive.density-preference`); unset = DOM untouched.
  */
+import { initDensity } from "./density.ts";
+import { HIGH_CONTRAST_SELECTOR } from "./design_variants.generated.ts";
+
+/** The two themes the header toggle flips between. */
 export const SD_THEMES = ["dark", "light"] as const;
-export type SdTheme = (typeof SD_THEMES)[number];
+/** Every selectable theme: the toggle pair plus the opt-in high-contrast variant. */
+export const SD_THEME_VARIANTS = [...SD_THEMES, "high-contrast"] as const;
+export type SdTheme = (typeof SD_THEME_VARIANTS)[number];
+
+/** `:root[data-theme="high-contrast"]` (design/variants.ts; desk.css). */
+export const HIGH_CONTRAST_THEME_SELECTOR = HIGH_CONTRAST_SELECTOR;
 
 /** The theme rendered when nothing is stored (the generated `:root`). */
 export const DEFAULT_THEME: SdTheme = "dark";
@@ -29,10 +43,12 @@ export type ThemeRoot = Pick<HTMLElement, "dataset">;
 
 /** `value` when it is a known theme, otherwise `null` (unknown/legacy/empty values). */
 export function parseTheme(value: unknown): SdTheme | null {
-  return value === "dark" || value === "light" ? value : null;
+  return value === "dark" || value === "light" || value === "high-contrast"
+    ? value
+    : null;
 }
 
-/** The other theme. */
+/** The other theme of the toggle pair (high-contrast toggles back to dark). */
 export const nextTheme = (theme: SdTheme): SdTheme =>
   theme === "dark" ? "light" : "dark";
 
@@ -80,7 +96,7 @@ export function writeStoredTheme(
 
 /**
  * Syncs `data-theme` on the root element. `null` removes the attribute, which is the
- * untouched dark default; `"dark"` and `"light"` are written explicitly once chosen.
+ * untouched dark default; a chosen theme is written explicitly.
  */
 export function applyTheme(
   theme: SdTheme | null,
@@ -99,13 +115,14 @@ export function renderedTheme(
 }
 
 /**
- * Boot hook: applies a valid stored preference before first paint. With no (or an
- * invalid) stored value the DOM is left alone and the dark default renders.
+ * Boot hook: applies a valid stored theme (and desk density) before first paint. With
+ * no (or an invalid) stored value the DOM is left alone and the dark default renders.
  */
 export function initTheme(
   storage: ThemeStorage | null = defaultThemeStorage(),
   root: ThemeRoot | null = defaultThemeRoot(),
 ): SdTheme {
+  initDensity(storage, root);
   const stored = readStoredTheme(storage);
   if (stored !== null) applyTheme(stored, root);
   return stored ?? renderedTheme(root);
