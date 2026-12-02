@@ -136,6 +136,47 @@ export interface PairwiseCrossRefR2Payload {
   readonly analysis: PairwiseCrossRefJsonAnalysis;
 }
 
+/**
+ * Chunk integrity gate (#349): the SoA chunk named by `manifests/wagers-by-state/latest` is
+ * content-addressed — the publisher stores `sha256(chunkBytes)` as `merkle_root_sha256`
+ * (see `writeContentAddressedChunkWithRetry`). Re-derive it from the fetched bytes and fail
+ * closed (exit 74, `ERR_R2_CHUNK_*`) before anything is parsed or hydrated.
+ */
+export class PairwiseChunkIntegrity {
+  public static readonly ROOT_RE = /^[0-9a-f]{64}$/;
+
+  public static sha256Hex(bytes: Uint8Array): string {
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(bytes);
+    return hasher.digest("hex");
+  }
+
+  public static assertMatchesManifestRoot(
+    chunkBytes: Uint8Array,
+    manifestRoot: unknown,
+    chunkKey: string,
+  ): void {
+    if (
+      typeof manifestRoot !== "string" ||
+      !PairwiseChunkIntegrity.ROOT_RE.test(manifestRoot)
+    ) {
+      throw new PairwiseCrossRefError(
+        "ERR_R2_CHUNK_MERKLE_ROOT_INVALID",
+        `ERR_R2_CHUNK_MERKLE_ROOT_INVALID: ${WAGERS_BY_STATE_MANIFEST_KEY} merkle_root_sha256 must be 64 lowercase hex chars`,
+        74,
+      );
+    }
+    const actual = PairwiseChunkIntegrity.sha256Hex(chunkBytes);
+    if (actual !== manifestRoot) {
+      throw new PairwiseCrossRefError(
+        "ERR_R2_CHUNK_MERKLE_MISMATCH",
+        `ERR_R2_CHUNK_MERKLE_MISMATCH: ${chunkKey} sha256=${actual} does not match manifest merkle_root_sha256=${manifestRoot}`,
+        74,
+      );
+    }
+  }
+}
+
 export class PairwiseCrossRefError extends Error {
   public readonly exitCode: number;
   public readonly errorCode: string;
@@ -392,6 +433,12 @@ export async function executePairwiseCrossRefFromR2(params: {
 
   const chunkBytes = await readR2BinaryChunk(
     params.r2,
+    wagersManifest.chunk_key,
+  );
+  // #349: verify fetched bytes against the manifest merkle root BEFORE header parse/hydration.
+  PairwiseChunkIntegrity.assertMatchesManifestRoot(
+    chunkBytes,
+    wagersManifest.merkle_root_sha256,
     wagersManifest.chunk_key,
   );
   let hydratedRows: number;

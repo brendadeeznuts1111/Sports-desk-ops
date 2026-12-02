@@ -14,7 +14,12 @@ import type {
   S3Stats,
 } from "bun";
 import type { BunSecretSetOptions } from "../types/bun-api.ts";
-import { getSecretBounded, KeychainTimeoutError } from "./secrets.ts";
+import {
+  CANONICAL_SECRETS_SERVICE,
+  KeychainTimeoutError,
+  LEGACY_SECRETS_SERVICE,
+  SecretsService,
+} from "./secrets.ts";
 import { assertNoSecretLeak } from "./inspect_redactor.ts";
 
 export type R2S3Env = Readonly<Record<string, string | undefined>>;
@@ -98,8 +103,9 @@ function firstDefined(
   return undefined;
 }
 
-export const R2_SECRETS_SERVICE = "com.bookdeskops.sportsdesk";
-export const R2_SECRETS_LEGACY_SERVICE = "sportsdesk-ops";
+/** Back-compat aliases of the shared policy in `lib/secrets.ts` (`SecretsService`). */
+export const R2_SECRETS_SERVICE = CANONICAL_SECRETS_SERVICE;
+export const R2_SECRETS_LEGACY_SERVICE = LEGACY_SECRETS_SERVICE;
 export const R2_SECRET_NAMES = [
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
@@ -127,19 +133,9 @@ export async function resolveSecretBackedEnv(
   for (const name of R2_SECRET_NAMES) {
     if (merged[name] !== undefined && merged[name] !== "") continue;
     try {
-      const canonical = await getSecretBounded(secrets, {
-        service: R2_SECRETS_SERVICE,
-        name,
-      });
-      if (canonical !== null && canonical !== "") {
-        merged[name] = canonical;
-        continue;
-      }
-      const legacy = await getSecretBounded(secrets, {
-        service: R2_SECRETS_LEGACY_SERVICE,
-        name,
-      });
-      if (legacy !== null && legacy !== "") merged[name] = legacy;
+      // Canonical first, then the read-only legacy fallback (see SecretsService).
+      const stored = await SecretsService.get(secrets, name);
+      if (stored !== null) merged[name] = stored;
     } catch (err) {
       // Keychain unavailable/locked/timed-out: keep the env-only contract.
       if (err instanceof KeychainTimeoutError) break;
