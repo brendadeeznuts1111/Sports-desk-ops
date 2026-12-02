@@ -66,6 +66,12 @@ declare module "bun" {
     readonly F402_BEARER_TOKEN?: string;
     readonly F402_WEBVIEW_PROFILE?: string;
     readonly F402_REPLAY_PROXY_URL?: string;
+    /** document-proxy origin (default `http://127.0.0.1:3100`); plain http only on loopback. */
+    readonly DOCPROXY_BASE_URL?: string;
+    /** document-proxy app Bearer for `/api/f402/*`; wins over `F402_API_TOKEN`. */
+    readonly DOCPROXY_API_TOKEN?: string;
+    /** document-proxy's own name for the same Bearer; read only as the fallback. */
+    readonly F402_API_TOKEN?: string;
     readonly F402_PORTAL_DRIFT_CRON?: string;
     readonly PRETEST_SKIP?: string;
     readonly DEBUG_TRACE?: string;
