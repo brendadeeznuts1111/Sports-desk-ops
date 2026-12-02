@@ -12,6 +12,8 @@ import {
 } from "../lib/design_registry.ts";
 import {
   CANONICAL_TOKENS,
+  LIGHT_THEME_OVERRIDES,
+  LIGHT_THEME_SELECTOR,
   ROOT_OPTION_DECLARATIONS,
   TOKEN_ALIASES,
 } from "../packages/ui/src/tokens.registry.generated.ts";
@@ -45,6 +47,11 @@ export function checkDesignRegistry(): string[] {
     aliases: TOKEN_ALIASES.map((a) => a.alias),
     localRepo: LOCAL_REPO,
     reuseAllowedImports: REUSE_ALLOWED_IMPORTS,
+    lightOverrides: LIGHT_THEME_OVERRIDES.map((o) => o.token),
+    lightSelector: LIGHT_THEME_SELECTOR,
+    aliasTargets: Object.fromEntries(
+      TOKEN_ALIASES.map((a) => [a.alias, a.target]),
+    ),
     readLocal: (p) =>
       existsSync(resolve(root, p))
         ? readFileSync(resolve(root, p), "utf8")

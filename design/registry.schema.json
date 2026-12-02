@@ -85,7 +85,13 @@
     "tokens": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["themes", "roles", "legacy_unprefixed_aliases"],
+      "required": [
+        "themes",
+        "light_selector",
+        "forbidden_prefixes",
+        "roles",
+        "legacy_unprefixed_aliases"
+      ],
       "properties": {
         "themes": {
           "type": "object",
@@ -93,8 +99,13 @@
           "required": ["dark", "light"],
           "properties": {
             "dark": { "enum": ["shipped"] },
-            "light": { "enum": ["planned", "shipped"] }
+            "light": { "enum": ["planned", "opt-in", "shipped"] }
           }
+        },
+        "light_selector": { "type": "string" },
+        "forbidden_prefixes": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^--[a-z]{2,4}-$" }
         },
         "roles": {
           "type": "array",
@@ -108,8 +119,7 @@
               "token": {
                 "type": "string",
                 "pattern": "^--[a-z]{2,4}-[a-z0-9-]+$"
-              },
-              "light": { "type": ["string", "null"] }
+              }
             }
           }
         },
@@ -159,10 +169,17 @@
     "publish": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "package", "artifacts", "steps"],
+      "required": ["status", "packages", "artifacts", "steps"],
       "properties": {
         "status": { "enum": ["workspace-only", "published"] },
-        "package": { "type": "string" },
+        "packages": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^@sportsdesk-ops/[a-z][a-z0-9-]*$"
+          }
+        },
         "artifacts": {
           "type": "array",
           "minItems": 1,

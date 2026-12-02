@@ -1,11 +1,11 @@
 /**
  * @file packages/ui/src/tokens.registry.generated.ts
- * @description Generated from design/tokens.toml (v1.6.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.7.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
 /** tokens.toml SSOT version this module was generated from. */
-export const TOKENS_TOML_VERSION = "1.6.0" as const;
+export const TOKENS_TOML_VERSION = "1.7.0" as const;
 
 export type GeneratedTokenGroup =
   "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
@@ -117,6 +117,38 @@ export const CANONICAL_TOKENS: readonly GeneratedToken[] = [
   { token: "--sd-palette-purple-400", hex: "#c084fc", group: "palette" },
   { token: "--sd-palette-purple-500", hex: "#a855f7", group: "palette" },
   { token: "--sd-palette-white", hex: "#ffffff", group: "palette" },
+  { token: "--sd-palette-black", hex: "#000000", group: "palette" },
+  { token: "--sd-palette-ink-436", hex: "#0b0f19", group: "palette" },
+  { token: "--sd-palette-cyan-glow", hex: "#00f0ff", group: "palette" },
+  { token: "--sd-palette-slate-950", hex: "#020617", group: "palette" },
+  { token: "--sd-palette-gray-50", hex: "#f9fafb", group: "palette" },
+  { token: "--sd-palette-gray-100", hex: "#f3f4f6", group: "palette" },
+  { token: "--sd-palette-gray-200", hex: "#e5e7eb", group: "palette" },
+  { token: "--sd-palette-gray-300", hex: "#d1d5db", group: "palette" },
+  { token: "--sd-palette-gray-600", hex: "#4b5563", group: "palette" },
+  { token: "--sd-palette-sky-50", hex: "#f0f9ff", group: "palette" },
+  { token: "--sd-palette-sky-700", hex: "#0369a1", group: "palette" },
+  { token: "--sd-palette-sky-800", hex: "#075985", group: "palette" },
+  { token: "--sd-palette-blue-100", hex: "#dbeafe", group: "palette" },
+  { token: "--sd-palette-blue-700", hex: "#1d4ed8", group: "palette" },
+  { token: "--sd-palette-cyan-800", hex: "#155e75", group: "palette" },
+  { token: "--sd-palette-cyan-900", hex: "#164e63", group: "palette" },
+  { token: "--sd-palette-teal-800", hex: "#115e59", group: "palette" },
+  { token: "--sd-palette-emerald-100", hex: "#d1fae5", group: "palette" },
+  { token: "--sd-palette-emerald-700", hex: "#047857", group: "palette" },
+  { token: "--sd-palette-emerald-800", hex: "#065f46", group: "palette" },
+  { token: "--sd-palette-green-800", hex: "#166534", group: "palette" },
+  { token: "--sd-palette-amber-100", hex: "#fef3c7", group: "palette" },
+  { token: "--sd-palette-amber-700", hex: "#b45309", group: "palette" },
+  { token: "--sd-palette-amber-800", hex: "#92400e", group: "palette" },
+  { token: "--sd-palette-orange-800", hex: "#9a3412", group: "palette" },
+  { token: "--sd-palette-red-100", hex: "#fee2e2", group: "palette" },
+  { token: "--sd-palette-red-600", hex: "#dc2626", group: "palette" },
+  { token: "--sd-palette-red-700", hex: "#b91c1c", group: "palette" },
+  { token: "--sd-palette-red-800", hex: "#991b1b", group: "palette" },
+  { token: "--sd-palette-rose-700", hex: "#be123c", group: "palette" },
+  { token: "--sd-palette-indigo-700", hex: "#4338ca", group: "palette" },
+  { token: "--sd-palette-purple-700", hex: "#7e22ce", group: "palette" },
 ];
 
 /** `:root` aliases in emission order (legacy first, then dashboard). */
@@ -237,6 +269,31 @@ export const TOKEN_ALIASES: readonly GeneratedAlias[] = [
     target: "--sd-palette-amber-400",
     scope: "dashboard",
   },
+  {
+    alias: "--sd-risk-elevated",
+    target: "--sd-palette-orange-400",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-surface-chip",
+    target: "--sd-palette-slate-900",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-text-on-accent",
+    target: "--sd-palette-slate-900",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-text-subtle",
+    target: "--sd-palette-slate-500",
+    scope: "dashboard",
+  },
+  {
+    alias: "--sd-accent-link",
+    target: "--sd-palette-sky-300",
+    scope: "dashboard",
+  },
 ];
 
 /** Untyped `:root` declarations for [layout], [motion] and [cas_states]. */
@@ -284,4 +341,90 @@ export const ROOT_OPTION_DECLARATIONS: readonly string[] = [
   "  --sd-z-pty: 30;",
   "  --sd-z-banner: 40;",
   "  --sd-z-modal: 50;",
+];
+
+/** Opt-in light theme selector; the dark `:root` above stays the default. */
+export const LIGHT_THEME_SELECTOR = ':root[data-theme="light"]' as const;
+
+export interface ThemeOverride {
+  /** Token re-pointed by the theme. */
+  readonly token: string;
+  /** `--sd-palette-*` primitive it resolves to under the theme. */
+  readonly target: string;
+}
+
+/** `[themes.light]` overrides in emission order. */
+export const LIGHT_THEME_OVERRIDES: readonly ThemeOverride[] = [
+  { token: "--sd-surface-bg", target: "--sd-palette-slate-50" },
+  { token: "--sd-surface-cli", target: "--sd-palette-gray-100" },
+  { token: "--sd-surface-card", target: "--sd-palette-white" },
+  { token: "--sd-surface-elevated", target: "--sd-palette-gray-50" },
+  { token: "--sd-surface-hover", target: "--sd-palette-blue-100" },
+  { token: "--sd-surface-raised", target: "--sd-palette-slate-200" },
+  { token: "--sd-surface-selected", target: "--sd-palette-sky-200" },
+  { token: "--sd-surface-border", target: "--sd-palette-gray-300" },
+  { token: "--sd-border-strong", target: "--sd-palette-slate-500" },
+  { token: "--sd-focus-ring", target: "--sd-palette-sky-800" },
+  { token: "--sd-focus-ring-offset", target: "--sd-palette-slate-50" },
+  { token: "--sd-text-primary", target: "--sd-palette-slate-900" },
+  { token: "--sd-text-secondary", target: "--sd-palette-slate-700" },
+  { token: "--sd-text-muted", target: "--sd-palette-slate-600" },
+  { token: "--sd-sla-fresh", target: "--sd-palette-emerald-800" },
+  { token: "--sd-sla-fresh-bg", target: "--sd-palette-emerald-100" },
+  { token: "--sd-sla-fresh-border", target: "--sd-palette-emerald-700" },
+  { token: "--sd-sla-warn", target: "--sd-palette-sky-800" },
+  { token: "--sd-sla-warn-bg", target: "--sd-palette-sky-100" },
+  { token: "--sd-sla-warn-border", target: "--sd-palette-sky-600" },
+  { token: "--sd-sla-stale", target: "--sd-palette-amber-800" },
+  { token: "--sd-sla-stale-bg", target: "--sd-palette-amber-100" },
+  { token: "--sd-sla-stale-border", target: "--sd-palette-amber-700" },
+  { token: "--sd-sla-poison", target: "--sd-palette-red-800" },
+  { token: "--sd-sla-poison-bg", target: "--sd-palette-red-100" },
+  { token: "--sd-sla-poison-border", target: "--sd-palette-red-600" },
+  { token: "--sd-cas-committed", target: "--sd-palette-emerald-800" },
+  { token: "--sd-cas-committed-bg", target: "--sd-palette-emerald-100" },
+  { token: "--sd-cas-committed-border", target: "--sd-palette-emerald-700" },
+  { token: "--sd-cas-retry", target: "--sd-palette-sky-800" },
+  { token: "--sd-cas-retry-bg", target: "--sd-palette-sky-100" },
+  { token: "--sd-cas-retry-border", target: "--sd-palette-sky-600" },
+  { token: "--sd-cas-conflict", target: "--sd-palette-amber-800" },
+  { token: "--sd-cas-conflict-bg", target: "--sd-palette-amber-100" },
+  { token: "--sd-cas-conflict-border", target: "--sd-palette-amber-700" },
+  { token: "--sd-cas-quarantined", target: "--sd-palette-red-800" },
+  { token: "--sd-cas-quarantined-bg", target: "--sd-palette-red-100" },
+  { token: "--sd-cas-quarantined-border", target: "--sd-palette-red-600" },
+  { token: "--sd-tier-drop", target: "--sd-palette-gray-600" },
+  { token: "--sd-tier-retail", target: "--sd-palette-sky-800" },
+  { token: "--sd-tier-blocked", target: "--sd-palette-slate-600" },
+  { token: "--sd-tier-gateway", target: "--sd-palette-teal-800" },
+  { token: "--sd-tier-alert", target: "--sd-palette-red-700" },
+  { token: "--sd-tier-steam", target: "--sd-palette-amber-800" },
+  { token: "--sd-tier-whale", target: "--sd-palette-green-800" },
+  { token: "--sd-tier-rec-bias", target: "--sd-palette-blue-700" },
+  { token: "--sd-tier-live-cws", target: "--sd-palette-cyan-800" },
+  { token: "--sd-tier-phone", target: "--sd-palette-indigo-700" },
+  { token: "--sd-tier-house", target: "--sd-palette-slate-800" },
+  { token: "--sd-route-devig", target: "--sd-palette-cyan-900" },
+  { token: "--sd-route-sharp", target: "--sd-palette-purple-700" },
+  { token: "--sd-route-pending", target: "--sd-palette-orange-800" },
+  { token: "--sd-route-manager", target: "--sd-palette-rose-700" },
+  { token: "--sd-risk-exposure", target: "--sd-palette-red-700" },
+  { token: "--sd-risk-watch", target: "--sd-palette-amber-800" },
+  { token: "--sd-risk-elevated", target: "--sd-palette-orange-800" },
+  { token: "--sd-surface-backdrop", target: "--sd-palette-gray-100" },
+  { token: "--sd-surface-row-hover", target: "--sd-palette-sky-50" },
+  { token: "--sd-surface-table-header", target: "--sd-palette-gray-100" },
+  { token: "--sd-border-subtle", target: "--sd-palette-slate-200" },
+  { token: "--sd-border-emphasis", target: "--sd-palette-gray-300" },
+  { token: "--sd-text-hover", target: "--sd-palette-slate-950" },
+  { token: "--sd-accent-link-hover", target: "--sd-palette-sky-800" },
+  { token: "--sd-accent-soft", target: "--sd-palette-sky-700" },
+  { token: "--sd-scrollbar-thumb", target: "--sd-palette-gray-300" },
+  { token: "--sd-scrollbar-thumb-hover", target: "--sd-palette-slate-500" },
+  { token: "--sd-scrollbar-track", target: "--sd-palette-gray-100" },
+  { token: "--sd-scrollbar-track-terminal", target: "--sd-palette-gray-200" },
+  { token: "--sd-surface-chip", target: "--sd-palette-gray-100" },
+  { token: "--sd-text-on-accent", target: "--sd-palette-white" },
+  { token: "--sd-text-subtle", target: "--sd-palette-gray-600" },
+  { token: "--sd-accent-link", target: "--sd-palette-sky-800" },
 ];

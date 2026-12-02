@@ -40,6 +40,9 @@ const facts = (over: Partial<RegistryFacts> = {}): RegistryFacts => ({
   aliases: ["--bg"],
   localRepo: LOCAL_REPO,
   reuseAllowedImports: REUSE_ALLOWED_IMPORTS,
+  lightOverrides: [],
+  lightSelector: undefined,
+  aliasTargets: {},
   readLocal: (p) =>
     p === "a.tsx" ? "export const A = () => null;" : undefined,
   ...over,
@@ -53,6 +56,9 @@ const mini = (): Mut<RegistryManifest> => ({
     { repo: LOCAL_REPO, mode: "owner", owns_tokens: true, owner_id: "sd" },
   ],
   tokens: {
+    themes: { dark: "shipped", light: "planned" },
+    light_selector: ':root[data-theme="light"]',
+    forbidden_prefixes: ["--sdo-", "--bdo-"],
     roles: [{ role: "surface.bg", token: "--sd-surface-bg" }],
     legacy_unprefixed_aliases: ["--bg"],
   },
@@ -213,5 +219,96 @@ describe("design registry manifest", () => {
     expect(validateRegistrySemantics(m, facts()).join("\n")).toContain(
       "consumes but owns tokens",
     );
+  });
+
+  test("forbidden prefixes (--sdo-/--bdo-) are rejected for owners, tokens and aliases", () => {
+    const m = mini();
+    m.owners.push({
+      id: "sdo",
+      css_prefix: "--sdo-",
+      repo: "o/z",
+      state: "reserved",
+    });
+    const errs = validateRegistrySemantics(
+      m,
+      facts({ aliases: ["--bg", "--bdo-accent"] }),
+    ).join("\n");
+    expect(errs).toContain("owners: sdo uses forbidden prefix --sdo-");
+    expect(errs).toContain("token --bdo-accent uses forbidden prefix --bdo-");
+  });
+
+  test("light theme state must match the generator and cover every colour role", () => {
+    const m = mini();
+    m.tokens.roles.push(
+      { role: "text.primary", token: "--sd-text-primary" },
+      { role: "state.accent", token: "--sd-state-accent" },
+      { role: "font.sans", token: "--sd-font-sans" },
+    );
+    const selector = ':root[data-theme="light"]';
+    const lit = {
+      lightSelector: selector,
+      aliases: ["--bg", "--sd-state-accent"],
+      aliasTargets: { "--sd-state-accent": "--sd-text-primary" },
+    };
+    // planned + overrides emitted -> stale manifest
+    expect(
+      validateRegistrySemantics(
+        m,
+        facts({ ...lit, lightOverrides: ["--sd-surface-bg"] }),
+      ).join("\n"),
+    ).toContain("is planned but the generator emits light overrides");
+    m.tokens.themes.light = "opt-in";
+    // opt-in without overrides, and a role left uncovered
+    const errs = validateRegistrySemantics(
+      m,
+      facts({ ...lit, lightOverrides: ["--sd-surface-bg"] }),
+    ).join("\n");
+    expect(errs).toContain(
+      "role text.primary -> --sd-text-primary has no light override",
+    );
+    expect(errs).toContain(
+      "role state.accent -> --sd-state-accent has no light override",
+    );
+    expect(errs).not.toContain("font.sans");
+    expect(
+      validateRegistrySemantics(m, facts({ ...lit, lightOverrides: [] })).join(
+        "\n",
+      ),
+    ).toContain("is opt-in but no light overrides are generated");
+    // alias follows its overridden target; selector must match
+    expect(
+      validateRegistrySemantics(
+        m,
+        facts({
+          ...lit,
+          lightOverrides: ["--sd-surface-bg", "--sd-text-primary"],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      validateRegistrySemantics(
+        m,
+        facts({
+          ...lit,
+          lightSelector: ".light",
+          lightOverrides: ["--sd-surface-bg", "--sd-text-primary"],
+        }),
+      ).join("\n"),
+    ).toContain("tokens.light_selector");
+  });
+
+  test("registry.json records the opt-in light theme, spec prefixes and publish packages", () => {
+    const m = manifest() as unknown as RegistryManifest & {
+      publish: { packages: string[] };
+    };
+    expect(m.tokens.themes).toEqual({ dark: "shipped", light: "opt-in" });
+    expect(m.tokens.forbidden_prefixes).toEqual(["--sdo-", "--bdo-"]);
+    expect(m.publish.packages).toEqual([
+      "@sportsdesk-ops/tokens",
+      "@sportsdesk-ops/ui",
+    ]);
+    const ids = m.components.map((c) => c.id);
+    expect(ids).toContain("sd.primitive.style-primitives");
+    expect(ids).toContain("sd.style.dashboard-styles");
   });
 });

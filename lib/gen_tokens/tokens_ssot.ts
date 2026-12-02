@@ -224,11 +224,21 @@ export type TypographyToml = Readonly<Record<string, string>>;
 /** `[z_index]`: integer stacking scale emitted as `--sd-z-<name>`. */
 export type ZIndexToml = Readonly<Record<string, number>>;
 
+/**
+ * `[themes.<name>]`: opt-in theme overrides, `<token> = "--sd-palette-<name>"`.
+ * Only `light` exists; it renders as `:root[data-theme="light"]` in the dashboard
+ * CSS and never changes the dark `:root` default.
+ */
+export type ThemesToml = {
+  readonly light?: Readonly<Record<string, string>>;
+};
+
 export type TokensSsot = {
   meta: TokensMeta;
   palette?: PaletteToml;
   typography?: TypographyToml;
   z_index?: ZIndexToml;
+  themes?: ThemesToml;
   gates: TokensGatesToml;
   layout?: TokensLayoutToml;
   motion?: TokensMotionToml;
@@ -982,6 +992,41 @@ function parseZIndex(raw: unknown): ZIndexToml | undefined {
   return out;
 }
 
+const THEME_NAMES = new Set(["light"]);
+const CSS_CUSTOM_PROPERTY_RE = /^--sd-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function parseThemes(raw: unknown): ThemesToml | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) throw new Error("[tokens_ssot] themes must be a table");
+  let light: Record<string, string> | undefined;
+  for (const [theme, table] of Object.entries(raw)) {
+    if (!THEME_NAMES.has(theme)) {
+      throw new Error(
+        `ERR_TOKEN_THEME_UNKNOWN: themes.${theme} (supported: ${[...THEME_NAMES].join(", ")})`,
+      );
+    }
+    if (!isRecord(table)) {
+      throw new Error(`[tokens_ssot] themes.${theme} must be a table`);
+    }
+    const out: Record<string, string> = {};
+    for (const [token, target] of Object.entries(table)) {
+      if (!CSS_CUSTOM_PROPERTY_RE.test(token)) {
+        throw new Error(
+          `[tokens_ssot] themes.${theme}: key ${token} must be an --sd-* custom property`,
+        );
+      }
+      if (typeof target !== "string" || !CSS_CUSTOM_PROPERTY_RE.test(target)) {
+        throw new Error(
+          `[tokens_ssot] themes.${theme}.${token}: value must be an --sd-* token name`,
+        );
+      }
+      out[token] = target;
+    }
+    light = out;
+  }
+  return light !== undefined ? { light } : {};
+}
+
 function parseTokensMap(raw: unknown): Readonly<Record<string, string>> {
   if (!isRecord(raw)) {
     throw new Error("[tokens_ssot] tokens must be a table");
@@ -1053,6 +1098,64 @@ function validatePalette(ssot: TokensSsot): void {
         `ERR_TOKEN_PALETTE_SHADOWS_CHROME: palette.${name} (${hex}) duplicates ${owner}; reference ${owner} instead`,
       );
     }
+  }
+}
+
+/** `[cas_states]` colour custom properties (`-glyph` is a string, so not themable). */
+function casColourTokenNames(ssot: TokensSsot): string[] {
+  return (ssot.cas_states ?? []).flatMap((c) => [
+    c.token_name,
+    `${c.token_name}-bg`,
+    `${c.token_name}-border`,
+  ]);
+}
+
+/**
+ * A theme must cover every themable colour (otherwise dark values leak into it), may
+ * only point at palette primitives, and must not override aliases that already follow
+ * a canonical token (they inherit the theme through their target).
+ */
+function validateThemes(ssot: TokensSsot): void {
+  const light = ssot.themes?.light;
+  if (light === undefined) return;
+  const canonical = canonicalTokenNames(ssot);
+  const palette = new Set(
+    Object.keys(ssot.palette ?? {}).map((n) => `--sd-palette-${n}`),
+  );
+  const themableTokens = new Set(
+    [...canonical, ...casColourTokenNames(ssot)].filter((n) => !palette.has(n)),
+  );
+  const aliasTargets = new Map<string, string>();
+  for (const a of [...ssot.aliases.legacy, ...ssot.aliases.dashboard]) {
+    aliasTargets.set(a.alias, a.target);
+  }
+  for (const [token, target] of Object.entries(light)) {
+    const aliasTarget = aliasTargets.get(token);
+    if (aliasTarget !== undefined && !palette.has(aliasTarget)) {
+      throw new Error(
+        `ERR_TOKEN_THEME_ALIAS_FOLLOWS_TARGET: themes.light.${token} aliases ${aliasTarget}; theme ${aliasTarget} instead`,
+      );
+    }
+    if (!themableTokens.has(token) && aliasTarget === undefined) {
+      throw new Error(
+        `ERR_TOKEN_THEME_UNKNOWN_TOKEN: themes.light.${token} is not a themable token`,
+      );
+    }
+    if (!palette.has(target)) {
+      throw new Error(
+        `ERR_TOKEN_THEME_TARGET_NOT_PALETTE: themes.light.${token} -> ${target} (values must be --sd-palette-* primitives)`,
+      );
+    }
+  }
+  const required = [
+    ...themableTokens,
+    ...[...aliasTargets].filter(([, t]) => palette.has(t)).map(([a]) => a),
+  ];
+  const missing = required.filter((n) => !(n in light));
+  if (missing.length > 0) {
+    throw new Error(
+      `ERR_TOKEN_THEME_INCOMPLETE: themes.light leaves ${missing.length} token(s) on dark values: ${missing.join(", ")}`,
+    );
   }
 }
 
@@ -1373,6 +1476,7 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
   const palette = parsePalette(parsed.palette);
   const typography = parseTypography(parsed.typography);
   const z_index = parseZIndex(parsed.z_index);
+  const themes = parseThemes(parsed.themes);
   const rawAliases = parsed.aliases;
   if (rawAliases !== undefined && !isRecord(rawAliases)) {
     throw new Error("[tokens_ssot] aliases must be a table");
@@ -1400,6 +1504,7 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
     ...(palette !== undefined ? { palette } : {}),
     ...(typography !== undefined ? { typography } : {}),
     ...(z_index !== undefined ? { z_index } : {}),
+    ...(themes !== undefined ? { themes } : {}),
     gates,
     ...(layout !== undefined ? { layout } : {}),
     ...(motion !== undefined ? { motion } : {}),
@@ -1419,6 +1524,7 @@ export function parseTokensTomlFromParsed(parsed: unknown): TokensSsot {
   };
   validatePalette(ssot);
   validateAliases(ssot);
+  validateThemes(ssot);
   return ssot;
 }
 
