@@ -1,11 +1,11 @@
 /**
  * @file packages/ui/src/tokens.registry.generated.ts
- * @description Generated from design/tokens.toml (v1.8.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.9.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
 /** tokens.toml SSOT version this module was generated from. */
-export const TOKENS_TOML_VERSION = "1.8.0" as const;
+export const TOKENS_TOML_VERSION = "1.9.0" as const;
 
 export type GeneratedTokenGroup =
   "surfaces" | "ui" | "sla" | "ingestion" | "routes" | "palette";
@@ -218,6 +218,11 @@ export const TOKEN_ALIASES: readonly GeneratedAlias[] = [
     scope: "dashboard",
   },
   {
+    alias: "--sd-surface-inset",
+    target: "--sd-palette-slate-900",
+    scope: "dashboard",
+  },
+  {
     alias: "--sd-border-subtle",
     target: "--sd-palette-slate-800",
     scope: "dashboard",
@@ -422,6 +427,7 @@ export const LIGHT_THEME_OVERRIDES: readonly ThemeOverride[] = [
   { token: "--sd-surface-backdrop", target: "--sd-palette-gray-100" },
   { token: "--sd-surface-row-hover", target: "--sd-palette-sky-50" },
   { token: "--sd-surface-table-header", target: "--sd-palette-gray-100" },
+  { token: "--sd-surface-inset", target: "--sd-palette-gray-200" },
   { token: "--sd-border-subtle", target: "--sd-palette-slate-200" },
   { token: "--sd-border-emphasis", target: "--sd-palette-gray-300" },
   { token: "--sd-text-hover", target: "--sd-palette-slate-950" },

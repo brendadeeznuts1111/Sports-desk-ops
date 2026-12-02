@@ -190,6 +190,9 @@ export interface EnrichedWager {
   };
 }
 
+/** Rotation number in a ticker description (`#546`); built once, not per row. */
+const ROTATION_RE = /#(\d+)/;
+
 /**
  * Builds a deterministic composite matching signature for reconciliation.
  *
@@ -208,7 +211,7 @@ export function buildCompositeMatchKey(
   // Strip sub-seconds: "2026-11-06 20:09:35.080" -> "2026-11-06 20:09"
   const minuteKey = dateTimeStr.slice(0, 16);
   // Extract rotation number if present: "#546" -> "546"
-  const rotMatch = desc.match(/#(\d+)/);
+  const rotMatch = ROTATION_RE.exec(desc);
   const rot = rotMatch ? rotMatch[1] : "NOROT";
 
   return `${normCust}|${minuteKey}|${amountWagered}|${toWinAmount}|${rot}`;
