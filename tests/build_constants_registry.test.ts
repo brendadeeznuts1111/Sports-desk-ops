@@ -79,6 +79,7 @@ describe("registry", () => {
     const readers: Record<string, "string" | "boolean"> = {
       "packages/ui/src/build_info.ts": "string",
       "lib/schema_runtime_flags.ts": "boolean",
+      "lib/build_metadata.ts": "string",
     };
     const declared = new Set<string>();
     for (const [file, kind] of Object.entries(readers)) {

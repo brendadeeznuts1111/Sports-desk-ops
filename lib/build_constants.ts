@@ -14,6 +14,8 @@
  *   - `lib/bun_compile.ts` - `bun build --compile` argv (`--define=NAME:JSON`)
  *   - `packages/ui/src/build_info.ts` - reads the dashboard stamp identifiers
  *   - `lib/schema_runtime_flags.ts` - reads `SCHEMA_*` flags set by `bun --define` scripts
+ *   - `lib/build_metadata.ts` - reads the `__BUILD_*__` release metadata `scripts/build_signed.ts`
+ *     compiles into a signed executable (`--version` / `--version --json`)
  */
 
 import {
@@ -41,7 +43,8 @@ export const NODE_ENV_BY_TARGET = {
 export type BuildConstantKind = "string" | "boolean";
 
 /** Who reads a constant: decides which entrypoints are allowed to set it. */
-export type BuildConstantScope = "target" | "dashboard-stamp" | "runtime-flag";
+export type BuildConstantScope =
+  "target" | "dashboard-stamp" | "runtime-flag" | "build-metadata";
 
 interface BuildConstantSpec {
   readonly kind: BuildConstantKind;
@@ -101,6 +104,28 @@ export const BUILD_CONSTANTS = {
     scope: "runtime-flag",
     description:
       "include manifestBase64 in schema --json output (default true)",
+  },
+  __BUILD_VERSION__: {
+    kind: "string",
+    scope: "build-metadata",
+    description:
+      "release version (package.json version) of a compiled executable",
+  },
+  __BUILD_GIT_SHA__: {
+    kind: "string",
+    scope: "build-metadata",
+    description: "full 40-hex git commit the executable was compiled from",
+  },
+  __BUILD_TIME_ISO__: {
+    kind: "string",
+    scope: "build-metadata",
+    description: "ISO-8601 UTC instant the executable was compiled",
+  },
+  __BUILD_SIGNED_ID__: {
+    kind: "string",
+    scope: "build-metadata",
+    description:
+      "first 8 hex chars of the signing identity's SHA-1 thumbprint, or 'unsigned'",
   },
 } as const satisfies Record<string, BuildConstantSpec>;
 
@@ -376,4 +401,62 @@ export function parseDefineFlags(argv: readonly string[]): ParsedDefineFlag[] {
     out.push({ name, literal, value: value as string | boolean });
   }
   return out;
+}
+
+/** Release metadata a compiled executable reports from `--version` (see `lib/build_metadata.ts`). */
+export interface BuildMetadataStamp {
+  readonly version: string;
+  readonly gitSha: string;
+  readonly builtAt: string;
+  /** 8 uppercase hex chars of the signing thumbprint, or `unsigned`. */
+  readonly signedId: string;
+}
+
+/**
+ * Validation and `--define` mapping for the `__BUILD_*__` release metadata. A malformed field
+ * throws `ERR_BUILD_STAMP_INVALID`, so a build can never inline a half-filled stamp.
+ */
+export class BuildMetadataDefines {
+  static readonly VERSION =
+    /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+  static readonly GIT_SHA = /^[0-9a-f]{40}$/;
+  static readonly SIGNED_ID = /^(?:[0-9A-F]{8}|unsigned)$/;
+  static readonly UNSIGNED = "unsigned";
+
+  static assert(stamp: BuildMetadataStamp): BuildMetadataStamp {
+    const bad = (field: string, value: unknown) =>
+      new BuildConstantsError(
+        "ERR_BUILD_STAMP_INVALID",
+        `${field}=${JSON.stringify(value)}`,
+      );
+    if (
+      typeof stamp.version !== "string" ||
+      !BuildMetadataDefines.VERSION.test(stamp.version)
+    )
+      throw bad("version", stamp.version);
+    if (
+      typeof stamp.gitSha !== "string" ||
+      !BuildMetadataDefines.GIT_SHA.test(stamp.gitSha)
+    )
+      throw bad("gitSha", stamp.gitSha);
+    if (typeof stamp.builtAt !== "string" || !ISO_INSTANT.test(stamp.builtAt))
+      throw bad("builtAt", stamp.builtAt);
+    if (
+      typeof stamp.signedId !== "string" ||
+      !BuildMetadataDefines.SIGNED_ID.test(stamp.signedId)
+    )
+      throw bad("signedId", stamp.signedId);
+    return stamp;
+  }
+
+  /** The validated `__BUILD_*__` define map (merge it over a target's constants). */
+  static defines(stamp: BuildMetadataStamp): DefineMap {
+    BuildMetadataDefines.assert(stamp);
+    return defineMap({
+      __BUILD_VERSION__: stamp.version,
+      __BUILD_GIT_SHA__: stamp.gitSha,
+      __BUILD_TIME_ISO__: stamp.builtAt,
+      __BUILD_SIGNED_ID__: stamp.signedId,
+    });
+  }
 }
