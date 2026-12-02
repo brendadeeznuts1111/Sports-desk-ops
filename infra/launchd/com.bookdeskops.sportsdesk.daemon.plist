@@ -5,7 +5,7 @@
 
   Supervises `services/sportsdesk_webview_server.ts` on 127.0.0.1:4020 using `op run` with a
   1Password Service Account token so unattended boots never block on the `.env` 1Password Desktop
-  FIFO. `--no-env-file` is passed to Bun after `op run` injects the `.env.op` references.
+  FIFO. Bun's `no-env-file` flag is passed after `op run` injects the `.env.op` references.
 
   Substitute these placeholders before loading (see `scripts/install_session_refresh_agent.sh`):
     __OPERATOR_HOME__             absolute path to $HOME on the target machine

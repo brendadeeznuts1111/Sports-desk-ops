@@ -17,6 +17,11 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import {
+  parseLaunchdPlist,
+  PlistXmlParseError,
+  type PlistDict,
+} from "../lib/launchd_plist.ts";
 
 import {
   flagValue,
@@ -155,24 +160,38 @@ function readPlistFacts(path: string): SessionDoctorFacts["agent"] {
       runAtLoad: null,
     };
   }
+  let dict: PlistDict;
+  try {
+    dict = parseLaunchdPlist(xml);
+  } catch (err) {
+    if (!(err instanceof PlistXmlParseError)) throw err;
+    // Installed but unreadable as a property list: say so, and report no facts rather than
+    // guessing them from a torn or hand-edited file.
+    console.error(`session:refresh:doctor: ${path}: ${err.message}`);
+    return {
+      plistPath: path,
+      installed: true,
+      workingDirectory: null,
+      startIntervalSeconds: null,
+      runAtLoad: null,
+    };
+  }
   const workingDirectory =
-    /<key>WorkingDirectory<\/key>\s*<string>([^<]*)<\/string>/.exec(xml)?.[1] ??
-    null;
-  const intervalRaw =
-    /<key>StartInterval<\/key>\s*<integer>(\d+)<\/integer>/.exec(xml)?.[1] ??
-    null;
-  const startIntervalSeconds =
-    intervalRaw === null ? null : Number.parseInt(intervalRaw, 10);
-  const runAtLoad = /<key>RunAtLoad<\/key>\s*<true\/>/.test(xml);
+    typeof dict["WorkingDirectory"] === "string"
+      ? dict["WorkingDirectory"]
+      : null;
+  const interval = dict["StartInterval"];
   return {
     plistPath: path,
     installed: true,
     workingDirectory,
     startIntervalSeconds:
-      startIntervalSeconds !== null && Number.isFinite(startIntervalSeconds)
-        ? startIntervalSeconds
+      typeof interval === "number" &&
+      Number.isSafeInteger(interval) &&
+      interval >= 0
+        ? interval
         : null,
-    runAtLoad,
+    runAtLoad: dict["RunAtLoad"] === true,
   };
 }
 
