@@ -195,6 +195,7 @@ export function classifyHostname(host: string): HostClassification {
     h === "app.bookdeskops.com" ||
     h === "ops.bookdeskops.com" ||
     h === "docs.bookdeskops.com" ||
+    h === "doc-proxy.bookdeskops.com" ||
     h === "fantasy402-docs-4ay.pages.dev" ||
     h === "cdn.fastassets.io" ||
     h === "cdn.jsdelivr.net" ||

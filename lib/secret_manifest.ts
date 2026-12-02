@@ -197,6 +197,15 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
     description: "Minted Fantasy402 JWT; environment only, never stored",
   },
   {
+    envName: "DOCPROXY_API_TOKEN",
+    keychainName: null,
+    groups: ["f402"],
+    inject: false,
+    aliases: ["F402_API_TOKEN"],
+    description:
+      "document-proxy app Bearer for read-only /api/f402/*; environment only, never stored",
+  },
+  {
     envName: "F402_COOKIE",
     keychainName: null,
     groups: ["f402"],
