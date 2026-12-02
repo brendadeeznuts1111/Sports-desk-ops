@@ -22,6 +22,7 @@ import {
   PPM_STAGING_FEED_HOST,
   PPM_STAGING_FEED_URL,
   PpmFeedError,
+  type PpmFeedTarget,
   type BetReportTicketWire,
   type SummaryReportRowWire,
   assertManagerRequestAllowed,
@@ -106,6 +107,51 @@ describe("feed host resolution", () => {
     expect(
       resolvePpmFeedTarget({ url: "  ", env: { PPM_FEED_URL: " " } }),
     ).toEqual(resolvePpmFeedTarget(NO_ENV));
+  });
+
+  test("the canonical fast path agrees with host parsing, and lookalikes are never fast-pathed", () => {
+    const viaUrl = (url: string): PpmFeedTarget => {
+      const host = new URL(url).hostname.toLowerCase();
+      return {
+        url,
+        host,
+        tier:
+          host === PPM_PRODUCTION_FEED_HOST
+            ? "production"
+            : host === PPM_STAGING_FEED_HOST
+              ? "staging"
+              : "override",
+      };
+    };
+    for (const url of [
+      PPM_PRODUCTION_FEED_URL,
+      PPM_STAGING_FEED_URL,
+      `${PPM_PRODUCTION_FEED_URL}&x=1`,
+      PPM_PRODUCTION_FEED_URL.replace("wss://", "wss://user:pw@"),
+      PPM_PRODUCTION_FEED_URL.replace("wss://", "ws://"),
+      PPM_PRODUCTION_FEED_URL.replace(".com/", ".com:8443/"),
+      PPM_PRODUCTION_FEED_URL.replace("pandora", "PANDORA"),
+      PPM_PRODUCTION_FEED_URL.replace(
+        "pandora.ganchrow.com",
+        "pandora.ganchrow.com.evil.example",
+      ),
+      PPM_PRODUCTION_FEED_URL.replace("wss://", "wss://pandora.ganchrow.com@"),
+      PPM_STAGING_FEED_URL.replace("spandora", "xspandora"),
+      `${PPM_STAGING_FEED_URL} `,
+      `wss://pandora.ganchrow.com:443/socket.io/?EIO=4&transport=websocket`,
+    ]) {
+      expect(classifyPpmFeedUrl(url)).toEqual(viaUrl(url));
+    }
+    expect(classifyPpmFeedUrl(PPM_PRODUCTION_FEED_URL).tier).toBe("production");
+    expect(classifyPpmFeedUrl(PPM_STAGING_FEED_URL).tier).toBe("staging");
+    expect(
+      classifyPpmFeedUrl(
+        PPM_PRODUCTION_FEED_URL.replace(
+          "wss://",
+          "wss://pandora.ganchrow.com@",
+        ),
+      ).tier,
+    ).toBe("production"); // host parsing, as before: the host is what follows the "@"
   });
 
   test("an unparseable URL throws instead of being guessed", () => {
@@ -318,6 +364,66 @@ describe("allow-listed report requests", () => {
         partnerId: "",
       }),
     ).toThrow(/partnerId/);
+  });
+
+  test("summary-report URL is byte-identical to the URL-builder form, plain agent or not", () => {
+    const viaUrl = (agent: string, partnerId: string) => {
+      const url = new URL(
+        "https://plive.sportswidgets.pro/manager-tools/reports/",
+      );
+      url.searchParams.set("agent", agent.trim().toUpperCase());
+      url.searchParams.set("from", String(WINDOW.fromEpochSec));
+      url.searchParams.set("to", String(WINDOW.toEpochSec));
+      url.searchParams.set("kind", "summary-report");
+      url.searchParams.set("partnerId", partnerId);
+      return url.toString();
+    };
+    for (const agent of [
+      "synth_agent_a",
+      " SYNTH-AGENT-A1 ",
+      "a",
+      "synth agent",
+      "synth+agent",
+      "synth&kind=users-report",
+      "synth%41",
+      "synth#frag",
+      "synth.agent",
+      "synth/../agent",
+      "sýnth",
+      "a=b",
+    ]) {
+      for (const partnerId of ["118", "0", "00042"]) {
+        const request = buildReadonlySummaryReportRequest({
+          ...WINDOW,
+          agent,
+          partnerId,
+        });
+        expect(request.url).toBe(viaUrl(agent, partnerId));
+        expect(request.routeId).toBe("reports");
+        // A smuggled parameter never becomes a second kind or an action.
+        const parsed = new URL(request.url);
+        expect(parsed.searchParams.getAll("kind")).toEqual(["summary-report"]);
+        expect(parsed.searchParams.has("action")).toBe(false);
+        expect(parsed.searchParams.get("agent")).toBe(
+          agent.trim().toUpperCase(),
+        );
+      }
+    }
+    expect(() =>
+      buildReadonlySummaryReportRequest({
+        ...WINDOW,
+        agent: "SYNTH_AGENT_A",
+        partnerId: "118&action=getBetLog",
+      }),
+    ).toThrow(/partnerId must be digits/);
+    expect(() =>
+      buildReadonlySummaryReportRequest({
+        fromEpochSec: 1.5,
+        toEpochSec: WINDOW.toEpochSec,
+        agent: "SYNTH_AGENT_A",
+        partnerId: "118",
+      }),
+    ).toThrow();
   });
 
   test("downline expansion plans one guarded exact-agent request per code", async () => {

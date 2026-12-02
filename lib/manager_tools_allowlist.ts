@@ -178,13 +178,108 @@ function bodyRecord(body: unknown): Record<string, unknown> | null {
   return { __unparseable: true };
 }
 
+/**
+ * The parts of a request URL the allow-list decides on. Built by `new URL()` for anything
+ * unusual, or directly from the string for the two canonical shapes (see `fastParseTarget`).
+ */
+interface ParsedTarget {
+  /** `${origin}${pathname}`, used in every error message. */
+  readonly target: string;
+  readonly origin: string;
+  readonly host: string;
+  readonly hostname: string;
+  readonly pathname: string;
+  readonly hasCredentials: boolean;
+  /** `searchParams.get("action")`: the first `action` value, or `null`. */
+  readonly action: string | null;
+  /** `searchParams.get("kind")`: the first `kind` value, or `null`. */
+  readonly kind: string | null;
+}
+
+/** The only `ajax.php` URL the desk sends: no query, no fragment. */
+const CANONICAL_AJAX_URL = `${MANAGER_TOOLS_ORIGIN}/manager-tools/ajax.php`;
+const AJAX_PATHNAME = "/manager-tools/ajax.php";
+const REPORTS_PATHNAME = "/manager-tools/reports/";
+const CANONICAL_REPORTS_PREFIX = `${MANAGER_TOOLS_ORIGIN}${REPORTS_PATHNAME}?`;
+/** Query characters whose meaning `URLSearchParams` never rewrites: no `%`, `+`, `#`, `.`, `/`, `\`, space or control. */
+const PLAIN_QUERY = /^[A-Za-z0-9_=&-]*$/;
+const MANAGER_TOOLS_HOST = new URL(MANAGER_TOOLS_ORIGIN).host;
+
+/**
+ * Parse the request URL. Two exact shapes skip `new URL()`: the canonical `ajax.php` string, and
+ * the canonical `reports/?` prefix followed by a plain query. A plain query has none of
+ * `% + # . / \`, whitespace or control characters, so `new URL()` would leave it untouched and
+ * `URLSearchParams` would decode nothing; the first `kind` / `action` values are read straight off
+ * the `&`-split pairs. Everything else (credentials, ports, other casing, fragments, encodings,
+ * dots, other hosts or paths) returns `null` and takes the full `new URL()` route, so the checks
+ * that follow see exactly what they saw before.
+ */
+function fastParseTarget(rawUrl: string): ParsedTarget | null {
+  if (rawUrl === CANONICAL_AJAX_URL) {
+    return {
+      target: CANONICAL_AJAX_URL,
+      origin: MANAGER_TOOLS_ORIGIN,
+      host: MANAGER_TOOLS_HOST,
+      hostname: MANAGER_TOOLS_HOST,
+      pathname: AJAX_PATHNAME,
+      hasCredentials: false,
+      action: null,
+      kind: null,
+    };
+  }
+  if (!rawUrl.startsWith(CANONICAL_REPORTS_PREFIX)) return null;
+  const query = rawUrl.slice(CANONICAL_REPORTS_PREFIX.length);
+  if (!PLAIN_QUERY.test(query)) return null;
+  let action: string | null = null;
+  let kind: string | null = null;
+  for (const pair of query.split("&")) {
+    if (pair === "") continue;
+    const eq = pair.indexOf("=");
+    const key = eq === -1 ? pair : pair.slice(0, eq);
+    const value = eq === -1 ? "" : pair.slice(eq + 1);
+    if (key === "action" && action === null) action = value;
+    else if (key === "kind" && kind === null) kind = value;
+  }
+  return {
+    target: `${MANAGER_TOOLS_ORIGIN}${REPORTS_PATHNAME}`,
+    origin: MANAGER_TOOLS_ORIGIN,
+    host: MANAGER_TOOLS_HOST,
+    hostname: MANAGER_TOOLS_HOST,
+    pathname: REPORTS_PATHNAME,
+    hasCredentials: false,
+    action,
+    kind,
+  };
+}
+
+function parseTarget(rawUrl: string): ParsedTarget | null {
+  const fast = fastParseTarget(rawUrl);
+  if (fast !== null) return fast;
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  return {
+    target: `${url.origin}${url.pathname}`,
+    origin: url.origin,
+    host: url.host,
+    hostname: url.hostname,
+    pathname: url.pathname,
+    hasCredentials: url.username !== "" || url.password !== "",
+    action: url.searchParams.get("action"),
+    kind: url.searchParams.get("kind"),
+  };
+}
+
 /** Checks that apply on every host, loopback included. */
 function assertDenyList(
   method: string,
-  url: URL,
+  url: ParsedTarget,
   body: Record<string, unknown> | null,
 ): void {
-  const target = `${url.origin}${url.pathname}`;
+  const target = url.target;
   const path = url.pathname.toLowerCase();
   if (path.includes("/api/log/") || path.endsWith("/api/log")) {
     throw new EndpointNotAllowedError(
@@ -193,7 +288,7 @@ function assertDenyList(
       "the /api/Log/ surface is never called",
     );
   }
-  const actions = [url.searchParams.get("action"), body?.["action"]].filter(
+  const actions = [url.action, body?.["action"]].filter(
     (value): value is string => typeof value === "string",
   );
   for (const action of actions) {
@@ -223,18 +318,16 @@ export function assertManagerRequestAllowed(
   read: (name: string) => string | undefined = (name) => Bun.env[name],
 ): ManagerRouteId | "loopback-test" {
   const method = (request.method ?? "GET").toUpperCase();
-  let url: URL;
-  try {
-    url = new URL(request.url);
-  } catch {
+  const url = parseTarget(request.url);
+  if (url === null) {
     throw new EndpointNotAllowedError(
       method,
       "<unparseable url>",
       "URL does not parse",
     );
   }
-  const target = `${url.origin}${url.pathname}`;
-  if (url.username !== "" || url.password !== "") {
+  const target = url.target;
+  if (url.hasCredentials) {
     throw new EndpointNotAllowedError(
       method,
       target,
@@ -291,7 +384,7 @@ export function assertManagerRequestAllowed(
       `only ${route.method} is allowed on this path`,
     );
   }
-  if (method === "GET" && url.searchParams.has("action")) {
+  if (method === "GET" && url.action !== null) {
     throw new EndpointNotAllowedError(
       method,
       target,
@@ -301,7 +394,7 @@ export function assertManagerRequestAllowed(
 
   switch (route.id) {
     case "reports": {
-      const kind = url.searchParams.get("kind");
+      const kind = url.kind;
       if (
         kind === null ||
         !(MANAGER_READ_REPORT_KINDS as readonly string[]).includes(kind)
