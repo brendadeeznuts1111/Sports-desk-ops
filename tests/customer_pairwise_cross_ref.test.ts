@@ -1663,6 +1663,7 @@ describe("sportsdesk-fraud cross-ref governance & R2 lineage envelope", () => {
     ).toThrow("ERR_PAIRWISE_SELF_COMPARISON");
 
     // #341: executePairwiseCrossRefFromR2 validates SoA header before allocating PairwiseWagerColumnStore
+    // (#349: the manifest root must be the chunk's real sha256 or the merkle gate fires first)
     const malformedChunk = new Uint8Array(16);
     const dv = new DataView(malformedChunk.buffer);
     dv.setUint32(0, 0x534f4157, true);
@@ -1677,7 +1678,9 @@ describe("sportsdesk-fraud cross-ref governance & R2 lineage envelope", () => {
             if (key === WAGERS_BY_STATE_MANIFEST_KEY) {
               return JSON.stringify({
                 generation_u32: 1,
-                merkle_root_sha256: "a".repeat(64),
+                merkle_root_sha256: new Bun.CryptoHasher("sha256")
+                  .update(malformedChunk)
+                  .digest("hex"),
                 watermark_cursor: "wm-1",
                 data_window_max_epoch_ms: 1_763_400_000_000,
                 r2_published_at_epoch_ms: 1_763_400_000_000,
