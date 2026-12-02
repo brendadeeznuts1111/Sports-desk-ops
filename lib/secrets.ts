@@ -159,6 +159,114 @@ export async function readSecretCanonicalThenLegacy(
   return (await readSecretWithSource(name))?.value ?? null;
 }
 
+/** The write/delete surface of the keychain, shaped like `Bun.secrets` and injectable in tests. */
+export interface SecretsWriter {
+  set(options: {
+    readonly service: string;
+    readonly name: string;
+    readonly value: string;
+    readonly persist?: "local";
+  }): Promise<void>;
+}
+
+export interface SecretsDeleter {
+  delete(options: {
+    readonly service: string;
+    readonly name: string;
+  }): Promise<boolean>;
+}
+
+/**
+ * Single owner of the keychain service policy (registry §6.3 of the unified-vision spec):
+ *
+ * - **Writes** go ONLY to {@link SecretsService.canonical} (`com.bookdeskops.sportsdesk`).
+ * - **Reads** try canonical first, then {@link SecretsService.legacy} (`sportsdesk-ops`).
+ *   The legacy read is a one-release migration fallback: once every operator keychain has
+ *   been re-seeded (`bun run secrets:env set <NAME>`), delete `legacy` and `readOrder`.
+ * - **Deletes** clear both services, otherwise the legacy fallback would resurrect a
+ *   credential that was deliberately evicted.
+ *
+ * Reads are bounded by {@link getSecretBounded}; a keychain error on the canonical lookup
+ * propagates to the caller (so a timeout never silently becomes "try the other service").
+ */
+export class SecretsService {
+  static readonly canonical = CANONICAL_SECRETS_SERVICE;
+  /** @deprecated Read-only migration fallback; remove one release after the UTI migration. */
+  static readonly legacy = LEGACY_SECRETS_SERVICE;
+  /** Lookup order for every read. */
+  static readonly readOrder = [
+    CANONICAL_SECRETS_SERVICE,
+    LEGACY_SECRETS_SERVICE,
+  ] as const;
+
+  /** Canonical-first read; a blank value counts as missing so the fallback is tried. */
+  static async getWithSource(
+    reader: {
+      get(options: {
+        readonly service: string;
+        readonly name: string;
+      }): Promise<string | null>;
+    },
+    name: string,
+    timeoutMs: number = DEFAULT_KEYCHAIN_TIMEOUT_MS,
+  ): Promise<{ readonly value: string; readonly service: string } | null> {
+    for (const service of SecretsService.readOrder) {
+      const value = await getSecretBounded(
+        reader,
+        { service, name },
+        timeoutMs,
+      );
+      if (value !== null && value !== "") return { value, service };
+    }
+    return null;
+  }
+
+  /** Value-only {@link SecretsService.getWithSource}. */
+  static async get(
+    reader: {
+      get(options: {
+        readonly service: string;
+        readonly name: string;
+      }): Promise<string | null>;
+    },
+    name: string,
+    timeoutMs: number = DEFAULT_KEYCHAIN_TIMEOUT_MS,
+  ): Promise<string | null> {
+    return (
+      (await SecretsService.getWithSource(reader, name, timeoutMs))?.value ??
+      null
+    );
+  }
+
+  /** Store one entry. Always the canonical service; never the legacy one. */
+  static set(
+    writer: SecretsWriter,
+    name: string,
+    value: string,
+    timeoutMs: number = DEFAULT_KEYCHAIN_TIMEOUT_MS,
+  ): Promise<void> {
+    return setSecretBounded(
+      writer,
+      {
+        service: SecretsService.canonical,
+        name,
+        value,
+        persist: "local" as const,
+      },
+      timeoutMs,
+    );
+  }
+
+  /** Delete one entry from both services; true when either held it. */
+  static async delete(deleter: SecretsDeleter, name: string): Promise<boolean> {
+    let deleted = false;
+    for (const service of SecretsService.readOrder) {
+      if (await deleter.delete({ service, name })) deleted = true;
+    }
+    return deleted;
+  }
+}
+
 /**
  * Keychain names for the F402/GSID entries. Kept here (not imported from `scripts/`) so the cron
  * probe does not pull the WebView/login modules at daemon startup; a test asserts they match

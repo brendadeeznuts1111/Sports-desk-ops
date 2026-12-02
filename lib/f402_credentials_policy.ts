@@ -23,10 +23,10 @@ import {
   type SecretsReader,
 } from "../scripts/capture/f402_login.ts";
 import {
-  CANONICAL_SECRETS_SERVICE,
   getSecretBounded,
   KeychainTimeoutError,
   LEGACY_SECRETS_SERVICE,
+  SecretsService,
 } from "./secrets.ts";
 
 /**
@@ -36,10 +36,7 @@ import {
 export const SECRETS_SERVICE = LEGACY_SECRETS_SERVICE;
 
 /** Read order for every keychain lookup: canonical service first, then the pre-migration one. */
-const KEYCHAIN_SERVICES = [
-  CANONICAL_SECRETS_SERVICE,
-  LEGACY_SECRETS_SERVICE,
-] as const;
+const KEYCHAIN_SERVICES = SecretsService.readOrder;
 
 export const DEPRECATED_ENV_CREDENTIALS_FLAG = "F402_ALLOW_ENV_CREDENTIALS";
 

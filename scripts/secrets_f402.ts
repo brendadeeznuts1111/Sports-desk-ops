@@ -23,6 +23,7 @@ import {
   F402_KEYCHAIN_NAMES,
   LEGACY_SECRETS_SERVICE,
   readSecretWithSource,
+  SecretsService,
 } from "../lib/secrets.ts";
 
 /**
@@ -31,7 +32,7 @@ import {
  */
 export const SECRETS_SERVICE = LEGACY_SECRETS_SERVICE;
 
-const SERVICES = [CANONICAL_SECRETS_SERVICE, LEGACY_SECRETS_SERVICE] as const;
+const SERVICES = SecretsService.readOrder;
 
 const HELP = `
 secrets:f402 — store the F402 credentials in the OS credential store
