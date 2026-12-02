@@ -28,6 +28,7 @@ import {
 } from "../lib/build_constants.ts";
 import { compileArgv, compileBinary } from "../lib/bun_compile.ts";
 import * as buildScript from "../scripts/build.ts";
+import { parseCompileBinaryCli } from "../scripts/compile_binary.ts";
 import { BUILD_FEATURES } from "../types/features.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -289,6 +290,25 @@ function shellWords(script: string): string[] {
   return out;
 }
 
+const COMPILE_ENTRY = "scripts/compile_binary.ts";
+
+/**
+ * The effective `bun build --compile` argv of a package.json script that routes through the one
+ * compile entrypoint (`bun run scripts/compile_binary.ts ...`), or null for any other script and
+ * for the bare `build:compile` alias (its options come from the caller).
+ */
+function compileEntryArgv(script: string): string[] | null {
+  const words = shellWords(script);
+  const at = words.indexOf(COMPILE_ENTRY);
+  if (at < 0 || at === words.length - 1) return null;
+  expect(words.slice(0, at)).toEqual(["bun", "run"]);
+  const parsed = parseCompileBinaryCli(words.slice(at + 1), "linux");
+  if (typeof parsed === "string") throw new Error(`${script}: ${parsed}`);
+  expect(parsed.engine).toBe("cli");
+  expect(parsed.signaturePolicy).toBeNull();
+  return ["bun", ...compileArgv(parsed.compile)];
+}
+
 describe("package.json scripts", () => {
   const pkgP = Bun.file(join(ROOT, "package.json")).json() as Promise<{
     scripts: Record<string, string>;
@@ -298,8 +318,11 @@ describe("package.json scripts", () => {
     const { scripts } = await pkgP;
     let seen = 0;
     for (const [name, script] of Object.entries(scripts)) {
-      if (!script.includes("--define")) continue;
-      const parsed = parseDefineFlags(shellWords(script));
+      // Scripts on the compile entrypoint get their defines from lib/build_constants.ts; check the
+      // argv they actually run, not the (define-free) script text.
+      const argv = compileEntryArgv(script) ?? shellWords(script);
+      if (!argv.some((word) => word.startsWith("--define"))) continue;
+      const parsed = parseDefineFlags(argv);
       if (parsed.length === 0)
         throw new Error(`${name}: --define without a parsed flag`);
       seen += parsed.length;
@@ -314,11 +337,11 @@ describe("package.json scripts", () => {
       outfile: "dist/dx-shadow-price",
       constants: "prod",
     } as const;
-    expect(shellWords(scripts["points:shadow-price:build"]!)).toEqual([
+    expect(compileEntryArgv(scripts["points:shadow-price:build"]!)).toEqual([
       "bun",
       ...compileArgv(base),
     ]);
-    expect(shellWords(scripts["points:shadow-price:analyze"]!)).toEqual([
+    expect(compileEntryArgv(scripts["points:shadow-price:analyze"]!)).toEqual([
       "bun",
       ...compileArgv({
         ...base,

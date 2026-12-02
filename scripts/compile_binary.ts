@@ -1,13 +1,30 @@
 #!/usr/bin/env bun
 /**
  * @file scripts/compile_binary.ts
- * @description Compile one standalone executable through the shared `lib/bun_compile.ts` argv
- * contract (string-codegen lockdown + registered `--define` constants), then optionally verify
- * its macOS code signature with `lib/macos_codesign.ts`.
+ * @description The one compile entrypoint (`bun run build:compile`). Every standalone executable
+ * in this repo is built here, through the shared `lib/bun_compile.ts` contract (string-codegen
+ * lockdown, autoload off, allow-listed `--target`, registered `--define` constants), then
+ * optionally signature-checked with `lib/macos_codesign.ts`.
  *
- *   bun run scripts/compile_binary.ts --entry <path> --out <path>
+ *   bun run build:compile --entry <path> --out <path>
  *     [--constants prod|dev|test|none] [--compile-target bun-darwin-arm64|...]
- *     [--verify-signature local|release] [-- <extra bun build args>]
+ *     [--engine cli|build] [--verify-signature local|release] [-- <extra bun build args>]
+ *
+ * Engines:
+ *   - `cli` (default): spawns `bun build --compile` with {@link compileArgv}'s exact argv
+ *     (pass-through args after `--` allowed, e.g. `--metafile-md=...`).
+ *   - `build`: the typed `compileBuild()` over `Bun.build({ compile })`; prints the sorted
+ *     `CompileBuildReport` to stderr. Typed options only, so args after `--` are refused.
+ *
+ * Presets that used to be separate CLIs:
+ *   - token-watch (formerly its own build CLI): `--constants none`, which keeps the argv
+ *     byte-identical to the measured token-watch contract ({@link tokenWatchBuildArgs}).
+ *     Measured 2026-11-18 on Bun 1.4.4+38afee6c8: a compiled binary ignores a runtime
+ *     `--disallow-code-generation-from-strings=strict` and forwards it to the app as an argument,
+ *     so only the build-time `--compile-exec-argv` lockdown hardens the executable (the binary
+ *     then throws `EvalError` for string code generation).
+ *   - shadow-price (`points:shadow-price:build` / `:analyze` in package.json): prod constants,
+ *     plus `-- --metafile-md=<path>` for the analyze variant.
  *
  * `--verify-signature` on a host that is not macOS, or for a non-darwin `--compile-target`, is an
  * error rather than a skipped check. Exit 2 = usage/contract error, otherwise the failing step's
@@ -15,12 +32,17 @@
  */
 
 import { parseArgs } from "node:util";
+import type { ReadableSyncSubprocess } from "bun";
 import { assertBuildTarget, type BuildTarget } from "../lib/build_constants.ts";
 import {
   BUN_COMPILE_TARGETS,
   bunAdhocSignsOutput,
+  COMPILE_LOCKDOWN_ARGV,
+  compileArgv,
   type CompileBinaryOptions,
   compileBinary,
+  compileBuild,
+  CompileBuildFailedError,
   CompileFailedError,
   compilesForDarwin,
   isBunCompileTarget,
@@ -32,14 +54,93 @@ import {
   RELEASE_SIGNATURE_POLICY,
   verifyMacosSignature,
 } from "../lib/macos_codesign.ts";
+import { SpawnOutput } from "../lib/spawn_output.ts";
+
+// ---------------------------------------------------------------------------------------------
+// Token-watch preset (folded in from the former standalone token-watch build CLI).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The build-time flag that hardens the standalone executable against string codegen (owned by
+ * `lib/bun_compile.ts`, the shared compile argv contract).
+ */
+export const TOKEN_WATCH_LOCKDOWN_ARGV: readonly string[] =
+  COMPILE_LOCKDOWN_ARGV;
+
+export interface TokenWatchBuildOptions {
+  readonly entrypoint: string;
+  readonly outfile: string;
+  readonly extraArgs?: readonly string[];
+}
+
+/** The exact `bun build` argv for a hardened token-watch binary (arrays only, no shell string). */
+export function tokenWatchBuildArgs(options: TokenWatchBuildOptions): string[] {
+  // `constants: null` keeps this argv byte-identical to the measured token-watch contract;
+  // reserved flags in `extraArgs` (a second lockdown, `--define`, `--outfile`) throw.
+  return compileArgv({
+    entrypoint: options.entrypoint,
+    outfile: options.outfile,
+    constants: null,
+    ...(options.extraArgs === undefined
+      ? {}
+      : { extraArgs: options.extraArgs }),
+  });
+}
+
+/** Injectable build step result; the default runner is `Bun.spawnSync`. */
+export interface TokenWatchRunResult {
+  readonly exitCode: number;
+  readonly stderr: string;
+}
+
+export type TokenWatchBuildResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly exitCode: number; readonly stderr: string };
+
+type TokenWatchRunner = (argv: readonly string[]) => TokenWatchRunResult;
+
+const defaultTokenWatchRun: TokenWatchRunner = (argv) => {
+  const proc: ReadableSyncSubprocess = Bun.spawnSync(
+    [process.execPath, ...argv],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const { exitCode, stderr } = SpawnOutput.fromSync(proc);
+  return { exitCode, stderr };
+};
+
+/**
+ * Build one hardened token-watch binary. `run` is injectable so the failure path is testable
+ * without a real build.
+ */
+export function buildTokenWatch(
+  options: TokenWatchBuildOptions,
+  run: TokenWatchRunner = defaultTokenWatchRun,
+): TokenWatchBuildResult {
+  const result = run(tokenWatchBuildArgs(options));
+  if (result.exitCode === 0) return { ok: true };
+  return {
+    ok: false,
+    exitCode: result.exitCode,
+    stderr: result.stderr,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------------------------
+
+/** `cli` spawns `bun build --compile`; `build` runs the typed `compileBuild()`. */
+export const COMPILE_ENGINES = ["cli", "build"] as const;
+export type CompileEngine = (typeof COMPILE_ENGINES)[number];
 
 export interface CompileBinaryCli {
   readonly compile: CompileBinaryOptions;
+  readonly engine: CompileEngine;
   readonly signaturePolicy: MacosSignaturePolicy | null;
 }
 
 const USAGE =
-  "usage: bun run scripts/compile_binary.ts --entry <path> --out <path> [--constants prod|dev|test|none] [--compile-target <bun-os-arch>] [--verify-signature local|release] [-- <extra bun build args>]";
+  "usage: bun run build:compile --entry <path> --out <path> [--constants prod|dev|test|none] [--compile-target <bun-os-arch>] [--engine cli|build] [--verify-signature local|release] [-- <extra bun build args>]";
 
 /** Parse CLI argv into compile options; returns an error string for any usage problem. */
 export function parseCompileBinaryCli(
@@ -62,6 +163,7 @@ export function parseCompileBinaryCli(
         out: { type: "string" },
         constants: { type: "string", default: "prod" },
         "compile-target": { type: "string" },
+        engine: { type: "string", default: "cli" },
         "verify-signature": { type: "string" },
       },
       strict: true,
@@ -89,6 +191,14 @@ export function parseCompileBinaryCli(
   const rawTarget = values["compile-target"];
   if (rawTarget !== undefined && !isBunCompileTarget(rawTarget)) {
     return `--compile-target=${String(rawTarget)} (expected ${BUN_COMPILE_TARGETS.join(" | ")})`;
+  }
+
+  const rawEngine = values["engine"];
+  if (rawEngine !== "cli" && rawEngine !== "build") {
+    return `--engine=${String(rawEngine)} (expected ${COMPILE_ENGINES.join(" | ")})`;
+  }
+  if (rawEngine === "build" && extraArgs.length > 0) {
+    return "--engine build takes typed options only; drop the args after -- (or use --engine cli)";
   }
 
   const rawPolicy = values["verify-signature"];
@@ -124,6 +234,7 @@ export function parseCompileBinaryCli(
       ...(rawTarget === undefined ? {} : { compileTarget: rawTarget }),
       ...(extraArgs.length === 0 ? {} : { extraArgs }),
     },
+    engine: rawEngine,
     signaturePolicy,
   };
 }
@@ -136,7 +247,20 @@ if (import.meta.main) {
     process.exit(2);
   }
   try {
-    const { outfile } = await compileBinary(parsed.compile);
+    let outfile: string;
+    if (parsed.engine === "build") {
+      const { entrypoint, constants, compileTarget } = parsed.compile;
+      const report = await compileBuild({
+        entrypoint,
+        outfile: parsed.compile.outfile,
+        constants,
+        ...(compileTarget === undefined ? {} : { compileTarget }),
+      });
+      console.error(report);
+      outfile = report.outfile;
+    } else {
+      ({ outfile } = await compileBinary(parsed.compile));
+    }
     if (parsed.signaturePolicy !== null) {
       const report = await verifyMacosSignature(
         outfile,
@@ -152,7 +276,10 @@ if (import.meta.main) {
       console.error(`compile: ${err.message}`);
       process.exit(err.exitCode);
     }
-    if (err instanceof MacosSignatureError) {
+    if (
+      err instanceof CompileBuildFailedError ||
+      err instanceof MacosSignatureError
+    ) {
       console.error(`compile: ${err.message}`);
       process.exit(1);
     }

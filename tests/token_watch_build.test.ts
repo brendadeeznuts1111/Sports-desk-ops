@@ -6,10 +6,12 @@ import {
   buildTokenWatch,
   TOKEN_WATCH_LOCKDOWN_ARGV,
   tokenWatchBuildArgs,
-} from "../scripts/build_token_watch.ts";
+} from "../scripts/compile_binary.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const SCRIPT = "scripts/build_token_watch.ts";
+/** The one compile entrypoint; `--constants none` is the token-watch preset. */
+const SCRIPT = "scripts/compile_binary.ts";
+const TOKEN_WATCH_PRESET = ["--constants", "none"] as const;
 
 /** The runtime flag the baked `--compile-exec-argv` must make permanent. */
 const RUNTIME_LOCKDOWN = "--disallow-code-generation-from-strings=strict";
@@ -62,11 +64,14 @@ function runCli(args: readonly string[]): {
   readonly stdout: string;
   readonly stderr: string;
 } {
-  const proc = Bun.spawnSync([process.execPath, "run", SCRIPT, ...args], {
-    cwd: ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const proc = Bun.spawnSync(
+    [process.execPath, "run", SCRIPT, ...TOKEN_WATCH_PRESET, ...args],
+    {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   return {
     exitCode: proc.exitCode,
     stdout: proc.stdout.toString(),
@@ -161,7 +166,7 @@ describe("compiled token-watch binary", () => {
   // The unhardened control binary (plain `--compile`, which prints {"eval":42} even with the
   // runtime flag — measured on the pin, 2026-11-18) is deliberately not built or executed here:
   // a cold compiled-binary exec costs ~1.5 s and the control only re-proves the premise recorded
-  // in scripts/build_token_watch.ts, while the test above is the contract that matters.
+  // in scripts/compile_binary.ts (token-watch preset), while the test above is the contract that matters.
 });
 
 describe("CLI", () => {
@@ -197,6 +202,6 @@ describe("CLI", () => {
       join(dir, "token-watch-missing"),
     ]);
     expect(proc.exitCode).not.toBe(0);
-    expect(proc.stderr).toContain("token-watch build failed");
+    expect(proc.stderr).toContain("ERR_COMPILE_FAILED");
   }, 30_000);
 });

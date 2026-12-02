@@ -9,6 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { compileArgv } from "../lib/bun_compile.ts";
+import { parseCompileBinaryCli } from "../scripts/compile_binary.ts";
 
 interface ImportProbeResult {
   readonly ok: boolean;
@@ -246,12 +248,21 @@ describe("--disallow-code-generation-from-strings=strict (v1.4.4)", () => {
     const pkg = (await Bun.file(
       join(import.meta.dir, "..", "package.json"),
     ).json()) as { scripts?: Record<string, string> };
-    expect(pkg.scripts?.["points:shadow-price:build"]).toContain(
-      "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
-    );
-    expect(pkg.scripts?.["points:shadow-price:analyze"]).toContain(
-      "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
-    );
+    // Both scripts route through the one compile entrypoint; the lockdown is baked into the argv
+    // it runs (lib/bun_compile.ts), so check that argv rather than the script text.
+    for (const name of [
+      "points:shadow-price:build",
+      "points:shadow-price:analyze",
+    ]) {
+      const script = pkg.scripts?.[name] ?? "";
+      expect(script).toStartWith("bun run scripts/compile_binary.ts ");
+      const words = script.split(" ").slice(3);
+      const parsed = parseCompileBinaryCli(words, "linux");
+      if (typeof parsed === "string") throw new Error(`${name}: ${parsed}`);
+      expect(compileArgv(parsed.compile)).toContain(
+        "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
+      );
+    }
   });
 });
 

@@ -2,8 +2,9 @@
  * @file lib/bun_compile.ts
  * @description The single argv contract for `bun build --compile` standalone executables.
  *
- * Every compiled binary in this repo (the token-watch build, `points:shadow-price:build`, ad-hoc
- * `scripts/compile_binary.ts` runs) is assembled here, so:
+ * Every compiled binary in this repo is assembled here and built through one entrypoint,
+ * `scripts/compile_binary.ts` (`bun run build:compile`; the token-watch preset and
+ * `points:shadow-price:build` / `:analyze` route through it), so:
  *   - the string-codegen lockdown (`--compile-exec-argv=--disallow-code-generation-from-strings=strict`)
  *     is always baked in. A compiled binary ignores that flag at runtime and forwards it to the
  *     app as an argument, so only the build-time form hardens the executable;

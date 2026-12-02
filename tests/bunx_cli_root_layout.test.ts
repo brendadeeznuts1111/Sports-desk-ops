@@ -7,7 +7,8 @@
  *      every target exists on disk with a valid `#!/usr/bin/env` shebang, and `node_modules/.bin/<name>` is linked.
  *   3. `bun x --no-install <bin>` executes cleanly across the CLI catalog (`dx`, `sportsdesk`, `image-meta`,
  *      `sportsdesk-schema`, `sportsdesk-ticket`, `sportsdesk-flags`, `sportsdesk-bet-flags`, `sportsdesk-layoff-risk`,
- *      `sportsdesk-hierarchy-ingest`, `xml-parse`, `blob-formdata`, `bun-surface`, `sql-query`, `desk-provenance`).
+ *      `sportsdesk-hierarchy-ingest`, `xml-parse`, `blob-formdata`, `bun-surface`, `bun-dts-snapshot`, `sql-query`,
+ *      `desk-provenance`).
  *   4. `bun run cli:bins` (`dx scripts --bins --json | --yaml`) emits a valid JSON & `Bun.YAML` catalog.
  *   5. Relocated Manager Tools scripts (`scripts/fetch-config.ts`, `scripts/fetch-live-data.ts`,
  *      `scripts/fetch-report-periods.ts`) are wired in `package.json` `scripts` and `bin/dx`.
@@ -79,19 +80,17 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       expect(existsSync(rootTarget)).toBe(true);
       expect(existsSync(wsTarget)).toBe(true);
 
-      // `bun-surface` dispatches the package-owned DOD snapshot CLI through an
-      // importing shim (src/bin/bun-surface.ts); the other 22 bins are direct
-      // symlinks resolving to the exact canonical root target (zero child spawn).
-      const isPackageSrcShim = binName === "bun-surface";
-      if (isPackageSrcShim) {
+      // `bun-dts-snapshot` is package-owned source: the workspace bin names that file
+      // directly and the root bin names the same file (no shim, no symlink). Every other
+      // workspace bin (incl. `bun-surface`) is a direct symlink resolving to the exact
+      // canonical root target. Either way: zero shim, zero child spawn.
+      if (binName === "bun-dts-snapshot") {
+        expect(wsPkg.bin![binName]).toBe("./src/bin/bun-dts-snapshot.ts");
         expect(lstatSync(wsTarget).isFile()).toBe(true);
-        expect(await Bun.file(wsTarget).text()).toContain(
-          'from "../src/bin/bun-surface.ts"',
-        );
       } else {
         expect(lstatSync(wsTarget).isSymbolicLink()).toBe(true);
-        expect(realpathSync(wsTarget)).toBe(realpathSync(rootTarget));
       }
+      expect(realpathSync(wsTarget)).toBe(realpathSync(rootTarget));
 
       const rootHead = (await Bun.file(rootTarget).text()).split("\n")[0] ?? "";
       expect(rootHead.startsWith("#!/usr/bin/env ")).toBe(true);
@@ -99,9 +98,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       if (existsSync(join(ROOT, "node_modules/.bin"))) {
         const linkedShim = join(ROOT, "node_modules/.bin", binName);
         expect(lstatSync(linkedShim).isSymbolicLink()).toBe(true);
-        expect(realpathSync(linkedShim)).toBe(
-          realpathSync(isPackageSrcShim ? wsTarget : rootTarget),
-        );
+        expect(realpathSync(linkedShim)).toBe(realpathSync(rootTarget));
       }
     }
 
@@ -122,6 +119,9 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       "bun run cli/sportsdesk_layoff_risk_cli.ts",
     );
     expect(rootPkg.scripts?.["bun:surface"]).toBe("bun run bin/bun_surface.ts");
+    expect(rootPkg.scripts?.["bun:dts-snapshot"]).toBe(
+      "bun run packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
+    );
     expect(rootPkg.scripts?.["cli:bins"]).toBe(
       "bun run scripts/dx_scripts.ts --bins",
     );
@@ -145,6 +145,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       layoffRes,
       hierRes,
       bunSurfRes,
+      bunSnapRes,
     ] = await Promise.all([
       Bun.spawn([process.execPath, "x", "--no-install", "dx", "modes", "9"], {
         cwd: ROOT,
@@ -212,6 +213,10 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
         [process.execPath, "x", "--no-install", "bun-surface", "--help"],
         { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
       ),
+      Bun.spawn(
+        [process.execPath, "x", "--no-install", "bun-dts-snapshot", "--help"],
+        { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+      ),
     ]);
 
     const [
@@ -225,6 +230,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       layoffOut,
       hierOut,
       bunSurfOut,
+      bunSnapOut,
     ] = await Promise.all([
       new Response(dxRes.stdout).text(),
       new Response(sdRes.stdout).text(),
@@ -236,6 +242,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       new Response(layoffRes.stdout).text(),
       new Response(hierRes.stdout).text(),
       new Response(bunSurfRes.stdout).text(),
+      new Response(bunSnapRes.stdout).text(),
     ]);
 
     expect(await dxRes.exited).toBe(0);
@@ -271,8 +278,16 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
     expect(await hierRes.exited).toBe(0);
     expect(hierOut).toContain("f402_manager_hierarchy_ingest");
 
+    // One bin name, one implementation: `bun x bun-surface` is bin/bun_surface.ts (the same
+    // CLI as `bun run bun:surface` / `dx bun`); the declaration snapshot is `bun-dts-snapshot`.
     expect(await bunSurfRes.exited).toBe(0);
-    expect(bunSurfOut).toContain("bun-surface — Bun declaration snapshot");
+    expect(bunSurfOut).toContain(
+      "dx bun — runtime surface, declaration drift and proxy routing",
+    );
+    expect(bunSurfOut).not.toContain("Bun declaration snapshot");
+
+    expect(await bunSnapRes.exited).toBe(0);
+    expect(bunSnapOut).toContain("bun-dts-snapshot — Bun declaration snapshot");
 
     // Verify stdin-streaming utility CLIs via bun x --no-install
     const xmlProc = Bun.spawn(

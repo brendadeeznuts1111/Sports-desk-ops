@@ -163,7 +163,7 @@ describe("the sleeper types are imported where the docs say", () => {
     ["lib/spawn_output.ts", ["ReadableSubprocess", "ReadableSyncSubprocess"]],
     ["lib/bun_compile.ts", ["ReadableSyncSubprocess"]],
     ["lib/bridge_rollup_cron.ts", ["ReadableSubprocess"]],
-    ["scripts/build_token_watch.ts", ["ReadableSyncSubprocess"]],
+    ["scripts/compile_binary.ts", ["ReadableSyncSubprocess"]],
     ["scripts/gdocs_template_instantiate.ts", ["ReadableSyncSubprocess"]],
   ] as const)("%s imports %j as types", async (file, expected) => {
     const types = await importsFrom(file);
@@ -184,7 +184,7 @@ describe("the sleeper types are imported where the docs say", () => {
   test("the removed guards stay removed", async () => {
     const guarded = [
       ["lib/bun_compile.ts", /proc\.(stdout|stderr)\?/],
-      ["scripts/build_token_watch.ts", /proc\.(stdout|stderr)\?/],
+      ["scripts/compile_binary.ts", /proc\.(stdout|stderr)\?/],
       ["lib/bridge_rollup_cron.ts", /proc\.(stdout|stderr)!/],
       ["scripts/gdocs_template_instantiate.ts", /Proc\.(stdout|stderr)\?\./],
       ["scripts/f402_session_refresh.ts", /proc\.stderr === undefined/],
