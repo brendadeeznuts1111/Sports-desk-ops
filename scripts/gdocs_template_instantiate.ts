@@ -21,6 +21,7 @@
  */
 
 import { parseArgs } from "node:util";
+import type { ReadableSyncSubprocess } from "bun";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -312,14 +313,14 @@ async function main() {
   console.log(
     `[gdocs] Cloning template ${templateId} with secure generic placeholder...`,
   );
-  let cpProc = spawnSyncBounded(["gdrive", ...cpArgs], {
+  let cpProc: ReadableSyncSubprocess = spawnSyncBounded(["gdrive", ...cpArgs], {
     env: minimalSubprocessEnv,
   });
 
   // R4: Fallback if --json is unrecognized by older gdrive build
   if (
     cpProc.exitCode !== 0 &&
-    cpProc.stderr?.toString().includes("unknown flag")
+    cpProc.stderr.toString().includes("unknown flag")
   ) {
     console.warn(
       "[gdocs] Older gdrive CLI detected (no --json); retrying with standard output...",
@@ -334,14 +335,14 @@ async function main() {
   if (cpProc.exitCode !== 0) {
     console.error(
       "[gdocs] Error copying template via gdrive cp:",
-      cpProc.stderr?.toString() || cpProc.stdout?.toString(),
+      cpProc.stderr.toString() || cpProc.stdout.toString(),
     );
     process.exit(1);
   }
 
   // Parse new file ID from gdrive JSON or anchored fallback
   let newDocId: string | null = null;
-  const cpStdout = cpProc.stdout ? cpProc.stdout.toString() : "";
+  const cpStdout = cpProc.stdout.toString();
   try {
     const parsed = JSON.parse(cpStdout);
     if (parsed && typeof parsed.id === "string") {
@@ -382,14 +383,12 @@ async function main() {
     if (permProc.exitCode !== 0) {
       console.error(
         "[gdocs] Error querying permissions for ACL reset:",
-        permProc.stderr?.toString() || permProc.stdout?.toString(),
+        permProc.stderr.toString() || permProc.stdout.toString(),
       );
       hydrationFailed = true;
     } else {
       try {
-        const perms = JSON.parse(
-          permProc.stdout ? permProc.stdout.toString() : "[]",
-        );
+        const perms = JSON.parse(permProc.stdout.toString());
         if (Array.isArray(perms)) {
           for (const perm of perms) {
             if (perm && perm.role !== "owner" && perm.id) {
@@ -404,7 +403,7 @@ async function main() {
               );
               if (rmPermProc.exitCode !== 0) {
                 console.error(
-                  `[ERROR] Failed to remove permission ${perm.id}: ${rmPermProc.stderr?.toString()}. Aborting for confidentiality.`,
+                  `[ERROR] Failed to remove permission ${perm.id}: ${rmPermProc.stderr.toString()}. Aborting for confidentiality.`,
                 );
                 hydrationFailed = true;
                 break; // Stop immediately
@@ -443,7 +442,7 @@ async function main() {
       if (renameProc.exitCode !== 0) {
         console.error(
           "[gdocs] Error renaming document via gdrive batch:",
-          renameProc.stderr?.toString() || renameProc.stdout?.toString(),
+          renameProc.stderr.toString() || renameProc.stdout.toString(),
         );
         hydrationFailed = true;
       }
@@ -465,7 +464,7 @@ async function main() {
         if (sedProc.exitCode !== 0) {
           console.error(
             "[gdocs] Error executing gdocs mutate sed:",
-            sedProc.stderr?.toString() || sedProc.stdout?.toString(),
+            sedProc.stderr.toString() || sedProc.stdout.toString(),
           );
           hydrationFailed = true;
         } else {
@@ -494,16 +493,13 @@ async function main() {
     if (readProc.exitCode !== 0) {
       console.error(
         "[gdocs] Error reading back document for sentinel verification:",
-        readProc.stderr?.toString() || readProc.stdout?.toString(),
+        readProc.stderr.toString() || readProc.stdout.toString(),
       );
       hydrationFailed = true;
     } else {
-      const check = checkUnresolvedSentinels(
-        readProc.stdout ? readProc.stdout.toString() : "",
-        {
-          sensitivePatterns: DEFAULT_SENSITIVE_PATTERNS,
-        },
-      );
+      const check = checkUnresolvedSentinels(readProc.stdout.toString(), {
+        sensitivePatterns: DEFAULT_SENSITIVE_PATTERNS,
+      });
 
       if (!check.valid) {
         console.error(

@@ -25,8 +25,8 @@ function runCli(
   );
   return {
     status: proc.exitCode,
-    stdout: proc.stdout ? proc.stdout.toString() : "",
-    stderr: proc.stderr ? proc.stderr.toString() : "",
+    stdout: proc.stdout.toString(),
+    stderr: proc.stderr.toString(),
   };
 }
 

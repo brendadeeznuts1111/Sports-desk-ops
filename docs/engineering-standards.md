@@ -225,3 +225,20 @@ This is the desk’s own MCP server, not the official Bun docs MCP in
   `lib/plive_report_semantics.ts` reconciliation. Nothing in this module opens
   a socket, sends a request, or reads a session. Landed in
   [#574](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/574).
+
+## Sleeper `"bun"` module types
+
+Beyond `int32`, the repo imports Bun's `ServerWebSocketSendStatus`, `CompressionFormat`,
+`ReadableSubprocess` and `ReadableSyncSubprocess` (inventory and measurements in
+[`bun-upstream-reference.md`](./bun-upstream-reference.md#bun-module-types--types-82-measured-2026-12-02)).
+
+- WebSocket sends: read `send()` / `publish()` results with
+  [`WsSendStatus`](../lib/ws_send_status.ts) (`> 0` sent, `-1` backpressure, `0` dropped, or a delivered
+  empty payload when the caller says so) rather than comparing against `-1` / `0` inline.
+- Compression: stream with [`StreamCompression`](../lib/compression_stream.ts) and
+  `CompressionFormat`; `CompressionStream("zstd")` is typed on `@types/bun@1.4.5`, so no `as never`
+  cast. Keep `Bun.*Sync` and `Bun.Archive` paths buffered and say why where they are used.
+- Child processes: declare piped children as `ReadableSubprocess` / `ReadableSyncSubprocess` and read
+  them with [`SpawnOutput`](../lib/spawn_output.ts); do not add `stdout?.` guards or `!` assertions.
+- Types the pinned `@types/bun` lacks (`int32`, `AotReport`) are tracked in `BunModuleBindings`;
+  do not import an upstream-only alias without a shim and a test.

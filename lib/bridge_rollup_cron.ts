@@ -36,6 +36,7 @@
  * @see scripts/f402_weblog_bridge.ts
  */
 
+import type { ReadableSubprocess } from "bun";
 import {
   appendFileSync,
   mkdirSync,
@@ -50,6 +51,7 @@ import {
   isGsliveCloudflareBlockedError,
 } from "./gslive_auto_session.ts";
 import { resolveBridgeWeblogCorpusFrom } from "./f402_weblog_bridge_inputs.ts";
+import { SpawnOutput } from "./spawn_output.ts";
 import {
   ensureF402Session,
   readF402Session,
@@ -752,13 +754,6 @@ function lastJsonObject(text: string): unknown | null {
  * The slice of a spawned child this module uses. Declared structurally so the Bun shape catalog
  * still sees exactly one shape here (`Bun.spawn`); the child-process type is not a surface.
  */
-type BridgeChildProcess = {
-  readonly exited: Promise<number>;
-  readonly stdout: ReadableStream<Uint8Array> | null;
-  readonly stderr: ReadableStream<Uint8Array> | null;
-  kill: (signal?: number | NodeJS.Signals) => void;
-};
-
 function defaultSpawnJob(
   root: string,
 ): NonNullable<BridgeRollupCycleOptions["spawnJob"]> {
@@ -767,7 +762,7 @@ function defaultSpawnJob(
     for (const [name, value] of Object.entries(job.childEnv)) {
       if (typeof value === "string") childEnv[name] = value;
     }
-    let proc: BridgeChildProcess;
+    let proc: ReadableSubprocess;
     try {
       proc = Bun.spawn([...argv], {
         cwd: root,
@@ -794,12 +789,8 @@ function defaultSpawnJob(
       }
     }, job.timeoutMs);
     try {
-      const [stdout, stderr, exitCode] = await Promise.all([
-        proc.stdout!.text(),
-        proc.stderr!.text(),
-        proc.exited,
-      ]);
-      return { exitCode: exitCode ?? -1, stdout, stderr, timedOut };
+      const { exitCode, stdout, stderr } = await SpawnOutput.collect(proc);
+      return { exitCode, stdout, stderr, timedOut };
     } finally {
       clearTimeout(timer);
     }

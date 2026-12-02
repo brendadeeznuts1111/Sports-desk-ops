@@ -15,7 +15,9 @@
  *   bun run scripts/build_token_watch.ts --entry <path> --out <path> -- <extra bun build args>
  */
 
+import type { ReadableSyncSubprocess } from "bun";
 import { COMPILE_LOCKDOWN_ARGV, compileArgv } from "../lib/bun_compile.ts";
+import { SpawnOutput } from "../lib/spawn_output.ts";
 
 /**
  * The build-time flag that hardens the standalone executable against string codegen (owned by
@@ -57,14 +59,12 @@ export type TokenWatchBuildResult =
 type TokenWatchRunner = (argv: readonly string[]) => TokenWatchRunResult;
 
 const defaultRun: TokenWatchRunner = (argv) => {
-  const proc = Bun.spawnSync([process.execPath, ...argv], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return {
-    exitCode: proc.exitCode ?? 1,
-    stderr: proc.stderr?.toString() ?? "",
-  };
+  const proc: ReadableSyncSubprocess = Bun.spawnSync(
+    [process.execPath, ...argv],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  const { exitCode, stderr } = SpawnOutput.fromSync(proc);
+  return { exitCode, stderr };
 };
 
 /**

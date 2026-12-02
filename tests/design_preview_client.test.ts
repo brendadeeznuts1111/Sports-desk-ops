@@ -181,11 +181,20 @@ describe("keyboard shortcuts", () => {
       theme: "dark",
       density: "comfortable",
       size: "md",
+      compare: "",
+      cvd: "none",
+      motion: "full",
+      vw: "full",
     });
+    // PR 2 axes (compare, cvd, motion, vw) live in the hash only, never in localStorage.
     expect(STORAGE_KEYS).toEqual({
       theme: "sd-theme",
       density: "sd-density",
       size: "",
+      compare: "",
+      cvd: "",
+      motion: "",
+      vw: "",
     });
   });
 });
