@@ -41,7 +41,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/build)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `packages/contracts/scripts/build.ts`
-- **Evidence:** `test:tests/bun_assets_build_latency.test.ts`, `test:tests/bun_bundle_namespace.test.ts`, `test:tests/bun_bundler_plugin_contract.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:tests/build_constants_registry.test.ts`, `test:tests/bun_assets_build_latency.test.ts`, `test:tests/bun_bundle_namespace.test.ts`, `test:tests/bun_bundler_plugin_contract.test.ts`
 
 #### Bun.BunFile (type, declared-only)
 
@@ -1119,14 +1119,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/revision)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `lib/bun_runtime.ts`, `packages/sportsdesk-ops/src/bin/bun-surface.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`, `test:tests/bun_release_channel.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/build_constants_registry.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`
 
 #### Bun.version
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/version)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `bin/bun_surface.ts`, `lib/bun_runtime.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/blob_ingest.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/blob_ingest.test.ts`, `test:tests/build_constants_registry.test.ts`
 
 #### Bun.version_with_sha
 
@@ -1199,7 +1199,7 @@ Bun implements a broad subset of the browser `Window` surface as true globals on
 | `Temporal`                    | Timers & Performance | Date & time         | `object`   | 9 (snapshot)                                                 | —                                                          | `lib/desk-parser.ts`, `scripts/batch_rank_all_players.ts`                            | TC39 `Temporal` namespace (`Instant`, `PlainDate`, `ZonedDateTime`, `Duration`).                                                                                                                                                                                 |
 | `alert`                       | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `packages/ui/src/panels/AlertsTabPanel.tsx`, `packages/ui/src/alert_audit.ts` (+14)  | CLI-friendly prompt (not a browser dialog).                                                                                                                                                                                                                      |
 | `confirm`                     | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `dsh-plugin-security/index.js`, `dsh-plugin-watchlist-autobet/verify-load.mjs` (+1)  | CLI-friendly y/n confirmation (not a browser dialog).                                                                                                                                                                                                            |
-| `console`                     | Console & CLI        | Structured logging  | `object`   | 30 (snapshot)                                                | —                                                          | `cli/sportsdesk_cli.ts`, `scripts/governance_check.ts` (+326)                        | Structured console (`log`, `warn`, `error`, `table`, `write`).                                                                                                                                                                                                   |
+| `console`                     | Console & CLI        | Structured logging  | `object`   | 30 (snapshot)                                                | —                                                          | `cli/sportsdesk_cli.ts`, `scripts/governance_check.ts` (+327)                        | Structured console (`log`, `warn`, `error`, `table`, `write`).                                                                                                                                                                                                   |
 | `navigator`                   | Console & CLI        | Runtime info        | `object`   | `hardwareConcurrency`, `platform`, `userAgent`               | —                                                          | `dsh-plugin-sidebar/client.js`, `packages/ui/src/clipboard.ts` (+2)                  | Runtime hardware/platform info (`hardwareConcurrency`, `platform`, `userAgent`).                                                                                                                                                                                 |
 | `prompt`                      | Console & CLI        | CLI prompts         | `function` | —                                                            | —                                                          | `scripts/create_operator.ts`, `scripts/secrets_github.ts`                            | CLI-friendly stdin line prompt (not a browser dialog).                                                                                                                                                                                                           |
 | `CloseEvent`                  | Events               | DOM-free events     | `function` | `AT_TARGET`, `BUBBLING_PHASE`, `CAPTURING_PHASE`, `NONE`     | 24 (snapshot)                                              | `workers/ppm-live-ticks/src/collector_do.ts`                                         | WebSocket close event.                                                                                                                                                                                                                                           |

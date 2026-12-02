@@ -43,6 +43,11 @@ await rm(outdirPath, { recursive: true, force: true });
 await mkdir(outdirPath, { recursive: true });
 
 const srcRoot = Bun.fileURLToPath(new URL("src/", pkgDir));
+// Deliberately no `define`: this dist is a library for other runtimes, and
+// `slice_registry.ts` reads `process.env.NODE_ENV` from the *consumer's* process.
+// Inlining it here (as the app builds in `lib/build_constants.ts` do) would freeze
+// the publisher's NODE_ENV into every consumer. `tests/build_constants_registry.test.ts`
+// pins this.
 const result = await Bun.build({
   entrypoints: entries,
   root: srcRoot,
