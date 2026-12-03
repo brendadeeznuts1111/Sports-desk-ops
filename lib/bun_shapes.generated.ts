@@ -223,10 +223,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.nanoseconds",
     evidence: [
+      "test:tests/bun_benchmarking.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_test_patterns.test.ts",
       "test:tests/dashboard_backend_workspace.test.ts",
-      "test:tests/dashboard_build_and_markdown.test.ts",
     ],
   },
   {
@@ -330,9 +330,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.sleep",
     evidence: [
       "surface:sleep",
+      "test:lib/dashboard_cookie_session.test.ts",
       "test:scripts/wagers_by_state_history.test.ts",
       "test:tests/api_usage.test.ts",
-      "test:tests/auth/auth.test.ts",
     ],
   },
   {
@@ -351,7 +351,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:spawn",
       "test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts",
       "test:lib/bun_terminal.test.ts",
-      "test:scripts/r2_manifest_cas_promote.test.ts",
+      "test:lib/origin.test.ts",
     ],
   },
   {
@@ -548,9 +548,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.inspect",
     evidence: [
       "test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts",
+      "test:lib/dashboard_cookie_session.test.ts",
       "test:lib/f402_credentials_policy.test.ts",
       "test:lib/wager_soa.test.ts",
-      "test:tests/bitwise_pattern_inspect.test.ts",
     ],
   },
   {
@@ -1494,9 +1494,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.serve",
     evidence: [
       "surface:serve",
+      "test:lib/dashboard_cookie_session.test.ts",
       "test:scripts/r2_manifest_cas_promote.test.ts",
       "test:scripts/wagers_by_state_capture.test.ts",
-      "test:scripts/wagers_by_state_history.test.ts",
     ],
   },
   {

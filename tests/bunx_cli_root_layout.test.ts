@@ -10,8 +10,8 @@
  *      `sportsdesk-hierarchy-ingest`, `xml-parse`, `blob-formdata`, `bun-surface`, `bun-dts-snapshot`, `sql-query`,
  *      `desk-provenance`).
  *   4. `bun run cli:bins` (`dx scripts --bins --json | --yaml`) emits a valid JSON & `Bun.YAML` catalog.
- *   5. Relocated Manager Tools scripts (`scripts/fetch-config.ts`, `scripts/fetch-live-data.ts`,
- *      `scripts/fetch-report-periods.ts`) are wired in `package.json` `scripts` and `bin/dx`.
+ *   5. Relocated Manager Tools scripts (`scripts/fetch-config.ts`, and the `live-data` / `report-periods`
+ *      subcommands of `scripts/fetch-manager-reference.ts`) are wired in `package.json` `scripts` and `bin/dx`.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -107,10 +107,10 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       "bun run scripts/fetch-config.ts",
     );
     expect(rootPkg.scripts?.["fetch-live-data"]).toBe(
-      "bun run scripts/fetch-live-data.ts",
+      "bun run scripts/fetch-manager-reference.ts live-data",
     );
     expect(rootPkg.scripts?.["fetch-report-periods"]).toBe(
-      "bun run scripts/fetch-report-periods.ts",
+      "bun run scripts/fetch-manager-reference.ts report-periods",
     );
     expect(rootPkg.scripts?.["bet:flags"]).toBe(
       "bun run cli/sportsdesk_bet_flags_cli.ts",
@@ -349,19 +349,22 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
   });
 
   test("5. relocated scripts/fetch-*.ts respond to --help without touching network or secrets", async () => {
-    for (const rel of [
-      "scripts/fetch-config.ts",
-      "scripts/fetch-live-data.ts",
-      "scripts/fetch-report-periods.ts",
+    const REFERENCE = "scripts/fetch-manager-reference.ts";
+    for (const argv of [
+      ["scripts/fetch-config.ts"],
+      [REFERENCE, "live-data"],
+      [REFERENCE, "report-periods"],
+      [REFERENCE, "common"],
+      [REFERENCE, "i18n"],
     ]) {
-      const proc = Bun.spawn([process.execPath, "run", rel, "--help"], {
+      const proc = Bun.spawn([process.execPath, "run", ...argv, "--help"], {
         cwd: ROOT,
         stdout: "pipe",
         stderr: "pipe",
       });
       const out = await new Response(proc.stdout).text();
       expect(await proc.exited).toBe(0);
-      expect(out).toContain(`Usage: bun run ${rel}`);
+      expect(out).toContain(`Usage: bun run ${argv.join(" ")}`);
     }
   });
 });
