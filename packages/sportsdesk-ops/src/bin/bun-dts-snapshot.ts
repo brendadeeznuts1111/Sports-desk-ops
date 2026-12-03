@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 /**
- * @file packages/sportsdesk-ops/src/bin/bun-surface.ts
+ * @file packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts
  * @description Bun runtime declaration snapshot (DOD-DEHARDCODE-02 / GATE-BUN-DOC-BLOB-SHA-01).
  *
- *   bun x bun-surface --json
- *   bun x bun-surface --filter XML --json
- *   bun x bun-surface --symbols --json
+ *   bun x bun-dts-snapshot --json
+ *   bun x bun-dts-snapshot --filter XML --json
+ *   bun x bun-dts-snapshot --symbols --json
+ *
+ * Its own bin name: `bun-surface` is the runtime presence/drift CLI in `bin/bun_surface.ts`.
  */
 import { parseArgs } from "node:util";
 import {
@@ -108,9 +110,9 @@ export async function buildBunSurfaceSnapshot(
 }
 
 const HELP = `
-bun-surface — Bun declaration snapshot (DOD-DEHARDCODE-02)
+bun-dts-snapshot — Bun declaration snapshot (DOD-DEHARDCODE-02)
 
-Usage: bun-surface [--json|--no-json] [--symbols|--no-symbols] [--filter <name>]
+Usage: bun-dts-snapshot [--json|--no-json] [--symbols|--no-symbols] [--filter <name>]
 
 Options:
   --json               Emit one JSON object on stdout (default)

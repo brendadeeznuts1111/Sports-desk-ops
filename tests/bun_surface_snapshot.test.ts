@@ -7,7 +7,7 @@ import {
   deriveAmbientDtsKindNumbers,
   resolveBunTypesRootDir,
   resolveInstalledBunTypesEntry,
-} from "../packages/sportsdesk-ops/src/bin/bun-surface.ts";
+} from "../packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts";
 import { searchRootsFromModuleDir } from "../packages/sportsdesk-ops/src/lib/bun_surface_dts_inventory.ts";
 
 const PACKAGE_SRC = resolve(
@@ -16,7 +16,7 @@ const PACKAGE_SRC = resolve(
 );
 const searchRoots = searchRootsFromModuleDir(PACKAGE_SRC);
 
-describe("bun-surface DOD snapshot", () => {
+describe("bun-dts-snapshot DOD snapshot", () => {
   test("collectDtsClosureFiles follows bun-types from @types/bun", () => {
     const entry = resolveInstalledBunTypesEntry(searchRoots);
     const files = collectDtsClosureFiles(entry, searchRoots);
@@ -118,7 +118,7 @@ describe("bun-surface DOD snapshot", () => {
         process.execPath,
         resolve(
           import.meta.dir,
-          "../packages/sportsdesk-ops/bin/bun-surface.ts",
+          "../packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
         ),
         "--filter",
         "XML",
@@ -154,14 +154,14 @@ describe("bun-surface DOD snapshot", () => {
   });
 });
 
-describe("bun-surface CLI", () => {
+describe("bun-dts-snapshot CLI", () => {
   test("--json emits leaf citations for every symbol by default", async () => {
     const child = Bun.spawn(
       [
         process.execPath,
         resolve(
           import.meta.dir,
-          "../packages/sportsdesk-ops/bin/bun-surface.ts",
+          "../packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
         ),
         "--json",
       ],
@@ -198,7 +198,7 @@ describe("bun-surface CLI", () => {
         process.execPath,
         resolve(
           import.meta.dir,
-          "../packages/sportsdesk-ops/bin/bun-surface.ts",
+          "../packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
         ),
         "--json",
         "--no-symbols",
@@ -220,7 +220,7 @@ describe("bun-surface CLI", () => {
         process.execPath,
         resolve(
           import.meta.dir,
-          "../packages/sportsdesk-ops/bin/bun-surface.ts",
+          "../packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
         ),
         "--help",
       ],

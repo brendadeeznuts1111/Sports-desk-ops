@@ -1181,7 +1181,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/revision)
 - **Shape:** value: `string` · writable false · enumerable true
-- **Here:** `lib/bun_runtime.ts`, `packages/sportsdesk-ops/src/bin/bun-surface.ts`
+- **Here:** `lib/bun_runtime.ts`, `packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts`
 - **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:tests/build_constants_registry.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_cli.test.ts`
 
 #### Bun.version

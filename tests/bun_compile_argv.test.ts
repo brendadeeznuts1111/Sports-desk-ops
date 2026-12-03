@@ -1,6 +1,7 @@
 /**
  * `lib/bun_compile.ts` owns every `bun build --compile` argv and `scripts/compile_binary.ts` is its
- * CLI. Pure argv/parse tests plus a mocked runner: nothing here needs macOS.
+ * one CLI (`bun run build:compile`, incl. the token-watch preset). Pure argv/parse tests plus a
+ * mocked runner: nothing here needs macOS.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -22,8 +23,10 @@ import {
   RELEASE_SIGNATURE_POLICY,
 } from "../lib/macos_codesign.ts";
 import { BUILD_CONSTANTS } from "../lib/build_constants.ts";
-import { parseCompileBinaryCli } from "../scripts/compile_binary.ts";
-import { tokenWatchBuildArgs } from "../scripts/build_token_watch.ts";
+import {
+  parseCompileBinaryCli,
+  tokenWatchBuildArgs,
+} from "../scripts/compile_binary.ts";
 
 const LOCKDOWN = `--compile-exec-argv=${STRING_CODEGEN_LOCKDOWN}`;
 
@@ -311,6 +314,7 @@ describe("scripts/compile_binary.ts argument parsing", () => {
       parseCompileBinaryCli(["--entry", "a.ts", "--out", "dist/a"], "linux"),
     ).toEqual({
       compile: { entrypoint: "a.ts", outfile: "dist/a", constants: "prod" },
+      engine: "cli",
       signaturePolicy: null,
     });
   });
@@ -337,8 +341,59 @@ describe("scripts/compile_binary.ts argument parsing", () => {
         compileTarget: "bun-linux-x64",
         extraArgs: ["--minify"],
       },
+      engine: "cli",
       signaturePolicy: null,
     });
+  });
+
+  test("--engine build selects the typed compileBuild() path with the same options", () => {
+    expect(
+      parseCompileBinaryCli(
+        [
+          "--entry",
+          "a.ts",
+          "--out",
+          "dist/a",
+          "--engine",
+          "build",
+          "--compile-target=bun-linux-arm64",
+        ],
+        "linux",
+      ),
+    ).toEqual({
+      compile: {
+        entrypoint: "a.ts",
+        outfile: "dist/a",
+        constants: "prod",
+        compileTarget: "bun-linux-arm64",
+      },
+      engine: "build",
+      signaturePolicy: null,
+    });
+  });
+
+  test("the token-watch preset (--constants none) parses to tokenWatchBuildArgs' exact argv", () => {
+    const parsed = parseCompileBinaryCli(
+      [
+        "--entry",
+        "e.ts",
+        "--out",
+        "o",
+        "--constants",
+        "none",
+        "--",
+        "--minify",
+      ],
+      "linux",
+    );
+    if (typeof parsed === "string") throw new Error(parsed);
+    expect(compileArgv(parsed.compile)).toEqual(
+      tokenWatchBuildArgs({
+        entrypoint: "e.ts",
+        outfile: "o",
+        extraArgs: ["--minify"],
+      }),
+    );
   });
 
   test("signature policies on a darwin host", () => {
@@ -405,6 +460,16 @@ describe("scripts/compile_binary.ts argument parsing", () => {
         /needs a darwin binary/,
       ],
       [["--entry", "a.ts", "--out", "a", "--bogus"], "linux", /bogus/],
+      [
+        ["--entry", "a.ts", "--out", "a", "--engine", "spawn"],
+        "linux",
+        /--engine=spawn \(expected cli \| build\)/,
+      ],
+      [
+        ["--entry", "a.ts", "--out", "a", "--engine=build", "--", "--minify"],
+        "linux",
+        /--engine build takes typed options only/,
+      ],
       [
         [
           "--entry",

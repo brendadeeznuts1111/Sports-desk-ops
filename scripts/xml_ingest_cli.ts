@@ -7,7 +7,7 @@
  *
  *   status   — is `manifests/xml-ingest/latest` published, and would `GET /api/xml-odds/soa`
  *              serve rows? Read through the credential-free public base, so it works anywhere.
- *   ingest   — run the shipped publisher (`packages/sportsdesk-ops/src/bin/xml-parse.ts`).
+ *   ingest   — run the shipped publisher (`packages/sportsdesk-ops/src/bin/xml-ingest.ts`).
  *              `--dry-run` parses the live feed and plans the snapshot without writing anything.
  *   parse    — the repo's XML parser (`bin/xml-parse.ts`), for inspecting a local file.
  *
@@ -30,7 +30,7 @@ import { XML_INGEST_SINK } from "../src/lib/xml_ingest_r2_publish.ts";
 import { CliInspectCard, type CliInspectContext } from "../lib/cli_inspect.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PUBLISHER = "packages/sportsdesk-ops/src/bin/xml-parse.ts";
+const PUBLISHER = "packages/sportsdesk-ops/src/bin/xml-ingest.ts";
 const PARSER = "bin/xml-parse.ts";
 
 const USAGE = `xml — canonical XML-ingest snapshot

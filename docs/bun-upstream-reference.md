@@ -51,11 +51,11 @@ so this list is not maintained by hand.
 
 ### `Bun.XML` — parse only; validate the tree yourself
 
-| Surface               | Where                                          | What it does                                                                                                     |
-| :-------------------- | :--------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| `Bun.XML.parse`       | `src/lib/xml_ingest_preflight.ts`              | HTML-on-200 rejection and entity-bomb classification, then the compact tree                                      |
-| `XML.stringify`       | `packages/sportsdesk-ops/src/bin/xml-parse.ts` | Serializes the hydrated SoA feed into the canonical `chunks/<sha256>.bin` XML                                    |
-| `POST /api/parse-xml` | `services/sportsdesk_webview_server.ts`        | Parses one body with `Bun.XML.parse`; the daemon's 1 MiB `maxRequestBodySize` bounds it, and OpenAPI declares it |
+| Surface               | Where                                           | What it does                                                                                                     |
+| :-------------------- | :---------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
+| `Bun.XML.parse`       | `src/lib/xml_ingest_preflight.ts`               | HTML-on-200 rejection and entity-bomb classification, then the compact tree                                      |
+| `XML.stringify`       | `packages/sportsdesk-ops/src/bin/xml-ingest.ts` | Serializes the hydrated SoA feed into the canonical `chunks/<sha256>.bin` XML                                    |
+| `POST /api/parse-xml` | `services/sportsdesk_webview_server.ts`         | Parses one body with `Bun.XML.parse`; the daemon's 1 MiB `maxRequestBodySize` bounds it, and OpenAPI declares it |
 
 - `Bun.XML` is a parser, not a schema validator. The feed root and its event collection are
   resolved by **local name**, so `<feed>` and `<m:feed>` hydrate the same rows; a document
@@ -86,10 +86,10 @@ so this list is not maintained by hand.
 `./bin/dx scripts --bins` renders the full `bun x` ↔ `bun run` ↔ target catalog, and
 `cli/README.md` carries the operator-facing table.
 
-| `bun x`                    | `bun run`           | Target                                         |
-| :------------------------- | :------------------ | :--------------------------------------------- |
-| `bun x xml-parse`          | `bun run xml:parse` | `packages/sportsdesk-ops/src/bin/xml-parse.ts` |
-| `bun x sportsdesk-catalog` | `bun run catalog`   | `cli/sportsdesk_catalog_cli.ts`                |
+| `bun x`                    | `bun run`           | Target                          |
+| :------------------------- | :------------------ | :------------------------------ |
+| `bun x xml-parse`          | `bun run xml:parse` | `bin/xml-parse.ts`              |
+| `bun x sportsdesk-catalog` | `bun run catalog`   | `cli/sportsdesk_catalog_cli.ts` |
 
 - `bun run cli:bins:verify` checks the declaration/target pairs; a declared bin without its
   shim target fails the gate. It derives its bin list from the root `package.json` map — there is
