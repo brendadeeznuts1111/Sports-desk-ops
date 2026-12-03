@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
-// packages/sportsdesk-ops/src/bin/xml-parse.ts
+// packages/sportsdesk-ops/src/bin/xml-ingest.ts
 /**
- * Zero-disk XML ingest entrypoint for `bun x xml-parse`.
+ * Zero-disk XML ingest publisher, run via `bun run xml:ingest` / `./bin/dx xml ingest`
+ * (`scripts/xml_ingest_cli.ts`). Not a `bun x` bin: `bun x xml-parse` is the generic parser in
+ * `bin/xml-parse.ts`.
  *
  * Live HTTP feed → DenseSubSportLookupTable (open-addressed FNV-1a) → DodSpine SoA
  * → canonical XML snapshot → `chunks/<sha256>.bin` + generation manifest → conditional
@@ -378,9 +380,9 @@ export async function run(): Promise<void> {
   if (help) {
     process.stdout.write(
       [
-        "xml-parse — canonical XML ingest and R2 snapshot publisher",
+        "xml-ingest — canonical XML ingest and R2 snapshot publisher",
         "",
-        "Usage: bun x xml-parse [flags]",
+        "Usage: bun run xml:ingest -- [flags]   (or ./bin/dx xml ingest [flags])",
         "",
         "Flags:",
         "  --url <feed>        Live feed URL (or SPORTSDESK_XML_FEED_URL)",

@@ -9,7 +9,8 @@
  *   chain (`token_watch_avatars`);
  * - preview sockets are paused on `send() === -1`, resumed on `drain`, and torn down with 1011
  *   (`token_watch_preview`);
- * - the compiled binary hardening lives in `scripts/build_token_watch.ts`.
+ * - the compiled binary hardening lives in `scripts/compile_binary.ts` (`--constants none`, the
+ *   token-watch preset; `tokenWatchBuildArgs` / `buildTokenWatch`).
  *
  * `close()` is idempotent and stops the hooks before closing the database: assigning update hooks
  * on a closed `Database` throws, and an in-flight sync must be awaited rather than racing the close.

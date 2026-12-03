@@ -106,7 +106,7 @@ describe("Bun upstream reference: XML, bun x and catalogs", () => {
       "Bun.XML.parse",
     );
 
-    const xmlCli = await read("packages/sportsdesk-ops/src/bin/xml-parse.ts");
+    const xmlCli = await read("packages/sportsdesk-ops/src/bin/xml-ingest.ts");
     expect(xmlCli).toContain('import { XML } from "bun"');
     expect(xmlCli).toContain("XML.stringify");
     expect(xmlCli).toContain("ERR_DOD_CSR_CONSERVATION_BREACH");

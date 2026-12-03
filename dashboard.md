@@ -156,7 +156,7 @@ Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1
 | `subprocess.resourceUsage().cpuTime`    | `number`                             | **`bigint`** microsecond fields                                         |
 | `FileSystemRouter.origin`               | `string`                             | **`string \| null`** when unresolved                                    |
 
-Contract probes: `bun test tests/bun_capabilities.test.ts`, `bun x bun-surface --filter which --json`, `bun run check:spec-citations` (pinned `packages/bun-types/*` blob URLs).
+Contract probes: `bun test tests/bun_capabilities.test.ts`, `bun x bun-dts-snapshot --filter which --json`, `bun run check:spec-citations` (pinned `packages/bun-types/*` blob URLs).
 
 ---
 
