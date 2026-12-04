@@ -152,7 +152,7 @@ declare module "bun" {
     readonly DX_STATUS_OFFLINE?: string;
     /** Workspace root containing sibling desk checkouts (default: `$HOME/code`). */
     readonly CODE_ROOT?: string;
-    /** Probe corpus checkout root override (default: `~/4c-odds-intergration` or `$CODE_ROOT/4c-odds-intergration`). */
+    /** Probe corpus checkout root override (default: `~/code/4c-odds-integration`, legacy `~/4c-odds-intergration`). */
     readonly FOURC_ROOT?: string;
   }
 }

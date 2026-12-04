@@ -26,6 +26,7 @@ Repository: [bw496915-cmyk/Sports-desk-ops](https://github.com/bw496915-cmyk/Spo
   - [Decoupled Discriminated Union Typing](#decoupled-discriminated-union-typing)
 - [Verification & CI Quality Gates](#verification--ci-quality-gates)
   - [Test Suite Classification](#test-suite-classification)
+- [Cursor desk MCP](#cursor-desk-mcp)
 - [Project Structure](#project-structure)
 - [Documentation Runbooks](#documentation-runbooks)
   - [Incidents](#incidents)
@@ -356,6 +357,30 @@ scratch and generated gate paths excluded via `bunfig.toml` `[test].pathIgnorePa
   `rejectUnauthorized: false`), `tests/server_port.test.ts` (`BUN_PORT=4100` cascade), and
   `tests/env_types.test.ts` / `tests/env_types.test-d.ts` (Bun.env typing).
 
+## Cursor desk MCP
+
+Agents in this checkout call the read-only `sportsdesk-desk` server over stdio.
+A missing artifact is `MISSING`. Deploy, capture, customer-book dumps, and the
+Fantasy402 manager API are not on this server.
+
+- `sportsdesk_status` — checkout state, and the local `:4020` webview when the
+  service probe is left on
+- `sportsdesk_data` — dataset inventory and capture freshness
+- `sportsdesk_wagers` — the v2 wager-state snapshot
+- `sportsdesk_markets` — staged combo, bridge, and backtest reports
+- `sportsdesk_ticker`, `sportsdesk_links`, `sportsdesk_endpoints`,
+  `sportsdesk_weblogs`, `sportsdesk_console_depth`, `sportsdesk_terminal_profile`
+
+Opening the repo loads [`.cursor/mcp.json`](.cursor/mcp.json): `type` `stdio`,
+command `bun`, argument `${workspaceFolder}/scripts/mcp_desk_server.ts`. The
+plugin ([`mcp.json`](mcp.json), declared from
+[`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json)) uses the same
+command with `${CURSOR_PLUGIN_ROOT}` so the connection still starts when the
+process cwd is not the checkout. The server resolves this checkout from its
+own path. Bun 1.4.5 must be on `PATH`. `SPORTSDESK_ADMIN_TOKEN` stays on the
+HTTP spine (`bun run mcp:serve`, port 4021). The operator skill is
+[`skills/sportsdesk-desk-tools/SKILL.md`](skills/sportsdesk-desk-tools/SKILL.md).
+
 ## Project Structure
 
 See **[ROOT_LAYOUT.md](ROOT_LAYOUT.md)** for the full map. At a glance:
@@ -372,6 +397,8 @@ See **[ROOT_LAYOUT.md](ROOT_LAYOUT.md)** for the full map. At a glance:
 ├── tests/            # bun test suites (CI gate target)
 ├── verification/     # manager-boot-oracle slices & gen-tokens zero-drift gate
 ├── dsh-plugin*/      # removable DeepSeek Harness plugin bundles (verify-load.mjs gated)
+├── .cursor-plugin/   # Cursor plugin manifest for the desk MCP server
+├── mcp.json          # plugin MCP command (same as .cursor/mcp.json)
 ├── bin/dx            # operator entrypoint
 ├── design/           # tokens.toml + domain-branded-types.ts (gen:tokens)
 ├── schema/           # migrations, manifest.bin, schema preload

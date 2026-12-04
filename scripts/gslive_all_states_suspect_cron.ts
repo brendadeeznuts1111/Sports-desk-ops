@@ -24,6 +24,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseCliArgs } from "../lib/cli_args.ts";
 import { resolveF402BetsJsonlPath } from "../lib/f402_bets_corpus_path.ts";
+import { resolveFourcRoot } from "../lib/fourc_root.ts";
 import { resolve } from "node:path";
 
 /**
@@ -39,7 +40,7 @@ const GSLIVE_BET_REPORT_CSV =
   );
 const F402_HISTORY_DB =
   Bun.env.F402_HISTORY_DB ??
-  join(homedir(), "4c-odds-intergration/probes/out11/history.db");
+  join(resolveFourcRoot(), "probes/out11/history.db");
 
 export const GSLIVE_ALL_STATES = [
   "pending",
