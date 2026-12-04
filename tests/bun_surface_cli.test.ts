@@ -21,7 +21,7 @@ async function run(
 }> {
   const { FORCE_COLOR: _ignoredForceColor, ...baseEnv } = Bun.env;
   const child = Bun.spawn([process.execPath, SCRIPT, ...args], {
-    cwd,
+    ...(cwd === undefined ? {} : { cwd }),
     stdout: "pipe",
     stderr: "pipe",
     env: { ...baseEnv, NO_COLOR: "1" },
