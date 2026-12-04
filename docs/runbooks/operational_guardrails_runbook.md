@@ -311,3 +311,12 @@ An operator paste of a live Mode `C` (`Acct IP Match`) form request to `POST /cl
 4. **Distinct case-sensitive `agentOwner`**: `agentOwner` can differ from `agentID` (e.g., suffixed operator sub-identity with lowercase characters) and must not be forced equal to `agentID` or uppercased by request builders.
 
 Sanitized request fixture: `tests/fixtures/f402-weblog-mode-c-observed-2026-11-20.json`.
+
+## 10. getWebLog scope key observation (2026-12-04)
+
+`agentOwner` is a scope key, not decoration. The same per-account Mode `A` request returned
+`{"LIST":"","INFO":""}` when `agentOwner` was empty, and 53 rows for 2026-12-03 / 30 rows for
+2026-12-04 when `agentOwner=BILLY666` (the session agent). Setting `ip` to the account or its
+lowercase form changed nothing. A whole-book request (`customerID=""`) returned no rows even with
+`agentOwner` set, so capture stays per account (`--customer-id <account>` or `--capture-pending`).
+Builders now default `agentOwner` to `agentID`; explicit `F402_AGENT_OWNER` still wins.

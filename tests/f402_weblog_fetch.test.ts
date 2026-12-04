@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import {
   buildWebLogBody,
   buildWebLogFormBody,
+  buildWebLogFormFields,
   F402WebLogFetchError,
   fetchAndPersistWebLog,
   fetchWebLog,
@@ -112,6 +113,26 @@ describe("f402 weblog fetch", () => {
         expect(body.end).toBe("11/02/2026");
       }
     }
+  });
+
+  test("defaults agentOwner to agentID so scoped queries are not silently empty", () => {
+    const scoped = buildWebLogFormFields({
+      mode: "A",
+      date: "2026-12-04",
+      customerId: "WILDUR4810",
+      agentId: "BILLY666",
+    });
+    expect(scoped.agentID).toBe("BILLY666");
+    expect(scoped.agentOwner).toBe("BILLY666");
+
+    const explicit = buildWebLogFormFields({
+      mode: "C",
+      date: "2026-12-04",
+      customerId: "cust99",
+      agentId: "AG",
+      agentOwner: "OWNERv",
+    });
+    expect(explicit.agentOwner).toBe("OWNERv");
   });
 
   test("posts the mode body and rejects 200 HTML traps without clobbering the capture", async () => {
