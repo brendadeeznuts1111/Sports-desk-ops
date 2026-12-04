@@ -113,7 +113,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/gc)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `scripts/probe/parse-tree-only.ts`
-- **Evidence:** `test:tests/bun_test_patterns.test.ts`, `test:tests/f402_bet_ticker_delta.test.ts`, `test:tests/nsh_frame_evidence.test.ts`, `test:tests/rbac_scope_retention.test.ts`
+- **Evidence:** `test:tests/bun_test_config.test.ts`, `test:tests/bun_test_patterns.test.ts`, `test:tests/f402_bet_ticker_delta.test.ts`, `test:tests/nsh_frame_evidence.test.ts`
 
 #### Bun.generateHeapSnapshot
 
@@ -473,7 +473,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (3):** `match`, `scan`, `scanSync`
 - **Here:** `lib/pm_policy.ts`, `scripts/dx_workspaces.ts`
-- **Evidence:** `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_reference_symbols.test.ts`
+- **Evidence:** `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_check_contract.test.ts`
 
 #### Bun.Import (type)
 
@@ -1204,7 +1204,7 @@ Non-test production imports from `bun:sqlite`, `bun:jsc`, and `bun:bundle` are i
 
 - **`bun:bundle` → `feature`** (bundler macro) — here: `lib/bun_reference_probe.ts`, `packages/ui/src/runtime_flags.ts` · evidence: `test:tests/build_constants.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bundle_runtime.test.ts`
 - **`bun:jsc` → `estimateShallowMemoryUsageOf`** (runtime export) — here: `bin/bun_surface.ts`, `lib/f402_hierarchy_memory.ts` · evidence: `surface:bun:jsc.estimateShallowMemoryUsageOf`
-- **`bun:jsc` → `heapStats`** (runtime export) — here: `bin/bun_surface.ts` · evidence: `surface:bun:jsc.heapStats`, `test:tests/f402_bet_ticker_delta.test.ts`
+- **`bun:jsc` → `heapStats`** (runtime export) — here: `bin/bun_surface.ts` · evidence: `surface:bun:jsc.heapStats`, `test:tests/bun_test_config.test.ts`, `test:tests/f402_bet_ticker_delta.test.ts`
 - **`bun:sqlite` → `constants`** (runtime export) — here: `bin/bun_surface.ts`, `lib/sportsdesk_sqlite.ts` · evidence: `surface:bun:sqlite.constants`
 - **`bun:sqlite` → `Database`** (runtime export) — here: `bin/bun_surface.ts`, `cli/review.ts` · evidence: `surface:bun:sqlite.Database`, `test:tests/bun_loaders_and_import_attributes.test.ts`, `test:tests/bun_sqlite_hooks.test.ts`, `test:tests/candidate_cli.test.ts`
 
