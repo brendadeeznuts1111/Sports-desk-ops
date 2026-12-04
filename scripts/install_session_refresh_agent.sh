@@ -348,6 +348,10 @@ cmd_install() {
       exit 1
     fi
     op_bin="$(resolve_op_bin)"
+    if ! OP_BIN="${op_bin}" "${bun_bin}" --no-env-file run scripts/verify_op_env.ts --file "${env_op_file}" >/dev/null; then
+      echo "error: ${env_op_file} did not resolve through 1Password; run 'bun run secrets:op:check' and fix the refs" >&2
+      exit 1
+    fi
   else
     op_bin=""
   fi
