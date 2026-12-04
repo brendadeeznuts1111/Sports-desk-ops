@@ -184,6 +184,50 @@ watchdog; it needs no `.env.op`, `op`, or `OP_SERVICE_ACCOUNT_TOKEN`. `--target 
 `both`) also installs the op-wrapped webview daemon and requires `.env.op` plus
 `OP_SERVICE_ACCOUNT_TOKEN` in the calling shell.
 
+### 1Password-backed refresher (recommended when re-signing binaries)
+
+`--target session-refresh-op` installs the same refresher/watchdog pair but runs the refresher
+through `op run --env-file=.env.op`. It reads `F402_AGENT_ID` / `F402_PASSWORD` from the
+environment, so the login child no longer depends on per-item Keychain ACLs that must be
+re-approved whenever a binary is rebuilt or re-signed.
+
+```sh
+# one-time: grant the service account read access to the vault holding the item
+op user get --me --format json   # -> "name": "nolarose-cursor-agent"
+
+cp .env.op.example .env.op && chmod 600 .env.op
+# edit the op://SportsDesk/Fantasy402/{agent_id,password} refs
+bun run secrets:op:check     # resolves every ref; prints names/status, never values
+
+OP_SERVICE_ACCOUNT_TOKEN=... \
+  scripts/install_session_refresh_agent.sh install --target session-refresh-op
+```
+
+The installed plist stores the service-account token at 0600. `.env.op` must contain
+`F402_ALLOW_ENV_CREDENTIALS=1`; the example file already does. Prefer this target when the
+Keychain ACL prompt is a recurring blocker.
+
+### Materialized env file (when `op` cannot run under launchd)
+
+On some machines the 1Password CLI cannot execute from launchd (it hangs before `main`; the
+Developer ID binary is blocked or `op read` blocks in `open`). `--target session-refresh-env`
+resolves `.env.op` once in your interactive shell, writes only the refresher's keys
+(`F402_ALLOW_ENV_CREDENTIALS`, `F402_AGENT_ID`, `F402_PASSWORD`, optional `F402_BASE_URL`) to
+`~/.local/state/sportsdesk/f402-session.env` at 0600, and installs a plist that runs Bun with
+`--env-file=<that file>`. The runtime never calls `op` and never touches Keychain.
+
+```sh
+OP_SERVICE_ACCOUNT_TOKEN=... \
+  scripts/install_session_refresh_agent.sh install --target session-refresh-env
+```
+
+Rotating the F402 password means re-running the installer to regenerate the file. This is the
+practical Bun-native path when the op-under-launchd boundary is blocked; the trade-off is the
+password at rest in the 0600 file. The installed plist passes that file to Bun directly, so no
+`op` process and no Keychain read runs under launchd. If the credential-login fallback runs, the
+refresher bounds it with `F402_MINT_TIMEOUT_MS` (default 180 s) and journals `mint-timeout`
+instead of waiting on a lingering Chrome helper.
+
 ## Verify
 
 ```sh

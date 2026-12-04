@@ -6,6 +6,14 @@
 # takes its credentials from the login keychain. It does not require `.env.op`, `op`, or
 # `OP_SERVICE_ACCOUNT_TOKEN`.
 #
+# `session-refresh-op` keeps the same labels but runs the refresher through
+# `op run --env-file=__REPO_PATH__/.env.op -- __BUN_BIN__ ...`, so F402 credentials come from the
+# injected environment and never from a per-item Keychain ACL. It requires `.env.op` plus
+# `OP_SERVICE_ACCOUNT_TOKEN`.
+#
+# `session-refresh-env` resolves `.env.op` once at install time and writes a 0600 runtime env file
+# that the installed plist passes to Bun. Use it when `op` itself cannot run under launchd.
+#
 # `daemon` still uses the op wrapper (`op run --env-file=__REPO_PATH__/.env.op -- __BUN_BIN__
 # --no-env-file run ...`) with `OP_SERVICE_ACCOUNT_TOKEN` stored inside a `chmod 0600`
 # LaunchAgent plist, so an unattended boot never blocks on the `.env` 1Password Desktop FIFO.
@@ -31,7 +39,7 @@ REPO_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SESSION_REFRESH_LABEL="com.bookdeskops.sportsdesk.session-refresh"
 SESSION_WATCH_LABEL="com.bookdeskops.sportsdesk.session-watch"
 DAEMON_LABEL="com.bookdeskops.sportsdesk.daemon"
-
+RUNTIME_ENV_FILE="${HOME}/.local/state/sportsdesk/f402-session.env"
 TARGET="session-refresh"
 ACTION=""
 REPO_PATH_OVERRIDE=""
@@ -48,13 +56,20 @@ install_session_refresh_agent.sh install|uninstall|status [options]
              `launchctl bootstrap` them.
              `--target session-refresh` installs the keychain-direct refresher and its
              independent watchdog; no `.env.op`/op token is needed.
+             `--target session-refresh-op` installs the same refresher/watchdog pair but
+             runs the refresher through `op run --env-file=.env.op`; requires `.env.op`
+             plus `OP_SERVICE_ACCOUNT_TOKEN`.
+             `--target session-refresh-env` resolves `.env.op` once, writes the refresher's
+             keys to a 0600 runtime file, and runs Bun with an explicit env file; use it when
+             the 1Password CLI cannot execute under launchd. Requires `.env.op` plus
+             `OP_SERVICE_ACCOUNT_TOKEN` at install time only.
              `--target daemon` (or `both`) also installs the op-wrapped webview daemon and
              requires `${REPO_PATH}/.env.op` plus `OP_SERVICE_ACCOUNT_TOKEN`.
   uninstall  `launchctl bootout` the selected agent(s) and remove the installed plist(s).
   status     Print `launchctl print` / `launchctl list` state for the selected agent(s).
 
 Options:
-  --target session-refresh|daemon|both   Which templates (default: session-refresh).
+  --target session-refresh|session-refresh-op|session-refresh-env|daemon|both   Which templates (default: session-refresh).
   --repo-path <dir>                      Checkout the agent should run (default: this script's
                                          parent repo). The plist's WorkingDirectory is this path;
                                          it must contain the code the refresher should execute.
@@ -132,7 +147,7 @@ parse_args() {
   fi
 
   case "${TARGET}" in
-    session-refresh|daemon|both) ;;
+    session-refresh|session-refresh-op|session-refresh-env|daemon|both) ;;
     *)
       echo "error: invalid --target '${TARGET}' (expected session-refresh, daemon, or both)" >&2
       exit 2
@@ -150,12 +165,28 @@ parse_args() {
 
 selected_labels() {
   case "${TARGET}" in
-    session-refresh) printf '%s\n%s\n' "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}" ;;
+    session-refresh|session-refresh-op|session-refresh-env)
+      printf '%s\n%s\n' "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}"
+      ;;
     daemon) printf '%s\n' "${DAEMON_LABEL}" ;;
     both)
       printf '%s\n%s\n%s\n' "${DAEMON_LABEL}" "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}"
       ;;
   esac
+}
+
+# The op-backed refresher shares the session-refresh label but ships a separate template.
+template_for_label() {
+  local label="$1"
+  if [[ "${TARGET}" == "session-refresh-op" && "${label}" == "${SESSION_REFRESH_LABEL}" ]]; then
+    printf '%s' "${REPO_PATH}/infra/launchd/${SESSION_REFRESH_LABEL}.op.plist"
+    return
+  fi
+  if [[ "${TARGET}" == "session-refresh-env" && "${label}" == "${SESSION_REFRESH_LABEL}" ]]; then
+    printf '%s' "${REPO_PATH}/infra/launchd/${SESSION_REFRESH_LABEL}.env.plist"
+    return
+  fi
+  printf '%s' "${REPO_PATH}/infra/launchd/${label}.plist"
 }
 
 # The agent runs whatever tree its plist WorkingDirectory names. Refuse a directory that does
@@ -188,7 +219,7 @@ validate_target_repo() {
 templates_need_op() {
   local label template
   while IFS= read -r label; do
-    template="${REPO_PATH}/infra/launchd/${label}.plist"
+    template="$(template_for_label "${label}")"
     if [[ -f "${template}" ]] && grep -qE '__OP_BIN__|__OP_SERVICE_ACCOUNT_TOKEN__' "${template}"; then
       return 0
     fi
@@ -249,6 +280,7 @@ render_plist_from_env() {
         ["__OP_BIN__", process.env.RENDER_OP_BIN ?? ""],
         ["__BUN_BIN__", process.env.RENDER_BUN_BIN ?? ""],
         ["__BUN_BIN_DIR__", process.env.RENDER_BUN_BIN_DIR ?? ""],
+        ["__RUNTIME_ENV_FILE__", process.env.RENDER_RUNTIME_ENV_FILE ?? ""],
         ["__OP_SERVICE_ACCOUNT_TOKEN__", process.env.OP_SERVICE_ACCOUNT_TOKEN ?? ""],
       ]);
       let xml = readFileSync(templatePath, "utf8");
@@ -269,6 +301,9 @@ cmd_install() {
 
   local needs_op=0
   if templates_need_op; then needs_op=1; fi
+  # The materialized-env target needs `op` at install time to resolve `.env.op`, even though the
+  # installed agent never runs it.
+  if [[ "${TARGET}" == "session-refresh-env" ]]; then needs_op=1; fi
 
   local bun_bin bun_bin_dir uid op_bin
   bun_bin="$(resolve_bun_bin)"
@@ -278,7 +313,7 @@ cmd_install() {
   if [[ "${PRINT_ONLY}" -eq 1 ]]; then
     local label template_plist
     while IFS= read -r label; do
-      template_plist="${REPO_PATH}/infra/launchd/${label}.plist"
+      template_plist="$(template_for_label "${label}")"
       if [[ ! -f "${template_plist}" ]]; then
         echo "error: template missing at ${template_plist}" >&2
         exit 1
@@ -290,6 +325,7 @@ cmd_install() {
       RENDER_OP_BIN="" \
       RENDER_BUN_BIN="${bun_bin}" \
       RENDER_BUN_BIN_DIR="${bun_bin_dir}" \
+      RENDER_RUNTIME_ENV_FILE="${RUNTIME_ENV_FILE}" \
         render_plist_from_env "${bun_bin}" "${template_plist}" "/dev/null"
     done < <(selected_labels)
     return 0
@@ -303,7 +339,7 @@ cmd_install() {
     echo "dry-run: would write to ${HOME}/Library/LaunchAgents/"
     if [[ "${needs_op}" -eq 1 ]]; then
       if [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
-        echo "dry-run: op token present; daemon templates can be installed"
+        echo "dry-run: op token present; op-backed templates can be installed"
       else
         echo "dry-run: OP_SERVICE_ACCOUNT_TOKEN is unset; a real install of this target would stop"
       fi
@@ -329,6 +365,18 @@ cmd_install() {
       exit 1
     fi
     op_bin="$(resolve_op_bin)"
+    if ! OP_BIN="${op_bin}" "${bun_bin}" --no-env-file run scripts/verify_op_env.ts --file "${env_op_file}" >/dev/null; then
+      echo "error: ${env_op_file} did not resolve through 1Password; run 'bun run secrets:op:check' and fix the refs" >&2
+      exit 1
+    fi
+    if [[ "${TARGET}" == "session-refresh-env" ]]; then
+      if ! "${op_bin}" run --env-file="${env_op_file}" -- \
+        "${bun_bin}" --no-env-file run scripts/write_runtime_env.ts --out "${RUNTIME_ENV_FILE}"; then
+        echo "error: could not materialize ${RUNTIME_ENV_FILE} from ${env_op_file}" >&2
+        exit 1
+      fi
+      chmod 0600 "${RUNTIME_ENV_FILE}"
+    fi
   else
     op_bin=""
   fi
@@ -337,7 +385,7 @@ cmd_install() {
 
   local label template_plist target_plist
   while IFS= read -r label; do
-    template_plist="${REPO_PATH}/infra/launchd/${label}.plist"
+    template_plist="$(template_for_label "${label}")"
     target_plist="${HOME}/Library/LaunchAgents/${label}.plist"
     if [[ ! -f "${template_plist}" ]]; then
       echo "error: template missing at ${template_plist}" >&2
@@ -350,6 +398,7 @@ cmd_install() {
     RENDER_OP_BIN="${op_bin}" \
     RENDER_BUN_BIN="${bun_bin}" \
     RENDER_BUN_BIN_DIR="${bun_bin_dir}" \
+    RENDER_RUNTIME_ENV_FILE="${RUNTIME_ENV_FILE}" \
       render_plist_from_env "${bun_bin}" "${template_plist}" "${target_plist}"
 
     if command -v plutil >/dev/null 2>&1; then
@@ -367,7 +416,7 @@ cmd_install() {
     fi
   done < <(selected_labels)
 
-  if [[ "${TARGET}" == "session-refresh" || "${TARGET}" == "both" ]]; then
+  if [[ "${TARGET}" == "session-refresh" || "${TARGET}" == "session-refresh-env" || "${TARGET}" == "both" ]]; then
     echo "next: tail -f ${REPO_PATH}/scratch/f402-session-refresh.jsonl"
     echo "watch: tail -f ${REPO_PATH}/scratch/f402-session-watch.stderr.log"
   fi
@@ -389,6 +438,10 @@ cmd_uninstall() {
       echo "nothing to remove at ${target_plist}"
     fi
   done < <(selected_labels)
+  if [[ "${TARGET}" == "session-refresh-env" && -f "${RUNTIME_ENV_FILE}" ]]; then
+    rm -f "${RUNTIME_ENV_FILE}"
+    echo "removed: ${RUNTIME_ENV_FILE}"
+  fi
 }
 
 cmd_status() {

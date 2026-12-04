@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  F402 session auto-refresh LaunchAgent (op-backed template).
+
+  Same supervision shape as `com.bookdeskops.sportsdesk.session-refresh.plist`, but credentials
+  come from 1Password through `op run` with the `.env.op` env file instead of per-item Keychain
+  ACLs. `F402_ALLOW_ENV_CREDENTIALS=1` in `.env.op` is the documented opt-in that lets the login
+  child accept `F402_AGENT_ID` / `F402_PASSWORD` from its environment. This removes the
+  code-signing ACL dependency: rebuilding or re-signing any binary does not require Keychain
+  approval.
+
+  Install with the installer's `session-refresh-op` target and an exported service-account token.
+
+  Substitute these placeholders before loading (see `scripts/install_session_refresh_agent.sh`):
+    __OPERATOR_HOME__            absolute path to $HOME on the target machine
+    __REPO_PATH__                absolute path to the sportsdesk-ops working copy
+    __OP_BIN__                   absolute path to `op` (`/opt/homebrew/bin/op`)
+    __BUN_BIN__                  absolute path to `bun` (`$(which bun)`)
+    __BUN_BIN_DIR__              directory containing `__BUN_BIN__`
+    __OP_SERVICE_ACCOUNT_TOKEN__ 1Password service-account token (chmod 0600 on installed plist)
+
+  The token is rendered into the installed plist, not passed on argv. The watchdog template
+  remains keychain-free because it only reads the session file.
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.bookdeskops.sportsdesk.session-refresh</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__OP_BIN__</string>
+      <string>run</string>
+      <string>--env-file=__REPO_PATH__/.env.op</string>
+      <string>--</string>
+      <string>__BUN_BIN__</string>
+      <string>--no-orphans</string>
+      <string>--no-env-file</string>
+      <string>run</string>
+      <string>scripts/f402_session_refresh.ts</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO_PATH__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>HOME</key>
+      <string>__OPERATOR_HOME__</string>
+      <key>PATH</key>
+      <string>__BUN_BIN_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+      <key>NO_PROXY</key>
+      <string>127.0.0.1,localhost,::1</string>
+      <key>OP_SERVICE_ACCOUNT_TOKEN</key>
+      <string>__OP_SERVICE_ACCOUNT_TOKEN__</string>
+    </dict>
+
+    <!-- Fire every 5 minutes. StartInterval is wall-clock seconds, not elapsed. -->
+    <key>StartInterval</key>
+    <integer>300</integer>
+
+    <!-- Also run once immediately after `launchctl load` so the first tick is not 5 min away. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Rate-limit retries if `op run` or upstream auth fails. -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <!--
+      KeepAlive would be wrong here: this is a one-shot per tick, not a long-running daemon.
+      StartInterval + RunAtLoad is the correct supervision shape for an idempotent cron script.
+    -->
+
+    <key>StandardOutPath</key>
+    <string>__REPO_PATH__/scratch/f402-session-refresh.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__REPO_PATH__/scratch/f402-session-refresh.stderr.log</string>
+
+    <!-- Nice level: slightly background; a 5-min refresh is not interactive. -->
+    <key>Nice</key>
+    <integer>5</integer>
+
+    <!-- Don't keep the process pool populated; this is a short-lived refresher. -->
+    <key>ProcessType</key>
+    <string>Background</string>
+  </dict>
+</plist>

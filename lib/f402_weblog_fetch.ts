@@ -74,10 +74,14 @@ export function buildWebLogFormFields(
   request: WebLogRequest,
 ): Record<string, string> {
   const agentId = (request.agentId ?? Bun.env.F402_AGENT_ID ?? "").trim();
+  // `agentOwner` is a required scope key, not decoration: an empty value makes the endpoint
+  // return an empty LIST even when the same request with `agentOwner=<session agent>` returns
+  // rows (observed 2026-12-04: 0 rows empty vs 53 rows for one account). Explicit values still
+  // win, including the case-sensitive owner distinct from agentID (Mode C addendum).
   const agentOwner = (
     request.agentOwner ??
     Bun.env.F402_AGENT_OWNER ??
-    ""
+    agentId
   ).trim();
   const actions = request.actions ?? "ALL";
 

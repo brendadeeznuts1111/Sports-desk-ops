@@ -319,6 +319,7 @@
     "gslive:status": "bun run scripts/secrets_gslive.ts status",
     "secrets:github": "bun run scripts/secrets_github.ts",
     "secrets:env": "bun run scripts/secrets_env.ts",
+    "secrets:op:check": "bun run scripts/verify_op_env.ts",
     "capture:har": "bun run scripts/capture/har_probe.ts",
     "capture:discover": "bun run scripts/capture/discover_customers.ts",
     "capture:tls": "bun run scripts/capture/tls_provenance.ts",
