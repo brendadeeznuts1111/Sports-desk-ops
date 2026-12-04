@@ -39,6 +39,7 @@ import {
   readSecretCanonicalThenLegacy,
 } from "../lib/secrets.ts";
 import {
+  DEFAULT_MINT_TIMEOUT_MS,
   DEFAULT_REFRESH_GRACE_MS,
   DEFAULT_REFRESH_TTL_MINUTES,
   EXPECTED_TOKEN_WINDOW_MINUTES,
@@ -62,6 +63,7 @@ interface RunnerOptions {
   readonly dryRun: boolean;
   readonly graceMs: number;
   readonly ttlMinutes: number;
+  readonly mintTimeoutMs: number;
   readonly journalPath: string;
 }
 
@@ -81,6 +83,14 @@ function parseArgs(
     ttlEnv !== "" && Number.isFinite(ttlParsed) && ttlParsed > 0
       ? ttlParsed
       : DEFAULT_REFRESH_TTL_MINUTES;
+  const mintTimeoutEnv = (env.F402_MINT_TIMEOUT_MS ?? "").trim();
+  const mintTimeoutParsed = Number(mintTimeoutEnv);
+  const mintTimeoutMs =
+    mintTimeoutEnv !== "" &&
+    Number.isFinite(mintTimeoutParsed) &&
+    mintTimeoutParsed > 0
+      ? mintTimeoutParsed
+      : DEFAULT_MINT_TIMEOUT_MS;
   const journalDefault = resolve(
     import.meta.dir,
     "..",
@@ -91,18 +101,23 @@ function parseArgs(
     dryRun: argv.includes("--dry-run"),
     graceMs,
     ttlMinutes,
+    mintTimeoutMs,
     journalPath: (env.F402_REFRESH_JOURNAL ?? "").trim() || journalDefault,
   };
 }
 
 /** Spawn `bun run session:login --from-keychain --ttl-min <N>` with `F402_LIVE_LOGIN=1`. */
-async function spawnMint(ttlMinutes: number): Promise<{
+async function spawnMint(
+  ttlMinutes: number,
+  timeoutMs: number,
+): Promise<{
   readonly ok: boolean;
   readonly error?: RefreshErrorKind;
   readonly durationMs: number;
   readonly failure?: MintFailureKind;
 }> {
   const startedNs = Bun.nanoseconds();
+  const STDERR_CAP = 65_536;
   try {
     const proc = Bun.spawn({
       cmd: buildMintCommand(ttlMinutes, {
@@ -120,15 +135,64 @@ async function spawnMint(ttlMinutes: number): Promise<{
       stderr: "pipe",
       stdin: "ignore",
     });
-    const stderrText = await proc.stderr.text();
+
+    // Read stderr ourselves instead of `proc.stderr.text()`: a Chrome helper started by the login
+    // can inherit this pipe and outlive the Bun child, so waiting for EOF would never resolve.
+    // Cap the buffer, then stop reading shortly after the child exits.
+    const reader = proc.stderr.getReader();
+    const chunks: Uint8Array[] = [];
+    let captured = 0;
+    const readTask = (async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const room = STDERR_CAP - captured;
+          if (room <= 0) continue;
+          const slice = value.length <= room ? value : value.subarray(0, room);
+          chunks.push(slice);
+          captured += slice.length;
+        }
+      } catch {
+        // Cancelled below, or the pipe closed with an error; the classification still proceeds.
+      }
+    })();
+
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, timeoutMs);
     const exitCode = await proc.exited;
+    clearTimeout(timer);
+
+    // Give a real EOF a moment, then drop the reader so an inherited pipe cannot pin the tick.
+    await Promise.race([readTask, Bun.sleep(200)]);
+    try {
+      await reader.cancel();
+    } catch {
+      // Already closed.
+    }
+    await readTask;
+
     const durationMs = Math.round((Bun.nanoseconds() - startedNs) / 1e6);
+    if (timedOut) {
+      return {
+        ok: false,
+        error: "mint-timeout",
+        durationMs,
+        failure: "timeout",
+      };
+    }
     if (exitCode !== 0) {
+      const stderrText = new TextDecoder().decode(
+        chunks.length === 1 ? chunks[0] : concatChunks(chunks),
+      );
       return {
         ok: false,
         error: "exit-nonzero",
         durationMs,
-        failure: classifyMintStderr(stderrText.slice(-65_536)),
+        failure: classifyMintStderr(stderrText),
       };
     }
     return { ok: true, durationMs };
@@ -139,6 +203,17 @@ async function spawnMint(ttlMinutes: number): Promise<{
     void err;
     return { ok: false, error: "spawn-error", durationMs };
   }
+}
+
+function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
 }
 
 /**
@@ -299,7 +374,7 @@ async function main(): Promise<RefreshExit> {
     readonly failure?: MintFailureKind;
   } = renewed
     ? { ok: true, durationMs: 0 }
-    : await spawnMint(options.ttlMinutes);
+    : await spawnMint(options.ttlMinutes, options.mintTimeoutMs);
 
   const postRead = readF402Session();
   const postDecision = decideRefresh(postRead, Date.now(), options.graceMs);
