@@ -30,8 +30,12 @@ describe("Fetch Security & URL Credentials Audit", () => {
   }
 
   test("test_assert_no_embedded_url_credentials_across_codebase", () => {
+    // Test fixtures deliberately embed userinfo URLs to prove the rejection paths;
+    // the contract is about shipped code, not fixtures.
     const files = getAllSourceFiles(repoRoot).filter(
-      (f) => !f.endsWith("fetch_url_credentials.test.ts"),
+      (f) =>
+        !f.endsWith("fetch_url_credentials.test.ts") &&
+        !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f),
     );
     expect(files.length).toBeGreaterThan(15);
 

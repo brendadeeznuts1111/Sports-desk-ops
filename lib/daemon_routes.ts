@@ -68,6 +68,14 @@ export const DAEMON_ROUTES: readonly DaemonRoute[] = [
     surface: "surface.daemon-dashboard",
   }),
   defineRoute({
+    // Read-only MCP discovery document; public metadata, no tenant data.
+    path: "/.well-known/mcp.json",
+    method: "GET",
+    guard: "none",
+    dataClass: "static",
+    surface: null,
+  }),
+  defineRoute({
     path: "/agent-graph.webp",
     method: "ANY",
     // A rendering of the graph `/graph` serves: the node labels are logins.
