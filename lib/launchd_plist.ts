@@ -212,8 +212,14 @@ export function describeLaunchAgent(plist: PlistDict): LaunchAgentEntrypoint {
       `unexpected Bun argument before run: ${bunFlags.join(" ")}`,
     );
   }
-  if (!bunFlags.includes("--no-env-file")) {
-    throw new LaunchAgentShapeError(label, "Bun must run with --no-env-file");
+  const explicitEnv = bunFlags.some(
+    (flag) => flag === "--no-env-file" || flag.startsWith("--env-file="),
+  );
+  if (!explicitEnv) {
+    throw new LaunchAgentShapeError(
+      label,
+      "Bun must run with --no-env-file or an explicit --env-file",
+    );
   }
   const entrypoint = args[runIdx + 1];
   if (

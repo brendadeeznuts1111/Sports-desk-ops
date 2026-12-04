@@ -30,8 +30,14 @@ describe("infra/launchd agents", () => {
     test(`${rel} launches an existing Bun entrypoint`, async () => {
       const dict = parseLaunchdPlist(await Bun.file(join(ROOT, rel)).text());
       const agent = describeLaunchAgent(dict);
-      expect(agent.label).toBe(basename(rel, ".plist").replace(/\.op$/, ""));
-      expect(agent.bunFlags).toContain("--no-env-file");
+      expect(agent.label).toBe(
+        basename(rel, ".plist").replace(/\.(op|env)$/, ""),
+      );
+      expect(
+        agent.bunFlags.some(
+          (flag) => flag === "--no-env-file" || flag.startsWith("--env-file="),
+        ),
+      ).toBe(true);
       expect(await Bun.file(join(ROOT, agent.entrypoint)).exists()).toBe(true);
       // Runtime flags must be ones `bun` accepts before `run` (long flags only, no values with spaces).
       for (const flag of agent.bunFlags)

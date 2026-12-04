@@ -207,6 +207,24 @@ The installed plist stores the service-account token at 0600. `.env.op` must con
 `F402_ALLOW_ENV_CREDENTIALS=1`; the example file already does. Prefer this target when the
 Keychain ACL prompt is a recurring blocker.
 
+### Materialized env file (when `op` cannot run under launchd)
+
+On some machines the 1Password CLI cannot execute from launchd (it hangs before `main`; the
+Developer ID binary is blocked or `op read` blocks in `open`). `--target session-refresh-env`
+resolves `.env.op` once in your interactive shell, writes only the refresher's keys
+(`F402_ALLOW_ENV_CREDENTIALS`, `F402_AGENT_ID`, `F402_PASSWORD`, optional `F402_BASE_URL`) to
+`~/.local/state/sportsdesk/f402-session.env` at 0600, and installs a plist that runs Bun with
+`--env-file=<that file>`. The runtime never calls `op` and never touches Keychain.
+
+```sh
+OP_SERVICE_ACCOUNT_TOKEN=... \
+  scripts/install_session_refresh_agent.sh install --target session-refresh-env
+```
+
+Rotating the F402 password means re-running the installer to regenerate the file. This is the
+practical Bun-native path when the op-under-launchd boundary is blocked; the trade-off is the
+password at rest in the 0600 file.
+
 ## Verify
 
 ```sh
