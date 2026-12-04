@@ -238,19 +238,20 @@ with `bun run audit:tool-calls`.
 - **`op` cannot run under launchd on this Mac.** The Developer ID `op` stalls in `_dyld_start`;
   an ad-hoc re-signed copy runs `op --version` but `op read` blocks in `open`. Do not wire
   `op run` into a LaunchAgent here. Install the materialized-env target instead:
-  `scripts/install_session_refresh_agent.sh install --target session-refresh-env`. It resolves
-  `.env.op` once in the interactive shell, writes only `F402_ALLOW_ENV_CREDENTIALS`,
-  `F402_AGENT_ID` and `F402_PASSWORD` to `~/.local/state/sportsdesk/f402-session.env` (0600), and
-  the plist runs Bun with `--env-file`. No runtime `op`, no Keychain ACL. Re-run after a password
-  rotation. Procedure: `docs/runbooks/f402_session_refresh.md`.
+  `scripts/install_session_refresh_agent.sh install --target session-refresh-env`. The installer
+  resolves `.env.op` once in the interactive shell, writes only
+  `F402_ALLOW_ENV_CREDENTIALS`, `F402_AGENT_ID` and `F402_PASSWORD` to
+  `~/.local/state/sportsdesk/f402-session.env` (0600), and the plist runs Bun with `--env-file`.
+  Nothing calls `op` at runtime and no Keychain ACL is involved. Re-run after a password rotation.
+  Procedure: `docs/runbooks/f402_session_refresh.md`.
 - **The F402 Keychain items are ACL-locked here** (`security` / `Bun.secrets` exit 128,
   `ERR_SECRETS_USER_CANCELED`). Do not re-manage per-binary ACLs or re-sign binaries to chase it;
   use the env-file path above.
-- **The 1Password service accounts are read-only.** They can read `DEV` (the
+- **The 1Password service accounts used here are read-only.** They can read `DEV` (the
   `Fantasy402 Worker` item) but item create returns `(101) You do not have permission`; do not
   promise to save credentials into 1Password. Resolve them into the 0600 file instead.
-- **`Manager/getWebLog` is scoped per account, twice.** `agentOwner` must be the session agent
-  (e.g. `BILLY666`) and `customerID` a specific bettor; either empty returns
+- **`Manager/getWebLog` is scoped by two fields.** `agentOwner` must be the session agent
+  (e.g. `BILLY666`) and `customerID` a specific bettor; if either is empty the endpoint returns
   `{"LIST":"","INFO":""}` with HTTP 200. `ip` does not filter (empty, account and lowercase
   account returned identical counts). Whole-book (`customerID=""`) is always empty.
   `buildWebLogFormFields` now defaults `agentOwner` to `agentID`; the hourly job uses

@@ -14,8 +14,11 @@ Capture reads `data/live-bets.json` (override with `--pending-snapshot`). The sn
 live provenance, be at most one hour old, select 1–200
 unique identified accounts. Ticket rows without an account identity are excluded and counted as
 `unidentifiedTicketRows` out of `snapshotTicketRows`; they do not enter the account denominator. Run `positions:cron` to refresh a stale snapshot. There is no whole-book request:
-each account uses Mode A, its customer ID in both `customerID` and `ip`, and today's Central report
-date. Capture filenames use the UTC capture date for compatibility with corpus resolution.
+`getWebLog` is scoped by `customerID` **and** `agentOwner`, so each request uses Mode A with the
+account in `customerID`, the session agent in `agentOwner`, the account identifier mirrored in
+`ip` (Desk convention; it does not filter), and today's Central report date. Clearing either scope
+key returns an empty `LIST` with HTTP 200. Capture filenames use the UTC capture date for
+compatibility with corpus resolution.
 
 Requests run sequentially, with a ten-second request timeout and a two-minute capture budget.
 Empty account responses count as completed without activity. Any failed request, malformed

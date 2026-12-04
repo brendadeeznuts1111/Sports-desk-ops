@@ -223,7 +223,10 @@ OP_SERVICE_ACCOUNT_TOKEN=... \
 
 Rotating the F402 password means re-running the installer to regenerate the file. This is the
 practical Bun-native path when the op-under-launchd boundary is blocked; the trade-off is the
-password at rest in the 0600 file.
+password at rest in the 0600 file. The installed plist passes that file to Bun directly, so no
+`op` process and no Keychain read runs under launchd. If the credential-login fallback runs, the
+refresher bounds it with `F402_MINT_TIMEOUT_MS` (default 180 s) and journals `mint-timeout`
+instead of waiting on a lingering Chrome helper.
 
 ## Verify
 
