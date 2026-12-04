@@ -20,10 +20,10 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { writtenUint8Prefix } from "../lib/jsonl_stream_replay.ts";
+import { resolveFourcRoot } from "../lib/fourc_root.ts";
 import {
   formatCronScheduleLine,
   installOsCronJob,
@@ -99,7 +99,7 @@ function readIsoField(fieldName: string): (body: unknown) => string | null {
 }
 const DEFAULT_LIFETIME_CSV =
   Bun.env.F402_LIFETIME_CSV ??
-  join(homedir(), "4c-odds-intergration/probes/out13/bettor_lifetime.csv");
+  join(resolveFourcRoot(), "probes/out13/bettor_lifetime.csv");
 const DEFAULT_DODBIN_PATH = resolve(
   REPO_ROOT,
   "data/sportsdesk_unified_baseline_v54.dodbin",

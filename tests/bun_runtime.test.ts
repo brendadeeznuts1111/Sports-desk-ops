@@ -231,7 +231,7 @@ describe("bun_runtime", () => {
       HOME: "/nonexistent-home",
       CODE_ROOT: "/nonexistent-code",
     });
-    expect(fallback).toBe("/nonexistent-home/4c-odds-intergration");
+    expect(fallback).toBe("/nonexistent-home/4c-odds-integration");
   });
 
   test("desk-provenance CLI runs cleanly via direct call and bun x --no-install", async () => {
