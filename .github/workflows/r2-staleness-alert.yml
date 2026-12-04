@@ -8,8 +8,8 @@ name: r2-staleness-alert
 #
 # Transport: the probe signs when R2 credentials resolve (env, then keychain) and falls back to the
 # anonymous HEAD otherwise; a refused read is reported `unreadable`, never `stale`. Hosted runs
-# receive the R2 read credentials from repository secrets (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
-# / CLOUDFLARE_ACCOUNT_ID), so they sign without exposing the bucket publicly. If those secrets are
+# receive the read credentials from repository secrets (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY)
+# plus the public account and bucket identifiers, so they sign without exposing the bucket publicly. If those secrets are
 # absent the probe falls back to anonymous and reports the refusal honestly. An unreadable-only
 # report posts to Telegram at most once an hour; the job still fails every run and the run summary
 # still records every run, so a blind monitor stays loud. Real staleness pages every run.
@@ -61,7 +61,9 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Public identifiers, not secrets: the R2 S3 endpoint needs both.
+          CLOUDFLARE_ACCOUNT_ID: 7a470541a704caaf91e71efccc78fd36
+          R2_BUCKET_NAME: sportsdesk-ops-reports
         run: |
           set -euo pipefail
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
