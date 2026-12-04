@@ -6,6 +6,11 @@
 # takes its credentials from the login keychain. It does not require `.env.op`, `op`, or
 # `OP_SERVICE_ACCOUNT_TOKEN`.
 #
+# `session-refresh-op` keeps the same labels but runs the refresher through
+# `op run --env-file=__REPO_PATH__/.env.op -- __BUN_BIN__ ...`, so F402 credentials come from the
+# injected environment and never from a per-item Keychain ACL. It requires `.env.op` plus
+# `OP_SERVICE_ACCOUNT_TOKEN`.
+#
 # `daemon` still uses the op wrapper (`op run --env-file=__REPO_PATH__/.env.op -- __BUN_BIN__
 # --no-env-file run ...`) with `OP_SERVICE_ACCOUNT_TOKEN` stored inside a `chmod 0600`
 # LaunchAgent plist, so an unattended boot never blocks on the `.env` 1Password Desktop FIFO.
@@ -31,7 +36,6 @@ REPO_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SESSION_REFRESH_LABEL="com.bookdeskops.sportsdesk.session-refresh"
 SESSION_WATCH_LABEL="com.bookdeskops.sportsdesk.session-watch"
 DAEMON_LABEL="com.bookdeskops.sportsdesk.daemon"
-
 TARGET="session-refresh"
 ACTION=""
 REPO_PATH_OVERRIDE=""
@@ -48,13 +52,16 @@ install_session_refresh_agent.sh install|uninstall|status [options]
              `launchctl bootstrap` them.
              `--target session-refresh` installs the keychain-direct refresher and its
              independent watchdog; no `.env.op`/op token is needed.
+             `--target session-refresh-op` installs the same refresher/watchdog pair but
+             runs the refresher through `op run --env-file=.env.op`; requires `.env.op`
+             plus `OP_SERVICE_ACCOUNT_TOKEN`.
              `--target daemon` (or `both`) also installs the op-wrapped webview daemon and
              requires `${REPO_PATH}/.env.op` plus `OP_SERVICE_ACCOUNT_TOKEN`.
   uninstall  `launchctl bootout` the selected agent(s) and remove the installed plist(s).
   status     Print `launchctl print` / `launchctl list` state for the selected agent(s).
 
 Options:
-  --target session-refresh|daemon|both   Which templates (default: session-refresh).
+  --target session-refresh|session-refresh-op|daemon|both   Which templates (default: session-refresh).
   --repo-path <dir>                      Checkout the agent should run (default: this script's
                                          parent repo). The plist's WorkingDirectory is this path;
                                          it must contain the code the refresher should execute.
@@ -132,7 +139,7 @@ parse_args() {
   fi
 
   case "${TARGET}" in
-    session-refresh|daemon|both) ;;
+    session-refresh|session-refresh-op|daemon|both) ;;
     *)
       echo "error: invalid --target '${TARGET}' (expected session-refresh, daemon, or both)" >&2
       exit 2
@@ -150,12 +157,24 @@ parse_args() {
 
 selected_labels() {
   case "${TARGET}" in
-    session-refresh) printf '%s\n%s\n' "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}" ;;
+    session-refresh|session-refresh-op)
+      printf '%s\n%s\n' "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}"
+      ;;
     daemon) printf '%s\n' "${DAEMON_LABEL}" ;;
     both)
       printf '%s\n%s\n%s\n' "${DAEMON_LABEL}" "${SESSION_REFRESH_LABEL}" "${SESSION_WATCH_LABEL}"
       ;;
   esac
+}
+
+# The op-backed refresher shares the session-refresh label but ships a separate template.
+template_for_label() {
+  local label="$1"
+  if [[ "${TARGET}" == "session-refresh-op" && "${label}" == "${SESSION_REFRESH_LABEL}" ]]; then
+    printf '%s' "${REPO_PATH}/infra/launchd/${SESSION_REFRESH_LABEL}.op.plist"
+    return
+  fi
+  printf '%s' "${REPO_PATH}/infra/launchd/${label}.plist"
 }
 
 # The agent runs whatever tree its plist WorkingDirectory names. Refuse a directory that does
@@ -188,7 +207,7 @@ validate_target_repo() {
 templates_need_op() {
   local label template
   while IFS= read -r label; do
-    template="${REPO_PATH}/infra/launchd/${label}.plist"
+    template="$(template_for_label "${label}")"
     if [[ -f "${template}" ]] && grep -qE '__OP_BIN__|__OP_SERVICE_ACCOUNT_TOKEN__' "${template}"; then
       return 0
     fi
@@ -278,7 +297,7 @@ cmd_install() {
   if [[ "${PRINT_ONLY}" -eq 1 ]]; then
     local label template_plist
     while IFS= read -r label; do
-      template_plist="${REPO_PATH}/infra/launchd/${label}.plist"
+      template_plist="$(template_for_label "${label}")"
       if [[ ! -f "${template_plist}" ]]; then
         echo "error: template missing at ${template_plist}" >&2
         exit 1
@@ -303,7 +322,7 @@ cmd_install() {
     echo "dry-run: would write to ${HOME}/Library/LaunchAgents/"
     if [[ "${needs_op}" -eq 1 ]]; then
       if [[ -n "${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
-        echo "dry-run: op token present; daemon templates can be installed"
+        echo "dry-run: op token present; op-backed templates can be installed"
       else
         echo "dry-run: OP_SERVICE_ACCOUNT_TOKEN is unset; a real install of this target would stop"
       fi
@@ -337,7 +356,7 @@ cmd_install() {
 
   local label template_plist target_plist
   while IFS= read -r label; do
-    template_plist="${REPO_PATH}/infra/launchd/${label}.plist"
+    template_plist="$(template_for_label "${label}")"
     target_plist="${HOME}/Library/LaunchAgents/${label}.plist"
     if [[ ! -f "${template_plist}" ]]; then
       echo "error: template missing at ${template_plist}" >&2

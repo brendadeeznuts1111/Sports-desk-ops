@@ -184,6 +184,28 @@ watchdog; it needs no `.env.op`, `op`, or `OP_SERVICE_ACCOUNT_TOKEN`. `--target 
 `both`) also installs the op-wrapped webview daemon and requires `.env.op` plus
 `OP_SERVICE_ACCOUNT_TOKEN` in the calling shell.
 
+### 1Password-backed refresher (recommended when re-signing binaries)
+
+`--target session-refresh-op` installs the same refresher/watchdog pair but runs the refresher
+through `op run --env-file=.env.op`. It reads `F402_AGENT_ID` / `F402_PASSWORD` from the
+environment, so the login child no longer depends on per-item Keychain ACLs that must be
+re-approved whenever a binary is rebuilt or re-signed.
+
+```sh
+# one-time: grant the service account read access to the vault holding the item
+op user get --me --format json   # -> "name": "nolarose-cursor-agent"
+
+cp .env.op.example .env.op && chmod 600 .env.op
+# edit the op://SportsDesk/Fantasy402/{agent_id,password} refs
+
+OP_SERVICE_ACCOUNT_TOKEN=... \
+  scripts/install_session_refresh_agent.sh install --target session-refresh-op
+```
+
+The installed plist stores the service-account token at 0600. `.env.op` must contain
+`F402_ALLOW_ENV_CREDENTIALS=1`; the example file already does. Prefer this target when the
+Keychain ACL prompt is a recurring blocker.
+
 ## Verify
 
 ```sh
