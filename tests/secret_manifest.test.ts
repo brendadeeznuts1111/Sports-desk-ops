@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+
+// The audit walks the tracked tree with git and spawns a child; CI runners need more
+// than the 5s default.
+setDefaultTimeout(30_000);
 
 import {
   audit,
