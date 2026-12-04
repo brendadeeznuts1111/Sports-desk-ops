@@ -2,7 +2,8 @@
   "name": "sportsdesk-desk",
   "displayName": "Sportsdesk Desk",
   "version": "1.0.0",
-  "description": "Read-only Sportsdesk MCP tools: checkout status, the wager-state snapshot, and staged market reports.",
+  "description": "Read-only Sportsdesk MCP tools over stdio: checkout status, dataset freshness, wager and market snapshots, ticker, links, and endpoint evidence.",
+  "mcpServers": "./mcp.json",
   "author": {
     "name": "Sportsdesk Ops"
   },

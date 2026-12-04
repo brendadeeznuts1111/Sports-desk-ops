@@ -4,12 +4,14 @@
  * @description stdio MCP server for the three read-only desk tools an agent
  * should call instead of scraping `./bin/dx` stdout.
  *
- * Usage (MCP client config):
- *   { "command": "bun", "args": ["run", "<repo>/scripts/mcp_desk_server.ts"] }
+ * Launch (Cursor expands the prefix; do not use `bun run`, which resolves
+ * the script from the process cwd and closes the connection when that cwd
+ * is not the checkout):
+ *   bun ${workspaceFolder}/scripts/mcp_desk_server.ts
+ *   bun ${CURSOR_PLUGIN_ROOT}/scripts/mcp_desk_server.ts
  *
- * The checkout is this file's parent directory, not the process cwd, so a
- * plugin launch still reads the same repo. Stdout carries the protocol;
- * nothing else may write to it.
+ * The checkout is this file's parent directory, so either launch reads the
+ * same repo. Stdout carries the protocol. Startup failures go to stderr.
  */
 
 import { join } from "node:path";
@@ -21,15 +23,40 @@ import { loadDeskTools } from "../dsh-plugin/index.js";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
+/** Path of this server, relative to the checkout. Both MCP configs end with it. */
+export const DESK_MCP_RELATIVE_SCRIPT = "scripts/mcp_desk_server.ts";
+
 /**
- * Tools this server exposes. Anything else `loadDeskTools` returns stays off
- * the wire.
+ * Read-only desk tools on the wire. `loadDeskTools` also returns tools that
+ * execute gates or read the customer book; those stay in DESK_MCP_CLOSED_TOOLS.
  */
 export const DESK_MCP_TOOL_NAMES = [
   "sportsdesk_status",
+  "sportsdesk_data",
   "sportsdesk_wagers",
   "sportsdesk_markets",
+  "sportsdesk_ticker",
+  "sportsdesk_links",
+  "sportsdesk_endpoints",
+  "sportsdesk_weblogs",
+  "sportsdesk_console_depth",
+  "sportsdesk_terminal_profile",
 ] as const;
+
+/** Present in the Harness plugin, deliberately absent from this server. */
+export const DESK_MCP_CLOSED_TOOLS = [
+  "sportsdesk_dev",
+  "sportsdesk_security",
+  "sportsdesk_customer",
+  "sportsdesk_downline",
+  "sportsdesk_sharp",
+] as const;
+
+const OPEN_WORLD_TOOLS = new Set<string>([
+  "sportsdesk_status",
+  "sportsdesk_console_depth",
+  "sportsdesk_terminal_profile",
+]);
 
 export interface DeskToolDefinition {
   readonly name: string;
@@ -149,7 +176,7 @@ export function createDeskMcpServer(
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
-          openWorldHint: tool.name === "sportsdesk_status",
+          openWorldHint: OPEN_WORLD_TOOLS.has(tool.name),
         },
       },
       (args) => runDeskTool(tool, args),
@@ -159,5 +186,11 @@ export function createDeskMcpServer(
 }
 
 if (import.meta.main) {
-  await createDeskMcpServer().connect(new StdioServerTransport());
+  try {
+    await createDeskMcpServer().connect(new StdioServerTransport());
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`sportsdesk-desk MCP failed to start: ${message}`);
+    process.exit(1);
+  }
 }

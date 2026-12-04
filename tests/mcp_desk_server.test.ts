@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { loadDeskTools } from "../dsh-plugin/index.js";
 import {
+  DESK_MCP_CLOSED_TOOLS,
+  DESK_MCP_RELATIVE_SCRIPT,
   DESK_MCP_TOOL_NAMES,
   createDeskMcpServer,
   requireDeskTools,
@@ -58,7 +62,7 @@ function parameterNames(tool: DeskToolShape): string[] {
 }
 
 describe("sportsdesk-desk MCP server", () => {
-  test("lists only the three desk tools, read-only, with the DSH argument names", async () => {
+  test("lists the read-only desk tools, with the DSH argument names", async () => {
     const client = await connectedClient();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([...DESK_MCP_TOOL_NAMES]);
@@ -77,11 +81,10 @@ describe("sportsdesk-desk MCP server", () => {
       ).sort();
       expect(listedNames).toEqual(parameterNames(fromDesk!));
     }
-    expect(defined.some((tool) => tool.name === "sportsdesk_dev")).toBe(true);
-    expect(tools.some((tool) => tool.name === "sportsdesk_dev")).toBe(false);
-    expect(tools.some((tool) => tool.name === "sportsdesk_security")).toBe(
-      false,
-    );
+    for (const name of DESK_MCP_CLOSED_TOOLS) {
+      expect(defined.some((tool) => tool.name === name)).toBe(true);
+      expect(tools.some((tool) => tool.name === name)).toBe(false);
+    }
   });
 
   test("a missing wagers artifact is MISSING, not a zero table", async () => {
@@ -139,12 +142,71 @@ describe("sportsdesk-desk MCP server", () => {
     );
   });
 
-  test("workspace and plugin MCP configs launch the same server", async () => {
+  test("workspace and plugin MCP configs are stdio launches of this script", async () => {
     const workspace = await Bun.file(join(ROOT, ".cursor/mcp.json")).json();
     const plugin = await Bun.file(join(ROOT, "mcp.json")).json();
-    expect(plugin).toEqual(workspace);
-    const server = workspace.mcpServers["sportsdesk-desk"];
-    expect(server.command).toBe("bun");
-    expect(server.args).toEqual(["run", "scripts/mcp_desk_server.ts"]);
+    const manifest = await Bun.file(
+      join(ROOT, ".cursor-plugin/plugin.json"),
+    ).json();
+    expect(manifest.mcpServers).toBe("./mcp.json");
+    expect(workspace.mcpServers["sportsdesk-desk"]).toEqual({
+      type: "stdio",
+      command: "bun",
+      args: [`\${workspaceFolder}/${DESK_MCP_RELATIVE_SCRIPT}`],
+    });
+    expect(plugin.mcpServers["sportsdesk-desk"]).toEqual({
+      type: "stdio",
+      command: "bun",
+      args: [`\${CURSOR_PLUGIN_ROOT}/${DESK_MCP_RELATIVE_SCRIPT}`],
+    });
+  });
+
+  test("a stdio client started outside the checkout completes the handshake", async () => {
+    const stderr: Uint8Array[] = [];
+    const transport = new StdioClientTransport({
+      command: "bun",
+      args: [join(ROOT, DESK_MCP_RELATIVE_SCRIPT)],
+      cwd: tmpdir(),
+      stderr: "pipe",
+      env: childEnv(),
+    });
+    transport.stderr?.on("data", (chunk: Uint8Array) => {
+      stderr.push(chunk);
+    });
+    const client = new Client({ name: "stdio-test", version: "0.0.0" });
+    try {
+      await client.connect(transport);
+      expect(client.getServerVersion()?.name).toBe("sportsdesk-desk");
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toEqual([...DESK_MCP_TOOL_NAMES]);
+      const result = await client.callTool({
+        name: "sportsdesk_status",
+        arguments: { service: false },
+      });
+      const body = jsonObject(result);
+      const repo = body.repo as {
+        path?: string;
+        git?: { available?: boolean };
+      };
+      expect(repo.path).toBe(ROOT);
+      expect(repo.git?.available).toBe(true);
+      const service = body.service as {
+        skipped?: boolean;
+        reachable?: unknown;
+      };
+      expect(service.skipped).toBe(true);
+      expect(service.reachable).toBeNull();
+    } finally {
+      await client.close();
+    }
+    expect(Buffer.concat(stderr).toString()).toBe("");
   });
 });
+
+function childEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") env[key] = value;
+  }
+  return env;
+}

@@ -359,21 +359,27 @@ scratch and generated gate paths excluded via `bunfig.toml` `[test].pathIgnorePa
 
 ## Cursor desk MCP
 
-Agents in this checkout call three read-only tools on the `sportsdesk-desk` stdio
-server. A missing artifact is `MISSING`. Deploy, capture, and the Fantasy402
-manager API are not on this server.
+Agents in this checkout call the read-only `sportsdesk-desk` server over stdio.
+A missing artifact is `MISSING`. Deploy, capture, customer-book dumps, and the
+Fantasy402 manager API are not on this server.
 
 - `sportsdesk_status` — checkout state, and the local `:4020` webview when the
   service probe is left on
+- `sportsdesk_data` — dataset inventory and capture freshness
 - `sportsdesk_wagers` — the v2 wager-state snapshot
 - `sportsdesk_markets` — staged combo, bridge, and backtest reports
+- `sportsdesk_ticker`, `sportsdesk_links`, `sportsdesk_endpoints`,
+  `sportsdesk_weblogs`, `sportsdesk_console_depth`, `sportsdesk_terminal_profile`
 
-Opening the repo loads the server from [`.cursor/mcp.json`](.cursor/mcp.json)
-(`bun run scripts/mcp_desk_server.ts`). The same command is the Cursor plugin
-([`mcp.json`](mcp.json), [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json),
-[`skills/sportsdesk-desk-tools/SKILL.md`](skills/sportsdesk-desk-tools/SKILL.md)).
-The server resolves this checkout from its own path. Bun 1.4.5 must be on `PATH`.
-`SPORTSDESK_ADMIN_TOKEN` stays on the HTTP spine (`bun run mcp:serve`, port 4021).
+Opening the repo loads [`.cursor/mcp.json`](.cursor/mcp.json): `type` `stdio`,
+command `bun`, argument `${workspaceFolder}/scripts/mcp_desk_server.ts`. The
+plugin ([`mcp.json`](mcp.json), declared from
+[`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json)) uses the same
+command with `${CURSOR_PLUGIN_ROOT}` so the connection still starts when the
+process cwd is not the checkout. The server resolves this checkout from its
+own path. Bun 1.4.5 must be on `PATH`. `SPORTSDESK_ADMIN_TOKEN` stays on the
+HTTP spine (`bun run mcp:serve`, port 4021). The operator skill is
+[`skills/sportsdesk-desk-tools/SKILL.md`](skills/sportsdesk-desk-tools/SKILL.md).
 
 ## Project Structure
 
