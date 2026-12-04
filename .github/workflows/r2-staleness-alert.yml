@@ -3,14 +3,16 @@ name: r2-staleness-alert
 # Why external: operator supervision on macOS is a bare shell-launched process with no restart,
 # no log rotation and no alert. A silent credential-rotation outage this morning (2026-11-04,
 # 06:05 UTC) froze every public bridge R2 key for 14+ hours and nothing caught it. This workflow
-# is the inverse: GitHub-hosted, no laptop dependency, no R2 credentials, only the two Telegram
-# secrets. If the operator Mac is dead, this still fires.
+# is the inverse: GitHub-hosted, no laptop dependency, read-only R2 credentials from repository
+# secrets, plus the two Telegram secrets. If the operator Mac is dead, this still fires.
 #
 # Transport: the probe signs when R2 credentials resolve (env, then keychain) and falls back to the
-# anonymous HEAD otherwise; a refused read is reported `unreadable`, never `stale`. Hosted runs carry
-# only the Telegram secrets today, so they probe anonymously and report the refusal honestly. An
-# unreadable-only report posts to Telegram at most once an hour; the job still fails every run and
-# the run summary still records every run, so a blind monitor stays loud. Real staleness pages every run.
+# anonymous HEAD otherwise; a refused read is reported `unreadable`, never `stale`. Hosted runs
+# receive the R2 read credentials from repository secrets (R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY
+# / CLOUDFLARE_ACCOUNT_ID), so they sign without exposing the bucket publicly. If those secrets are
+# absent the probe falls back to anonymous and reports the refusal honestly. An unreadable-only
+# report posts to Telegram at most once an hour; the job still fails every run and the run summary
+# still records every run, so a blind monitor stays loud. Real staleness pages every run.
 #
 # Scheduling caveat: GitHub Actions free-tier cron is not guaranteed on-time; 5-10 min skew is
 # normal at peak. At `*/15 * * * *` cadence with the per-key SLAs in `lib/r2_staleness.ts` that is well within budget. If we
@@ -57,6 +59,9 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
