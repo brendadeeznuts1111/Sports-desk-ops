@@ -699,8 +699,9 @@ export function resolveWeblogRollupWindow(web: {
   if (timestamps.length === 0) {
     throw new WeblogRollupCorpusError(
       `weblog rollup: no parsed activity rows (total=${web.total}, malformed=${web.malformed}). ` +
-        `getWebLog is scoped per account: a whole-book request returns an empty LIST even with a ` +
-        `valid session. Pass --customer-id <account> with mode A/C, or use --capture-pending.`,
+        `getWebLog is scoped by customerID and agentOwner: a whole-book request returns an empty ` +
+        `LIST even with a valid session. Pass --customer-id <account> with mode A/C, or use ` +
+        `--capture-pending.`,
     );
   }
   return {
