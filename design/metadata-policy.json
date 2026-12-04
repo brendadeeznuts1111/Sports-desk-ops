@@ -8,6 +8,7 @@
     "**/dist/**",
     "**/fixtures/**",
     "**/node_modules/**",
+    ".ci/**",
     ".git/**",
     ".worktrees/**",
     "Scratch/**",
