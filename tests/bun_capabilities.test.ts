@@ -92,11 +92,8 @@ describe("Bun capabilities used by the ops tooling", () => {
   });
 
   test("DNS resolution is available for the capture preflight", () => {
-    // `Bun.dns.lookup` is the call `capture:preflight` depends on; verify it exists in this build.
-    // `resolve` is present at runtime but missing from the 1.4.4 type surface, hence the cast.
-    const dns = Bun.dns as unknown as Record<string, unknown>;
-    expect(typeof dns["lookup"]).toBe("function");
-    expect(typeof dns["resolve"]).toBe("function");
+    expect(typeof Bun.dns.lookup).toBe("function");
+    expect(typeof Bun.dns.resolve).toBe("function");
   });
 
   test("storage and parsing APIs exist", () => {
