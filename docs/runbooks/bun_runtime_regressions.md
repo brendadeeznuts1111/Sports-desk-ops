@@ -59,13 +59,16 @@ pin and checks Git blob IDs against the four reviewed files. A changed file requ
 review before updating its expected ID. The local tests exercise sequential GC
 and successful FIFO writes.
 
-Bun’s release CI also ran the failed-registration ownership test on Alpine 3.23
-x86-64 at the exact 1.4.4 revision. The FileSink JUnit case records one assertion,
-no skip and no failure. The Alpine workflow verifies the container revision,
-the SHA-256 of the original report and the individual case result. An unavailable
+Bun’s release CI ran the failed-registration ownership test on Alpine 3.23
+x86-64 at the pinned 1.4.5 revision (`a7733435`). The FileSink JUnit case records
+one assertion, no skip and no failure. The Alpine workflow verifies the container
+revision, the SHA-256 of that report and the individual case result. An unavailable
 report or runtime upgrade requires fresh evidence for this check.
-[Buildkite job](https://buildkite.com/bun/bun/builds/130816/list?jid=01a162c2-7220-497a-bff5-087f27bd98ca)
-· [JUnit report](https://buildkite.com/organizations/bun/pipelines/bun/builds/130816/jobs/01a162c2-7220-497a-bff5-087f27bd98ca/artifacts/01a162cb-f54f-4088-9447-274bc7054f93)
+The live receipt is Buildkite build 143060, the same artifact the workflow fetches:
+[JUnit report](https://buildkite.com/organizations/bun/pipelines/bun/builds/143060/jobs/01a1f2c2-1fc2-4c64-8c46-ad2141af2e29/artifacts/01a1f2cc-244f-43dc-ac03-3b73314d8e19).
+The 1.4.4 receipt (build 130816) is retired and is not what CI fetches:
+[retired job](https://buildkite.com/bun/bun/builds/130816/list?jid=01a162c2-7220-497a-bff5-087f27bd98ca)
+· [retired report](https://buildkite.com/organizations/bun/pipelines/bun/builds/130816/jobs/01a162c2-7220-497a-bff5-087f27bd98ca/artifacts/01a162cb-f54f-4088-9447-274bc7054f93).
 
 The Alpine job captures the normal test run with JavaScriptCore GC logging enabled.
 The array test writes begin and end markers to stderr around its existing shift,
