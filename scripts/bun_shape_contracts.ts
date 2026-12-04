@@ -248,7 +248,7 @@ export async function renderBunShapeContractsCatalog(
   out.push(`## Upgrading`);
   out.push("");
   out.push(
-    `When upstream moves: bump \`packageManager\`, \`engines.bun\`, \`.bun-version\` and \`@types/bun\` together, run \`bun run probe:bun\` (baseline drift is the behaviour diff), then re-derive the declared surface with \`./bin/dx bun --types\`. Regenerate the member snapshot with \`bun scripts/bun_shape_members.ts --baseline tests/bun_shape_members.json\` and the catalog with \`bun scripts/bun_shape_contracts.ts --write\` (\`--refresh-links\` re-checks the permalinks), then review the diff. The coverage test reports the name diff before any prose is touched. Canary builds are out of scope.`,
+    `When upstream moves: bump \`packageManager\`, \`engines.bun\`, \`.bun-version\` and \`@types/bun\` together, run \`bun run probe:bun\` (baseline drift is the behaviour diff), then re-derive the declared surface with \`./bin/dx bun --strict\` and \`bun scripts/bun_shape_contracts.ts --check\`. Regenerate the member snapshot with \`bun scripts/bun_shape_members.ts --baseline tests/bun_shape_members.json\` and the catalog with \`bun scripts/bun_shape_contracts.ts --write\` (\`--refresh-links\` re-checks the permalinks), then review the diff. The coverage test reports the name diff before any prose is touched. Canary builds are out of scope.`,
   );
   out.push("");
   out.push(`---`);
