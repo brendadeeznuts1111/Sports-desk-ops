@@ -197,6 +197,7 @@ op user get --me --format json   # -> "name": "nolarose-cursor-agent"
 
 cp .env.op.example .env.op && chmod 600 .env.op
 # edit the op://SportsDesk/Fantasy402/{agent_id,password} refs
+bun run secrets:op:check     # resolves every ref; prints names/status, never values
 
 OP_SERVICE_ACCOUNT_TOKEN=... \
   scripts/install_session_refresh_agent.sh install --target session-refresh-op
