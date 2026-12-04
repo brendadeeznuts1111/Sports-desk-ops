@@ -13,10 +13,10 @@
  */
 
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
+import { resolveFourcRoot } from "../lib/fourc_root.ts";
 
 import {
   parseBuyPointsFromDesc,
@@ -81,8 +81,8 @@ export interface RawRow {
 }
 
 export const FALLBACK_DB_PATH = join(
-  homedir(),
-  "4c-odds-intergration/probes/.snapshot/hist-mine.db",
+  resolveFourcRoot(),
+  "probes/.snapshot/hist-mine.db",
 );
 
 export function runShadowPricing(
