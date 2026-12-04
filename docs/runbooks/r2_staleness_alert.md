@@ -34,13 +34,15 @@ Set under **Settings → Secrets and variables → Actions → Repository secret
 - `TELEGRAM_BOT_TOKEN` — the bot token (NOT a user-bot token, keep it in the keychain locally,
   never in the repo).
 - `TELEGRAM_CHAT_ID` — numeric chat id. Send `/chatid` to the bot in your target chat to get it.
+- `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — a read-only R2 S3 key pair. These are the same
+  names the local keychain uses. The workflow also pins the public account and bucket identifiers
+  (`CLOUDFLARE_ACCOUNT_ID`, `R2_BUCKET_NAME`) as plain values.
 
-The workflow itself needs nothing else. The runner signs with `R2_ACCESS_KEY_ID` /
-`R2_SECRET_ACCESS_KEY` when they resolve (env, then keychain) and falls back to the anonymous HEAD.
-GitHub-hosted runs carry no R2 credentials today, so they probe anonymously. With public `*.r2.dev`
-hosting off (measured 2026-11-24: the bucket root, an existing key and a nonexistent key all answer
-`401`), CI reports all four keys `unreadable` until read-only credentials are wired into the
-workflow — that wiring is a separate change, and the alert says so instead of calling the keys stale.
+The runner signs `R2_PUBLIC_BASE` requests with those credentials, so the bucket stays private.
+If the pair is missing it falls back to the anonymous HEAD and reports the refusal. **Do not enable
+`r2.dev` public access to make the probe work**: the bucket also holds `customer-profiles/latest.json`
+and the archives, so public hosting would expose customer-identifying data. A public gateway, if
+needed, must be a scoped Worker or a separate bucket carrying only the approved aggregate keys.
 
 ## Probe sheet (an independent engineer can run this)
 
