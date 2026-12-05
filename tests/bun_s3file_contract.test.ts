@@ -127,6 +127,15 @@ function client(): Bun.S3Client {
   return new Bun.S3Client(creds);
 }
 
+async function captureRejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
 describe("S3File — lazy Blob and localhost reads", () => {
   test("construction and slice are lazy; slice reads a Range", async () => {
     requests.length = 0;
@@ -198,6 +207,49 @@ describe("S3File — lazy Blob and localhost reads", () => {
 
     const file = Bun.file("s3://b/hello", creds as never);
     expect(await file.text()).toBe("hello world");
+  });
+
+  test("s3:// fetch and Bun.file use S3_* env when no options are passed", async () => {
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      S3_ACCESS_KEY_ID: "a",
+      S3_SECRET_ACCESS_KEY: "s",
+      S3_BUCKET: "b",
+      S3_ENDPOINT: creds.endpoint,
+      S3_REGION: "us-east-1",
+    };
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        'const r = await fetch("s3://b/hello"); console.log("fetch", r.status, await r.text()); const f = Bun.file("s3://b/hello"); console.log("file", await f.text());',
+      ],
+      { cwd: process.cwd(), env, stdout: "pipe", stderr: "pipe" },
+    );
+    const timer = setTimeout(() => proc.kill(), 10_000);
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    clearTimeout(timer);
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    expect(stdout).toContain("fetch 200 hello world");
+    expect(stdout).toContain("file hello world");
+  });
+
+  test("Bun.file takes direct credentials; the {s3} wrapper is not accepted", async () => {
+    const direct = Bun.file("s3://b/hello", creds as never);
+    expect(await direct.text()).toBe("hello world");
+
+    const wrapped = Bun.file("s3://b/hello", { s3: creds } as never);
+    const error = (await captureRejection(wrapped.text())) as Error & {
+      code?: string;
+    };
+    expect(error.name).toBe("S3Error");
+    expect(error.code).toBe("ERR_S3_MISSING_CREDENTIALS");
   });
 
   test("UTF-16 and UTF-8 BOMs are handled on text reads", async () => {
