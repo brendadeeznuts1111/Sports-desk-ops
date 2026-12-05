@@ -115,6 +115,7 @@ describe("JSC v1.4.4 semantic changes", () => {
   test("sloppy labeled function declaration is not hoisted on 1.4.5", () => {
     // Release note: sloppy `label: function f() {}` is hoisted like an unlabeled function.
     // Measured on 1.4.5 and Node 26.14 differs: Bun prints `undefined`, Node prints `function`.
+    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/633
     const output = runCjs(
       'label: function f() { return 1; }\nconsole.log(typeof f, typeof f === "function" ? f() : null);\n',
       "labeled.cjs",

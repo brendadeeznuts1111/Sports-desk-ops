@@ -52,6 +52,8 @@ function row(operation: string, iterations: number, run: () => void): Row {
 }
 
 const cachedFormatter = new Intl.NumberFormat("en-US");
+// Force the small-array allocation to escape; otherwise JIT removes it entirely.
+const arraySink: unknown[][] = [];
 const rows: Row[] = [
   row("number.toLocaleString('en-US')", 100_000, () => {
     (1_234_567).toLocaleString("en-US");
@@ -74,8 +76,8 @@ const rows: Row[] = [
     for (const _ of "aé中".repeat(333_334)) count++;
     if (count === 0) throw new Error("string");
   }),
-  row("new Array(3)", 1_000_000, () => {
-    new Array(3);
+  row("new Array(3) with escape", 1_000_000, () => {
+    arraySink[0] = new Array(3);
   }),
   row("throw string / catch", 1_000_000, () => {
     try {
@@ -93,4 +95,6 @@ const rows: Row[] = [
   }),
 ];
 
+if (!Array.isArray(arraySink[0]))
+  throw new Error("array allocation was eliminated");
 for (const entry of rows) console.log(JSON.stringify(entry));

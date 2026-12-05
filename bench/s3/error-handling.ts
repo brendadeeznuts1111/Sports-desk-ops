@@ -46,8 +46,9 @@ function measure(label: string, iterations: number, run: () => void): void {
   );
 }
 
+let classifyIndex = 0;
 measure("isS3Error(synthetic ERR_S3_*)", CLASSIFY_ITERATIONS, () => {
-  for (const error of synthetic) isS3Error(error);
+  isS3Error(synthetic[classifyIndex++ % synthetic.length]);
 });
 measure("S3Client.presign", PRESIGN_ITERATIONS, () => {
   client.presign("bench/object.txt", { expiresIn: 3600 });

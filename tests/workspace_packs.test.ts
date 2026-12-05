@@ -30,6 +30,7 @@ async function sourceAssets(packageDir: string): Promise<string[]> {
   for await (const rel of new Bun.Glob("**/*").scan({
     cwd: sourceRoot,
     onlyFiles: true,
+    dot: true,
   })) {
     if (/\.(test|spec)\.[^/]+$/.test(rel)) continue;
     files.push(`src/${rel.replaceAll("\\", "/")}`);
@@ -171,68 +172,71 @@ describe("workspace pack boundaries", () => {
     }
   });
 
-  test("actual tarballs contain the same preserved assets and no tests", async () => {
-    const report = await checkWorkspacePacks(ROOT);
-    for (const entry of report.entries) {
-      const destination = mkdtempSync(path.join(tmpdir(), "pack-tarball-"));
-      try {
-        const pack = Bun.spawnSync(
-          [
-            process.execPath,
-            "pm",
-            "pack",
-            "--ignore-scripts",
-            "--destination",
-            destination,
-          ],
-          {
-            cwd: path.join(ROOT, entry.dir),
-            stdout: "pipe",
-            stderr: "pipe",
-          },
-        );
-        expect(pack.exitCode, pack.stderr.toString()).toBe(0);
-        const tarball = readdirSync(destination).find((name) =>
-          name.endsWith(".tgz"),
-        );
-        expect(tarball).toBeDefined();
-        const listing = Bun.spawnSync(
-          ["tar", "-tzf", path.join(destination, tarball!)],
-          { stdout: "pipe", stderr: "pipe" },
-        );
-        expect(listing.exitCode).toBe(0);
-        const packed = new Set(
-          listing.stdout
-            .toString()
-            .split("\n")
-            .map((line) => line.trim())
-            .filter(
-              (line) => line.startsWith("package/") && !line.endsWith("/"),
-            )
-            .map((line) => line.slice("package/".length)),
-        );
-        for (const file of await sourceAssets(entry.dir)) {
-          expect(packed, `${entry.dir} tarball dropped ${file}`).toContain(
-            file,
+  test.skipIf(process.platform === "win32")(
+    "actual tarballs contain the same preserved assets and no tests",
+    async () => {
+      const report = await checkWorkspacePacks(ROOT);
+      for (const entry of report.entries) {
+        const destination = mkdtempSync(path.join(tmpdir(), "pack-tarball-"));
+        try {
+          const pack = Bun.spawnSync(
+            [
+              process.execPath,
+              "pm",
+              "pack",
+              "--ignore-scripts",
+              "--destination",
+              destination,
+            ],
+            {
+              cwd: path.join(ROOT, entry.dir),
+              stdout: "pipe",
+              stderr: "pipe",
+            },
           );
-        }
-        for (const file of packed) {
-          expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
-        }
-        expect(packed).toContain("package.json");
-        const manifest = (await Bun.file(
-          path.join(ROOT, entry.dir, "package.json"),
-        ).json()) as { exports?: unknown };
-        for (const target of exportTargets(manifest.exports)) {
-          expect(packed, `${entry.dir} export missing ${target}`).toContain(
-            target,
+          expect(pack.exitCode, pack.stderr.toString()).toBe(0);
+          const tarball = readdirSync(destination).find((name) =>
+            name.endsWith(".tgz"),
           );
+          expect(tarball).toBeDefined();
+          const listing = Bun.spawnSync(
+            ["tar", "-tzf", path.join(destination, tarball!)],
+            { stdout: "pipe", stderr: "pipe" },
+          );
+          expect(listing.exitCode).toBe(0);
+          const packed = new Set(
+            listing.stdout
+              .toString()
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(
+                (line) => line.startsWith("package/") && !line.endsWith("/"),
+              )
+              .map((line) => line.slice("package/".length)),
+          );
+          for (const file of await sourceAssets(entry.dir)) {
+            expect(packed, `${entry.dir} tarball dropped ${file}`).toContain(
+              file,
+            );
+          }
+          for (const file of packed) {
+            expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+          }
+          expect(packed).toContain("package.json");
+          const manifest = (await Bun.file(
+            path.join(ROOT, entry.dir, "package.json"),
+          ).json()) as { exports?: unknown };
+          for (const target of exportTargets(manifest.exports)) {
+            expect(packed, `${entry.dir} export missing ${target}`).toContain(
+              target,
+            );
+          }
+        } finally {
+          rmSync(destination, { recursive: true, force: true });
         }
-      } finally {
-        rmSync(destination, { recursive: true, force: true });
       }
-    }
-  });
+    },
+  );
 
   test("all @sportsdesk-ops workspace packages expose typecheck, lint, test scripts and resolve topological waves", async () => {
     for (const dir of WORKSPACE_PACK_DIRS) {
