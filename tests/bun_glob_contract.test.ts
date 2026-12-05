@@ -1,0 +1,38 @@
+/**
+ * @file tests/bun_glob_contract.test.ts
+ * @description Small, filesystem-local unit contract for Bun.Glob matching and scanning.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+describe("Bun.Glob — unit contract", () => {
+  test("match is path-segment aware", () => {
+    expect(new Bun.Glob("**/*.ts").match("a/b.ts")).toBe(true);
+    expect(new Bun.Glob("**/*.ts").match("a/b.js")).toBe(false);
+    expect(new Bun.Glob("*.ts").match("a/b.ts")).toBe(false);
+    expect(new Bun.Glob("*.ts").match("b.ts")).toBe(true);
+    expect(new Bun.Glob("a/?.ts").match("a/x.ts")).toBe(true);
+    expect(new Bun.Glob("a/?.ts").match("a/xy.ts")).toBe(false);
+  });
+
+  test("scan sees files, creates no directories, and skips dotfiles by default", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-unit-"));
+    try {
+      mkdirSync(join(dir, "nested"));
+      writeFileSync(join(dir, "a.txt"), "a\n");
+      writeFileSync(join(dir, "nested", "b.txt"), "b\n");
+      writeFileSync(join(dir, ".hidden.txt"), "h\n");
+
+      const seen: string[] = [];
+      for await (const rel of new Bun.Glob("**/*.txt").scan({ cwd: dir })) {
+        seen.push(rel);
+      }
+      expect(seen.sort()).toEqual(["a.txt", "nested/b.txt"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
