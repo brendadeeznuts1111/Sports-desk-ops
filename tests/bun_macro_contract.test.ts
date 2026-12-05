@@ -161,7 +161,16 @@ describe("Bun macros", () => {
     const root = project();
     const server = Bun.serve({
       port: 0,
-      fetch() {
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === "/error") {
+          return new Response("upstream failed", { status: 500 });
+        }
+        if (path === "/plain") {
+          return new Response("not html", {
+            headers: { "content-type": "text/plain" },
+          });
+        }
         return new Response(
           '<html><head><title>Example Domain</title><meta name="viewport" content="width=device-width"><meta property="og:title" content="OG"></head></html>',
           { headers: { "content-type": "text/html" } },
@@ -173,11 +182,14 @@ describe("Bun macros", () => {
         join(root, "meta.ts"),
         "export async function extractMetaTags(url: string) {\n" +
           "  const response = await fetch(url);\n" +
+          "  if (!response.ok) throw new Error(`meta fetch failed: ${response.status}`);\n" +
+          '  if (!(response.headers.get("content-type") ?? "").includes("text/html")) throw new Error("meta fetch did not return HTML");\n' +
           '  const meta: Record<string, string> = { title: "" };\n' +
-          "  new HTMLRewriter()\n" +
+          "  const transformed = new HTMLRewriter()\n" +
           '    .on("title", { text(element) { meta.title += element.text; } })\n' +
           '    .on("meta", { element(element) { const name = element.getAttribute("name") || element.getAttribute("property") || element.getAttribute("itemprop"); if (name) meta[name] = element.getAttribute("content") ?? ""; } })\n' +
           "    .transform(response);\n" +
+          "  await transformed.text();\n" +
           "  return meta;\n" +
           "}\n",
       );
@@ -194,6 +206,19 @@ describe("Bun macros", () => {
       expect(js).toContain("OG");
       expect(js).not.toContain("HTMLRewriter");
       expect(js).not.toContain("fetch(url)");
+
+      for (const path of ["error", "plain"]) {
+        write(
+          join(root, `entry-${path}.ts`),
+          'import { extractMetaTags } from "./meta.ts" with { type: "macro" };\n' +
+            `export const meta = await extractMetaTags(${JSON.stringify(`http://127.0.0.1:${server.port}/${path}`)});\n`,
+        );
+        const error = await build(
+          join(root, `entry-${path}.ts`),
+          join(root, `out-${path}`),
+        ).catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(AggregateError);
+      }
     } finally {
       await server.stop(true);
     }
