@@ -45,6 +45,27 @@ describe("Bun.Glob properties", () => {
     );
   });
 
+  test("parentheses are literal unless an extglob operator precedes them", () => {
+    const segment = fc
+      .array(fc.constantFrom("a", "b", "c", "-", "_"), {
+        minLength: 1,
+        maxLength: 8,
+      })
+      .map((parts) => parts.join(""));
+    fc.assert(
+      fc.property(segment, (name) => {
+        const literal = new Bun.Glob(`app/(${name})/**`);
+        expect(literal.match(`app/(${name})/page.ts`)).toBe(true);
+        expect(literal.match(`app/${name}/page.ts`)).toBe(false);
+
+        const grouped = new Bun.Glob(`app/@(${name})/**`);
+        expect(grouped.match(`app/${name}/page.ts`)).toBe(true);
+        expect(grouped.match(`app/(${name})/page.ts`)).toBe(false);
+      }),
+      { numRuns: RUNS, seed: 0x6c0d },
+    );
+  });
+
   test("negated extglob matches exactly the non-listed segment", () => {
     const segment = fc
       .array(fc.constantFrom("a", "b", "c", "x", "1", "-", "_"), {

@@ -151,6 +151,24 @@ describe("Bun.Glob — unit contract", () => {
     expect(literalBraces.match("{1..3}")).toBe(true);
   });
 
+  test("parentheses are literal unless preceded by an extglob operator", () => {
+    const literal = new Bun.Glob("app/(marketing)/**");
+    expect(literal.match("app/(marketing)/page.ts")).toBe(true);
+    expect(literal.match("app/marketing/page.ts")).toBe(false);
+
+    const grouped = new Bun.Glob("app/@(marketing)/**");
+    expect(grouped.match("app/marketing/page.ts")).toBe(true);
+    expect(grouped.match("app/(marketing)/page.ts")).toBe(false);
+
+    const plain = new Bun.Glob("foo(bar)");
+    expect(plain.match("foo(bar)")).toBe(true);
+    expect(plain.match("foobar")).toBe(false);
+
+    const optional = new Bun.Glob("x?(y)");
+    expect(optional.match("x")).toBe(true);
+    expect(optional.match("xy")).toBe(true);
+  });
+
   test("literal parentheses remain route-group characters, not pattern groups", () => {
     const routeGroup = new Bun.Glob("app/(marketing)/**");
     expect(routeGroup.match("app/(marketing)/page.ts")).toBe(true);
