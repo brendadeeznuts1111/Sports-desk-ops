@@ -157,6 +157,48 @@ describe("Bun macros", () => {
     expect(details).toContain("cannot coerce Function");
   });
 
+  test("fetch and HTMLRewriter execute at bundle time", async () => {
+    const root = project();
+    const server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response(
+          '<html><head><title>Example Domain</title><meta name="viewport" content="width=device-width"><meta property="og:title" content="OG"></head></html>',
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+    try {
+      write(
+        join(root, "meta.ts"),
+        "export async function extractMetaTags(url: string) {\n" +
+          "  const response = await fetch(url);\n" +
+          '  const meta: Record<string, string> = { title: "" };\n' +
+          "  new HTMLRewriter()\n" +
+          '    .on("title", { text(element) { meta.title += element.text; } })\n' +
+          '    .on("meta", { element(element) { const name = element.getAttribute("name") || element.getAttribute("property") || element.getAttribute("itemprop"); if (name) meta[name] = element.getAttribute("content") ?? ""; } })\n' +
+          "    .transform(response);\n" +
+          "  return meta;\n" +
+          "}\n",
+      );
+      write(
+        join(root, "entry.ts"),
+        'import { extractMetaTags } from "./meta.ts" with { type: "macro" };\n' +
+          `export const meta = await extractMetaTags(${JSON.stringify(`http://127.0.0.1:${server.port}/`)});\n`,
+      );
+      const result = await build(join(root, "entry.ts"), join(root, "out"));
+      expect(result.success).toBe(true);
+      const js = await result.outputs[0]!.text();
+      expect(js).toContain("Example Domain");
+      expect(js).toContain("width=device-width");
+      expect(js).toContain("OG");
+      expect(js).not.toContain("HTMLRewriter");
+      expect(js).not.toContain("fetch(url)");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
   test("a macro can capture the git commit hash at bundle time", async () => {
     const root = project();
     const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
