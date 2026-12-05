@@ -22,6 +22,39 @@ afterAll(() => {
 const native =
   candidateBunLintBins().find((bin) => hasNativeBunLint(bin)) ?? null;
 
+test("repo config keeps every default and component pair", async () => {
+  const root = join(import.meta.dir, "..");
+  const config = Bun.TOML.parse(
+    await Bun.file(join(root, "bunfig.toml")).text(),
+  ) as {
+    lint?: { rules?: Record<string, unknown> };
+  };
+  const rule = config.lint?.rules?.["bun/jsx-no-forbidden-nesting"];
+  if (!Array.isArray(rule) || typeof rule[1] !== "object" || rule[1] === null) {
+    throw new Error(
+      "bun/jsx-no-forbidden-nesting is not configured with options",
+    );
+  }
+  const pairs = (rule[1] as { pairs?: Array<{ outer: string; inner: string }> })
+    .pairs;
+  if (pairs === undefined) throw new Error("pairs are missing");
+  const keys = new Set(pairs.map((pair) => `${pair.outer}>${pair.inner}`));
+  for (const expected of [
+    "a>a",
+    "a>button",
+    "button>a",
+    "button>button",
+    "form>form",
+    "label>label",
+    "a>DeskButton",
+    "a>DeskIconButton",
+    "DeskButton>DeskButton",
+    "Link>Button",
+  ]) {
+    expect(keys, `missing ${expected}`).toContain(expected);
+  }
+});
+
 test.skipIf(native === null)(
   "custom DeskButton pairs are reported by the native rule",
   () => {
