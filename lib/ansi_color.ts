@@ -13,8 +13,9 @@ export interface UseColorOptions {
 /**
  * Resolves whether ANSI color escapes should be emitted.
  *
- * Precedence (matching `scripts/render_tasks.ts` and Bun 1.4.4's internal behavior):
- * 1. `FORCE_COLOR` (`"1"`, `"true"`, `"2"`, `"3"` -> `true`; `"0"` -> `false`) — wins over `NO_COLOR`.
+ * Precedence (steps 1-2 match `node:util`'s `styleText` on Node 26.14 and Bun 1.4.5;
+ * steps 3-4 are this gate's additions):
+ * 1. `FORCE_COLOR` (`""`, `"1"`, `"true"`, `"2"`, `"3"` -> `true`; `"0"` -> `false`) — wins over `NO_COLOR`.
  * 2. `NO_COLOR` present in env -> `false`.
  * 3. `wantColor` -> `true` if explicitly requested.
  * 4. Otherwise `isTTY && enableANSIColors` (defaulting to `process.stdout.isTTY === true` and `Bun.enableANSIColors`).
@@ -23,6 +24,7 @@ export function useColor(options: UseColorOptions = {}): boolean {
   const env = options.env ?? Bun.env;
   const forceColor = env.FORCE_COLOR;
   if (
+    forceColor === "" ||
     forceColor === "1" ||
     forceColor === "true" ||
     forceColor === "2" ||
