@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -277,6 +278,48 @@ describe("Bun.Glob — unit contract", () => {
         grouped.push(rel);
       }
       expect(grouped.sort()).toEqual(["src/app/a/b.ts", "src/lib/c.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("scan honors dot, absolute, onlyFiles, and followSymlinks", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-options-"));
+    try {
+      mkdirSync(join(dir, ".hidden"), { recursive: true });
+      mkdirSync(join(dir, "dir"), { recursive: true });
+      writeFileSync(join(dir, ".hidden", "h.ts"), "export {};\n");
+      writeFileSync(join(dir, "dir", "a.ts"), "export {};\n");
+      writeFileSync(join(dir, "root.ts"), "export {};\n");
+      symlinkSync("dir", join(dir, "link"), "dir");
+
+      const scan = async (options: Bun.GlobScanOptions): Promise<string[]> => {
+        const out: string[] = [];
+        for await (const rel of new Bun.Glob("**/*.ts").scan({
+          cwd: dir,
+          ...options,
+        })) {
+          out.push(rel);
+        }
+        return out.sort();
+      };
+
+      expect(await scan({})).toEqual(["dir/a.ts", "root.ts"]);
+      expect(await scan({ dot: true })).toContain(".hidden/h.ts");
+      expect(await scan({ absolute: true })).toEqual(
+        ["dir/a.ts", "root.ts"].map((rel) => join(dir, rel)).sort(),
+      );
+      expect(await scan({ followSymlinks: true })).toContain("link/a.ts");
+      expect(await scan({ followSymlinks: false })).not.toContain("link/a.ts");
+
+      const all: string[] = [];
+      for await (const rel of new Bun.Glob("**").scan({
+        cwd: dir,
+        onlyFiles: false,
+      })) {
+        all.push(rel);
+      }
+      expect(all).toContain("dir");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
