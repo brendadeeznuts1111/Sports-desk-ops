@@ -269,6 +269,25 @@ describe("Bun macros", () => {
     expect(await result.outputs[0]!.text()).toContain('var x = "legacy"');
   });
 
+  test("an imported but uncalled macro has no side effects", async () => {
+    const root = project();
+    write(
+      join(root, "macro.ts"),
+      'console.log("MACRO_MODULE_LOADED");\n' +
+        'export function unused() { console.log("MACRO_CALLED"); return 1; }\n',
+    );
+    write(
+      join(root, "entry.ts"),
+      'import { unused } from "./macro.ts" with { type: "macro" };\nexport const x = 1;\n',
+    );
+    const result = await build(join(root, "entry.ts"), join(root, "out"));
+    expect(result.success).toBe(true);
+    const js = await result.outputs[0]!.text();
+    expect(js).not.toContain("MACRO_MODULE_LOADED");
+    expect(js).not.toContain("unused");
+    expect(js).toContain("var x = 1");
+  });
+
   test("non-static macro arguments fail the build", async () => {
     const root = project();
     write(
