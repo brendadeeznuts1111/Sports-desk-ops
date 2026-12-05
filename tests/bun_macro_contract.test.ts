@@ -174,39 +174,46 @@ describe("Bun macros", () => {
     );
   });
 
-  test("the macro export condition is not selected on 1.4.5", async () => {
+  test("the documented dual runtime/macro import fails on 1.4.5", async () => {
     const root = project();
-    mkdirSync(join(root, "node_modules", "conditional"), { recursive: true });
+    mkdirSync(join(root, "node_modules", "my-package"), { recursive: true });
     write(
-      join(root, "node_modules", "conditional", "package.json"),
+      join(root, "node_modules", "my-package", "package.json"),
       JSON.stringify({
-        name: "conditional",
+        name: "my-package",
         version: "1.0.0",
         exports: {
           ".": {
             import: "./index.js",
+            require: "./index.js",
+            default: "./index.js",
             macro: "./index.macro.js",
           },
         },
       }),
     );
     write(
-      join(root, "node_modules", "conditional", "index.js"),
-      'export function value() { return "runtime"; }\n',
+      join(root, "node_modules", "my-package", "index.js"),
+      'export default function pkg() { return "runtime"; }\n',
     );
     write(
-      join(root, "node_modules", "conditional", "index.macro.js"),
-      'export function value() { return "macro"; }\n',
+      join(root, "node_modules", "my-package", "index.macro.js"),
+      'export function macro() { return "macro"; }\n',
     );
     write(
       join(root, "entry.ts"),
-      'import { value } from "conditional" with { type: "macro" };\nexport const x = value();\n',
+      'import pkg from "my-package";\n' +
+        'import { macro } from "my-package" with { type: "macro" };\n' +
+        "export const a = pkg();\n" +
+        "export const b = macro();\n",
     );
-    const result = await build(join(root, "entry.ts"), join(root, "out"));
-    expect(result.success).toBe(true);
-    // Docs say the macro condition resolves index.macro.js. 1.4.5 resolves import.
+    const error = await build(join(root, "entry.ts"), join(root, "out")).catch(
+      (caught: unknown) => caught,
+    );
+    // Docs say the macro import resolves index.macro.js. 1.4.5 resolves
+    // index.js for both imports and cannot find the named macro.
     // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/634
-    expect(await result.outputs[0]!.text()).toContain('var x = "runtime"');
+    expect(error).toBeInstanceOf(AggregateError);
   });
 
   test("macro invocation from node_modules code fails the build", async () => {
