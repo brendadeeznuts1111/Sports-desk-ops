@@ -6,7 +6,13 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -278,6 +284,118 @@ describe("Bun module resolution", () => {
     const result = run(dir, ["run", "entry.mjs"]);
     expect(result.code, result.err).toBe(0);
     expect(result.out.trim()).toBe("main sub");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "follows symlinked packages by default and preserves them on request",
+    () => {
+      const dir = project();
+      write(
+        dir,
+        "real/pkg/package.json",
+        JSON.stringify({
+          name: "linked",
+          version: "1.0.0",
+          main: "./index.js",
+        }),
+      );
+      write(
+        dir,
+        "real/pkg/index.js",
+        "export const path = import.meta.path;\n",
+      );
+      mkdirSync(join(dir, "node_modules"), { recursive: true });
+      symlinkSync(
+        join(dir, "real", "pkg"),
+        join(dir, "node_modules", "linked"),
+        "dir",
+      );
+      write(
+        dir,
+        "entry.ts",
+        'import { path } from "linked";\nconsole.log(path);\n',
+      );
+
+      const followed = run(dir, ["run", "entry.ts"]);
+      expect(followed.code, followed.err).toBe(0);
+      expect(followed.out).toContain("/real/pkg/index.js");
+
+      const preserved = run(dir, ["--preserve-symlinks", "run", "entry.ts"]);
+      expect(preserved.code, preserved.err).toBe(0);
+      expect(preserved.out).toContain("/node_modules/linked/index.js");
+    },
+  );
+
+  test("null subpath exports block resolution and arrays use the first target", () => {
+    const dir = project();
+    write(
+      dir,
+      "node_modules/blocked/package.json",
+      JSON.stringify({
+        name: "blocked",
+        version: "1.0.0",
+        exports: { ".": "./index.js", "./private": null },
+      }),
+    );
+    write(dir, "node_modules/blocked/index.js", "export const ok = true;\n");
+    write(dir, "private.ts", 'import "blocked/private";\n');
+    expect(run(dir, ["run", "private.ts"]).code).not.toBe(0);
+
+    write(
+      dir,
+      "node_modules/arrayed/package.json",
+      JSON.stringify({
+        name: "arrayed",
+        version: "1.0.0",
+        exports: ["./first.js", "./second.js"],
+      }),
+    );
+    write(
+      dir,
+      "node_modules/arrayed/first.js",
+      'export const which = "first";\n',
+    );
+    write(
+      dir,
+      "node_modules/arrayed/second.js",
+      'export const which = "second";\n',
+    );
+    write(
+      dir,
+      "array.ts",
+      'import { which } from "arrayed";\nconsole.log(which);\n',
+    );
+    expect(run(dir, ["run", "array.ts"]).out.trim()).toBe("first");
+  });
+
+  test("subpath exports are case-sensitive; file paths follow the filesystem", () => {
+    const dir = project();
+    write(
+      dir,
+      "node_modules/casepkg/package.json",
+      JSON.stringify({
+        name: "casepkg",
+        version: "1.0.0",
+        exports: { "./Foo": "./foo.js" },
+      }),
+    );
+    write(dir, "node_modules/casepkg/foo.js", "export const ok = true;\n");
+    write(dir, "bad.ts", 'import "casepkg/foo";\n');
+    expect(run(dir, ["run", "bad.ts"]).code).not.toBe(0);
+
+    write(dir, "Case.js", 'export const x = "case";\n');
+    write(
+      dir,
+      "filecase.ts",
+      'import { x } from "./case.js";\nconsole.log(x);\n',
+    );
+    const fileCase = run(dir, ["run", "filecase.ts"]);
+    if (process.platform === "linux") {
+      expect(fileCase.code).not.toBe(0);
+    } else {
+      expect(fileCase.code, fileCase.err).toBe(0);
+      expect(fileCase.out.trim()).toBe("case");
+    }
   });
 
   test("node-addons condition is disabled by --no-addons", () => {
