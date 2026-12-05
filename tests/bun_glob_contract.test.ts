@@ -169,6 +169,32 @@ describe("Bun.Glob — unit contract", () => {
     expect(optional.match("xy")).toBe(true);
   });
 
+  test("Next.js route-group directories match during scan, not just match()", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-route-group-"));
+    try {
+      mkdirSync(join(dir, "app", "(marketing)"), { recursive: true });
+      mkdirSync(join(dir, "app", "marketing"), { recursive: true });
+      writeFileSync(
+        join(dir, "app", "(marketing)", "page.tsx"),
+        "export default 1;\n",
+      );
+      writeFileSync(
+        join(dir, "app", "marketing", "page.tsx"),
+        "export default 2;\n",
+      );
+
+      const seen: string[] = [];
+      for await (const rel of new Bun.Glob("app/(marketing)/**").scan({
+        cwd: dir,
+      })) {
+        seen.push(rel);
+      }
+      expect(seen).toEqual(["app/(marketing)/page.tsx"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("literal parentheses remain route-group characters, not pattern groups", () => {
     const routeGroup = new Bun.Glob("app/(marketing)/**");
     expect(routeGroup.match("app/(marketing)/page.ts")).toBe(true);
