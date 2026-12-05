@@ -169,6 +169,23 @@ describe("Bun.Glob — unit contract", () => {
     expect(optional.match("xy")).toBe(true);
   });
 
+  test("v1.4.3-literal patterns have explicit escapes", () => {
+    const literalBang = new Bun.Glob("\\!(g)/a.ts");
+    expect(literalBang.match("!(g)/a.ts")).toBe(true);
+    expect(literalBang.match("x/a.ts")).toBe(false);
+
+    const literalQuestion = new Bun.Glob("\\?(a)");
+    expect(literalQuestion.match("?(a)")).toBe(true);
+    const literalAt = new Bun.Glob("\\@(a)");
+    expect(literalAt.match("@(a)")).toBe(true);
+    const literalPlus = new Bun.Glob("\\+(a)");
+    expect(literalPlus.match("+(a)")).toBe(true);
+    const literalStarParen = new Bun.Glob("*[(]1).txt");
+    expect(literalStarParen.match("copy(1).txt")).toBe(true);
+    const literalBraces = new Bun.Glob("\\{1..3\\}");
+    expect(literalBraces.match("{1..3}")).toBe(true);
+  });
+
   test("Next.js route-group directories match during scan, not just match()", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-route-group-"));
     try {
