@@ -18,6 +18,8 @@
  */
 
 import { spawnSync } from "node:child_process";
+
+import { countLines } from "../lib/text_count.ts";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -206,7 +208,7 @@ function locateLine(rawText: string | undefined, needle: string): string {
   if (rawText === undefined) return "";
   const needleIndex = rawText.indexOf(needle);
   if (needleIndex === -1) return "";
-  const line = rawText.slice(0, needleIndex).split("\n").length;
+  const line = countLines(rawText.slice(0, needleIndex));
   return ` at line ${line}`;
 }
 

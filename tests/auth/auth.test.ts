@@ -1,3 +1,4 @@
+import { countOccurrences } from "../../lib/text_count.ts";
 import {
   afterAll,
   afterEach,
@@ -349,7 +350,7 @@ describe("routeAfterLogin", () => {
     for (const skin of ["Gotham", "NoLimitBet", "EZ Classic"]) {
       const route = routeAfterLogin(data({ DefaultSiteSkin: skin }));
       expect(route.kind).toBe("url");
-      expect(route.url.split("?").length - 1).toBe(1);
+      expect(countOccurrences(route.url, "?")).toBe(1);
     }
   });
 

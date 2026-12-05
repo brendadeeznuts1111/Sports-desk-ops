@@ -140,6 +140,8 @@ correctness = "warn"
 # Property tests must draw all randomness from the fast-check seed; Math.random()
 # or fc.sample() inside fc.property/fc.asyncProperty makes failures unreplayable.
 "bun/fast-check-no-unseeded-random" = "error" # https://bun.com/docs/lint/rules/bun/fast-check-no-unseeded-random
+# `text.split(oneChar).length` allocates one string per separator just for a count.
+"bun/no-array-just-to-count" = "error" # https://bun.com/docs/lint/rules/bun/no-array-just-to-count
 # Browsers disagree about clicks when a link/button/label/form is nested inside
 # the same kind of element; reject the HTML-invalid combinations at lint time.
 "bun/jsx-no-forbidden-nesting" = ["error", {

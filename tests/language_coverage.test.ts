@@ -1,3 +1,4 @@
+import { countOccurrences } from "../lib/text_count.ts";
 /**
  * Language coverage ratchet.
  *
@@ -230,9 +231,10 @@ describe("language coverage", () => {
       const lines = (await Bun.file(join(ROOT, path)).text())
         .trimEnd()
         .split("\n");
-      const width = lines[0]?.split(",").length ?? 0;
+      const width =
+        lines[0] === undefined ? 0 : countOccurrences(lines[0], ",") + 1;
       for (const [index, line] of lines.entries()) {
-        if (line.split(",").length !== width) {
+        if (countOccurrences(line, ",") + 1 !== width) {
           failures.push(`${path}:${index + 1} has a different column count`);
         }
       }

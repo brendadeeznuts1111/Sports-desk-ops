@@ -110,6 +110,18 @@ export async function resolveAuditedBunCommit(
   return Bun.revision;
 }
 
+function countLines(text: string): number {
+  let count = 1;
+  for (
+    let at = text.indexOf("\n");
+    at !== -1;
+    at = text.indexOf("\n", at + 1)
+  ) {
+    count += 1;
+  }
+  return count;
+}
+
 export function buildValidLeafMaxLines(
   dtsFiles: readonly string[],
   typesRootDir: string,
@@ -120,7 +132,7 @@ export function buildValidLeafMaxLines(
     if (rel.startsWith("..") || rel.length === 0) continue;
     const leafPath = `packages/bun-types/${rel}`;
     const content = ts.sys.readFile(absPath) ?? "";
-    map.set(leafPath, content.split("\n").length);
+    map.set(leafPath, countLines(content));
   }
   return map;
 }

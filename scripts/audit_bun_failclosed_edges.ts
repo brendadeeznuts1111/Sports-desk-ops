@@ -6,6 +6,8 @@ import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { countLines } from "../lib/text_count.ts";
+
 const enum Severity {
   ERROR = "ERROR", // Guaranteed or high-risk runtime TypeError / RangeError
   WARN = "WARN", // Needs runtime range/NaN guard or behavior changed in v1.4.4+
@@ -622,7 +624,7 @@ const IGNORED_HAZARD_DIRS =
   /^(node_modules|\.git|Scratch|dist|coverage|reports)\.?\//;
 
 function lineOf(text: string, index: number): number {
-  return text.slice(0, index).split("\n").length;
+  return countLines(text.slice(0, index));
 }
 
 function addFileFinding(

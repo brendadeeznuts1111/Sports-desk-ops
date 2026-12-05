@@ -1,3 +1,4 @@
+import { countLines } from "../lib/text_count.ts";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -110,7 +111,7 @@ describe("inspectReport", () => {
   test("keeps the report's key order and prints one key per line", () => {
     const text = inspectReport(report, cliInspectOptions({ isTTY: false }, {}));
     expect(text.indexOf("b: 1")).toBeLessThan(text.indexOf("a: {"));
-    expect(text.split("\n").length).toBeGreaterThan(3);
+    expect(countLines(text)).toBeGreaterThan(3);
     expect(text).toContain('deeper: [ "x" ]');
     expect(text).not.toContain(ANSI);
   });

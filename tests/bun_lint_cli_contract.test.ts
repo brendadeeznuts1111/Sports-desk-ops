@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { countLines } from "../lib/text_count.ts";
 import {
   bunLintDoctorJson,
   candidateBunLintBins,
@@ -581,20 +582,20 @@ describe("native lint (canary only)", () => {
       true,
     );
 
-    const grouped = run(
-      nativeBin!,
-      ["lint", "--rule", "no-console: warn", "many.ts"],
-      dir,
-    )
-      .stdout.toString()
-      .split("\n").length;
-    const ungrouped = run(
-      nativeBin!,
-      ["lint", "--rule", "no-console: warn", "--all", "many.ts"],
-      dir,
-    )
-      .stdout.toString()
-      .split("\n").length;
+    const grouped = countLines(
+      run(
+        nativeBin!,
+        ["lint", "--rule", "no-console: warn", "many.ts"],
+        dir,
+      ).stdout.toString(),
+    );
+    const ungrouped = countLines(
+      run(
+        nativeBin!,
+        ["lint", "--rule", "no-console: warn", "--all", "many.ts"],
+        dir,
+      ).stdout.toString(),
+    );
     expect(ungrouped).toBeGreaterThan(grouped * 5);
   });
 
