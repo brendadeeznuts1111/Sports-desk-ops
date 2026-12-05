@@ -142,7 +142,31 @@ correctness = "warn"
 "bun/fast-check-no-unseeded-random" = "error" # https://bun.com/docs/lint/rules/bun/fast-check-no-unseeded-random
 # Browsers disagree about clicks when a link/button/label/form is nested inside
 # the same kind of element; reject the HTML-invalid combinations at lint time.
-"bun/jsx-no-forbidden-nesting" = "error" # https://bun.com/docs/lint/rules/bun/jsx-no-forbidden-nesting
+"bun/jsx-no-forbidden-nesting" = ["error", {
+  # The defaults, plus the repo's button wrappers (DeskButton/DeskIconButton
+  # render nsh/base Button, which renders a real <button>). pairs replaces the
+  # default list, so every default pair is repeated here.
+  pairs = [
+    { outer = "a", inner = "a" },
+    { outer = "a", inner = "button" },
+    { outer = "a", inner = "DeskButton" },
+    { outer = "a", inner = "DeskIconButton" },
+    { outer = "button", inner = "a" },
+    { outer = "button", inner = "button" },
+    { outer = "button", inner = "DeskButton" },
+    { outer = "button", inner = "DeskIconButton" },
+    { outer = "DeskButton", inner = "a" },
+    { outer = "DeskButton", inner = "button" },
+    { outer = "DeskButton", inner = "DeskButton" },
+    { outer = "DeskButton", inner = "DeskIconButton" },
+    { outer = "DeskIconButton", inner = "a" },
+    { outer = "DeskIconButton", inner = "button" },
+    { outer = "DeskIconButton", inner = "DeskButton" },
+    { outer = "DeskIconButton", inner = "DeskIconButton" },
+    { outer = "form", inner = "form" },
+    { outer = "label", inner = "label" },
+  ],
+}] # https://bun.com/docs/lint/rules/bun/jsx-no-forbidden-nesting
 
 # Type-aware gate: mirror .oxlintrc.type-aware.json, whose correctness category is off and
 # whose eight rules are the only type-aware errors. `bun lint --type-aware` turns on Bun's
