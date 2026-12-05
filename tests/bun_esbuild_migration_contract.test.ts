@@ -118,6 +118,65 @@ describe("esbuild → Bun CLI migration", () => {
     );
   });
 
+  test("--define uses space syntax; the esbuild colon form is ignored", () => {
+    const dir = project();
+    writeFileSync(join(dir, "flag.ts"), "export const flag = FLAG;\n");
+
+    expect(
+      cli(dir, ["flag.ts", "--define", "FLAG=42", "--outfile=defined.js"]).code,
+    ).toBe(0);
+    expect(readFileSync(join(dir, "defined.js"), "utf8")).toContain(
+      "flag = 42",
+    );
+
+    expect(
+      cli(dir, ["flag.ts", "--define:FLAG=42", "--outfile=colon.js"]).code,
+    ).toBe(0);
+    // The esbuild spelling is accepted but ignored: issue #637.
+    expect(readFileSync(join(dir, "colon.js"), "utf8")).toContain(
+      "flag = FLAG",
+    );
+  });
+
+  test("--external keeps imports and --format selects cjs/iife", () => {
+    const dir = project();
+    writeFileSync(
+      join(dir, "external.ts"),
+      'import React from "react";\nexport const x = React;\n',
+    );
+    expect(
+      cli(dir, ["external.ts", "--external", "react", "--outfile=external.js"])
+        .code,
+    ).toBe(0);
+    expect(readFileSync(join(dir, "external.js"), "utf8")).toContain(
+      'import React from "react"',
+    );
+
+    writeFileSync(join(dir, "format.ts"), "export const value = 1;\n");
+    expect(
+      cli(dir, ["format.ts", "--format=cjs", "--outfile=cjs.js"]).code,
+    ).toBe(0);
+    expect(readFileSync(join(dir, "cjs.js"), "utf8")).toContain("__toCommonJS");
+
+    expect(
+      cli(dir, ["format.ts", "--format=iife", "--outfile=iife.js"]).code,
+    ).toBe(0);
+    expect(readFileSync(join(dir, "iife.js"), "utf8")).toMatch(/^\(\(\) => \{/);
+  });
+
+  test("Bun.build naming.entry controls output filenames", async () => {
+    const dir = project();
+    writeFileSync(join(dir, "a.ts"), "export const a = 1;\n");
+    writeFileSync(join(dir, "b.ts"), "export const b = 2;\n");
+    const result = await Bun.build({
+      entrypoints: [join(dir, "a.ts"), join(dir, "b.ts")],
+      outdir: join(dir, "named"),
+      naming: { entry: "[name].[ext]" },
+    });
+    expect(result.success).toBe(true);
+    expect(readdirSync(join(dir, "named")).sort()).toEqual(["a.js", "b.js"]);
+  });
+
   test("sourcemap=both is rejected; linked produces a map", () => {
     const dir = project();
     const both = cli(dir, ["entry.ts", "--sourcemap=both", "--outdir=both"]);
