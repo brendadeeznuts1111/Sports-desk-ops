@@ -78,7 +78,8 @@ test.skipIf(native === null)(
       'import { count } from "./strings.js";\n' +
         'const row = "a,b,c";\n' +
         'const commas = row.split(",").length - 1;\n' +
-        "console.log(commas);\n",
+        'const fields = row.split(",").length;\n' +
+        "console.log(commas, fields);\n",
     );
     const result = Bun.spawnSync(
       [native!, "lint", "--no-script", "--fix", "fix.js"],
@@ -87,6 +88,31 @@ test.skipIf(native === null)(
     expect([0, 1]).toContain(result.exitCode);
     const fixed = readFileSync(join(dir, "fix.js"), "utf8");
     expect(fixed).toContain('count(row, ",")');
+    expect(fixed).toContain('count(row, ",") + 1');
+  },
+  15_000,
+);
+
+test.skipIf(native === null)(
+  "countFunction does not fix when the function is out of scope",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-scope-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = ["error", { countFunction = "count" }]\n',
+    );
+    const original =
+      'const row = "a,b,c";\n' +
+      'const commas = row.split(",").length - 1;\n' +
+      "console.log(commas);\n";
+    writeFileSync(join(dir, "scope.js"), original);
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "--fix", "scope.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(readFileSync(join(dir, "scope.js"), "utf8")).toBe(original);
   },
   15_000,
 );

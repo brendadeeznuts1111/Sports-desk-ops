@@ -375,6 +375,13 @@ describe("Bun.Glob — unit contract", () => {
       for (const name of ["notes.text", "cases.unit", "messages.lang"]) {
         writeFileSync(join(dir, "text", "unit", "lang", name), "content\n");
       }
+      mkdirSync(join(dir, "text", "unit", "lang", "nested"), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(dir, "text", "unit", "lang", "nested", "deep.unit"),
+        "content\n",
+      );
       writeFileSync(join(dir, "text", "unit", "lang", "README.md"), "# skip\n");
 
       const seen: string[] = [];
@@ -386,6 +393,7 @@ describe("Bun.Glob — unit contract", () => {
       expect(seen.sort()).toEqual([
         "text/unit/lang/cases.unit",
         "text/unit/lang/messages.lang",
+        "text/unit/lang/nested/deep.unit",
         "text/unit/lang/notes.text",
       ]);
 
