@@ -100,6 +100,53 @@ describe("glob syntax across Bun surfaces", () => {
     }
   });
 
+  test("scoped --filter uses a leading ! prefix or an extglob segment", () => {
+    const dir = mkdtempSync(join(scratch, "filter-scoped-"));
+    try {
+      mkdirSync(join(dir, ".config"), { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          name: "root",
+          private: true,
+          workspaces: ["packages/*"],
+        }),
+      );
+      for (const name of ["api", "backend", "ui"]) {
+        mkdirSync(join(dir, "packages", name), { recursive: true });
+        writeFileSync(
+          join(dir, "packages", name, "package.json"),
+          JSON.stringify({
+            name: `@scope/${name}`,
+            version: "1.0.0",
+            scripts: { print: `bun -e 'console.log("${name}")'` },
+          }),
+        );
+      }
+
+      const brace = run(dir, [
+        "run",
+        "--filter",
+        "@scope/{api,backend}",
+        "print",
+      ]);
+      expect(brace.code).toBe(0);
+      expect(brace.out).toContain("@scope/api print: api");
+      expect(brace.out).toContain("@scope/backend print: backend");
+      expect(brace.out).not.toContain("@scope/ui print: ui");
+
+      for (const filter of ["!@scope/ui", "@scope/!(ui)"]) {
+        const excluded = run(dir, ["run", "--filter", filter, "print"]);
+        expect(excluded.code).toBe(0);
+        expect(excluded.out).toContain("@scope/api print: api");
+        expect(excluded.out).toContain("@scope/backend print: backend");
+        expect(excluded.out).not.toContain("@scope/ui print: ui");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("package files supports extglob negation and brace alternatives", () => {
     const dir = mkdtempSync(join(scratch, "files-"));
     try {
