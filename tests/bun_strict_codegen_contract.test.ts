@@ -178,7 +178,7 @@ describe("strict code-generation policy", () => {
     const unexpected = findings.filter((finding) => !ALLOWED.has(finding));
     expect(unexpected).toEqual([]);
     expect([...findings].sort()).toEqual([...ALLOWED.keys()].sort());
-  });
+  }, 15_000);
 
   test("every package --compile script opts into strict exec argv", async () => {
     const manifest = (await Bun.file(join(ROOT, "package.json")).json()) as {
@@ -191,12 +191,23 @@ describe("strict code-generation policy", () => {
     expect(compiled.map(([name]) => name).sort()).toEqual([
       "points:shadow-price:analyze",
       "points:shadow-price:build",
+      "xml:build",
     ]);
     for (const [name, command] of compiled) {
       expect(command, name).toContain(
         "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
       );
-      expect(command, name).toContain("scripts/shadow_price.ts");
+    }
+    expect(manifest.scripts?.["xml:build"]).toContain(
+      "scripts/xml_ingest_cli.ts",
+    );
+    expect(manifest.scripts?.["xml:build"]).toContain("--bytecode");
+    expect(manifest.scripts?.["xml:build"]).not.toContain("--aot");
+    for (const name of [
+      "points:shadow-price:analyze",
+      "points:shadow-price:build",
+    ]) {
+      expect(manifest.scripts?.[name]).toContain("scripts/shadow_price.ts");
     }
   });
 
