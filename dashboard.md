@@ -145,7 +145,7 @@ curl -sS http://127.0.0.1:4022/api/customers | jq '{cohorts, provenance}'
 
 ### 🧪 Bun test harness — runtime beats stale `@types/bun`
 
-Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --types`:
+Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --strict`:
 
 | Surface                                 | Declarations said                    | Runtime / tests use                                                     |
 | :-------------------------------------- | :----------------------------------- | :---------------------------------------------------------------------- |

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,15 +9,19 @@ import { join } from "node:path";
  * exit 2 instead of printing half a report.
  */
 
-const SCRIPT = "bin/bun_surface.ts";
+const SCRIPT = join(import.meta.dir, "../bin/bun_surface.ts");
 
-async function run(args: readonly string[]): Promise<{
+async function run(
+  args: readonly string[],
+  cwd?: string,
+): Promise<{
   code: number;
   stdout: string;
   stderr: string;
 }> {
   const { FORCE_COLOR: _ignoredForceColor, ...baseEnv } = Bun.env;
   const child = Bun.spawn([process.execPath, SCRIPT, ...args], {
+    ...(cwd === undefined ? {} : { cwd }),
     stdout: "pipe",
     stderr: "pipe",
     env: { ...baseEnv, NO_COLOR: "1" },
@@ -122,6 +127,38 @@ describe("dx bun", () => {
     const ids = report.drift.map((entry) => entry.id);
     expect(ids).toContain("websocket-global");
     expect(ids).toContain("dns-resolve");
+    const dns = report.drift.find((entry) => entry.id === "dns-resolve");
+    const listed =
+      dns?.note.split(": ")[1]?.replace(/\.$/, "").split(", ") ?? [];
+    expect(listed).toEqual([
+      "getServers",
+      "lookupService",
+      "resolve",
+      "resolveAny",
+      "resolveCaa",
+      "resolveCname",
+      "resolveMx",
+      "resolveNaptr",
+      "resolveNs",
+      "resolvePtr",
+      "resolveSoa",
+      "resolveSrv",
+      "resolveTxt",
+      "reverse",
+      "setServers",
+    ]);
+    expect(dns?.note).not.toContain("1.4.4 type surface");
+  });
+
+  test("a directory without bun.d.ts still reports dns-resolve", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dx-bun-no-types-"));
+    const result = await run(["--json", "--no-baseline"], dir);
+    expect(result.code).toBe(0);
+    const report = JSON.parse(result.stdout) as Report;
+    const dns = report.drift.find((entry) => entry.id === "dns-resolve");
+    expect(dns?.note).toBe(
+      "Installed bun.d.ts could not be read, so the dns namespace was not diffed.",
+    );
   });
 
   test("derives the namespace split from the baseline", async () => {

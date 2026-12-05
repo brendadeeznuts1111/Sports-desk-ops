@@ -67,7 +67,7 @@ jobs:
                    if case.get("name") == name and case.get("file") == suite]
           if len(cases) != 1 or len(cases[0]) or int(cases[0].get("assertions", 0)) < 1:
               sys.exit("Upstream receipt must contain one passing, asserted FileSink ownership case")
-          print(f"Upstream build 130816 passed: {name} ({cases[0].get('assertions')} assertion)")
+          print(f"Upstream build 143060 passed: {name} ({cases[0].get('assertions')} assertion)")
           PYTHON
       - name: Run Linux and Intl contracts
         env:

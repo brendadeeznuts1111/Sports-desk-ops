@@ -154,10 +154,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.gc",
     evidence: [
+      "test:tests/bun_test_config.test.ts",
       "test:tests/bun_test_patterns.test.ts",
       "test:tests/f402_bet_ticker_delta.test.ts",
       "test:tests/nsh_frame_evidence.test.ts",
-      "test:tests/rbac_scope_retention.test.ts",
     ],
   },
   {
@@ -669,7 +669,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_reference_symbols.test.ts",
+      "test:tests/bun_check_contract.test.ts",
     ],
   },
   {
@@ -1711,6 +1711,7 @@ export const BUN_SUBMODULE_SHAPES: readonly BunSubmoduleSymbol[] = [
     kind: "value",
     evidence: [
       "surface:bun:jsc.heapStats",
+      "test:tests/bun_test_config.test.ts",
       "test:tests/f402_bet_ticker_delta.test.ts",
     ],
   },
