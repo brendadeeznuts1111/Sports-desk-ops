@@ -126,6 +126,41 @@ describe("Bun.Glob — unit contract", () => {
     expect(new Bun.Glob("step-{1..9..2}.json").match("step-9.json")).toBe(true);
   });
 
+  test("patterns follow the 1.4.4 extglob and brace semantics", () => {
+    const star = new Bun.Glob("*(1).txt");
+    expect(star.match("copy(1).txt")).toBe(false);
+    expect(star.match("1.txt")).toBe(true);
+    expect(star.match("11.txt")).toBe(true);
+    expect(star.match(".txt")).toBe(true);
+
+    const literalParen = new Bun.Glob("*[(]1).txt");
+    expect(literalParen.match("copy(1).txt")).toBe(true);
+    expect(literalParen.match("copy1.txt")).toBe(false);
+
+    const notG = new Bun.Glob("!(g)/a.ts");
+    expect(notG.match("x/a.ts")).toBe(true);
+    expect(notG.match("g/a.ts")).toBe(false);
+    // !(...) is one path segment; a bare root file has no folder to negate.
+    expect(notG.match("a.ts")).toBe(false);
+
+    expect(new Bun.Glob("{1..3}").match("1")).toBe(true);
+    expect(new Bun.Glob("{1..3}").match("3")).toBe(true);
+    expect(new Bun.Glob("{1..3}").match("1..3")).toBe(false);
+    const literalBraces = new Bun.Glob("\\{1..3\\}");
+    expect(literalBraces.match("{1..3}")).toBe(true);
+  });
+
+  test("literal parentheses remain route-group characters, not pattern groups", () => {
+    const routeGroup = new Bun.Glob("app/(marketing)/**");
+    expect(routeGroup.match("app/(marketing)/page.ts")).toBe(true);
+    expect(routeGroup.match("app/marketing/page.ts")).toBe(false);
+
+    const allTs = new Bun.Glob("**/*.ts");
+    for (const path of ["copy(1).ts", "{1..3}.ts", "a+b.ts", "a!b.ts"]) {
+      expect(allTs.match(path)).toBe(true);
+    }
+  });
+
   test("workspace extglob excludes internal packages during install", () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-workspaces-"));
     try {
