@@ -180,7 +180,11 @@ describe("Bun macros", () => {
     );
     const result = await build(join(root, "entry.ts"), join(root, "out"));
     expect(result.success).toBe(true);
-    expect(await result.outputs[0]!.text()).toContain(head);
+    const js = await result.outputs[0]!.text();
+    expect(js).toContain(head);
+    // stdout.toString() keeps git's trailing newline; the inlined literal does too.
+    expect(js).toContain(`\`${head}\n\``);
+    expect(js).not.toContain("rev-parse");
   });
 
   test("the legacy assert attribute also marks a macro", async () => {
