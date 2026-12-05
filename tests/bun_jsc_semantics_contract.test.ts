@@ -41,12 +41,31 @@ describe("JSC v1.4.4 semantic changes", () => {
           using resource = new Resource();
           return resource.disposed ? 0 : 1;
         }
+        case 2: {
+          function inner(): number {
+            using resource = new Resource();
+            return resource.disposed ? 0 : 2;
+          }
+          return inner();
+        }
         default:
           return -1;
       }
     };
     expect(nested(1)).toBe(1);
-    expect(nested(2)).toBe(-1);
+    expect(nested(2)).toBe(2);
+    expect(nested(3)).toBe(-1);
+  });
+
+  test("toLocaleString with a locale matches a cached Intl.NumberFormat", () => {
+    const formatter = new Intl.NumberFormat("en-US");
+    for (const value of [0, 1_234_567, -42]) {
+      expect(value.toLocaleString("en-US")).toBe(formatter.format(value));
+    }
+    for (const value of [0n, 1_234_567n, -42n]) {
+      expect(value.toLocaleString("en-US")).toBe(formatter.format(value));
+    }
+    expect(1_234_567n.toLocaleString("en-US")).toBe("1,234,567");
   });
 
   test("unary plus on a BigInt throws TypeError", () => {

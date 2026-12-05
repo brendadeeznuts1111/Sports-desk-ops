@@ -51,9 +51,19 @@ function row(operation: string, iterations: number, run: () => void): Row {
   };
 }
 
+const cachedFormatter = new Intl.NumberFormat("en-US");
 const rows: Row[] = [
   row("number.toLocaleString('en-US')", 100_000, () => {
     (1_234_567).toLocaleString("en-US");
+  }),
+  row("new Intl.NumberFormat('en-US').format", 100_000, () => {
+    new Intl.NumberFormat("en-US").format(1_234_567);
+  }),
+  row("cached Intl.NumberFormat.format", 100_000, () => {
+    cachedFormatter.format(1_234_567);
+  }),
+  row("BigInt.toLocaleString('en-US')", 100_000, () => {
+    1_234_567n.toLocaleString("en-US");
   }),
   row("array build of 1,000,000 integers (Array.from)", 1, () => {
     const values = Array.from({ length: 1_000_000 }, (_, index) => index);
