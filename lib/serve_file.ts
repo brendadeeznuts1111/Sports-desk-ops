@@ -313,6 +313,16 @@ export function createServeFile(options: ServeFileOptions): ServeFile {
   };
 }
 
+/** Pin a web `ReadableStream` at the boundary and reject non-web streams. */
+function runtimeStream(
+  stream: ReadableStream<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  if (!(stream instanceof ReadableStream)) {
+    throw new TypeError("Blob#stream() returned a non-runtime ReadableStream");
+  }
+  return stream;
+}
+
 /**
  * `multipart/byteranges`, streamed so a multi-range request never buffers its ranges.
  *
@@ -351,10 +361,11 @@ function multipartResponse(
 
   let index = 0;
   let headerPending = true;
-  // Inferred, not annotated: `Blob#stream()` is declared against the DOM `ReadableStream`, while
-  // the global here is Bun's (which adds `readMany`). Naming the type is what fails; reading from
-  // the returned object is identical at runtime.
-  const readers = parts.map((part) => part.body.stream().getReader());
+  // Pin the reader type at the boundary and reject non-web streams. `Blob#stream()` is a WHATWG
+  // stream and Bun uses the same runtime constructor, so this is not a DOM→Bun conversion.
+  const readers = parts.map((part) =>
+    runtimeStream(part.body.stream()).getReader(),
+  );
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       for (;;) {

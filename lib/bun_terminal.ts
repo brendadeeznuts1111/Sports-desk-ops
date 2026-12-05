@@ -118,15 +118,15 @@ export type PtyRunUntilResult = PtyRunResult & {
 
 /** Narrow `proc.terminal` after `Bun.spawn({ terminal })` — boundary guard. */
 export function requireSubprocessTerminal(proc: {
-  readonly terminal?: unknown;
-}): { write: (input: string) => number; close: () => void } {
+  readonly terminal?: Bun.Terminal | undefined;
+}): Bun.Terminal {
   const terminal = proc.terminal;
   if (terminal === undefined || terminal === null) {
     throw new Error(
       "Subprocess has no terminal handle; pass terminal to Bun.spawn",
     );
   }
-  return terminal as { write: (input: string) => number; close: () => void };
+  return terminal;
 }
 
 /**
