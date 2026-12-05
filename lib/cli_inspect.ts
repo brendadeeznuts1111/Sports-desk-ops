@@ -5,32 +5,66 @@
  * Machine output stays `JSON.stringify`; this is for the terminal view of the same report.
  */
 
-/** Every `Bun.inspect` option set explicitly, so a report never depends on Bun's defaults. */
+/** Every `Bun.inspect` input option set explicitly, so a report never depends on Bun's defaults. */
 export type BunInspectOptions = NonNullable<Parameters<typeof Bun.inspect>[1]>;
 
+/** Fully resolved input options; not the callback context. */
 export type CliInspectOptions = Readonly<Required<BunInspectOptions>>;
 
 /**
  * What Bun actually hands `[Bun.inspect.custom]` — not the options the caller passed.
  *
- * Measured on 1.4.4: the third argument is exactly `{ colors, depth, stylize }`. `sorted` and
- * `compact` are **inputs to** `Bun.inspect` and are never forwarded, so typing the custom hook
- * with `BunInspectOptions` promises `options.sorted` that is `undefined` at runtime. `stylize`
- * is present but returned its text unchanged in both the `colors: true` and `colors: false`
- * probes, so a report must not rely on it for colour.
+ * Measured on 1.4.5 and source-confirmed in `src/jsc/bindings/UtilInspect.cpp`: the object has
+ * exactly three fields, in this order: `stylize`, `depth`, `colors`. `depth` is the resolved
+ * `max_depth` (default `8`, diverging from Node's default `2`; `depth: null` resolves to `8`
+ * before the hook sees it; `Infinity` clamps to `65535`). The first callback argument is the
+ * remaining depth (`max_depth - nesting_level`, counting down toward `0`). `sorted`/`compact`
+ * are inputs to `Bun.inspect` and are never forwarded, so `BunInspectOptions` is the wrong
+ * callback type.
+ *
+ * Buffer's native `inspect` is special-cased to receive `{}` instead of this three-field shape;
+ * it reads only `showHidden`, so `Bun.inspect(buffer, { colors: true })` stays uncolored. A shared
+ * hook must not assume `colors`/`stylize` exist on the Buffer path. Node's `util.InspectContext`
+ * is richer and has a nullable depth, so it is not this shape either.
  */
-export interface CliInspectContext {
-  /** Resolved from the caller's `colors` option (terminal detection happens in Bun). */
-  readonly colors: boolean;
-  /**
-   * Remaining depth. `Bun.inspect(x)` passes `8`, `Bun.inspect(x, { depth: 0 })` passes `0`,
-   * and a negative depth is never passed; `<= 0` is therefore the shallow branch.
-   */
+export interface BunInspectHookOptions {
+  /** Bun's styling hook. Buffer's native formatter does not call it. */
+  readonly stylize: (text: string, styleType: string) => string;
+  /** Resolved `max_depth` (always finite on Bun; `depth: null` resolves to `8`). First callback arg is remaining depth. */
   readonly depth: number;
-  /** Bun's styling hook; measured as a no-op on 1.4.4. */
-  readonly stylize?: ((text: string, style: string) => string) | undefined;
-  /** Bun may forward more keys in a later version; never assume one is absent. */
+  /** The resolved `colors` flag, not an environment read. */
+  readonly colors: boolean;
+  /** Future single-line mode may add fields; do not assume one is absent. */
   readonly [key: string]: unknown;
+}
+
+/** Local callback context; kept as an alias because existing report cards use this name. */
+export type CliInspectContext = BunInspectHookOptions;
+
+/**
+ * Type-safe `[Bun.inspect.custom]` hook factory.
+ *
+ * Method annotations on `[Bun.inspect.custom](depth, opts)` are bivariant under
+ * `strictFunctionTypes`, so TypeScript silently accepts the wrong `BunInspectOptions` input type.
+ * Returning the callback through `defineInspect` infers `(depth, opts, inspect)` from
+ * `CliInspectContext` with no manual parameter annotation.
+ *
+ * Bun-only context. For code shared with Node, read only `colors` and `depth`.
+ */
+export function defineInspect<T = unknown>(
+  fn: (
+    this: T,
+    depth: number,
+    options: CliInspectContext,
+    inspect: typeof Bun.inspect,
+  ) => string,
+): (
+  this: T,
+  depth: number,
+  options: CliInspectContext,
+  inspect: typeof Bun.inspect,
+) => string {
+  return fn;
 }
 
 /** The typed `[Bun.inspect.custom]` contract for a CLI report. */

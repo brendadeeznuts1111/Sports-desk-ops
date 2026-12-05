@@ -610,7 +610,7 @@ describe("native lint (canary only)", () => {
     git("git init -q && git config user.email t@t && git config user.name t");
     writeFileSync(join(dir, "staged.ts"), "console.log(1);\n");
     writeFileSync(join(dir, "modified.ts"), "console.log(0);\n");
-    git("git add staged.ts modified.ts && git commit -qm base");
+    git("git add staged.ts modified.ts && git commit -qm base --no-verify");
     writeFileSync(join(dir, "staged.ts"), "console.log(2);\n");
     git("git add staged.ts");
     writeFileSync(join(dir, "modified.ts"), "console.log(3);\n");

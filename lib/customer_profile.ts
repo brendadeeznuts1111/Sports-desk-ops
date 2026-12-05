@@ -23,7 +23,7 @@ import type {
 } from "./agent_downline.ts";
 import { portalIso } from "./bet_flags.ts";
 import { competitionFamilyFromDirectory } from "./candidate_match_evaluation.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import { normalizeCanonicalPeriod } from "./combo_identity.ts";
 import {
   enrichTicketWithBuyPoints,
@@ -932,7 +932,7 @@ export class CustomerObservations {
     }
   }
 
-  [Bun.inspect.custom](depth: number = 0, options?: BunInspectOptions): string {
+  [Bun.inspect.custom](depth: number = 0, options: CliInspectContext): string {
     const c = options?.colors === true;
     const bold = (s: string) => (c ? `\x1b[1m${s}\x1b[22m` : s);
     const dim = (s: string) => (c ? `\x1b[2m${s}\x1b[22m` : s);
@@ -1837,7 +1837,7 @@ export interface CustomerBehavioralProfile {
   readonly confidence: number;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -1876,10 +1876,7 @@ export function createCustomerBehavioralProfile(
 ): CustomerBehavioralProfile {
   return {
     ...data,
-    [Bun.inspect.custom](
-      _depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](_depth: number, options: CliInspectContext): string {
       return formatCustomerBehavioralProfile(this, options);
     },
     toString(): string {
@@ -1973,7 +1970,7 @@ export interface ProfileAlert {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -2158,8 +2155,8 @@ export function evaluateTicketForProfileAlert(
         riskUsd: ticket.amountWageredUsd,
         autoExecute: false,
         [Bun.inspect.custom](
-          depth: number = 0,
-          options: BunInspectOptions = {},
+          depth: number,
+          options: CliInspectContext,
         ): string {
           return formatProfileAlert(this, depth, options);
         },

@@ -469,7 +469,11 @@ describe("CustomerObservations (S1..S5, M2, M3, M9, M10)", () => {
     });
     expect(out).toBe("CustomerObservations(GL205, N=48)");
     expect(
-      makeObs({ customerId: "GL205", nTickets: 48 })[Bun.inspect.custom](),
+      makeObs({ customerId: "GL205", nTickets: 48 })[Bun.inspect.custom](0, {
+        colors: false,
+        depth: 0,
+        stylize: (text) => text,
+      }),
     ).toBe("CustomerObservations(GL205, N=48)");
   });
 

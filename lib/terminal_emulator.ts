@@ -1947,10 +1947,9 @@ async function executeTerminalQueryInner(
         KEY_NUMBER_BUYER_PROFILES.get(upperId) ??
         HALF_POINT_HOOK_SYNDICATE_PROFILES.get(upperId);
       if (keyProf) {
-        const inspectFn = keyProf[Bun.inspect.custom];
         const customOutput =
-          typeof inspectFn === "function"
-            ? String(inspectFn.call(keyProf, 0, {}))
+          typeof keyProf[Bun.inspect.custom] === "function"
+            ? String(Bun.inspect(keyProf, { colors: false }))
             : String(keyProf);
         const stdout = [
           `\x1b[1;36m🎯 SPORTSDESK BEHAVIORAL PROFILE: ${upperId}\x1b[0m`,

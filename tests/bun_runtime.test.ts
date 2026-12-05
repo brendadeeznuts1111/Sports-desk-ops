@@ -123,6 +123,7 @@ describe("bun_runtime", () => {
             "-c",
             "commit.gpgsign=false",
             "commit",
+            "--no-verify",
             "-m",
             "initial ci commit",
           ],

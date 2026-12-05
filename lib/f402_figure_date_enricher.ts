@@ -19,7 +19,7 @@ import {
   type PortalPeriodCode,
 } from "./portal_period_taxonomy.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import {
   buildManagerWagersByFigureDatePayload,
   type ManagerWagersByFigureDatePayload,
@@ -772,11 +772,8 @@ export class FigureDateEnrichmentInspection {
     this.samples = samples;
   }
 
-  [Bun.inspect.custom](
-    _depth: number,
-    options: Parameters<typeof Bun.inspect>[1] = {},
-  ): string {
-    const colors = options?.colors === true;
+  [Bun.inspect.custom](_depth: number, options: CliInspectContext): string {
+    const colors = options.colors === true;
     const bold = (s: string) => (colors ? `\u001b[1m${s}\u001b[22m` : s);
     const cyan = (s: string) => (colors ? `\u001b[36m${s}\u001b[39m` : s);
     const green = (s: string) => (colors ? `\u001b[32m${s}\u001b[39m` : s);
@@ -869,7 +866,7 @@ export interface EnrichedTicketMaster {
   readonly placedAt: string;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -947,10 +944,7 @@ export function enrichTicketWithBuyPoints(
     ticketWriter: cleanText(record["TicketWriter"] ?? record["PlacedOn"]),
     shortDesc,
     placedAt: cleanText(record["InsertDateTime"] ?? record["AcceptedDateTime"]),
-    [Bun.inspect.custom](
-      depth: number,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       const c = options?.colors === true;
       const bold = (s: string) => (c ? `\x1b[1m${s}\x1b[22m` : s);
       const cyan = (s: string) => (c ? `\x1b[36m${s}\x1b[39m` : s);
@@ -968,7 +962,7 @@ export function enrichTicketWithBuyPoints(
       return `${bold("EnrichedTicketMaster")}(${cyan(this.CustomerID)} #${this.TicketNumber || this.WagerNumber} | ${yellow(lineStr)} | ${green(`$${this.amountWageredUsd.toFixed(2)}`)} | ${this.periodDescription})`;
     },
     toString(): string {
-      return this[Bun.inspect.custom]!(2, { colors: false });
+      return Bun.inspect(this, { colors: false, depth: 2 });
     },
   };
   return enriched;
