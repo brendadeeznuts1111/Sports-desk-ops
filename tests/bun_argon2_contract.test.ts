@@ -106,6 +106,64 @@ describe("node:crypto.argon2Sync — small-parameter contract", () => {
     expect(asyncTag.equals(sync)).toBe(true);
   });
 
+  test("secret and associatedData are included in the tag and accept Buffers", () => {
+    const secret = crypto.argon2Sync("argon2id", {
+      ...OPTIONS,
+      secret: "secret",
+    });
+    expect(secret.toString("hex")).toBe(
+      "fa7c9d1bc8c33ea06dd0bd809fb3548538912fe371da9c091ab920aa90fece8f",
+    );
+    expect(
+      crypto
+        .argon2Sync("argon2id", {
+          ...OPTIONS,
+          secret: Buffer.from("secret"),
+        })
+        .equals(secret),
+    ).toBe(true);
+
+    const ad = crypto.argon2Sync("argon2id", {
+      ...OPTIONS,
+      associatedData: "data",
+    });
+    expect(ad.toString("hex")).toBe(
+      "b4ccb8be0f8c3d3be90ceb45165469883237be05a9bec09665c19d174ab4bb15",
+    );
+
+    const both = crypto.argon2Sync("argon2id", {
+      ...OPTIONS,
+      secret: "secret",
+      associatedData: "data",
+    });
+    expect(both.toString("hex")).toBe(
+      "6367a4b24565be133c6e2ad8f9e5ad335553f07113922d655f8a9cb8dccfc0b3",
+    );
+  });
+
+  test("algorithm names are case-sensitive and validated before hashing", () => {
+    for (const algorithm of ["argon2", "Argon2id"]) {
+      expect(() => crypto.argon2Sync(algorithm, OPTIONS)).toThrow(
+        /must be one of: 'argon2d', 'argon2i', 'argon2id'/,
+      );
+    }
+  });
+
+  test("an exactly 8-byte nonce and an empty message are accepted", () => {
+    expect(
+      crypto.argon2Sync("argon2id", { ...OPTIONS, nonce: "12345678" }),
+    ).toHaveLength(32);
+    expect(
+      crypto.argon2Sync("argon2id", { ...OPTIONS, message: "" }),
+    ).toHaveLength(32);
+  });
+
+  test("async validation errors throw synchronously", () => {
+    expect(() =>
+      crypto.argon2("argon2id", { ...OPTIONS, nonce: "short" }, () => {}),
+    ).toThrow(/nonce\.byteLength.*>= 8/);
+  });
+
   test("changing the pass or nonce changes the tag", () => {
     const base = crypto.argon2Sync("argon2id", OPTIONS);
     expect(
