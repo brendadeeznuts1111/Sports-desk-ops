@@ -149,6 +149,7 @@ correctness = "warn"
   pairs = [
     { outer = "a", inner = "a" },
     { outer = "a", inner = "button" },
+    { outer = "Link", inner = "Button" },
     { outer = "a", inner = "DeskButton" },
     { outer = "a", inner = "DeskIconButton" },
     { outer = "button", inner = "a" },
