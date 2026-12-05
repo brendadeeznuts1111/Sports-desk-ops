@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import ts from "typescript";
 
 const ROOT = resolve(import.meta.dir, "..");
 const dirs: string[] = [];
@@ -22,15 +23,105 @@ function scratch(prefix: string): string {
   return dir;
 }
 
-const HAZARDS = [
-  {
-    label: "new Function/new AsyncFunction",
-    pattern: /\bnew\s+(?:Async)?Function\s*\(/,
-  },
-  { label: "eval call", pattern: /\beval\s*\(/ },
-  { label: "macro import", pattern: /with\s*\{\s*type:\s*"macro"\s*\}/ },
-  { label: "plugin contents return", pattern: /return\s*\{\s*contents\s*:/ },
-] as const;
+interface Hazard {
+  readonly label: string;
+  readonly detect: (source: ts.SourceFile) => boolean;
+}
+
+function walk(source: ts.SourceFile, visit: (node: ts.Node) => void): void {
+  visit(source);
+  ts.forEachChild(source, (child) => walkNode(child, visit));
+}
+
+function walkNode(node: ts.Node, visit: (node: ts.Node) => void): void {
+  visit(node);
+  ts.forEachChild(node, (child) => walkNode(child, visit));
+}
+
+function hasNewFunction(source: ts.SourceFile): boolean {
+  let found = false;
+  walk(source, (node) => {
+    if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      [
+        "Function",
+        "AsyncFunction",
+        "GeneratorFunction",
+        "AsyncGeneratorFunction",
+      ].includes(node.expression.text)
+    ) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function hasEvalCall(source: ts.SourceFile): boolean {
+  let found = false;
+  walk(source, (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "eval"
+    ) {
+      found = true;
+    }
+  });
+  return found;
+}
+
+function hasMacroImport(source: ts.SourceFile): boolean {
+  const attributesOf = (
+    node: ts.ImportDeclaration,
+  ): readonly ts.ImportAttribute[] | undefined => {
+    if (node.attributes !== undefined) return node.attributes.elements;
+    return (node as ts.ImportDeclaration & { assertClause?: ts.AssertClause })
+      .assertClause?.elements;
+  };
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const elements = attributesOf(statement);
+    if (elements === undefined) continue;
+    for (const element of elements) {
+      const name = element.name.getText(source);
+      if (
+        name === "type" &&
+        ts.isStringLiteral(element.value) &&
+        element.value.text === "macro"
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasPluginContentsReturn(source: ts.SourceFile): boolean {
+  let found = false;
+  walk(source, (node) => {
+    if (!ts.isReturnStatement(node) || node.expression === undefined) return;
+    if (!ts.isObjectLiteralExpression(node.expression)) return;
+    for (const property of node.expression.properties) {
+      if (!ts.isPropertyAssignment(property)) continue;
+      const name = property.name;
+      if (
+        (ts.isIdentifier(name) && name.text === "contents") ||
+        (ts.isStringLiteral(name) && name.text === "contents")
+      ) {
+        found = true;
+      }
+    }
+  });
+  return found;
+}
+
+const HAZARDS: readonly Hazard[] = [
+  { label: "new Function/new AsyncFunction", detect: hasNewFunction },
+  { label: "eval call", detect: hasEvalCall },
+  { label: "macro import", detect: hasMacroImport },
+  { label: "plugin contents return", detect: hasPluginContentsReturn },
+];
 
 const ALLOWED = new Map<string, string>([
   [
@@ -44,14 +135,6 @@ const ALLOWED = new Map<string, string>([
   [
     "scripts/build_plugins/slab_config_guard.ts :: plugin contents return",
     "Build-time Bun plugin returns TOML contents; dashboard builds do not enable strict codegen.",
-  ],
-  [
-    "design/tokens.macro.ts :: macro import",
-    "Macro module is build-time only; its comment contains the macro-import syntax, not a runtime import.",
-  ],
-  [
-    "dsh-plugin-ui/verify-load.mjs :: eval call",
-    "Verifier intentionally lists forbidden tokens as strings to reject them in generated client code.",
   ],
 ]);
 
@@ -80,9 +163,20 @@ describe("strict code-generation policy", () => {
       if (!isProductionSource(rel)) continue;
       const path = join(ROOT, rel);
       const text = await Bun.file(path).text();
+      const kind = rel.endsWith(".tsx")
+        ? ts.ScriptKind.TSX
+        : /\.(?:js|mjs|cjs)$/.test(rel)
+          ? ts.ScriptKind.JS
+          : ts.ScriptKind.TS;
+      const source = ts.createSourceFile(
+        rel,
+        text,
+        ts.ScriptTarget.Latest,
+        true,
+        kind,
+      );
       for (const hazard of HAZARDS) {
-        if (hazard.pattern.test(text))
-          findings.push(`${rel} :: ${hazard.label}`);
+        if (hazard.detect(source)) findings.push(`${rel} :: ${hazard.label}`);
       }
     }
     const unexpected = findings.filter((finding) => !ALLOWED.has(finding));
