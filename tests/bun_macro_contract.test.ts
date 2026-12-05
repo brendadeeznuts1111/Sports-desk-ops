@@ -82,6 +82,107 @@ describe("Bun macros", () => {
     expect(js).not.toContain("value()");
   });
 
+  test("bun build prints the bundled macro output to stdout when no outfile is given", () => {
+    const root = project();
+    write(
+      join(root, "random.ts"),
+      "export function random() {\n  return 0.6805550949689833;\n}\n",
+    );
+    write(
+      join(root, "cli.ts"),
+      'import { random } from "./random.ts" with { type: "macro" };\n\n' +
+        "console.log(`Your random number is ${random()}`);\n",
+    );
+    const result = Bun.spawnSync(
+      [process.execPath, "build", "cli.ts", "--target=bun"],
+      { cwd: root, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "Your random number is ${0.6805550949689833}",
+    );
+  });
+
+  test("macros share state with each other, not with the importer, and serialize data formats", async () => {
+    const root = project();
+    write(
+      join(root, "macro.ts"),
+      "let count = 0;\n" +
+        "export function returnFalse() { return false; }\n" +
+        "export function counter() { count += 1; return count; }\n" +
+        'export function response() { return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json" } }); }\n' +
+        'export function blob() { return new Blob(["hello"], { type: "text/plain" }); }\n' +
+        "export function globalProbe() { return typeof (globalThis as any).__macroProbe; }\n" +
+        'export async function asyncText() { return "async"; }\n',
+    );
+    write(
+      join(root, "entry.ts"),
+      'import { returnFalse, counter, response, blob, globalProbe, asyncText } from "./macro.ts" with { type: "macro" };\n' +
+        '(globalThis as any).__macroProbe = "importer";\n' +
+        'if (returnFalse()) { console.log("ELIMINATED"); }\n' +
+        "export const one = counter();\n" +
+        "export const two = counter();\n" +
+        "export const r = response();\n" +
+        "export const b = blob();\n" +
+        "export const g = globalProbe();\n" +
+        "export const a = await asyncText();\n",
+    );
+    const result = await build(join(root, "entry.ts"), join(root, "out"));
+    expect(result.success).toBe(true);
+    const js = await result.outputs[0]!.text();
+    expect(js).not.toContain("ELIMINATED");
+    expect(js).toContain("var one = 1");
+    expect(js).toContain("var two = 2");
+    expect(js).toContain("ok: true");
+    expect(js).toContain('var b = "hello"');
+    expect(js).toContain('var g = "undefined"');
+    expect(js).toContain('await "async"');
+  });
+
+  test("non-serializable function returns fail the build", async () => {
+    const root = project();
+    write(join(root, "macro.ts"), "export function fn() { return () => 1; }\n");
+    write(
+      join(root, "entry.ts"),
+      'import { fn } from "./macro.ts" with { type: "macro" };\nexport const x = fn();\n',
+    );
+    const error = await build(join(root, "entry.ts"), join(root, "out")).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(AggregateError);
+    const details =
+      error instanceof AggregateError
+        ? error.errors.map(String).join("\n")
+        : String(error);
+    expect(details).toContain("cannot coerce Function");
+  });
+
+  test("a macro can capture the git commit hash at bundle time", async () => {
+    const root = project();
+    const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
+      cwd: process.cwd(),
+      stdout: "pipe",
+    })
+      .stdout.toString()
+      .trim();
+    expect(head).toMatch(/^[0-9a-f]{40}$/);
+    write(
+      join(root, "getGitCommitHash.ts"),
+      "export function getGitCommitHash() {\n" +
+        '  const { stdout } = Bun.spawnSync({ cmd: ["git", "rev-parse", "HEAD"], stdout: "pipe" });\n' +
+        "  return stdout.toString();\n" +
+        "}\n",
+    );
+    write(
+      join(root, "entry.ts"),
+      'import { getGitCommitHash } from "./getGitCommitHash.ts" with { type: "macro" };\n' +
+        "export const commit = getGitCommitHash();\n",
+    );
+    const result = await build(join(root, "entry.ts"), join(root, "out"));
+    expect(result.success).toBe(true);
+    expect(await result.outputs[0]!.text()).toContain(head);
+  });
+
   test("the legacy assert attribute also marks a macro", async () => {
     const root = project();
     write(
