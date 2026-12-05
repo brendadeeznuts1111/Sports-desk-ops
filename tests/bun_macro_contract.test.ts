@@ -205,6 +205,7 @@ describe("Bun macros", () => {
     const result = await build(join(root, "entry.ts"), join(root, "out"));
     expect(result.success).toBe(true);
     // Docs say the macro condition resolves index.macro.js. 1.4.5 resolves import.
+    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/634
     expect(await result.outputs[0]!.text()).toContain('var x = "runtime"');
   });
 
