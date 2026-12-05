@@ -131,6 +131,29 @@ describe("workspace pack boundaries", () => {
     }
   });
 
+  test("files globs preserve every non-test source asset", async () => {
+    const report = await checkWorkspacePacks(ROOT);
+    for (const entry of report.entries) {
+      const sourceRoot = path.join(ROOT, entry.dir, "src");
+      const sourceFiles: string[] = [];
+      for await (const rel of new Bun.Glob("**/*").scan({
+        cwd: sourceRoot,
+        onlyFiles: true,
+      })) {
+        if (/\.(test|spec)\.[^/]+$/.test(rel)) continue;
+        sourceFiles.push(`src/${rel.replaceAll("\\", "/")}`);
+      }
+      for (const file of sourceFiles) {
+        expect(entry.packedFiles, `${entry.dir} dropped ${file}`).toContain(
+          file,
+        );
+      }
+      for (const file of entry.packedFiles) {
+        expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+      }
+    }
+  });
+
   test("all @sportsdesk-ops workspace packages expose typecheck, lint, test scripts and resolve topological waves", async () => {
     for (const dir of WORKSPACE_PACK_DIRS) {
       const manifest = (await Bun.file(
