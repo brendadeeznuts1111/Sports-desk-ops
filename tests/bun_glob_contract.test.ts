@@ -78,6 +78,80 @@ describe("Bun.Glob — unit contract", () => {
     }
   });
 
+  test("extglobs support negation, optional, one-or-more, and grouped alternatives", () => {
+    const nonTest = new Bun.Glob("**/!(*.test).ts");
+    expect(nonTest.match("src/cart.ts")).toBe(true);
+    expect(nonTest.match("src/cart.test.ts")).toBe(false);
+
+    const optional = new Bun.Glob("**/?(x).ts");
+    expect(optional.match("x.ts")).toBe(true);
+    expect(optional.match("a/x.ts")).toBe(true);
+    expect(optional.match("a.ts")).toBe(false);
+
+    const oneOrMore = new Bun.Glob("**/+(a|b).ts");
+    expect(oneOrMore.match("a.ts")).toBe(true);
+    expect(oneOrMore.match("a/b.ts")).toBe(true);
+    expect(oneOrMore.match("x/c.ts")).toBe(false);
+
+    const grouped = new Bun.Glob("src/@(app|lib)/**/*.ts");
+    expect(grouped.match("src/app/a/b.ts")).toBe(true);
+    expect(grouped.match("src/lib/c.ts")).toBe(true);
+    expect(grouped.match("src/other/d.ts")).toBe(false);
+  });
+
+  test("brace ranges and comma alternatives expand", () => {
+    const range = new Bun.Glob("shard-{1..3}.json");
+    expect(range.match("shard-1.json")).toBe(true);
+    expect(range.match("shard-2.json")).toBe(true);
+    expect(range.match("shard-3.json")).toBe(true);
+    expect(range.match("shard-4.json")).toBe(false);
+
+    const alternatives = new Bun.Glob("shard-{1,3}.json");
+    expect(alternatives.match("shard-1.json")).toBe(true);
+    expect(alternatives.match("shard-2.json")).toBe(false);
+  });
+
+  test("scan applies negated test-file extglob and grouped directory extglob", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-extglob-"));
+    try {
+      mkdirSync(join(dir, "src", "app", "a"), { recursive: true });
+      mkdirSync(join(dir, "src", "lib"), { recursive: true });
+      mkdirSync(join(dir, "src", "other"), { recursive: true });
+      for (const rel of [
+        "src/cart.ts",
+        "src/cart.test.ts",
+        "src/app/a/b.ts",
+        "src/lib/c.ts",
+        "src/other/d.ts",
+      ]) {
+        writeFileSync(join(dir, rel), "export {};\n");
+      }
+
+      const nonTest: string[] = [];
+      for await (const rel of new Bun.Glob("**/!(*.test).ts").scan({
+        cwd: dir,
+      })) {
+        nonTest.push(rel);
+      }
+      expect(nonTest.sort()).toEqual([
+        "src/app/a/b.ts",
+        "src/cart.ts",
+        "src/lib/c.ts",
+        "src/other/d.ts",
+      ]);
+
+      const grouped: string[] = [];
+      for await (const rel of new Bun.Glob("src/@(app|lib)/**/*.ts").scan({
+        cwd: dir,
+      })) {
+        grouped.push(rel);
+      }
+      expect(grouped.sort()).toEqual(["src/app/a/b.ts", "src/lib/c.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("scan sees files, creates no directories, and skips dotfiles by default", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-unit-"));
     try {
