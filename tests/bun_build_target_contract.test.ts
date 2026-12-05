@@ -232,6 +232,44 @@ describe("bun build --target", () => {
     expect(browser).toContain(scratch);
   });
 
+  test("built-in package replacements are target-specific", () => {
+    mkdirSync(join(scratch, "node_modules", "undici"), { recursive: true });
+    writeFileSync(
+      join(scratch, "node_modules", "undici", "package.json"),
+      JSON.stringify({
+        name: "undici",
+        version: "0.0.0-fake",
+        main: "./index.js",
+        exports: {
+          ".": "./index.js",
+          "./package.json": "./package.json",
+        },
+      }),
+    );
+    writeFileSync(
+      join(scratch, "node_modules", "undici", "index.js"),
+      'export const Agent = "fake-agent";\n',
+    );
+
+    const source = 'import { Agent } from "undici";\nconsole.log(Agent);\n';
+    const bun = buildSource(source, "bun", "undici-bun");
+    expect(bun).toContain('from "undici"');
+    expect(bun).not.toContain("fake-agent");
+
+    for (const target of ["node", "browser"]) {
+      const bundled = buildSource(source, target, `undici-${target}`);
+      expect(bundled).toContain("fake-agent");
+      expect(bundled).not.toContain('from "undici"');
+    }
+
+    const subpath = buildSource(
+      'import pkg from "undici/package.json" with { type: "json" };\nconsole.log(pkg.version);\n',
+      "bun",
+      "undici-subpath",
+    );
+    expect(subpath).toContain("0.0.0-fake");
+  });
+
   test("Bun.build uses the same target matrix; its default is browser", async () => {
     const read = async (
       target?: "bun" | "node" | "browser",

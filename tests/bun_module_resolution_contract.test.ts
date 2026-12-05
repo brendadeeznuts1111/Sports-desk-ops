@@ -236,6 +236,48 @@ describe("Bun module resolution", () => {
     });
     expect(reversed.code, reversed.err).toBe(0);
     expect(reversed.out.trim()).toBe("two");
+
+    write(
+      dir,
+      "node_modules/foo/package.json",
+      JSON.stringify({ name: "foo", main: "./index.js" }),
+    );
+    write(
+      dir,
+      "node_modules/foo/index.js",
+      'export const where = "node-modules";\n',
+    );
+    const closest = run(dir, ["run", "entry.ts"], {
+      NODE_PATH: [join(dir, "e1"), join(dir, "e2")].join(delimiter),
+    });
+    expect(closest.code, closest.err).toBe(0);
+    expect(closest.out.trim()).toBe("node-modules");
+  });
+
+  test("package self-reference resolves through its own exports map", () => {
+    const dir = project();
+    write(
+      dir,
+      "package.json",
+      JSON.stringify({
+        name: "self-pkg",
+        version: "1.0.0",
+        type: "module",
+        exports: { ".": "./main.js", "./sub": "./sub.js" },
+      }),
+    );
+    write(dir, "main.js", 'export const main = "main";\n');
+    write(dir, "sub.js", 'export const sub = "sub";\n');
+    write(
+      dir,
+      "entry.mjs",
+      'import { main } from "self-pkg";\n' +
+        'import { sub } from "self-pkg/sub";\n' +
+        "console.log(main, sub);\n",
+    );
+    const result = run(dir, ["run", "entry.mjs"]);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out.trim()).toBe("main sub");
   });
 
   test("node-addons condition is disabled by --no-addons", () => {
