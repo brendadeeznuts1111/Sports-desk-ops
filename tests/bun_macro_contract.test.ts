@@ -39,6 +39,25 @@ async function build(
 }
 
 describe("Bun macros", () => {
+  test("the random-number example inlines a literal and drops the macro source", async () => {
+    const root = project();
+    write(
+      join(root, "random.ts"),
+      "export function random() {\n  return Math.random();\n}\n",
+    );
+    write(
+      join(root, "cli.ts"),
+      'import { random } from "./random.ts" with { type: "macro" };\n\n' +
+        "console.log(`Your random number is ${random()}`);\n",
+    );
+    const result = await build(join(root, "cli.ts"), join(root, "out"));
+    expect(result.success).toBe(true);
+    const js = await result.outputs[0]!.text();
+    expect(js).toMatch(/Your random number is \$\{0\.\d+\}/);
+    expect(js).not.toContain("Math.random");
+    expect(js).not.toContain("random.ts");
+  });
+
   test("with { type: 'macro' } inlines sync, async and object results", async () => {
     const root = project();
     write(
