@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,6 +143,43 @@ describe("install cache flags", () => {
       "--frozen-lockfile",
     ]);
     expect(preferred.code, preferred.err).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("--prefer-offline uses stale metadata without a network request", async () => {
+    const { dir, npmrc } = project();
+    const online = await install(dir, npmrc, []);
+    expect(online.code, online.err).toBe(0);
+    const cache = join(dir, "cache");
+    const old = new Date("2000-01-01T00:00:00Z");
+    for (const rel of new Bun.Glob("**/*").scanSync({
+      cwd: cache,
+      dot: true,
+      onlyFiles: true,
+    })) {
+      utimesSync(join(cache, rel), old, old);
+    }
+    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+
+    requests.length = 0;
+    const preferred = await install(dir, npmrc, [
+      "--prefer-offline",
+      "--frozen-lockfile",
+    ]);
+    expect(preferred.code, preferred.err).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  test("--offline resolves from cached metadata without a lockfile", async () => {
+    const { dir, npmrc } = project();
+    const online = await install(dir, npmrc, []);
+    expect(online.code, online.err).toBe(0);
+    rmSync(join(dir, "node_modules"), { recursive: true, force: true });
+    rmSync(join(dir, "bun.lock"), { force: true });
+
+    requests.length = 0;
+    const offline = await install(dir, npmrc, ["--offline"]);
+    expect(offline.code, offline.err).toBe(0);
     expect(requests).toEqual([]);
   });
 
