@@ -7,9 +7,9 @@ import { slabConfigGuard } from "../scripts/build_plugins/slab_config_guard.ts";
 /**
  * The guard must fail the build (not the browser) when the frontend slab config
  * allows unsafe slabs, and must not change anything when the config is valid.
- * Bun 1.4.4 has no `exports`-from-onLoad support, so the plugin returns the
- * original TOML text with the default loader; these cases pin both the failure
- * and the pass-through, including tree-shaking of an unimported top-level key.
+ * The plugin validates and returns undefined, so Bun's built-in TOML loader
+ * supplies the default/named exports; these cases pin both the failure and the
+ * pass-through, including tree-shaking of an unimported top-level key.
  */
 
 const ENTRY =

@@ -132,10 +132,6 @@ const ALLOWED = new Map<string, string>([
     "lib/f402_portal_hierarchy_oracle.ts :: new Function/new AsyncFunction",
     "Extracted portal method parser uses Function; verification tooling only, not in a strict compiled entrypoint.",
   ],
-  [
-    "scripts/build_plugins/slab_config_guard.ts :: plugin contents return",
-    "Build-time Bun plugin returns TOML contents; dashboard builds do not enable strict codegen.",
-  ],
 ]);
 
 function isProductionSource(path: string): boolean {
