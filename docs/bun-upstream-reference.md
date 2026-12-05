@@ -881,7 +881,7 @@ Measured on stable Bun `1.4.5+a7733435c`:
 - **What stays buffered, on purpose.** `Bun.gzipSync` / `Bun.zstdCompressSync` (`scripts/build_dashboard.ts`
   writes `.zst` and `.gz` next to each artifact and needs the sizes synchronously);
   `Bun.Archive` (`ArchiveCompression` is `"gzip"` only and `archive.bytes()` returns the whole archive,
-  so `lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz` wire format);
+  so `src/lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz` wire format);
   `compressDeskPayload`, which returns bytes by contract.
 - **`ServerWebSocketSendStatus` is just `number`.** The type documents the contract and does not
   narrow it, so the classification lives in `WsSendStatus.classify`. Against a real `Bun.serve`
@@ -898,10 +898,12 @@ Measured on stable Bun `1.4.5+a7733435c`:
 
 | Pin                                                                                                                      | Tree                               | Use                                                                       |
 | :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------- | :------------------------------------------------------------------------ |
-| [`38afee6c`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/README.md)                | `oven-sh/bun/docs` at `bun-v1.4.4` | Baseline runtime docs for the pinned binary                               |
+| [`a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/README.md)                | `oven-sh/bun/docs` at `bun-v1.4.5` | Baseline runtime docs for the pinned binary                               |
 | [`6cdb3835`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/project/contributing.mdx) | `docs#contributing`                | MDX voice (same audited commit; tag `6cdb3835` is historical metadata)    |
 | [`6a380492`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/snippets)                 | `docs/snippets`                    | `guides.jsx` (guide index), `cli/*.mdx` (CLI flag blocks)                 |
 | [`b6e7b9cd`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/runtime/s3.mdx)           | `docs/runtime/s3.mdx`              | `Bun.S3Client`, `S3File`, `new Response(s3file)` 302 redirect, `ERR_S3_*` |
+
+The first row's previous label (`38afee6c`, `bun-v1.4.4`) is retired. Its blob URL was already the 1.4.5 pin. The rows under it keep a short historical tag in the label and point the blob at that same audited commit.
 
 ## Related runbooks in this repo
 
