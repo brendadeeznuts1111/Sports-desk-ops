@@ -18,6 +18,66 @@ describe("Bun.Glob — unit contract", () => {
     expect(new Bun.Glob("a/?.ts").match("a/xy.ts")).toBe(false);
   });
 
+  test("matches internal-package extensions without crossing package boundaries incorrectly", () => {
+    const internalTs = new Bun.Glob("**/*.internal.ts");
+    expect(
+      internalTs.match("packages/internal-api/src/client.internal.ts"),
+    ).toBe(true);
+    expect(internalTs.match("packages/internal-api/src/client.ts")).toBe(false);
+    expect(internalTs.match("node_modules/@scope/pkg/client.internal.ts")).toBe(
+      true,
+    );
+
+    const internalAny = new Bun.Glob("**/*.internal");
+    expect(internalAny.match("packages/internal-api/src/client.internal")).toBe(
+      true,
+    );
+    expect(
+      internalAny.match("packages/internal-api/src/client.internal.ts"),
+    ).toBe(false);
+
+    const packageInternal = new Bun.Glob("**/internal/*.ts");
+    expect(packageInternal.match("packages/foo/internal/api.ts")).toBe(true);
+    expect(packageInternal.match("packages/foo/src/internal.ts")).toBe(false);
+  });
+
+  test("scan finds .internal.ts files in workspace and node_modules trees", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-internal-"));
+    try {
+      mkdirSync(join(dir, "packages", "internal-api", "src"), {
+        recursive: true,
+      });
+      mkdirSync(join(dir, "node_modules", "@scope", "pkg"), {
+        recursive: true,
+      });
+      writeFileSync(
+        join(dir, "packages", "internal-api", "src", "client.internal.ts"),
+        "export {};\n",
+      );
+      writeFileSync(
+        join(dir, "packages", "internal-api", "src", "client.ts"),
+        "export {};\n",
+      );
+      writeFileSync(
+        join(dir, "node_modules", "@scope", "pkg", "index.internal.ts"),
+        "export {};\n",
+      );
+
+      const seen: string[] = [];
+      for await (const rel of new Bun.Glob("**/*.internal.ts").scan({
+        cwd: dir,
+      })) {
+        seen.push(rel);
+      }
+      expect(seen.sort()).toEqual([
+        "node_modules/@scope/pkg/index.internal.ts",
+        "packages/internal-api/src/client.internal.ts",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("scan sees files, creates no directories, and skips dotfiles by default", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-unit-"));
     try {
