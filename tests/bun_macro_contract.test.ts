@@ -294,6 +294,40 @@ describe("Bun macros", () => {
     );
   });
 
+  test("process.env is a runtime lookup unless the build explicitly inlines it", async () => {
+    const root = project();
+    write(
+      join(root, "entry.ts"),
+      "export const commit = process.env.GIT_COMMIT_HASH;\n",
+    );
+    const plain = await build(join(root, "entry.ts"), join(root, "plain"));
+    expect(plain.success).toBe(true);
+    expect(await plain.outputs[0]!.text()).toContain(
+      "process.env.GIT_COMMIT_HASH",
+    );
+
+    const inlined = Bun.spawnSync(
+      [
+        process.execPath,
+        "build",
+        "entry.ts",
+        "--target=bun",
+        "--env=GIT_*",
+        "--outfile=inlined.js",
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, GIT_COMMIT_HASH: "abc123" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(inlined.exitCode, inlined.stderr.toString()).toBe(0);
+    const text = await Bun.file(join(root, "inlined.js")).text();
+    expect(text).toContain('var commit = "abc123"');
+    expect(text).not.toContain("process.env.GIT_COMMIT_HASH");
+  });
+
   test("the documented dual runtime/macro import fails on 1.4.5", async () => {
     const root = project();
     mkdirSync(join(root, "node_modules", "my-package"), { recursive: true });
