@@ -1,0 +1,92 @@
+/**
+ * @file tests/bun_lint_no_array_just_to_count.test.ts
+ * @description Native canary fixture for bun/no-array-just-to-count: bad literal
+ * one-character split counts are reported, while reused arrays, longer separators,
+ * and variable separators are not. The countFunction fix is exercised too.
+ */
+
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  candidateBunLintBins,
+  hasNativeBunLint,
+} from "../scripts/lint_native.ts";
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+const native =
+  candidateBunLintBins().find((bin) => hasNativeBunLint(bin)) ?? null;
+
+test.skipIf(native === null)(
+  "reports only literal one-character split counts",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-rule-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = "error"\n',
+    );
+    writeFileSync(
+      join(dir, "bad.js"),
+      'const source = "a\\nb";\n' +
+        'const row = "a,b";\n' +
+        'const lineCount = source.split("\\n").length;\n' +
+        'const commas = row.split(",").length - 1;\n' +
+        "console.log(lineCount, commas);\n",
+    );
+    writeFileSync(
+      join(dir, "good.js"),
+      'const source = "a\\nb\\n\\nc";\n' +
+        'const lines = source.split("\\n");\n' +
+        "console.log(lines.length, lines[0]);\n" +
+        'const paragraphs = source.split("\\n\\n").length;\n' +
+        'const separator = ",";\n' +
+        "console.log(source.split(separator).length, paragraphs);\n",
+    );
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "bad.js", "good.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(result.exitCode).toBe(1);
+    const output = result.stdout.toString() + result.stderr.toString();
+    expect(output).toContain(
+      "`split()` builds an array only to read its length",
+    );
+    expect(output).toContain("bad.js");
+    expect(output).not.toContain("good.js");
+  },
+  15_000,
+);
+
+test.skipIf(native === null)(
+  "countFunction fixes literal counts in scope",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-fix-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = ["error", { countFunction = "count" }]\n',
+    );
+    writeFileSync(
+      join(dir, "fix.js"),
+      'import { count } from "./strings.js";\n' +
+        'const row = "a,b,c";\n' +
+        'const commas = row.split(",").length - 1;\n' +
+        "console.log(commas);\n",
+    );
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "--fix", "fix.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect([0, 1]).toContain(result.exitCode);
+    const fixed = readFileSync(join(dir, "fix.js"), "utf8");
+    expect(fixed).toContain('count(row, ",")');
+  },
+  15_000,
+);

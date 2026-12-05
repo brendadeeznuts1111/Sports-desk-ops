@@ -368,6 +368,35 @@ describe("Bun.Glob — unit contract", () => {
     }
   });
 
+  test("matches text/unit/lang extension trees", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-text-unit-lang-"));
+    try {
+      mkdirSync(join(dir, "text", "unit", "lang"), { recursive: true });
+      for (const name of ["notes.text", "cases.unit", "messages.lang"]) {
+        writeFileSync(join(dir, "text", "unit", "lang", name), "content\n");
+      }
+      writeFileSync(join(dir, "text", "unit", "lang", "README.md"), "# skip\n");
+
+      const seen: string[] = [];
+      for await (const rel of new Bun.Glob(
+        "text/unit/lang/**/*.{text,unit,lang}",
+      ).scan({ cwd: dir })) {
+        seen.push(rel);
+      }
+      expect(seen.sort()).toEqual([
+        "text/unit/lang/cases.unit",
+        "text/unit/lang/messages.lang",
+        "text/unit/lang/notes.text",
+      ]);
+
+      const extension = new Bun.Glob("**/*.{text,unit,lang}");
+      expect(extension.match("text/unit/lang/notes.text")).toBe(true);
+      expect(extension.match("text/unit/lang/README.md")).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("scan honors dot, absolute, onlyFiles, and followSymlinks", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-options-"));
     try {
