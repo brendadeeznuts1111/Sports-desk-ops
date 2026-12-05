@@ -23,6 +23,14 @@ import type { F402Session } from "./f402_session.ts";
 export const DEFAULT_REFRESH_GRACE_MS = 5 * 60 * 1000;
 
 /**
+ * Upper bound on one `session:login` child. A credential login drives a real browser and normally
+ * finishes in tens of seconds; the cap only exists so a wedged browser cannot pin the agent
+ * forever. A chrome helper can also inherit the child's stderr pipe and outlive it, so the runner
+ * must not wait for pipe EOF either way.
+ */
+export const DEFAULT_MINT_TIMEOUT_MS = 180_000;
+
+/**
  * Client-side TTL cap passed to the mint. For a bearer session the file expiry is derived from
  * the JWT `exp` (see `sessionFromAuth`), so this value only bounds cookie-only sessions and a
  * deliberately shorter caller TTL. The 21-minute window is observational, not an input.
@@ -115,7 +123,11 @@ export interface RefreshOutcome {
 }
 
 export type RefreshErrorKind =
-  "exit-nonzero" | "post-read-missing" | "post-read-stale" | "spawn-error";
+  | "exit-nonzero"
+  | "mint-timeout"
+  | "post-read-missing"
+  | "post-read-stale"
+  | "spawn-error";
 
 /**
  * Why the `session:login` child failed, reduced to a fixed vocabulary. The child's stderr is

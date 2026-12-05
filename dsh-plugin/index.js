@@ -7609,3 +7609,43 @@ export function apply(ctx, config) {
     for (const dispose of disposers) dispose();
   };
 }
+
+/**
+ * Collect every tool `apply` would register, without a Harness host.
+ *
+ * `apply` touches the host only through `ctx.tools.register`. The Cursor
+ * stdio server reuses those definitions so status, wagers, and markets stay
+ * one implementation.
+ *
+ * @param {unknown} [config]
+ * @returns {Array<{
+ *   name: string,
+ *   description: string,
+ *   parameters: {
+ *     properties?: Record<string, { type?: string, description?: string }>,
+ *     required?: string[],
+ *   },
+ *   execute: (args: Record<string, unknown>) => Promise<unknown>,
+ * }>}
+ */
+export function loadDeskTools(config) {
+  /** @type {ReturnType<typeof loadDeskTools>} */
+  const tools = [];
+  const ctx = {
+    tools: {
+      /**
+       * @param {{ name: string }} definition
+       * @returns {() => void}
+       */
+      register(definition) {
+        tools.push(definition);
+        return () => {
+          const index = tools.indexOf(definition);
+          if (index !== -1) tools.splice(index, 1);
+        };
+      },
+    },
+  };
+  apply(ctx, config);
+  return tools;
+}

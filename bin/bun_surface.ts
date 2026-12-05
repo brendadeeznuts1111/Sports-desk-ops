@@ -38,8 +38,9 @@ Options:
   --baseline <path>  Diff namespace surface against a probe baseline
                      (default: tests/bun_baseline.json when it exists)
   --no-baseline      Skip the baseline diff
-  --types            Compare the declared surface with the runtime via the
-                     TypeScript compiler API (~1 s; reports gaps, never fails)
+  --types            Slow compiler inventory of every declared member (~1 s).
+                     The default report does not load it. Drift is read from
+                     the installed bun.d.ts.
   --json             One JSON object on stdout
   --strict           Exit 1 when @types/bun does not match Bun.version
   -h, --help         This text
@@ -134,13 +135,7 @@ const CHECKS: readonly Check[] = [
   { group: "capture", name: "listen", read: () => Bun.listen },
   { group: "capture", name: "udpSocket", read: () => Bun.udpSocket },
   { group: "capture", name: "dns.lookup", read: () => Bun.dns.lookup },
-  // Present at runtime, absent from the 1.4.4 declarations — the cast is the
-  // same one tests/bun_capabilities.test.ts uses, and the drift list explains it.
-  {
-    group: "capture",
-    name: "dns.resolve",
-    read: () => (Bun.dns as unknown as Record<string, unknown>)["resolve"],
-  },
+  { group: "capture", name: "dns.resolve", read: () => Bun.dns.resolve },
   { group: "capture", name: "secrets.get", read: () => Bun.secrets.get },
   { group: "capture", name: "Terminal", read: () => Bun.Terminal },
   { group: "capture", name: "Archive", read: () => Bun.Archive },
@@ -347,14 +342,65 @@ async function baselineReport(
   };
 }
 
+function hasFunction(value: unknown, name: string): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  return typeof Reflect.get(value, name) === "function";
+}
+
+/** Runtime function names with no matching `function` in the installed dns namespace. */
+export function undeclaredDnsFunctions(
+  runtimeNames: readonly string[],
+  declared: readonly string[],
+): readonly string[] {
+  const known = new Set(declared);
+  return runtimeNames.filter((name) => !known.has(name)).sort();
+}
+
+function runtimeDnsFunctions(value: unknown): readonly string[] {
+  if (typeof value !== "object" || value === null) return [];
+  return Object.getOwnPropertyNames(value).filter((name) =>
+    hasFunction(value, name),
+  );
+}
+
+/** Function names declared inside `namespace dns` in an installed `bun.d.ts`. */
+export function declaredDnsFunctions(source: string): readonly string[] | null {
+  const start = source.indexOf("namespace dns {");
+  if (start < 0) return null;
+  const marker = source.indexOf("interface DNSLookup", start);
+  const body = source.slice(start, marker < 0 ? start + 12_000 : marker);
+  const names: string[] = [];
+  for (const match of body.matchAll(/\bfunction\s+([A-Za-z_]\w*)\s*\(/g)) {
+    const name = match[1];
+    if (name !== undefined) names.push(name);
+  }
+  return names;
+}
+
+async function installedBunDeclaration(
+  typesVersion: string | null,
+): Promise<string | null> {
+  const candidates = [
+    typesVersion === null
+      ? null
+      : `node_modules/.bun/bun-types@${typesVersion}/node_modules/bun-types/bun.d.ts`,
+    "node_modules/bun-types/bun.d.ts",
+    "node_modules/@types/bun/node_modules/bun-types/bun.d.ts",
+  ];
+  for (const relative of candidates) {
+    if (relative === null) continue;
+    const file = Bun.file(relative);
+    if (await file.exists()) return file.text();
+  }
+  return null;
+}
+
 /**
  * Known declaration/runtime disagreements, measured rather than assumed.
- * Each one is a place where reading only one layer gives the wrong answer.
+ * `dns-resolve` is read from the installed `bun.d.ts`. It is not a hardcoded
+ * version claim, and it does not load the TypeScript compiler.
  */
-function collectDrift(
-  typesVersion: string | null,
-  computedTypes: boolean,
-): Drift[] {
+async function collectDrift(typesVersion: string | null): Promise<Drift[]> {
   const drift: Drift[] = [];
   const bun = Bun as unknown as Record<string, unknown>;
 
@@ -373,11 +419,24 @@ function collectDrift(
       note: `@types/bun ${typesVersion} does not match Bun ${Bun.version}.`,
     });
   }
-  if (!computedTypes) {
+  const source = await installedBunDeclaration(typesVersion);
+  const declared = source === null ? null : declaredDnsFunctions(source);
+  if (declared === null) {
     drift.push({
       id: "dns-resolve",
-      note: "Bun.dns.resolve is present at runtime but absent from the 1.4.4 type surface.",
+      note: "Installed bun.d.ts could not be read, so the dns namespace was not diffed.",
     });
+  } else {
+    const missing = undeclaredDnsFunctions(
+      runtimeDnsFunctions(bun["dns"]),
+      declared,
+    );
+    if (missing.length > 0) {
+      drift.push({
+        id: "dns-resolve",
+        note: `Bun.dns runtime functions missing from the installed bun-types dns namespace: ${missing.join(", ")}.`,
+      });
+    }
   }
   return drift;
 }
@@ -517,10 +576,7 @@ const report: SurfaceReport = {
   baseline,
   types: typesReport,
   missing: results.filter((r) => !r.ok).map((r) => r.name),
-  drift: collectDrift(
-    types,
-    typesReport !== null && typesReport.error === null,
-  ),
+  drift: await collectDrift(types),
   proxy: proxyReport(url),
   pipeline: [
     {

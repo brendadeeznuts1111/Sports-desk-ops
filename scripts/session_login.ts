@@ -334,6 +334,10 @@ async function main(): Promise<void> {
     `  written to ${path} (0600, inside ${REPO === "" ? "the repo" : "the cache dir"})`,
   );
   console.log("  next: bun run session:status, then bun run customers:crawl");
+  // A credential login can leave the persistent Chrome helper running (it is shared with the
+  // bridge). Bun keeps the event loop alive for a live child, so without an explicit exit the CLI
+  // — and the launchd refresher's `session:login` child — would hang after a successful mint.
+  process.exit(0);
 }
 
 if (import.meta.main) {
