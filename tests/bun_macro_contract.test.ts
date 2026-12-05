@@ -454,7 +454,7 @@ describe("Bun macros", () => {
     );
     // Docs say the macro import resolves index.macro.js. 1.4.5 resolves
     // index.js for both imports and cannot find the named macro.
-    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/634
+    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/634 (upstream: https://github.com/oven-sh/bun/issues/50102)
     expect(error).toBeInstanceOf(AggregateError);
   });
 

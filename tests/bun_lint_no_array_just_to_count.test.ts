@@ -207,7 +207,9 @@ test.skipIf(native === null)(
   15_000,
 );
 
-test.todo("skip countFunction fix when count is shadowed — issue #638");
+test.todo(
+  "skip countFunction fix when count is shadowed — issue #638, upstream: https://github.com/oven-sh/bun/issues/50104",
+);
 
 test.skipIf(native === null)(
   "countFunction does not fix when the function is out of scope",

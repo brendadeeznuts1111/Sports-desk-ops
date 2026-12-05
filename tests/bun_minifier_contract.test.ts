@@ -125,7 +125,7 @@ describe("Bun minifier", () => {
       CustomerProfile: { name: string };
     };
     // Docs: keepNames preserves the .name property. 1.4.5 leaves the minified names.
-    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/635
+    // Tracked: https://github.com/bw496915-cmyk/Sports-desk-ops/issues/635 (upstream: https://github.com/oven-sh/bun/issues/49745)
     expect(module.calculateSum.name).not.toBe("calculateSum");
     expect(module.CustomerProfile.name).not.toBe("CustomerProfile");
   });

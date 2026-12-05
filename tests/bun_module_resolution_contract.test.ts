@@ -84,7 +84,7 @@ describe("Bun module resolution", () => {
       'import { which } from "./only.cjs";\nconsole.log(which);\n',
     );
     const cjs = run(dir, ["run", "cjs.ts"]);
-    // Docs say Bun does not rewrite .cjs -> .cts; 1.4.5 does. Issue #639.
+    // Docs say Bun does not rewrite .cjs -> .cts; 1.4.5 does. Issue #639, upstream: https://github.com/oven-sh/bun/issues/50103.
     expect(cjs.code, cjs.err).toBe(0);
     expect(cjs.out.trim()).toBe("cts");
   });

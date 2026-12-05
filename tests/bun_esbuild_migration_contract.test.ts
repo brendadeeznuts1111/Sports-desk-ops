@@ -87,7 +87,7 @@ describe("esbuild → Bun CLI migration", () => {
     const platform = readFileSync(join(dir, "platform.js"), "utf8");
     expect(platform).not.toContain("node:fs");
     expect(platform).toContain("(() => ({}))");
-    // Accepted but ignored rather than rejected: issue #636.
+    // Accepted but ignored rather than rejected: issue #636, upstream: https://github.com/oven-sh/bun/issues/50101.
   });
 
   test("loader accepts both Bun and esbuild spellings", () => {
@@ -132,7 +132,7 @@ describe("esbuild → Bun CLI migration", () => {
     expect(
       cli(dir, ["flag.ts", "--define:FLAG=42", "--outfile=colon.js"]).code,
     ).toBe(0);
-    // The esbuild spelling is accepted but ignored: issue #637.
+    // The esbuild spelling is accepted but ignored: issue #637, upstream: https://github.com/oven-sh/bun/issues/40558.
     expect(readFileSync(join(dir, "colon.js"), "utf8")).toContain(
       "flag = FLAG",
     );
