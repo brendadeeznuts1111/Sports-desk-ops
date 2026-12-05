@@ -48,6 +48,7 @@ describe("Bun.S3Client — documented error codes", () => {
     expect(writeError.name).toBe("S3Error");
     expect(writeError.code).toBe("ERR_S3_MISSING_CREDENTIALS");
     expect(writeError).toBeInstanceOf(Error);
+    expect(isS3Error(writeError)).toBe(true);
   });
 
   test("a missing bucket is ERR_S3_INVALID_PATH", () => {
@@ -82,10 +83,20 @@ describe("Bun.S3Client — documented error codes", () => {
   });
 
   test("service error codes and messages are preserved", async () => {
+    const observed: Array<{
+      method: string;
+      path: string;
+      range: string | null;
+    }> = [];
     const server = Bun.serve({
       port: 0,
       fetch(request) {
         const key = new URL(request.url).pathname.split("/").pop();
+        observed.push({
+          method: request.method,
+          path: new URL(request.url).pathname,
+          range: request.headers.get("range"),
+        });
         const [code, status] =
           key === "missing.txt"
             ? ["NoSuchKey", 404]
@@ -116,7 +127,13 @@ describe("Bun.S3Client — documented error codes", () => {
         expect(error.name).toBe("S3Error");
         expect(error.code).toBe(expectedCode);
         expect(error.message).toBe(`${expectedCode} message`);
+        expect(isS3Error(error)).toBe(true);
       }
+      expect(observed).toEqual([
+        { method: "GET", path: "/b/missing.txt", range: null },
+        { method: "GET", path: "/b/denied.txt", range: null },
+        { method: "GET", path: "/b/broken.txt", range: null },
+      ]);
     } finally {
       await server.stop(true);
     }
@@ -136,6 +153,7 @@ describe("Bun.S3Client — documented error codes", () => {
     expect(error.name).toBe("S3Error");
     expect(error.code).toBe("ConnectionRefused");
     expect(error.message).toBe("an unexpected error has occurred");
+    expect(isS3Error(error)).toBe(true);
   });
 
   test("a service error arrives as an Error named S3Error", async () => {
@@ -162,6 +180,7 @@ describe("Bun.S3Client — documented error codes", () => {
       expect(error.name).toBe("S3Error");
       expect(error.code).toBe("AccessDenied");
       expect(error.message).toBe("Denied");
+      expect(isS3Error(error)).toBe(true);
     } finally {
       await server.stop(true);
     }
