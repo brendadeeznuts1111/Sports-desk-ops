@@ -29,7 +29,8 @@
     "./styles/reset.css": "./src/styles/reset.css"
   },
   "files": [
-    "src",
+    "src/**",
+    "!src/**/*.{test,spec}.{ts,tsx}",
     "dist"
   ],
   "scripts": {

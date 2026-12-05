@@ -90,9 +90,8 @@
     }
   },
   "files": [
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.spec.ts",
+    "src/**",
+    "!src/**/*.{test,spec}.{ts,tsx}",
     "dist"
   ],
   "scripts": {
