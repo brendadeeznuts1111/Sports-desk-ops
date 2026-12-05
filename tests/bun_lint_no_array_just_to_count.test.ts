@@ -163,6 +163,50 @@ test.skipIf(native === null)(
   15_000,
 );
 
+test.skipIf(native === null)(
+  "fixer preserves optional chains and escaped one-character separators",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-escapes-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = ["error", { countFunction = "count" }]\n',
+    );
+    writeFileSync(
+      join(dir, "escapes.js"),
+      'import { count } from "./strings.js";\n' +
+        'const row = "a,b,c";\n' +
+        "console.log(row?.split(',').length);\n" +
+        "console.log(row.split?.(',').length);\n" +
+        "console.log(row.split(',')?.length);\n" +
+        "console.log(row?.split(',')?.length);\n" +
+        "console.log(row.split('\\u002c').length);\n" +
+        "console.log(row.split('\\x2c').length);\n" +
+        "console.log(row.split('\\u{1F600}').length);\n" +
+        "console.log(row.split('\\uD83D\\uDE00').length);\n",
+    );
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "--fix", "escapes.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect([0, 1]).toContain(result.exitCode);
+    const fixed = readFileSync(join(dir, "escapes.js"), "utf8");
+    for (const optional of [
+      "row?.split(',').length",
+      "row.split?.(',').length",
+      "row.split(',')?.length",
+      "row?.split(',')?.length",
+    ]) {
+      expect(fixed).toContain(optional);
+    }
+    expect(fixed).toContain("count(row, '\\u002c') + 1");
+    expect(fixed).toContain("count(row, '\\x2c') + 1");
+    expect(fixed).toContain("count(row, '\\u{1F600}') + 1");
+    expect(fixed).toContain("count(row, '\\uD83D\\uDE00') + 1");
+  },
+  15_000,
+);
+
 test.todo("skip countFunction fix when count is shadowed — issue #638");
 
 test.skipIf(native === null)(
