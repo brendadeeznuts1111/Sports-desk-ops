@@ -11,7 +11,10 @@ import { loadavg, release, type } from "node:os";
 interface Row {
   readonly operation: string;
   readonly iterations: number;
-  readonly elapsedMs: number;
+  readonly samples: number;
+  readonly medianMs: number;
+  readonly minMs: number;
+  readonly maxMs: number;
   readonly nsPerOp: number;
   readonly version: string;
   readonly platform: string;
@@ -20,16 +23,26 @@ interface Row {
   readonly loadAvg1: number;
 }
 
+const SAMPLES = 5;
+
 function row(operation: string, iterations: number, run: () => void): Row {
   for (let index = 0; index < Math.min(iterations, 1000); index++) run();
-  const start = Bun.nanoseconds();
-  for (let index = 0; index < iterations; index++) run();
-  const elapsed = Bun.nanoseconds() - start;
+  const times: number[] = [];
+  for (let sample = 0; sample < SAMPLES; sample++) {
+    const start = Bun.nanoseconds();
+    for (let index = 0; index < iterations; index++) run();
+    times.push((Bun.nanoseconds() - start) / 1e6);
+  }
+  times.sort((left, right) => left - right);
+  const median = times[Math.floor(times.length / 2)]!;
   return {
     operation,
     iterations,
-    elapsedMs: Number((elapsed / 1e6).toFixed(2)),
-    nsPerOp: Number((elapsed / iterations).toFixed(2)),
+    samples: SAMPLES,
+    medianMs: Number(median.toFixed(2)),
+    minMs: Number(times[0]!.toFixed(2)),
+    maxMs: Number(times[times.length - 1]!.toFixed(2)),
+    nsPerOp: Number(((median * 1e6) / iterations).toFixed(2)),
     version: Bun.version,
     platform: process.platform,
     os: `${type()} ${release()}`,
