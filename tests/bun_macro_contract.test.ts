@@ -383,12 +383,10 @@ describe("Bun macros", () => {
         name: "my-package",
         version: "1.0.0",
         exports: {
-          ".": {
-            import: "./index.js",
-            require: "./index.js",
-            default: "./index.js",
-            macro: "./index.macro.js",
-          },
+          import: "./index.js",
+          require: "./index.js",
+          default: "./index.js",
+          macro: "./index.macro.js",
         },
       }),
     );
