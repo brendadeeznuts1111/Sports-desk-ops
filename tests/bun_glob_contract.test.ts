@@ -4,7 +4,13 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -97,6 +103,74 @@ describe("Bun.Glob — unit contract", () => {
     expect(grouped.match("src/app/a/b.ts")).toBe(true);
     expect(grouped.match("src/lib/c.ts")).toBe(true);
     expect(grouped.match("src/other/d.ts")).toBe(false);
+  });
+
+  test("zero-or-more extglob and brace steps", () => {
+    const zeroOrMore = new Bun.Glob("x*(a|b).ts");
+    expect(zeroOrMore.match("x.ts")).toBe(true);
+    expect(zeroOrMore.match("xab.ts")).toBe(true);
+    expect(zeroOrMore.match("xc.ts")).toBe(false);
+
+    expect(new Bun.Glob("shard-{01..10}.json").match("shard-02.json")).toBe(
+      true,
+    );
+    expect(new Bun.Glob("shard-{01..10}.json").match("shard-2.json")).toBe(
+      false,
+    );
+    expect(new Bun.Glob("letter-{a..e}.txt").match("letter-c.txt")).toBe(true);
+    expect(new Bun.Glob("letter-{a..e}.txt").match("letter-f.txt")).toBe(false);
+    expect(new Bun.Glob("step-{1..9..2}.json").match("step-3.json")).toBe(true);
+    expect(new Bun.Glob("step-{1..9..2}.json").match("step-2.json")).toBe(
+      false,
+    );
+    expect(new Bun.Glob("step-{1..9..2}.json").match("step-9.json")).toBe(true);
+  });
+
+  test("workspace extglob excludes internal packages during install", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-workspaces-"));
+    try {
+      mkdirSync(join(dir, ".config"), { recursive: true });
+      mkdirSync(join(dir, "packages", "foo"), { recursive: true });
+      mkdirSync(join(dir, "packages", "internal"), { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          name: "root",
+          private: true,
+          workspaces: ["packages/!(internal)"],
+        }),
+      );
+      writeFileSync(
+        join(dir, "packages", "foo", "package.json"),
+        JSON.stringify({ name: "foo", version: "1.0.0" }),
+      );
+      writeFileSync(
+        join(dir, "packages", "internal", "package.json"),
+        JSON.stringify({ name: "internal", version: "1.0.0" }),
+      );
+
+      const env = { ...process.env, XDG_CONFIG_HOME: join(dir, ".config") };
+      const install = Bun.spawnSync(
+        [process.execPath, "install", "--lockfile-only", "--no-env-file"],
+        { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(install.exitCode).toBe(0);
+      const lock = readFileSync(join(dir, "bun.lock"), "utf8");
+      expect(lock).toContain('"packages/foo"');
+      expect(lock).not.toContain('"packages/internal"');
+
+      const list = Bun.spawnSync([process.execPath, "pm", "ls", "--all"], {
+        cwd: dir,
+        env,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(list.exitCode).toBe(0);
+      expect(list.stdout.toString()).toContain("foo@workspace:packages/foo");
+      expect(list.stdout.toString()).not.toContain("internal@workspace");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("brace ranges and comma alternatives expand", () => {
