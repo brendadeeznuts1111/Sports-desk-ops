@@ -34,23 +34,23 @@ const HAZARDS = [
 
 const ALLOWED = new Map<string, string>([
   [
-    "lib/code_mode.ts",
+    "lib/code_mode.ts :: new Function/new AsyncFunction",
     "Code Mode intentionally evaluates guest-adjacent cells with AsyncFunction; it is not in a strict compiled entrypoint.",
   ],
   [
-    "lib/f402_portal_hierarchy_oracle.ts",
+    "lib/f402_portal_hierarchy_oracle.ts :: new Function/new AsyncFunction",
     "Extracted portal method parser uses Function; verification tooling only, not in a strict compiled entrypoint.",
   ],
   [
-    "scripts/build_plugins/slab_config_guard.ts",
+    "scripts/build_plugins/slab_config_guard.ts :: plugin contents return",
     "Build-time Bun plugin returns TOML contents; dashboard builds do not enable strict codegen.",
   ],
   [
-    "design/tokens.macro.ts",
+    "design/tokens.macro.ts :: macro import",
     "Macro module is build-time only; its comment contains the macro-import syntax, not a runtime import.",
   ],
   [
-    "dsh-plugin-ui/verify-load.mjs",
+    "dsh-plugin-ui/verify-load.mjs :: eval call",
     "Verifier intentionally lists forbidden tokens as strings to reject them in generated client code.",
   ],
 ]);
@@ -85,14 +85,29 @@ describe("strict code-generation policy", () => {
           findings.push(`${rel} :: ${hazard.label}`);
       }
     }
-    const unexpected = findings.filter((finding) => {
-      const [file] = finding.split(" :: ");
-      return !ALLOWED.has(file!);
-    });
+    const unexpected = findings.filter((finding) => !ALLOWED.has(finding));
     expect(unexpected).toEqual([]);
-    expect(
-      new Set(findings.map((finding) => finding.split(" :: ")[0])),
-    ).toEqual(new Set(ALLOWED.keys()));
+    expect([...findings].sort()).toEqual([...ALLOWED.keys()].sort());
+  });
+
+  test("every package --compile script opts into strict exec argv", async () => {
+    const manifest = (await Bun.file(join(ROOT, "package.json")).json()) as {
+      scripts?: Record<string, string>;
+    };
+    const compiled = Object.entries(manifest.scripts ?? {}).filter(
+      ([, command]) =>
+        /\bbun build\b/.test(command) && /--compile\b/.test(command),
+    );
+    expect(compiled.map(([name]) => name).sort()).toEqual([
+      "points:shadow-price:analyze",
+      "points:shadow-price:build",
+    ]);
+    for (const [name, command] of compiled) {
+      expect(command, name).toContain(
+        "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
+      );
+      expect(command, name).toContain("scripts/shadow_price.ts");
+    }
   });
 
   test("the strict compiled shadow-price binary starts and excludes codegen modules", () => {
