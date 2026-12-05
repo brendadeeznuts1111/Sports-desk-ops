@@ -126,6 +126,43 @@ test.skipIf(native === null)(
   15_000,
 );
 
+test.skipIf(native === null)(
+  "fixer parenthesizes unary/subtraction and skips empty/regex separators",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-edge-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = ["error", { countFunction = "count" }]\n',
+    );
+    writeFileSync(
+      join(dir, "edge.js"),
+      'import { count } from "./strings.js";\n' +
+        'const row = "a,b,c";\n' +
+        "const n = 3;\n" +
+        "console.log(!row.split(',').length);\n" +
+        "console.log(-row.split(',').length);\n" +
+        "console.log(row.split(',').length === 3);\n" +
+        "console.log(n * (row.split(',').length - 1));\n" +
+        "console.log(row.split(/,\\s*/).length);\n" +
+        "console.log(row.split('').length);\n",
+    );
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "--fix", "edge.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect([0, 1]).toContain(result.exitCode);
+    const fixed = readFileSync(join(dir, "edge.js"), "utf8");
+    expect(fixed).toContain("!(count(row, ',') + 1)");
+    expect(fixed).toContain("-(count(row, ',') + 1)");
+    expect(fixed).toContain("count(row, ',') + 1 === 3");
+    expect(fixed).toContain("n * (count(row, ','))");
+    expect(fixed).toContain("row.split(/,\\s*/).length");
+    expect(fixed).toContain("row.split('').length");
+  },
+  15_000,
+);
+
 test.todo("skip countFunction fix when count is shadowed — issue #638");
 
 test.skipIf(native === null)(
