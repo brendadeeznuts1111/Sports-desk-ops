@@ -177,6 +177,21 @@ describe("esbuild → Bun CLI migration", () => {
     expect(readdirSync(join(dir, "named")).sort()).toEqual(["a.js", "b.js"]);
   });
 
+  test("package build scripts do not use silently ignored esbuild flags", async () => {
+    const manifest = (await Bun.file(
+      join(process.cwd(), "package.json"),
+    ).json()) as { scripts?: Record<string, string> };
+    const offenders: string[] = [];
+    for (const [name, command] of Object.entries(manifest.scripts ?? {})) {
+      if (!/\bbun build\b/.test(command)) continue;
+      if (/--define:/.test(command)) offenders.push(`${name}: --define:`);
+      if (/--platform(?:=|\s)/.test(command)) {
+        offenders.push(`${name}: --platform`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
   test("sourcemap=both is rejected; linked produces a map", () => {
     const dir = project();
     const both = cli(dir, ["entry.ts", "--sourcemap=both", "--outdir=both"]);
