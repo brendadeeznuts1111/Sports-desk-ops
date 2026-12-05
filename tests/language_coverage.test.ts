@@ -47,6 +47,9 @@ const COVERAGE: Readonly<Record<string, string>> = {
   npmrc: "config",
   gitignore: "config",
   gitattributes: "git attributes (bun.lock text/binary order)",
+  rgignore: "config",
+  npmignore: "config",
+  jsonc: "Bun.JSONC.parse",
   mailmap: "display-only author mapping",
   "git-blame-ignore-revs": "config",
   "bun-version": "runtime pin",
@@ -67,6 +70,7 @@ const EXACT_FILES: Readonly<Record<string, string>> = {
   "bin/wrangler": "bash -n",
   "packages/sportsdesk-ops/bin/dx": "bash -n",
   "packages/sportsdesk-ops/bin/wrangler": "bash -n",
+  LICENSE: "plain-text license",
   ".githooks/pre-commit": "bash -n",
 };
 
@@ -116,7 +120,7 @@ describe("language coverage", () => {
       scripts?: Record<string, string>;
     };
     const scripts = pkg.scripts ?? {};
-    expect(scripts["format:check"]).toBe("bun fmt --check");
+    expect(scripts["format:check"]).toBe("bun fmt --no-script --check");
     expect(scripts["lint:check"]).toContain("lint_native.ts");
     expect(scripts["lint:check"]).toContain("--deny-warnings");
     expect(scripts["check:innerhtml"]).toBe("bun run bin/check-innerhtml.ts");

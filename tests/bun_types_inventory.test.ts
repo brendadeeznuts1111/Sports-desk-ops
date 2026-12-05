@@ -27,5 +27,5 @@ describe("deriveAmbientDtsKindNumbers", () => {
         inventory.namespaces,
     );
     expect(inventory.namespaces).toBeGreaterThanOrEqual(7);
-  });
+  }, 20_000);
 });

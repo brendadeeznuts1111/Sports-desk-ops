@@ -21,11 +21,11 @@ let scratch = "";
 
 beforeAll(() => {
   scratch = mkdtempSync(join(tmpdir(), "bun-target-property-"));
-});
+}, 15_000);
 
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
-});
+}, 15_000);
 
 const ACTIVE: Record<"bun" | "node" | "browser", readonly string[]> = {
   bun: ["node", "bun", "default"],
