@@ -30,14 +30,26 @@ test.skipIf(native === null)(
     writeFileSync(
       join(dir, "bunfig.toml"),
       `[lint.rules]\n"bun/jsx-no-forbidden-nesting" = ["error", { pairs = [\n` +
+        `  { outer = "a", inner = "a" },\n` +
+        `  { outer = "a", inner = "button" },\n` +
+        `  { outer = "button", inner = "a" },\n` +
+        `  { outer = "button", inner = "button" },\n` +
+        `  { outer = "form", inner = "form" },\n` +
+        `  { outer = "label", inner = "label" },\n` +
         `  { outer = "a", inner = "DeskButton" },\n` +
         `  { outer = "DeskButton", inner = "DeskButton" },\n` +
+        `  { outer = "Link", inner = "Button" },\n` +
         `] }]\n`,
     );
     writeFileSync(
       join(dir, "bad.tsx"),
-      'export const x = <a href="/"><DeskButton label="x" /></a>;\n' +
-        'export const y = <DeskButton label="x"><DeskButton label="y" /></DeskButton>;\n',
+      'export const direct = <a href="/"><button>Settings</button></a>;\n' +
+        'export const deepDefault = <a href="/"><div><button>Settings</button></div></a>;\n' +
+        'export const directComponent = <a href="/"><DeskButton label="x" /></a>;\n' +
+        'export const deepComponent = <a href="/"><div><DeskButton label="x" /></div></a>;\n' +
+        'export const nestedComponent = <DeskButton label="x"><DeskButton label="y" /></DeskButton>;\n' +
+        "export const nestedForm = <form><div><form /></div></form>;\n" +
+        'export const nestedLink = <Link to="/settings"><span><Button>Settings</Button></span></Link>;\n',
     );
     writeFileSync(
       join(dir, "good.tsx"),
