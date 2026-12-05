@@ -8,7 +8,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -142,6 +142,134 @@ describe("Bun module resolution", () => {
     );
     const result = run(dir, ["run", "bad.ts"]);
     expect(result.code).not.toBe(0);
+  });
+
+  test("CommonJS and ESM interop preserve default and named exports", () => {
+    const dir = project();
+    write(dir, "mod.cjs", 'module.exports = { named: "cjs", extra: "x" };\n');
+    write(
+      dir,
+      "esm.mjs",
+      'export const named = "esm";\nexport default "default-esm";\n',
+    );
+    write(
+      dir,
+      "require-esm.cjs",
+      'const ns = require("./esm.mjs");\nconsole.log(ns.named, typeof ns.default);\n',
+    );
+    write(
+      dir,
+      "import-cjs.ts",
+      'import mod, { named } from "./mod.cjs";\nconsole.log(named, mod.extra);\n',
+    );
+    const cjs = run(dir, ["run", "require-esm.cjs"]);
+    expect(cjs.code, cjs.err).toBe(0);
+    expect(cjs.out.trim()).toBe("esm string");
+    const esm = run(dir, ["run", "import-cjs.ts"]);
+    expect(esm.code, esm.err).toBe(0);
+    expect(esm.out.trim()).toBe("cjs x");
+  });
+
+  test("wildcard exports and imports maps resolve", () => {
+    const dir = project();
+    write(
+      dir,
+      "package.json",
+      JSON.stringify({
+        name: "root",
+        private: true,
+        imports: { "#utils/*": "./src/utils/*.js" },
+      }),
+    );
+    write(dir, "src/utils/math.js", "export const add = 1;\n");
+    write(
+      dir,
+      "node_modules/wild/package.json",
+      JSON.stringify({
+        name: "wild",
+        version: "1.0.0",
+        exports: { "./features/*": "./src/features/*.js" },
+      }),
+    );
+    write(
+      dir,
+      "node_modules/wild/src/features/a.js",
+      'export const name = "a";\n',
+    );
+    write(
+      dir,
+      "entry.ts",
+      'import { add } from "#utils/math";\n' +
+        'import { name } from "wild/features/a";\n' +
+        "console.log(add, name);\n",
+    );
+    const result = run(dir, ["run", "entry.ts"]);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out.trim()).toBe("1 a");
+  });
+
+  test("NODE_PATH searches roots in order", () => {
+    const dir = project();
+    for (const [root, value] of [
+      ["e1", "one"],
+      ["e2", "two"],
+    ]) {
+      write(
+        dir,
+        `${root}/foo/package.json`,
+        JSON.stringify({ name: "foo", main: "./index.js" }),
+      );
+      write(dir, `${root}/foo/index.js`, `export const where = "${value}";\n`);
+    }
+    write(
+      dir,
+      "entry.ts",
+      'import { where } from "foo";\nconsole.log(where);\n',
+    );
+    const first = run(dir, ["run", "entry.ts"], {
+      NODE_PATH: [join(dir, "e1"), join(dir, "e2")].join(delimiter),
+    });
+    expect(first.code, first.err).toBe(0);
+    expect(first.out.trim()).toBe("one");
+    const reversed = run(dir, ["run", "entry.ts"], {
+      NODE_PATH: [join(dir, "e2"), join(dir, "e1")].join(delimiter),
+    });
+    expect(reversed.code, reversed.err).toBe(0);
+    expect(reversed.out.trim()).toBe("two");
+  });
+
+  test("node-addons condition is disabled by --no-addons", () => {
+    const dir = project();
+    write(
+      dir,
+      "node_modules/addons/package.json",
+      JSON.stringify({
+        name: "addons",
+        version: "1.0.0",
+        exports: {
+          ".": { "node-addons": "./addons.js", default: "./default.js" },
+        },
+      }),
+    );
+    write(
+      dir,
+      "node_modules/addons/addons.js",
+      'export const which = "addons";\n',
+    );
+    write(
+      dir,
+      "node_modules/addons/default.js",
+      'export const which = "default";\n',
+    );
+    write(
+      dir,
+      "entry.ts",
+      'import { which } from "addons";\nconsole.log(which);\n',
+    );
+    expect(run(dir, ["run", "entry.ts"]).out.trim()).toBe("addons");
+    expect(run(dir, ["--no-addons", "run", "entry.ts"]).out.trim()).toBe(
+      "default",
+    );
   });
 
   test("package imports #maps and tsconfig-style paths resolve", () => {
