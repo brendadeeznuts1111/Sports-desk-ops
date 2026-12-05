@@ -47,6 +47,19 @@ function run(
 }
 
 describe("glob syntax across Bun surfaces", () => {
+  test("Bun Shell keeps quoted and interpolated glob text literal", async () => {
+    const quoted = await Bun.$`printf "%s" "*.ts"`.text();
+    expect(quoted).toBe("*.ts");
+
+    const pattern = "*.ts";
+    const interpolated = await Bun.$`printf "%s" ${pattern}`.text();
+    expect(interpolated).toBe("*.ts");
+
+    const brace = "{1..3}";
+    const braceValue = await Bun.$`printf "%s" ${brace}`.text();
+    expect(braceValue).toBe("{1..3}");
+  });
+
   test("--filter supports brace and extglob patterns", () => {
     const dir = mkdtempSync(join(scratch, "filter-"));
     try {
