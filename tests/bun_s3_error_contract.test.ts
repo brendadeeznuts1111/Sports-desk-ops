@@ -67,6 +67,77 @@ describe("Bun.S3Client — documented error codes", () => {
     expect(isS3Error(error)).toBe(true);
   });
 
+  test("an invalid presign method uses ERR_S3_INVALID_METHOD", () => {
+    const client = new Bun.S3Client({
+      bucket: "b",
+      accessKeyId: "a",
+      secretAccessKey: "s",
+    } as never);
+    const error = capture(() =>
+      client.presign("x", { method: "PATCH" } as never),
+    ) as Error & { code?: string };
+    expect(error.name).toBe("Error");
+    expect(error.code).toBe("ERR_S3_INVALID_METHOD");
+    expect(error.message).toContain("Method must be GET, PUT, DELETE or HEAD");
+  });
+
+  test("service error codes and messages are preserved", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        const key = new URL(request.url).pathname.split("/").pop();
+        const [code, status] =
+          key === "missing.txt"
+            ? ["NoSuchKey", 404]
+            : key === "denied.txt"
+              ? ["SignatureDoesNotMatch", 403]
+              : ["InternalError", 500];
+        return new Response(
+          `<?xml version="1.0"?><Error><Code>${code}</Code><Message>${code} message</Message></Error>`,
+          { status, headers: { "content-type": "application/xml" } },
+        );
+      },
+    });
+    try {
+      const client = new Bun.S3Client({
+        bucket: "b",
+        accessKeyId: "a",
+        secretAccessKey: "s",
+        endpoint: `http://127.0.0.1:${server.port}`,
+      } as never);
+      for (const [key, expectedCode] of [
+        ["missing.txt", "NoSuchKey"],
+        ["denied.txt", "SignatureDoesNotMatch"],
+        ["broken.txt", "InternalError"],
+      ] as const) {
+        const error = (await captureRejection(
+          client.file(key).text(),
+        )) as Error & { code?: string };
+        expect(error.name).toBe("S3Error");
+        expect(error.code).toBe(expectedCode);
+        expect(error.message).toBe(`${expectedCode} message`);
+      }
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("network failures are S3Error instances with their own code", async () => {
+    const client = new Bun.S3Client({
+      bucket: "b",
+      accessKeyId: "a",
+      secretAccessKey: "s",
+      endpoint: "http://127.0.0.1:1",
+    } as never);
+    const error = (await captureRejection(
+      client.file("x.txt").text(),
+    )) as Error & { code?: string };
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("S3Error");
+    expect(error.code).toBe("ConnectionRefused");
+    expect(error.message).toBe("an unexpected error has occurred");
+  });
+
   test("a service error arrives as an Error named S3Error", async () => {
     const server = Bun.serve({
       port: 0,
