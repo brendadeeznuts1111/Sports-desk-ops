@@ -87,6 +87,7 @@ describe("esbuild → Bun CLI migration", () => {
     const platform = readFileSync(join(dir, "platform.js"), "utf8");
     expect(platform).not.toContain("node:fs");
     expect(platform).toContain("(() => ({}))");
+    // Accepted but ignored rather than rejected: issue #636.
   });
 
   test("loader accepts both Bun and esbuild spellings", () => {
