@@ -161,6 +161,27 @@ describe("Bun.Glob — unit contract", () => {
     }
   });
 
+  test("brace ranges cover ascending, descending, padded, letters, and steps", () => {
+    const cases: Array<
+      [pattern: string, yes: readonly string[], no: readonly string[]]
+    > = [
+      ["{1..3}", ["1", "2", "3"], ["0", "4"]],
+      ["{01..10}", ["01", "02", "09", "10"], ["1", "00", "11"]],
+      ["{a..e}", ["a", "b", "d", "e"], ["f", "A"]],
+      ["{1..9..2}", ["1", "3", "5", "7", "9"], ["2", "4", "6", "8"]],
+      ["{3..1}", ["1", "2", "3"], ["0", "4"]],
+      ["{01..10..2}", ["01", "03", "05", "07", "09"], ["02", "04", "10"]],
+      ["{a..e..2}", ["a", "c", "e"], ["b", "d"]],
+      ["{5..1..-2}", ["5", "3", "1"], ["4", "2"]],
+      ["{1..3..0}", ["1", "2", "3"], ["0", "4"]],
+    ];
+    for (const [pattern, yes, no] of cases) {
+      const glob = new Bun.Glob(pattern);
+      for (const value of yes) expect(glob.match(value)).toBe(true);
+      for (const value of no) expect(glob.match(value)).toBe(false);
+    }
+  });
+
   test("workspace extglob excludes internal packages during install", () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-workspaces-"));
     try {
