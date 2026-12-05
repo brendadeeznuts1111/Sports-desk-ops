@@ -94,6 +94,41 @@ test.skipIf(native === null)(
 );
 
 test.skipIf(native === null)(
+  "fixes preserve operator precedence and skip optional chaining",
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-count-precedence-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "bunfig.toml"),
+      '[lint.rules]\n"bun/no-array-just-to-count" = ["error", { countFunction = "count" }]\n',
+    );
+    writeFileSync(
+      join(dir, "precedence.js"),
+      'import { count } from "./strings.js";\n' +
+        'const row = "a,b,c";\n' +
+        "const n = 3;\n" +
+        "console.log(n * row.split(',').length);\n" +
+        "console.log(row.split(',').length + 1);\n" +
+        "console.log(1 + row.split(',').length);\n" +
+        "console.log(row?.split(',')?.length);\n",
+    );
+    const result = Bun.spawnSync(
+      [native!, "lint", "--no-script", "--fix", "precedence.js"],
+      { cwd: dir, stdout: "pipe", stderr: "pipe" },
+    );
+    expect([0, 1]).toContain(result.exitCode);
+    const fixed = readFileSync(join(dir, "precedence.js"), "utf8");
+    expect(fixed).toContain("n * (count(row, ',') + 1)");
+    expect(fixed).toContain("(count(row, ',') + 1) + 1");
+    expect(fixed).toContain("1 + (count(row, ',') + 1)");
+    expect(fixed).toContain("row?.split(',')?.length");
+  },
+  15_000,
+);
+
+test.todo("skip countFunction fix when count is shadowed — issue #638");
+
+test.skipIf(native === null)(
   "countFunction does not fix when the function is out of scope",
   () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-count-scope-"));

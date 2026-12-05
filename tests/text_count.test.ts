@@ -65,3 +65,11 @@ test("countOccurrences agrees with a manual non-overlapping loop", () => {
     { numRuns: 200, seed: 0xc0df },
   );
 });
+
+test("astral separators and lone surrogates use UTF-16 code units consistently", () => {
+  const emoji = "😀";
+  expect(emoji.length).toBe(2);
+  expect(countOccurrences(`a${emoji}b${emoji}`, emoji)).toBe(2);
+  expect(countOccurrences("a\uD800b", "\uD800")).toBe(1);
+  expect(countOccurrences("aé b", "é")).toBe(1);
+});
