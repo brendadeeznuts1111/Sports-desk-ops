@@ -6,7 +6,7 @@
  *   bun run bench/s3/error-handling.ts
  */
 
-import { loadavg } from "node:os";
+import { loadavg, release, type } from "node:os";
 
 import { isS3Error, S3_ERROR_CODES } from "../../lib/r2_s3_client.ts";
 
@@ -36,13 +36,12 @@ function measure(label: string, iterations: number, run: () => void): void {
       elapsedMs: Number((elapsed / 1e6).toFixed(3)),
       nsPerOp: Number(nsPerOp.toFixed(2)),
       opsPerSec: Math.round(1e9 / nsPerOp),
-      system: {
-        bun: Bun.version,
-        platform: process.platform,
-        arch: process.arch,
-        cpuCount: navigator.hardwareConcurrency,
-        loadAvg1: Number(loadavg()[0]!.toFixed(2)),
-      },
+      version: Bun.version,
+      platform: process.platform,
+      arch: process.arch,
+      os: `${type()} ${release()}`,
+      threads: navigator.hardwareConcurrency,
+      loadAvg1: Number(loadavg()[0]!.toFixed(2)),
     }),
   );
 }
