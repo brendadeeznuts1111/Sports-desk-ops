@@ -45,6 +45,37 @@ describe("Bun.Glob properties", () => {
     );
   });
 
+  test("glob metacharacters in path names never stop **/*.ts from matching", () => {
+    const name = fc
+      .array(
+        fc.constantFrom(
+          "a",
+          "b",
+          "(",
+          ")",
+          "{",
+          "}",
+          "!",
+          "+",
+          "@",
+          "?",
+          "[",
+          "]",
+          "-",
+          "_",
+          "*",
+        ),
+        { minLength: 1, maxLength: 12 },
+      )
+      .map((parts) => parts.join(""));
+    fc.assert(
+      fc.property(name, (stem) => {
+        expect(new Bun.Glob("**/*.ts").match(`root/${stem}.ts`)).toBe(true);
+      }),
+      { numRuns: RUNS, seed: 0x6c0e },
+    );
+  });
+
   test("parentheses are literal unless an extglob operator precedes them", () => {
     const segment = fc
       .array(fc.constantFrom("a", "b", "c", "-", "_"), {

@@ -186,6 +186,30 @@ describe("Bun.Glob — unit contract", () => {
     expect(literalBraces.match("{1..3}")).toBe(true);
   });
 
+  test("files with glob metacharacters in their names are still paths", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-glob-literal-paths-"));
+    try {
+      const names = [
+        "copy(1).ts",
+        "{1..3}.ts",
+        "a+b.ts",
+        "a!b.ts",
+        "x@(y).ts",
+        "file[1].ts",
+        "q?.ts",
+      ];
+      for (const name of names) writeFileSync(join(dir, name), "export {};\n");
+
+      const seen: string[] = [];
+      for await (const rel of new Bun.Glob("**/*.ts").scan({ cwd: dir })) {
+        seen.push(rel);
+      }
+      expect(seen.sort()).toEqual([...names].sort());
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("Next.js route-group directories match during scan, not just match()", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bun-glob-route-group-"));
     try {
