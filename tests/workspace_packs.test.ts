@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   checkWorkspacePacks,
@@ -10,6 +12,30 @@ import {
 import { buildWorkspaceRunPlan } from "../scripts/dx_workspaces.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
+
+function exportTargets(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    if (value.startsWith("./")) out.push(value.slice(2));
+  } else if (Array.isArray(value)) {
+    for (const item of value) exportTargets(item, out);
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) exportTargets(item, out);
+  }
+  return out;
+}
+
+async function sourceAssets(packageDir: string): Promise<string[]> {
+  const sourceRoot = path.join(ROOT, packageDir, "src");
+  const files: string[] = [];
+  for await (const rel of new Bun.Glob("**/*").scan({
+    cwd: sourceRoot,
+    onlyFiles: true,
+  })) {
+    if (/\.(test|spec)\.[^/]+$/.test(rel)) continue;
+    files.push(`src/${rel.replaceAll("\\", "/")}`);
+  }
+  return files.sort();
+}
 
 describe("publish opt-in", () => {
   test("private is the default and never publishable", () => {
@@ -134,22 +160,76 @@ describe("workspace pack boundaries", () => {
   test("files globs preserve every non-test source asset", async () => {
     const report = await checkWorkspacePacks(ROOT);
     for (const entry of report.entries) {
-      const sourceRoot = path.join(ROOT, entry.dir, "src");
-      const sourceFiles: string[] = [];
-      for await (const rel of new Bun.Glob("**/*").scan({
-        cwd: sourceRoot,
-        onlyFiles: true,
-      })) {
-        if (/\.(test|spec)\.[^/]+$/.test(rel)) continue;
-        sourceFiles.push(`src/${rel.replaceAll("\\", "/")}`);
-      }
-      for (const file of sourceFiles) {
+      for (const file of await sourceAssets(entry.dir)) {
         expect(entry.packedFiles, `${entry.dir} dropped ${file}`).toContain(
           file,
         );
       }
       for (const file of entry.packedFiles) {
         expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+      }
+    }
+  });
+
+  test("actual tarballs contain the same preserved assets and no tests", async () => {
+    const report = await checkWorkspacePacks(ROOT);
+    for (const entry of report.entries) {
+      const destination = mkdtempSync(path.join(tmpdir(), "pack-tarball-"));
+      try {
+        const pack = Bun.spawnSync(
+          [
+            process.execPath,
+            "pm",
+            "pack",
+            "--ignore-scripts",
+            "--destination",
+            destination,
+          ],
+          {
+            cwd: path.join(ROOT, entry.dir),
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        );
+        expect(pack.exitCode, pack.stderr.toString()).toBe(0);
+        const tarball = readdirSync(destination).find((name) =>
+          name.endsWith(".tgz"),
+        );
+        expect(tarball).toBeDefined();
+        const listing = Bun.spawnSync(
+          ["tar", "-tzf", path.join(destination, tarball!)],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        expect(listing.exitCode).toBe(0);
+        const packed = new Set(
+          listing.stdout
+            .toString()
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(
+              (line) => line.startsWith("package/") && !line.endsWith("/"),
+            )
+            .map((line) => line.slice("package/".length)),
+        );
+        for (const file of await sourceAssets(entry.dir)) {
+          expect(packed, `${entry.dir} tarball dropped ${file}`).toContain(
+            file,
+          );
+        }
+        for (const file of packed) {
+          expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+        }
+        expect(packed).toContain("package.json");
+        const manifest = (await Bun.file(
+          path.join(ROOT, entry.dir, "package.json"),
+        ).json()) as { exports?: unknown };
+        for (const target of exportTargets(manifest.exports)) {
+          expect(packed, `${entry.dir} export missing ${target}`).toContain(
+            target,
+          );
+        }
+      } finally {
+        rmSync(destination, { recursive: true, force: true });
       }
     }
   });
