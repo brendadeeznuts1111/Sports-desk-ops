@@ -8,9 +8,9 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
 };
 
 describe("PM state invariants", () => {
-  test("the runtime pin is 1.4.4", () => {
+  test("the runtime pin is 1.4.5", () => {
     expect(readFileSync(join(root, ".bun-version"), "utf8").trim()).toBe(
-      "1.4.4",
+      "1.4.5",
     );
   });
 

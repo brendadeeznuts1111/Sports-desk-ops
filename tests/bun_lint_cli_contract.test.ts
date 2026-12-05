@@ -149,12 +149,12 @@ describe("native-lint resolver", () => {
 
   test("includes isolated BUN_INSTALL and ~/.bun-canary paths", () => {
     const candidates = candidateBunLintBins({
-      HOME: "/home/test",
+      HOME: "/home/example",
       BUN_INSTALL: "/opt/bun",
       PATH: "/nonexistent",
     });
     expect(candidates).toContain("/opt/bun/bin/bun");
-    expect(candidates).toContain("/home/test/.bun-canary/bin/bun");
+    expect(candidates).toContain("/home/example/.bun-canary/bin/bun");
   });
 
   test.skipIf(process.platform === "win32")(
