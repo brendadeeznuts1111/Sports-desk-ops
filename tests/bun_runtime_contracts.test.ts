@@ -451,4 +451,217 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
       }
     }
   });
+
+  test("Bun.spawn and Bun.spawnSync asymmetries: ReadableToIO, Uint8Array stdout refusal, launch-env snapshot, pre-aborted signal, maxBuffer kill, PTY null stdio, argv0, and Node JSON IPC", async () => {
+    // 1. ReadableToIO / ReadableToSyncIO narrowing vs widened Readable union.
+    const syncPiped = Bun.spawnSync([process.execPath, "--version"], {
+      stdout: "pipe",
+      stderr: "ignore",
+      env: process.env,
+    });
+    expectTypeOf(syncPiped.stdout).toEqualTypeOf<Buffer<ArrayBufferLike>>();
+    expectTypeOf(syncPiped.stderr).toEqualTypeOf<undefined>();
+
+    const widenedOut = "pipe" as Bun.SpawnOptions.Readable;
+    const syncWidened = Bun.spawnSync([process.execPath, "--version"], {
+      stdout: widenedOut,
+      stderr: "ignore",
+      env: process.env,
+    });
+    expectTypeOf(syncWidened.stdout).toEqualTypeOf<
+      Buffer<ArrayBufferLike> | undefined
+    >();
+
+    // 2. 1-arg `spawnSync({ cmd, onExit })` rejects `onExit` (`onExit?: never`),
+    // while 2-arg `spawnSync(cmd, { onExit, onDisconnect, ipc })` compiles and silently ignores all three.
+    Bun.spawnSync({
+      // @ts-expect-error 1-arg spawnSync intersects `onExit?: never`
+      cmd: ["/usr/bin/true"],
+      onExit: () => {},
+    });
+    let syncCallbackFired = false;
+    const twoArgSync = Bun.spawnSync(["/usr/bin/true"], {
+      onExit: () => {
+        syncCallbackFired = true;
+      },
+      onDisconnect: () => {
+        syncCallbackFired = true;
+      },
+      ipc: () => {
+        syncCallbackFired = true;
+      },
+    });
+    expect(twoArgSync.exitCode).toBe(0);
+    expect(twoArgSync.signalCode).toBeUndefined();
+    expect(syncCallbackFired).toBe(false);
+
+    // 3. `ArrayBufferView` is typed on `Readable` (stdout/stderr) and `Writable` (stdin):
+    // `stdin: Uint8Array` works, while `stdout: Uint8Array` throws TypeError (`ERR_INVALID_ARG_TYPE`).
+    const stdinBytesRes = Bun.spawnSync(["/bin/cat"], {
+      stdin: new TextEncoder().encode("stdin-u8-ok"),
+      stdout: "pipe",
+    });
+    expect(stdinBytesRes.stdout.toString("utf8")).toBe("stdin-u8-ok");
+
+    for (const badStdout of [
+      () =>
+        Bun.spawnSync({
+          cmd: ["/bin/echo", "x"],
+          stdout: new Uint8Array(64),
+        }),
+      () =>
+        Bun.spawn({
+          cmd: ["/bin/echo", "x"],
+          stdout: new Uint8Array(64),
+        }),
+    ]) {
+      let caught: unknown;
+      try {
+        badStdout();
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(TypeError);
+      expect((caught as { code?: string }).code).toBe("ERR_INVALID_ARG_TYPE");
+      expect((caught as Error).message).toContain(
+        "ArrayBufferView cannot be used for stdout/stderr yet",
+      );
+    }
+
+    // 4. Default `env` is a launch-time snapshot; runtime `process.env` mutations
+    // are invisible unless `env: process.env` is passed explicitly.
+    const envKey = "__BUN_SPAWN_SNAPSHOT_CONTRACT_KEY";
+    process.env[envKey] = "post_launch_value";
+    try {
+      const implicitEnv = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          "-e",
+          `process.stdout.write(String(process.env.${envKey}))`,
+        ],
+      });
+      const explicitEnv = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          "-e",
+          `process.stdout.write(String(process.env.${envKey}))`,
+        ],
+        env: process.env,
+      });
+      expect(implicitEnv.stdout.toString("utf8")).toBe("undefined");
+      expect(explicitEnv.stdout.toString("utf8")).toBe("post_launch_value");
+    } finally {
+      delete process.env[envKey];
+    }
+
+    // 5. `cgroup` is Linux-only and silently ignored on macOS even for nonexistent paths.
+    if (process.platform === "darwin") {
+      const cg = Bun.spawnSync({
+        cmd: ["/usr/bin/true"],
+        cgroup: "/nonexistent/cgroup/slice",
+      });
+      expect(cg.exitCode).toBe(0);
+    }
+
+    // 6. Pre-aborted `AbortSignal` throws `AbortError` synchronously with `cause = signal.reason`.
+    const ac = new AbortController();
+    const cancelReason = new Error("ci-step-cancelled");
+    ac.abort(cancelReason);
+    let abortErr: unknown;
+    try {
+      Bun.spawn({ cmd: ["/bin/sleep", "5"], signal: ac.signal });
+    } catch (err) {
+      abortErr = err;
+    }
+    expect((abortErr as Error | undefined)?.name).toBe("AbortError");
+    expect((abortErr as { cause?: unknown } | undefined)?.cause).toBe(
+      cancelReason,
+    );
+
+    // 7. `maxBuffer` kills with SIGTERM rather than truncating silently:
+    // `spawnSync.exitCode` is `null`, whereas `await spawn.exited` resolves to `143` (`128 + 15`).
+    const syncFlood = Bun.spawnSync({
+      cmd: [process.execPath, "-e", "process.stdout.write('X'.repeat(16384))"],
+      maxBuffer: 1024,
+      env: process.env,
+    });
+    expect(syncFlood.signalCode).toBe("SIGTERM");
+    expect(syncFlood.exitCode).toBeNull();
+
+    const asyncFlood = Bun.spawn({
+      cmd: [process.execPath, "-e", "process.stdout.write('X'.repeat(16384))"],
+      maxBuffer: 1024,
+      stdout: "pipe",
+      env: process.env,
+    });
+    const asyncExit = await asyncFlood.exited;
+    expect(asyncFlood.signalCode).toBe("SIGTERM");
+    expect(asyncExit).toBe(143);
+
+    // 8. `argv0` simulates a symlink name without filesystem changes.
+    const argv0Probe = Bun.spawnSync({
+      cmd: [process.execPath, "-e", "process.stdout.write(process.argv0)"],
+      argv0: "bun-canary-sim",
+      env: process.env,
+    });
+    expect(argv0Probe.stdout.toString("utf8")).toBe("bun-canary-sim");
+
+    // 9. POSIX PTY (`terminal`): child sees `isTTY === true`, and `stdin`/`stdout`/`stderr`
+    // are `null` at runtime (even though `Out` defaults to `"pipe"` -> `ReadableStream` in types).
+    if (process.platform !== "win32") {
+      const ptyChunks: string[] = [];
+      const ptyChild = Bun.spawn({
+        cmd: [
+          process.execPath,
+          "-e",
+          "console.log(JSON.stringify({ inTTY: Boolean(process.stdin.isTTY), outTTY: Boolean(process.stdout.isTTY) }))",
+        ],
+        env: process.env,
+        terminal: {
+          cols: 80,
+          rows: 24,
+          data(_term, data) {
+            ptyChunks.push(new TextDecoder().decode(data));
+          },
+        },
+      });
+      const ptyCode = await ptyChild.exited;
+      ptyChild.terminal?.close();
+      expect(ptyCode).toBe(0);
+      expect(ptyChild.signalCode).toBeNull();
+      expect(ptyChild.stdin as unknown).toBeNull();
+      expect(ptyChild.stdout as unknown).toBeNull();
+      expect(ptyChild.stderr as unknown).toBeNull();
+      expect(ptyChunks.join("")).toContain('{"inTTY":true,"outTTY":true}');
+    }
+
+    // 10. Real `node` child IPC works with `serialization: "json"` (`ipc(msg, subprocess)` 2nd-arg handle).
+    const nodeBin = Bun.which("node");
+    if (nodeBin) {
+      const received: Array<{ msg: unknown; hasKill: boolean }> = [];
+      let disconnected = false;
+      const nodeChild = Bun.spawn({
+        cmd: [
+          nodeBin,
+          "-e",
+          "process.on('message', (m) => { process.send({ nodeEcho: m }); process.disconnect(); });",
+        ],
+        env: process.env,
+        serialization: "json",
+        timeout: 2_000,
+        ipc(msg, proc) {
+          received.push({ msg, hasKill: typeof proc.kill === "function" });
+        },
+        onDisconnect() {
+          disconnected = true;
+        },
+      });
+      nodeChild.send({ hello: "from-bun" });
+      expect(await nodeChild.exited).toBe(0);
+      expect(disconnected).toBe(true);
+      expect(received).toEqual([
+        { msg: { nodeEcho: { hello: "from-bun" } }, hasKill: true },
+      ]);
+    }
+  });
 });
