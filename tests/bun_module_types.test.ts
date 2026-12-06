@@ -158,6 +158,8 @@ describe("the sleeper types are imported where the docs say", () => {
     ["lib/ws_backpressure.ts", ["ServerWebSocketSendStatus"]],
     ["lib/nsh_frame_codec.ts", ["ServerWebSocketSendStatus"]],
     ["lib/token_watch_preview.ts", ["ServerWebSocketSendStatus"]],
+    ["lib/raw_http_proxy.ts", ["ServerWebSocketSendStatus"]],
+    ["services/blob_and_live_bets_server.ts", ["ServerWebSocketSendStatus"]],
     ["lib/compression_stream.ts", ["BufferSource", "CompressionFormat"]],
     ["lib/desk-parser.ts", ["CompressionFormat"]],
     ["lib/spawn_output.ts", ["ReadableSubprocess", "ReadableSyncSubprocess"]],
@@ -194,5 +196,307 @@ describe("the sleeper types are imported where the docs say", () => {
       const text = await Bun.file(path.join(ROOT, file)).text();
       expect(pattern.test(text), `${file} matches ${pattern}`).toBe(false);
     }
+  });
+});
+
+export interface SleeperTypeViolation {
+  readonly file: string;
+  readonly line: number;
+  readonly kind: "compression-stream-cast" | "raw-ws-send-status";
+  readonly excerpt: string;
+}
+
+const STREAM_CTORS: ReadonlySet<string> = new Set([
+  "CompressionStream",
+  "DecompressionStream",
+]);
+
+const COMPARISON_OPS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+]);
+
+const WS_SEND_RECEIVER_RE = /(?:^|[._])(?:ws|socket|server|hub|client)$/i;
+const WS_SEND_METHODS: ReadonlySet<string> = new Set(["send", "publish"]);
+
+const ALLOWED_RAW_WS_STATUS_FILES: ReadonlySet<string> = new Set([
+  "lib/ws_send_status.ts",
+  // Standalone workspace package (`packages/api`) cannot import root `lib/ws_send_status.ts`.
+  "packages/api/src/ws.ts",
+]);
+
+function isTypeErasure(typeNode: ts.TypeNode): boolean {
+  return (
+    typeNode.kind === ts.SyntaxKind.NeverKeyword ||
+    typeNode.kind === ts.SyntaxKind.UnknownKeyword ||
+    typeNode.kind === ts.SyntaxKind.AnyKeyword
+  );
+}
+
+function unwrapParens(node: ts.Expression): ts.Expression {
+  let cur = node;
+  while (ts.isParenthesizedExpression(cur)) cur = cur.expression;
+  return cur;
+}
+
+function isStatusSentinelLiteral(node: ts.Expression): boolean {
+  const expr = unwrapParens(node);
+  if (ts.isNumericLiteral(expr) && expr.text === "0") return true;
+  if (
+    ts.isPrefixUnaryExpression(expr) &&
+    expr.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(expr.operand) &&
+    expr.operand.text === "1"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isWsSendOrPublishCall(node: ts.Expression): boolean {
+  const expr = unwrapParens(node);
+  if (!ts.isCallExpression(expr)) return false;
+  if (!ts.isPropertyAccessExpression(expr.expression)) return false;
+  if (!WS_SEND_METHODS.has(expr.expression.name.text)) return false;
+  const receiver = expr.expression.expression.getText();
+  return WS_SEND_RECEIVER_RE.test(receiver);
+}
+
+/**
+ * Find type-erasing casts around `CompressionStream` / `DecompressionStream`
+ * (`new DecompressionStream(x as never)`, `new DecompressionStream(x) as never`,
+ * `DecompressionStream as unknown as ...`).
+ */
+export function findCompressionStreamWorkarounds(
+  source: string,
+  filePath: string,
+): SleeperTypeViolation[] {
+  const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(
+    filePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    kind,
+  );
+  const violations: SleeperTypeViolation[] = [];
+  const seen = new Set<number>();
+
+  const record = (node: ts.Node) => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    const lineNo = line + 1;
+    if (seen.has(lineNo)) return;
+    seen.add(lineNo);
+    violations.push({
+      file: filePath,
+      line: lineNo,
+      kind: "compression-stream-cast",
+      excerpt: node.getText(sf).replace(/\s+/g, " ").slice(0, 120),
+    });
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isAsExpression(node) && isTypeErasure(node.type)) {
+      const inner = unwrapParens(node.expression);
+      if (ts.isIdentifier(inner) && STREAM_CTORS.has(inner.text)) {
+        record(node);
+      } else if (
+        ts.isNewExpression(inner) &&
+        ts.isIdentifier(inner.expression) &&
+        STREAM_CTORS.has(inner.expression.text)
+      ) {
+        record(node);
+      }
+    } else if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      STREAM_CTORS.has(node.expression.text) &&
+      node.arguments !== undefined
+    ) {
+      for (const arg of node.arguments) {
+        const inner = unwrapParens(arg);
+        if (ts.isAsExpression(inner) && isTypeErasure(inner.type)) {
+          record(node);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return violations;
+}
+
+/**
+ * Find inline `-1` / `0` comparisons on `ServerWebSocket.send()` / `server.publish()`
+ * return values in production files instead of routing through `WsSendStatus`.
+ */
+export function findRawWsSendStatusComparisons(
+  source: string,
+  filePath: string,
+): SleeperTypeViolation[] {
+  const kind = filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(
+    filePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    kind,
+  );
+  const statusVars = new Set<string>();
+  const violations: SleeperTypeViolation[] = [];
+  const seen = new Set<number>();
+
+  const record = (node: ts.Node) => {
+    const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+    const lineNo = line + 1;
+    if (seen.has(lineNo)) return;
+    seen.add(lineNo);
+    violations.push({
+      file: filePath,
+      line: lineNo,
+      kind: "raw-ws-send-status",
+      excerpt: node.getText(sf).replace(/\s+/g, " ").slice(0, 120),
+    });
+  };
+
+  const collectVars = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined &&
+      isWsSendOrPublishCall(node.initializer)
+    ) {
+      statusVars.add(node.name.text);
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      isWsSendOrPublishCall(node.right)
+    ) {
+      statusVars.add(node.left.text);
+    }
+    ts.forEachChild(node, collectVars);
+  };
+
+  const isStatusExpr = (node: ts.Expression): boolean => {
+    const expr = unwrapParens(node);
+    if (isWsSendOrPublishCall(expr)) return true;
+    return ts.isIdentifier(expr) && statusVars.has(expr.text);
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isBinaryExpression(node) &&
+      COMPARISON_OPS.has(node.operatorToken.kind)
+    ) {
+      const leftIsStatus = isStatusExpr(node.left);
+      const rightIsStatus = isStatusExpr(node.right);
+      if (
+        (leftIsStatus && isStatusSentinelLiteral(node.right)) ||
+        (rightIsStatus && isStatusSentinelLiteral(node.left))
+      ) {
+        record(node);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  collectVars(sf);
+  visit(sf);
+  return violations;
+}
+
+function listTrackedTsFiles(): string[] {
+  const proc = Bun.spawnSync(["git", "ls-files", "--", "*.ts", "*.tsx"], {
+    cwd: ROOT,
+  });
+  if (proc.exitCode !== 0) {
+    throw new Error(`git ls-files failed: ${proc.stderr.toString()}`);
+  }
+  return proc.stdout
+    .toString()
+    .split("\n")
+    .filter(
+      (file) =>
+        file.length > 0 &&
+        !file.endsWith(".d.ts") &&
+        !file.startsWith("tests/fixtures/") &&
+        !file.startsWith("verification/"),
+    );
+}
+
+describe("repo-wide sleeper type policy", () => {
+  test("findCompressionStreamWorkarounds flags type-erasing stream casts and ignores typed calls", () => {
+    const sample = [
+      'const a = new DecompressionStream("zstd");',
+      "const b = new CompressionStream(fmt as never);",
+      "const c = new DecompressionStream(fmt) as never;",
+      "const Ctor = DecompressionStream as unknown as new (f: string) => DecompressionStream;",
+    ].join("\n");
+    const hits = findCompressionStreamWorkarounds(sample, "sample.ts");
+    expect(hits.map((h) => h.line)).toEqual([2, 3, 4]);
+  });
+
+  test("findRawWsSendStatusComparisons flags inline -1/0 comparisons and ignores WsSendStatus", () => {
+    const sample = [
+      "const ok = ws.send(data) > 0;",
+      "const status = server.publish(ch, msg);",
+      "if (status === -1) return;",
+      "if (WsSendStatus.isClean(status)) return;",
+    ].join("\n");
+    const hits = findRawWsSendStatusComparisons(sample, "sample.ts");
+    expect(hits.map((h) => h.line)).toEqual([1, 3]);
+  });
+
+  test("no tracked file uses type-erasing casts around CompressionStream or DecompressionStream", async () => {
+    const violations: SleeperTypeViolation[] = [];
+    for (const file of listTrackedTsFiles()) {
+      const source = await Bun.file(path.join(ROOT, file)).text();
+      if (
+        !source.includes("CompressionStream") &&
+        !source.includes("DecompressionStream")
+      ) {
+        continue;
+      }
+      violations.push(...findCompressionStreamWorkarounds(source, file));
+    }
+    expect(
+      violations,
+      `Remove type-erasing casts on CompressionStream / DecompressionStream; @types/bun@1.4.5 types CompressionFormat natively (use StreamCompression or ReadableStream<Uint8Array<ArrayBuffer>>):\n${violations
+        .map((v) => `  ${v.file}:${v.line}: ${v.excerpt}`)
+        .join("\n")}`,
+    ).toEqual([]);
+  });
+
+  test("production code reads ServerWebSocket.send() / server.publish() via WsSendStatus, not raw -1/0 checks", async () => {
+    const violations: SleeperTypeViolation[] = [];
+    for (const file of listTrackedTsFiles()) {
+      if (
+        file.startsWith("tests/") ||
+        file.endsWith(".test.ts") ||
+        file.endsWith(".test.tsx") ||
+        ALLOWED_RAW_WS_STATUS_FILES.has(file)
+      ) {
+        continue;
+      }
+      const source = await Bun.file(path.join(ROOT, file)).text();
+      if (!source.includes(".send(") && !source.includes(".publish(")) {
+        continue;
+      }
+      violations.push(...findRawWsSendStatusComparisons(source, file));
+    }
+    expect(
+      violations,
+      `Read ServerWebSocket.send() / server.publish() results via WsSendStatus (lib/ws_send_status.ts) instead of comparing against -1 or 0 inline:\n${violations
+        .map((v) => `  ${v.file}:${v.line}: ${v.excerpt}`)
+        .join("\n")}`,
+    ).toEqual([]);
   });
 });

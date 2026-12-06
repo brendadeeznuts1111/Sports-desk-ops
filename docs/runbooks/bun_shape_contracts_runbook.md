@@ -1092,13 +1092,13 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/http/websockets#reference))
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `lib/raw_http_proxy.ts`, `packages/api/src/ws.ts`
-- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_reference_symbols.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+- **Evidence:** `test:tests/binary_type.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_module_types.test.ts`, `test:tests/bun_reference_symbols.test.ts`
 
 #### Bun.ServerWebSocketSendStatus (type)
 
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/http/server#reference))
 - **Shape:** type-only: declared, no runtime value
-- **Here:** `lib/nsh_frame_codec.ts`, `lib/token_watch_preview.ts`
+- **Here:** `lib/nsh_frame_codec.ts`, `lib/raw_http_proxy.ts`
 - **Evidence:** `test:tests/bun_module_types.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/ws_send_status.test.ts`
 
 #### Bun.SocketHandler (type)

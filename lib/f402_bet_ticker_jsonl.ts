@@ -103,7 +103,7 @@ export async function readF402TickerJsonl(
     const format = path.toLowerCase().endsWith(".zst") ? "zstd" : "gzip";
     const stream = Bun.file(path)
       .stream()
-      .pipeThrough(new DecompressionStream(format as never));
+      .pipeThrough(new DecompressionStream(format));
     let text = "";
     for await (const chunk of new Response(stream).textStream()) text += chunk;
     const rows: F402TickerRow[] = [];
