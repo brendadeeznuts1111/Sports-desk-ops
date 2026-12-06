@@ -17,7 +17,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - `Bun.argv` is an array, `Bun.env` an object, `Bun.main` a string — `proc.shell`.
 - `Bun.stdin` / `Bun.stdout` are Blob-like with `text()`; nothing here reads them — `proc.stdio`.
 - `Bun.nanoseconds()` is a monotonic, process-relative counter (within 50 ms of `process.uptime()`), and `Bun.sleepSync(5)` blocks for at least 5 ms — `proc.timing`.
-- `spawnSyncBounded(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.
+- `Bun.spawnSync(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.
 - `Bun.which` honours a `PATH` override; `Bun.resolveSync` resolves against a directory; `Bun.fileURLToPath("file:///tmp/x.ts")` → `/tmp/x.ts`; `Bun.openInEditor` is a 1-arity function — `proc.paths`.
 - `Bun.Terminal` is a constructor; `Bun.FileSink` has no runtime value — `proc.terminal`.
 
@@ -270,7 +270,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `scripts/gen_tokens_gate.ts`, `lib/spawn_sync_bounded.ts`
+- **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
 - **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/audit_fetch_options.test.ts`
 
 #### Bun.stderr

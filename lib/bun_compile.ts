@@ -33,6 +33,7 @@
 import { resolve } from "node:path";
 
 import type { BunPlugin, ReadableSyncSubprocess } from "bun";
+import { spawnSyncBounded } from "./spawn_sync_bounded.ts";
 import {
   type BuildTarget,
   buildConstantDefines,
@@ -260,7 +261,7 @@ export function compileArgv(options: CompileBinaryOptions): string[] {
   ];
 }
 
-/** Result of one injectable command run (`Bun.spawnSync` by default). */
+/** Result of one injectable command run (`spawnSyncBounded` by default). */
 export interface CommandRunResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -272,7 +273,7 @@ export type CommandRunner = (
 ) => CommandRunResult | Promise<CommandRunResult>;
 
 export const spawnCommandRunner: CommandRunner = (argv) => {
-  const proc: ReadableSyncSubprocess = Bun.spawnSync([...argv], {
+  const proc: ReadableSyncSubprocess = spawnSyncBounded([...argv], {
     stdout: "pipe",
     stderr: "pipe",
   });

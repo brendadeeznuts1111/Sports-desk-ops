@@ -6,6 +6,8 @@
  * Run: bun run scripts/verify_prod_licenses.ts
  */
 
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+
 export const ALLOWED_LICENSES: ReadonlySet<string> = new Set([
   "MIT",
   "ISC",
@@ -184,7 +186,9 @@ export function auditLicenses(
   };
 }
 
-export function runCli(spawnFn: typeof Bun.spawnSync = Bun.spawnSync): number {
+export function runCli(
+  spawnFn: typeof Bun.spawnSync = spawnSyncBounded,
+): number {
   const proc = spawnFn({
     cmd: [process.execPath, "pm", "licenses", "--json", "--prod"],
     stdout: "pipe",
