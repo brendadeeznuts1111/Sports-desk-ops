@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { hasGlobMeta } from "../lib/pm_policy.ts";
 import {
   checkWorkspacePacks,
   isPackedFileAllowed,
@@ -115,6 +116,33 @@ describe("pack allowlist", () => {
     expect(isPackedFileAllowed("src/nested/b.ts", ["src/*.ts"])).toBe(false);
     // "**/*.ts" matches a root-level file.
     expect(isPackedFileAllowed("a.ts", ["**/*.ts"])).toBe(true);
+  });
+
+  test("bare parens are literal", () => {
+    expect(hasGlobMeta("app/(marketing)/page.tsx")).toBe(false);
+    expect(hasGlobMeta("@scope/pkg")).toBe(false);
+    expect(
+      isPackedFileAllowed("app/(marketing)/page.tsx", ["app/(marketing)"]),
+    ).toBe(true);
+    expect(
+      isPackedFileAllowed("app/(marketing)/page.tsx", [
+        "app",
+        "!app/(marketing)",
+      ]),
+    ).toBe(false);
+  });
+
+  test("extglob parens are glob", () => {
+    expect(hasGlobMeta("!(x)")).toBe(true);
+    expect(hasGlobMeta("!(x).min")).toBe(true);
+    expect(hasGlobMeta("@(ui|api)")).toBe(true);
+    expect(hasGlobMeta("+(a)")).toBe(true);
+    expect(hasGlobMeta("app/(marketing)/*")).toBe(true);
+  });
+
+  test("negation stripped, extglob negation kept", () => {
+    expect(hasGlobMeta("!*.min")).toBe(true);
+    expect(hasGlobMeta("!(x)")).toBe(true);
   });
 
   test("negated entries exclude", () => {

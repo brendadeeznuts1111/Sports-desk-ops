@@ -572,14 +572,14 @@ export async function runWorkspaceAudit(
   return report;
 }
 
-function matchesWorkspaceFilter(
+export function matchesWorkspaceFilter(
   pkg: WorkspacePackageInfo,
   pattern: string,
 ): boolean {
   const trimmed = pattern.trim();
   if (trimmed === "") return true;
   if (trimmed === "." || trimmed === "root") return pkg.dir === "";
-  if (trimmed.startsWith("@")) {
+  if (trimmed.startsWith("@") && !trimmed.startsWith("@(")) {
     const nameGlob = new Bun.Glob(trimmed);
     return pkg.name === trimmed || nameGlob.match(pkg.name);
   }
@@ -625,10 +625,14 @@ export async function buildWorkspaceRunPlan(
   const noExitOnError = options.noExitOnError ?? false;
   const elideLines = options.elideLines ?? 10;
 
-  const positiveFilters = filters.filter((f) => !f.startsWith("!"));
+  const isNegatedFilter = (f: string): boolean => {
+    const t = f.trim();
+    return t.startsWith("!") && !t.startsWith("!(");
+  };
+  const positiveFilters = filters.filter((f) => !isNegatedFilter(f));
   const negativeFilters = filters
-    .filter((f) => f.startsWith("!"))
-    .map((f) => f.slice(1));
+    .filter(isNegatedFilter)
+    .map((f) => f.trim().slice(1));
 
   const candidates = inspection.packages.filter((pkg) => {
     if (workspacesOnly && pkg.dir === "") return false;

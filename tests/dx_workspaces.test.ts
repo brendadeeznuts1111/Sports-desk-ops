@@ -9,6 +9,7 @@ import {
   normalizePackageManagerArgs,
   PM_FLAG_TRANSLATIONS,
   translatePackageManagerFlag,
+  type WorkspacePackageInfo,
 } from "../lib/pm_policy.ts";
 import { collectWorkspaceScriptCatalog } from "../scripts/dx_scripts.ts";
 import {
@@ -20,6 +21,7 @@ import {
   buildWorkspaceRunPlan,
   buildWorkspaceTypecheckPlan,
   linkWorkspaces,
+  matchesWorkspaceFilter,
   planWorkspaceInit,
   renderWorkspaceDot,
   renderWorkspaceMermaid,
@@ -537,5 +539,53 @@ describe("dx workspaces — monorepo workspace dev control", () => {
       "--timing",
     ]);
     expect(await runWorkspacesCli(["typecheck", "--timing"], ROOT)).toBe(0);
+  });
+
+  test("@(ui|api) routes to packages/ rather than npm scope, while @scope/pkg still routes to npm scope", async () => {
+    const uiPkg: WorkspacePackageInfo = {
+      dir: "packages/ui",
+      name: "@sportsdesk/ui",
+      version: undefined,
+      private: true,
+      description: undefined,
+      type: undefined,
+      enginesBun: undefined,
+      dependencies: {},
+      devDependencies: {},
+      peerDependencies: {},
+      optionalDependencies: {},
+      scripts: {},
+      bin: {},
+    };
+    const otherPkg: WorkspacePackageInfo = {
+      ...uiPkg,
+      dir: "packages/contracts",
+      name: "@sportsdesk/contracts",
+    };
+
+    expect(matchesWorkspaceFilter(uiPkg, "@(ui|api)")).toBe(true);
+    expect(matchesWorkspaceFilter(otherPkg, "@(ui|api)")).toBe(false);
+    expect(matchesWorkspaceFilter(uiPkg, "@sportsdesk/ui")).toBe(true);
+    expect(matchesWorkspaceFilter(otherPkg, "@sportsdesk/ui")).toBe(false);
+
+    const extglobPlan = await buildWorkspaceRunPlan(ROOT, "test", {
+      filters: ["@(ui|api)"],
+    });
+    expect(extglobPlan.matchedWorkspaces.map((w) => w.dir).sort()).toEqual([
+      "packages/api",
+      "packages/ui",
+    ]);
+
+    const negatedExtglobPlan = await buildWorkspaceRunPlan(ROOT, "test", {
+      filters: ["!(ba-example)"],
+    });
+    expect(
+      negatedExtglobPlan.matchedWorkspaces.some(
+        (w) => w.dir === "packages/ba-example",
+      ),
+    ).toBe(false);
+    expect(
+      negatedExtglobPlan.matchedWorkspaces.some((w) => w.dir === "packages/ui"),
+    ).toBe(true);
   });
 });
