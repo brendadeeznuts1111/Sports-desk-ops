@@ -8,9 +8,12 @@ import soapEnvelopeTemplateXml from "../templates/partner118_soap_envelope.xml" 
 type XmlNode = Bun.XML.Node;
 
 function envelopeTemplateRoot(): XmlNode {
-  // At runtime `with { type: "text" }` yields a string, while bun-types@1.4.5
-  // `declare module "*.xml"` still types `.xml` default imports as `XML.Document`.
-  // Narrow fail-closed instead of coercing via `String(...)` or casting `as XmlNode`.
+  // Load-bearing under TS <= 7.0 (`process.versions.typescript === "7.0.2"` on
+  // Bun 1.4.5 and 1.4.6-canary.1): `packages/bun-types/extensions.d.ts` types
+  // `*.xml` default imports from file extension alone as `XML.Document`, whereas
+  // `packages/bun-types/ts7.1/import-attributes.d.ts` (`declare module "*" with
+  // { type: "text" }`) is gated behind `"typesVersions": { ">=7.1": ... }`.
+  // Keep until both workspace `typescript` and `bun check` are >= 7.1.
   const templateText: unknown = soapEnvelopeTemplateXml;
   if (typeof templateText !== "string") {
     throw new TypeError("ERR_PARTNER118_TEMPLATE_NOT_TEXT");

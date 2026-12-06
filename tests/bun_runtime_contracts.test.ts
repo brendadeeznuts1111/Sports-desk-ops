@@ -17,6 +17,9 @@
  * @see https://bun.com/reference/bun
  */
 
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
   parseXmlBytes,
@@ -383,5 +386,69 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     expect(
       Bun.gzipSync(data, { level: 6, strategy: 2 } as never).length,
     ).not.toBe(baseline);
+  });
+
+  test("Bun.revision is 40-hex and --revision is stable across build-stamp-dependent canary tags", () => {
+    // Upstream docs show `Bun.version` carrying `-canary.<stamp>` on some builds
+    // (e.g. `"1.2.14-canary.20250515T140618"`), while other canary builds stamp
+    // bare `"1.4.6"` in `Bun.version` / `bun --version` and expose `-canary.N`
+    // only in `bun --revision` (`"1.4.6-canary.1+e13b16bc7"`). Because `Bun.version`
+    // is build-stamp-dependent, snapshot keys must read `bun --revision`.
+    expect(
+      Bun.semver.satisfies("1.2.14-canary.20250515T140618", ">=1.2.14-0"),
+    ).toBe(true);
+    expect(Bun.semver.satisfies("1.4.6-canary.1", ">=1.4.6-0")).toBe(true);
+    expect(Bun.semver.order("1.2.14-canary.20250515T140618", "1.4.5")).toBe(-1);
+
+    const probeBinary = (bin: string) => {
+      const ver = Bun.spawnSync([bin, "--version"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+        .stdout.toString()
+        .trim();
+      const revFlag = Bun.spawnSync([bin, "--revision"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+        .stdout.toString()
+        .trim();
+      const jsInfo = JSON.parse(
+        Bun.spawnSync(
+          [
+            bin,
+            "-e",
+            "console.log(JSON.stringify({ version: Bun.version, procBun: process.versions.bun, revision: Bun.revision }))",
+          ],
+          { stdout: "pipe", stderr: "pipe" },
+        )
+          .stdout.toString()
+          .trim(),
+      ) as { version: string; procBun: string; revision: string };
+
+      expect(jsInfo.revision).toMatch(/^[0-9a-f]{40}$/);
+      expect(jsInfo.procBun).toBe(jsInfo.version);
+      expect(ver).toBe(jsInfo.version);
+      expect(revFlag).toMatch(
+        /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\+[0-9a-f]{9}$/,
+      );
+      expect(revFlag.endsWith(`+${jsInfo.revision.slice(0, 9)}`)).toBe(true);
+      return { ver, revFlag, jsInfo };
+    };
+
+    const stableProbe = probeBinary(process.execPath);
+    expect(Bun.semver.satisfies(stableProbe.jsInfo.version, ">=1.4.4-0")).toBe(
+      true,
+    );
+
+    const canaryBin = join(homedir(), ".local/bin/bun-canary");
+    if (existsSync(canaryBin)) {
+      const canaryProbe = probeBinary(canaryBin);
+      if (canaryProbe.jsInfo.revision === stableProbe.jsInfo.revision) {
+        expect(canaryProbe.revFlag).toBe(stableProbe.revFlag);
+      } else {
+        expect(canaryProbe.revFlag).not.toBe(stableProbe.revFlag);
+      }
+    }
   });
 });
