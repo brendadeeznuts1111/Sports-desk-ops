@@ -8,9 +8,14 @@ import soapEnvelopeTemplateXml from "../templates/partner118_soap_envelope.xml" 
 type XmlNode = Bun.XML.Node;
 
 function envelopeTemplateRoot(): XmlNode {
-  return Bun.XML.parse(String(soapEnvelopeTemplateXml), {
-    compact: false,
-  }) as XmlNode;
+  // At runtime `with { type: "text" }` yields a string, while bun-types@1.4.5
+  // `declare module "*.xml"` still types `.xml` default imports as `XML.Document`.
+  // Narrow fail-closed instead of coercing via `String(...)` or casting `as XmlNode`.
+  const templateText: unknown = soapEnvelopeTemplateXml;
+  if (typeof templateText !== "string") {
+    throw new TypeError("ERR_PARTNER118_TEMPLATE_NOT_TEXT");
+  }
+  return Bun.XML.parse(templateText, { compact: false });
 }
 
 /**

@@ -17,7 +17,12 @@
  * @see https://bun.com/reference/bun
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
+import {
+  parseXmlBytes,
+  parseXmlCompactDocument,
+  parseXmlNodeTree,
+} from "../src/lib/xml_ingest_preflight.ts";
 
 /** `Bun.SHA256` ships at runtime but is absent from the 1.4.4 type surface. */
 const sha256 = (
@@ -47,18 +52,221 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     ).toHaveLength(64);
   });
 
-  test("TOML and YAML parse reject unhydrated file handles", () => {
+  test("TOML, YAML, XML and JSON5 reject file handles but accept hydrated bytes", () => {
     const handle = Bun.file(import.meta.path);
 
-    expect(() => Bun.TOML.parse(handle as unknown as string)).toThrow(
-      TypeError,
-    );
-    expect(() => Bun.YAML.parse(handle as unknown as string)).toThrow(
-      TypeError,
-    );
+    // The guard is shared by four parsers and has a stable error surface,
+    // measured on 1.4.5: TypeError, code ERR_INVALID_ARG_TYPE.
+    // Note: bun-types@1.4.5 widens TOML/YAML/XML `input` to include `Blob`, so
+    // `BunFile` (`Bun.file(...)`) type-checks WITHOUT `as never` yet fails at runtime.
+    const refusals = [
+      () => Bun.TOML.parse(handle),
+      () => Bun.YAML.parse(handle),
+      () => Bun.XML.parse(handle),
+      () => Bun.XML.parse(handle, { compact: false }),
+      () => Bun.JSON5.parse(handle as never),
+      // A slice and a wrapping Blob keep the file-backed tag.
+      () => Bun.TOML.parse(handle.slice(0)),
+      () => Bun.TOML.parse(new Blob([handle])),
+      // Refused before any read: a missing handle is not an ENOENT here.
+      () => Bun.YAML.parse(Bun.file(`${import.meta.path}.missing`)),
+    ];
+    for (const refusal of refusals) {
+      let error: unknown;
+      try {
+        refusal();
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(TypeError);
+      expect((error as { code?: string }).code).toBe("ERR_INVALID_ARG_TYPE");
+      expect((error as Error).message).toContain(
+        "File blob cannot be used here",
+      );
+    }
 
-    expect(Bun.TOML.parse("a = 1")).toEqual({ a: 1 });
-    expect(Bun.YAML.parse("a: 1")).toEqual({ a: 1 });
+    // Hydrated content is accepted natively without casts: in-memory Blob,
+    // Uint8Array, and a DOM File (which carries content, unlike the lazy BunFile tag).
+    expect(Bun.TOML.parse(new Blob(["a = 1"]))).toEqual({ a: 1 });
+    expect(Bun.YAML.parse(new Blob(["a: 1"]))).toEqual({ a: 1 });
+    expect(Bun.YAML.parse(new File(["a: 1"], "a.yaml"))).toEqual({
+      a: 1,
+    });
+    expect(Bun.YAML.parse(new TextEncoder().encode("a: 1"))).toEqual({
+      a: 1,
+    });
+    expect(Bun.XML.parse(new Blob(['<feed><item id="1"/></feed>']))).toEqual({
+      feed: { item: { "@id": "1" } },
+    });
+  });
+
+  test("non-buffer values are string-coerced; null and undefined are rejected", () => {
+    const handle = Bun.file(import.meta.path);
+
+    // String() is the fallback for everything outside string | bytes | Blob.
+    expect(Bun.YAML.parse({ a: 1 } as never)).toEqual(["object Object"]);
+    expect(Bun.YAML.parse(Promise.resolve("a: 1") as never)).toEqual([
+      "object Promise",
+    ]);
+    expect(Bun.YAML.parse(handle.stream() as never)).toEqual([
+      "object ReadableStream",
+    ]);
+    // The other parsers coerce too, then reject or parse the coerced text.
+    expect(() => Bun.TOML.parse({ a: 1 } as never)).toThrow(SyntaxError);
+    expect(() => Bun.XML.parse(Promise.resolve("x") as never)).toThrow(
+      SyntaxError,
+    );
+    expect(() => Bun.XML.parse(123n as never)).toThrow(SyntaxError);
+    expect(Bun.XML.parse({ toString: () => "<ok/>" } as never)).toEqual({
+      ok: "",
+    });
+
+    // null/undefined never reach String(): they are a TypeError with a
+    // different message than the file-blob refusal, but the same code.
+    let nullError: unknown;
+    try {
+      Bun.TOML.parse(null as never);
+    } catch (caught) {
+      nullError = caught;
+    }
+    expect(nullError).toBeInstanceOf(TypeError);
+    expect((nullError as { code?: string }).code).toBe("ERR_INVALID_ARG_TYPE");
+    expect((nullError as Error).message).toContain("input must be a string");
+
+    // ArrayBuffer and DataView hydrate natively without casts.
+    const tomlBytes = new TextEncoder().encode("a = 1");
+    const yamlBytes = new TextEncoder().encode("a: 1");
+    const xmlBytes = new TextEncoder().encode('<feed><item id="1"/></feed>');
+    expect(Bun.TOML.parse(tomlBytes.buffer)).toEqual({ a: 1 });
+    expect(Bun.YAML.parse(new DataView(yamlBytes.buffer))).toEqual({
+      a: 1,
+    });
+    expect(Bun.XML.parse(xmlBytes.buffer)).toEqual({
+      feed: { item: { "@id": "1" } },
+    });
+    expect(
+      Bun.XML.parse(new DataView(xmlBytes.buffer), { compact: false }),
+    ).toEqual({
+      name: "feed",
+      attributes: {},
+      children: [{ name: "item", attributes: { id: "1" }, children: [] }],
+    });
+  });
+
+  test("Bun.XML.parse overloads, __proto__ own-key vs prototype inheritance, DOCTYPE §4.1 leniency, and NodeInput precedence", () => {
+    const sampleBytes = new TextEncoder().encode("<a/>");
+
+    // 1. Overload narrowing: bun-types@1.4.5 types overload 1 as `{ compact?: true }`,
+    // so `XML.parse(x, {})` narrows to `Document` while widened boolean falls to `Document | Node`.
+    expectTypeOf(Bun.XML.parse("<a/>")).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(Bun.XML.parse("<a/>", {})).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(
+      Bun.XML.parse("<a/>", { compact: true }),
+    ).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(
+      Bun.XML.parse("<a/>", { compact: false }),
+    ).toEqualTypeOf<Bun.XML.Node>();
+    const dynamicCompact: boolean = Math.random() >= 0;
+    expectTypeOf(
+      Bun.XML.parse("<a/>", { compact: dynamicCompact }),
+    ).toEqualTypeOf<Bun.XML.Document | Bun.XML.Node>();
+
+    // Wrapper narrowing: `parseXmlBytes` exposes only narrowed `{ compact?: true }` and `{ compact: false }` overloads.
+    expectTypeOf(parseXmlBytes(sampleBytes)).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(
+      parseXmlBytes(sampleBytes, {}),
+    ).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(
+      parseXmlBytes(sampleBytes, { compact: false }),
+    ).toEqualTypeOf<Bun.XML.Node>();
+    // @ts-expect-error widened boolean is rejected so `Document | Node` never leaks from `parseXmlBytes`
+    parseXmlBytes(sampleBytes, { compact: dynamicCompact });
+    expectTypeOf(
+      parseXmlCompactDocument(sampleBytes),
+    ).toEqualTypeOf<Bun.XML.Document>();
+    expectTypeOf(parseXmlNodeTree(sampleBytes)).toEqualTypeOf<Bun.XML.Node>();
+
+    // 2. `__proto__` is defined via DefineOwnProperty (no global pollution),
+    // but `attributes` still inherits from `Object.prototype` — callers must use `Object.hasOwn`.
+    const protoNode = Bun.XML.parse('<__proto__ __proto__="x"/>', {
+      compact: false,
+    });
+    expect(Object.hasOwn(protoNode.attributes, "__proto__")).toBe(true);
+    expect(protoNode.attributes["__proto__"]).toBe("x");
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+    const plainNode = Bun.XML.parse('<item id="1"/>', { compact: false });
+    expect(Object.getPrototypeOf(plainNode.attributes)).toBe(Object.prototype);
+    expect("toString" in plainNode.attributes).toBe(true);
+    expect(Object.hasOwn(plainNode.attributes, "toString")).toBe(false);
+
+    // 3. XML 1.0 §4.1 WFC: Entity Declared — undeclared entity throws unless an unread
+    // external DTD subset is present AND `standalone` is not `"yes"`.
+    expect(() =>
+      Bun.XML.parse("<feed>&extref;</feed>", { compact: false }),
+    ).toThrow(SyntaxError);
+    expect(() =>
+      Bun.XML.parse('<!DOCTYPE feed [<!ENTITY ok "1">]><feed>&extref;</feed>', {
+        compact: false,
+      }),
+    ).toThrow(SyntaxError);
+    expect(() =>
+      Bun.XML.parse(
+        '<?xml version="1.0" standalone="yes"?><!DOCTYPE feed SYSTEM "x.dtd"><feed>&extref;</feed>',
+        { compact: false },
+      ),
+    ).toThrow(SyntaxError);
+    expect(
+      Bun.XML.parse('<!DOCTYPE feed SYSTEM "x.dtd"><feed>&extref;</feed>', {
+        compact: false,
+      }),
+    ).toEqual({
+      name: "feed",
+      attributes: {},
+      children: ["&extref;"],
+    });
+
+    // 4. `NodeInput` discrimination precedence in `Bun.XML.stringify`:
+    // `typeof c === "string"` -> `"name" in c` -> `"comment" in c` -> `"target" in c`
+    // (`name` wins over `comment`/`target`, while `comment` + `target` together throw).
+    expect(
+      Bun.XML.stringify({
+        name: "r",
+        children: [
+          {
+            name: "a",
+            comment: "ignored",
+            children: ["x"],
+          } as unknown as Bun.XML.NodeInput,
+          {
+            name: "b",
+            target: "pi",
+            data: "ignored",
+            children: ["y"],
+          } as unknown as Bun.XML.NodeInput,
+        ],
+      }),
+    ).toBe("<r><a>x</a><b>y</b></r>");
+    expect(() =>
+      Bun.XML.stringify({
+        name: "r",
+        children: [
+          {
+            comment: "c",
+            target: "pi",
+            data: "d",
+          } as unknown as Bun.XML.Comment,
+        ],
+      }),
+    ).toThrow(/neither a comment nor a processing instruction/);
+  });
+
+  test("JSONC and JSONL coerce file handles instead of refusing them", () => {
+    const handle = Bun.file(import.meta.path);
+    // They do not run the file-blob guard: the handle stringifies to
+    // "[object Blob]" and each parser reports its own SyntaxError. Pinned so a
+    // future guard shows up as a deliberate change.
+    expect(() => Bun.JSONC.parse(handle as never)).toThrow(SyntaxError);
+    expect(() => Bun.JSONL.parse(handle as never)).toThrow(SyntaxError);
   });
 
   test("Bun.YAML.parse(undefined) stringifies instead of throwing", () => {
@@ -68,6 +276,12 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     expect(() => Bun.TOML.parse(undefined as unknown as string)).toThrow(
       TypeError,
     );
+
+    // The same coercion makes a forgotten `await` silent:
+    // String(Promise) is "[object Promise]", which parses as a YAML sequence.
+    expect(Bun.YAML.parse(Promise.resolve("a: 1") as never)).toEqual([
+      "object Promise",
+    ]);
   });
 
   test("Bun.Archive: re-serialising drops a lazy Blob handle, parsing throws", async () => {
