@@ -70,7 +70,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/bundler/plugins#usage))
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `lib/bun_compile.ts`
-- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
+- **Evidence:** `test:tests/bun_bundler_plugin_contract.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.CompileBuildOptions (type)
 

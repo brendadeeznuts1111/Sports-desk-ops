@@ -977,11 +977,12 @@ function ansi256ToCss(index: number): string | undefined {
 /**
  * Parses raw terminal text with ANSI SGR escape codes and OSC 8 hyperlinks into structured segments.
  */
-/* eslint-disable no-control-regex */
 export function parseAnsiSegments(raw: string): AnsiSegment[] {
   const segments: AnsiSegment[] = [];
+  /* eslint-disable no-control-regex -- ANSI SGR and OSC 8 sequences require control characters */
   const tokenRegex =
     /\x1b]8;[a-zA-Z0-9;=:\-_.]*;([^\x1b\x07\\]*)(?:\x1b\\|\x07)|\x1b\[([0-9;]*)m/g;
+  /* eslint-enable no-control-regex */
 
   let lastIndex = 0;
   let currentColor: string | undefined;

@@ -8,6 +8,7 @@
     "typescript/no-explicit-any": "error",
     "typescript/no-require-imports": "error",
     "preserve-caught-error": "warn",
+    "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/require-module-attributes": "error",
     "unicorn/prefer-array-flat-map": "error",
     "bun:test/prefer-snapshot-hint": "error",
@@ -18,6 +19,7 @@
   "ignorePatterns": [
     "**/node_modules/**",
     "verification/manager-boot-oracle/pinned/**",
+    "workers/ppm-live-ticks/worker-configuration.d.ts",
     "scratch/**",
     "Scratch/**",
     "dist/**"

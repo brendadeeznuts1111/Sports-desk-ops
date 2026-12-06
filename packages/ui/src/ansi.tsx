@@ -71,13 +71,13 @@ export function ansi256ToCss(index: number): string | undefined {
   return `rgb(${gray}, ${gray}, ${gray})`;
 }
 
-/* eslint-disable no-control-regex */
 export function parseAnsiTokens(raw: string): AnsiSegment[] {
   const normalized = raw.replace(/\r\n/g, "\n").replace(/\r/g, "");
   const segments: AnsiSegment[] = [];
-  // eslint-disable-next-line no-control-regex -- ANSI and OSC 8 sequences require control characters
+  /* eslint-disable no-control-regex -- ANSI and OSC 8 sequences require control characters */
   const tokenRegex =
     /\x1b]8;[^\x1b\x07;]*;([^\x1b\x07]*)(?:\x1b\\|\x07)|\x1b\[([0-9;]*)m|\x1b\[[0-9;?]*[A-Za-ln-z]|\x1b\][^\x1b\x07]*(?:\x1b\\|\x07)/g;
+  /* eslint-enable no-control-regex */
 
   let lastIndex = 0;
   let currentColor: string | undefined;

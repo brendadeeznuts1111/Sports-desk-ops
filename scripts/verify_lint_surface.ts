@@ -55,6 +55,7 @@ export const REQUIRED_ACTIVE_RULES = [
   "typescript/no-explicit-any",
   "typescript/no-require-imports",
   "preserve-caught-error",
+  "unicorn/no-abusive-eslint-disable",
   "unicorn/require-module-attributes",
   "unicorn/prefer-array-flat-map",
   "bun:test/prefer-snapshot-hint",

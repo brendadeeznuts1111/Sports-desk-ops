@@ -101,8 +101,13 @@ function buildPngItxtChunk(keyword: string, utf8Value: string): Buffer {
  * Readers that only understand `tEXt` still get the ASCII keywords.
  */
 function buildPngTextChunkSmart(keyword: string, value: string): Buffer {
-  // eslint-disable-next-line no-control-regex
-  const isLatin1 = !/[^\u0000-\u00ff]/.test(value);
+  let isLatin1 = true;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0xff) {
+      isLatin1 = false;
+      break;
+    }
+  }
   return isLatin1
     ? buildPngTextChunk(keyword, value)
     : buildPngItxtChunk(keyword, value);
