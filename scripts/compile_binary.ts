@@ -33,6 +33,7 @@
 
 import { parseArgs } from "node:util";
 import type { ReadableSyncSubprocess } from "bun";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { assertBuildTarget, type BuildTarget } from "../lib/build_constants.ts";
 import {
   BUN_COMPILE_TARGETS,
@@ -87,7 +88,7 @@ export function tokenWatchBuildArgs(options: TokenWatchBuildOptions): string[] {
   });
 }
 
-/** Injectable build step result; the default runner is `Bun.spawnSync`. */
+/** Injectable build step result; the default runner is `spawnSyncBounded`. */
 export interface TokenWatchRunResult {
   readonly exitCode: number;
   readonly stderr: string;
@@ -100,7 +101,7 @@ export type TokenWatchBuildResult =
 type TokenWatchRunner = (argv: readonly string[]) => TokenWatchRunResult;
 
 const defaultTokenWatchRun: TokenWatchRunner = (argv) => {
-  const proc: ReadableSyncSubprocess = Bun.spawnSync(
+  const proc: ReadableSyncSubprocess = spawnSyncBounded(
     [process.execPath, ...argv],
     { stdout: "pipe", stderr: "pipe" },
   );
