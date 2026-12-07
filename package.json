@@ -438,6 +438,8 @@
     "check:pm-state": "bun run scripts/check_pm_state.ts",
     "predev": "bun run check:pm-state && bun ci && bun test tests/pm_state.test.ts",
     "test:pm-contracts": "bun test tests/bun_pm_behaviors.test.ts tests/bun_pm_cache.test.ts",
+    "check:hygiene-baselines": "bun scripts/check_code_hygiene_baselines.ts",
+    "check:hygiene-baselines:update": "bun scripts/check_code_hygiene_baselines.ts --update",
     "hooks:install": "sh scripts/install-git-hooks.sh"
   },
   "keywords": [
