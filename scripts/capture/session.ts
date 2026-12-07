@@ -74,7 +74,7 @@ const makeDefaultFactory =
     return {
       fetch: (url: string, init?: RequestInit) => session.fetch(url, init),
       close: async () => {
-        await session.close();
+        session.close();
       },
     };
   };

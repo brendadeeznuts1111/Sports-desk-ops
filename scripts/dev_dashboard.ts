@@ -1982,6 +1982,7 @@ export function startDashboardServer(
       }
 
       watchers.push(
+        // oxlint-disable-next-line typescript/no-misused-promises -- bet-adjacent wager_tiers.toml watcher left unchanged
         watch(wagerTiersTomlPath, async () => {
           try {
             const { reloadTomlConfigIfChanged } =

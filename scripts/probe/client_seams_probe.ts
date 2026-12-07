@@ -210,6 +210,6 @@ try {
   );
   process.exit(4);
 } finally {
-  view.close();
+  await view.close();
   lock.release();
 }
