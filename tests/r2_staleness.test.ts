@@ -25,8 +25,10 @@ import {
   buildReport,
   evaluateProbe,
   formatAge,
+  formatDegradedForDays,
   formatDeliveryLine,
   formatReport,
+  formatStaleKeySummaryLines,
   formatStepSummary,
   formatStepSummaryTable,
   parseLastModified,
@@ -36,6 +38,7 @@ import {
   type StalenessProbe,
   type StalenessTarget,
 } from "../lib/r2_staleness.ts";
+import { ReportingSchedulerService } from "../services/reporting_scheduler_service.ts";
 
 const SAMPLE_TARGET: StalenessTarget = {
   key: "f402-bet-ticker/latest.json",
@@ -479,4 +482,115 @@ describe("R2 SLA runbook is derived from BRIDGE_STALENESS_TARGETS", () => {
       );
     }
   });
+});
+
+describe("stale key summary lines (Refs #673)", () => {
+  test("formatDegradedForDays floors whole days cleanly", () => {
+    expect(formatDegradedForDays(null)).toBe("degraded for 0 days");
+    expect(formatDegradedForDays(23 * 60 * 60_000)).toBe("degraded for 0 days");
+    expect(formatDegradedForDays(24 * 60 * 60_000)).toBe("degraded for 1 days");
+    expect(formatDegradedForDays(3 * 86_400_000 + 7_200_000)).toBe(
+      "degraded for 3 days",
+    );
+  });
+
+  test("emits one summary line per stale key with degraded-for-N-days and recovery command", () => {
+    const probes: StalenessProbe[] = BRIDGE_STALENESS_TARGETS.map((t, i) => ({
+      target: t,
+      status: 200,
+      // Make two keys stale (3 days and 1 day old) and two fresh.
+      lastModifiedMs:
+        i === 0
+          ? NOW - (3 * 86_400_000 + 3_600_000)
+          : i === 2
+            ? NOW - (86_400_000 + 1_800_000)
+            : NOW - 5 * 60_000,
+    }));
+    const report = buildReport(probes, NOW);
+    const lines = formatStaleKeySummaryLines(report);
+
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("f402-bet-ticker/latest.json");
+    expect(lines[0]).toContain("degraded for 3 days");
+    expect(lines[0]).toContain(
+      BRIDGE_STALENESS_TARGETS[0]?.recoveryCommand ?? "",
+    );
+
+    expect(lines[1]).toContain("f402-weblog/latest.json");
+    expect(lines[1]).toContain("degraded for 1 days");
+    expect(lines[1]).toContain(
+      BRIDGE_STALENESS_TARGETS[2]?.recoveryCommand ?? "",
+    );
+
+    const summary = formatStepSummaryTable(report);
+    expect(summary).toContain("### Stale key summary");
+    expect(summary).toContain("degraded for 3 days");
+    expect(summary).toContain("degraded for 1 days");
+  });
+});
+
+/** Parse the nominal cadence of a bridge cron expression in milliseconds. */
+function cronCadenceMs(expr: string): number {
+  const parts = expr.trim().split(/\s+/);
+  const minute = parts[0] ?? "";
+  const hour = parts[1] ?? "";
+  const everyN = /^\*\/(\d+)$/.exec(minute);
+  if (everyN && hour === "*") {
+    return Number(everyN[1]) * 60_000;
+  }
+  if (/^\d+$/.test(minute) && hour === "*") {
+    return 60 * 60_000;
+  }
+  throw new Error(`Unsupported bridge cron expression: ${expr}`);
+}
+
+const TARGET_TO_PRODUCER_SCHEDULE: Readonly<Record<string, string>> = {
+  "f402-bet-ticker/latest.json": "sched_bridge_rollup_15m",
+  "gslive-tally/latest.json": "sched_bridge_rollup_15m",
+  "f402-weblog/latest.json": "sched_bridge_weblog_hourly",
+  "wagers-by-state/latest.json": "sched_bridge_rollup_15m",
+};
+
+describe("R2 staleness SLA >= 2x producer cadence (Refs #673)", () => {
+  function findSlaViolations(): readonly string[] {
+    const scheduler = new ReportingSchedulerService();
+    const schedules = new Map(scheduler.getSchedules().map((s) => [s.id, s]));
+    const violations: string[] = [];
+    for (const target of BRIDGE_STALENESS_TARGETS) {
+      const scheduleId = TARGET_TO_PRODUCER_SCHEDULE[target.key];
+      const schedule = scheduleId ? schedules.get(scheduleId) : undefined;
+      if (!schedule) {
+        violations.push(`${target.key}: missing producer schedule`);
+        continue;
+      }
+      const cadenceMs = cronCadenceMs(schedule.scheduleTime);
+      const ratio = target.slaMs / cadenceMs;
+      if (target.slaMs < 2 * cadenceMs) {
+        violations.push(
+          `${target.key}: sla=${formatAge(target.slaMs)} < 2x cadence=${formatAge(cadenceMs)} (ratio=${ratio.toFixed(2)}x, schedule=${schedule.id} '${schedule.scheduleTime}')`,
+        );
+      }
+    }
+    return violations;
+  }
+
+  test("the 15m bridge rollup targets satisfy SLA >= 2x cadence", () => {
+    const violations = findSlaViolations();
+    expect(violations.some((v) => v.startsWith("f402-bet-ticker/"))).toBe(
+      false,
+    );
+    expect(violations.some((v) => v.startsWith("gslive-tally/"))).toBe(false);
+    expect(violations.some((v) => v.startsWith("wagers-by-state/"))).toBe(
+      false,
+    );
+  });
+
+  // Expected-fail: f402-weblog/latest.json has slaMs=90m vs hourly producer cadence=60m (1.50x < 2x).
+  // Do not change schedules or SLAs here; tracked in #673.
+  test.failing(
+    "every BRIDGE_STALENESS_TARGETS SLA is at least 2x its producer cadence (violated by f402-weblog/latest.json: 1h30m vs 1h = 1.50x)",
+    () => {
+      expect(findSlaViolations()).toEqual([]);
+    },
+  );
 });
