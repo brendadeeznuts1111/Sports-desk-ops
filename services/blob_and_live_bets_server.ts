@@ -230,7 +230,7 @@ export async function readResponsePrefix(
     try {
       await reader.cancel();
     } catch {
-      // The stream may already be closed; there is nothing left to release.
+      // ignore: stream reader may already be closed
     }
     reader.releaseLock();
   }
@@ -302,7 +302,7 @@ function verifyTicket(
   try {
     provided = Buffer.from(mac, "base64url");
   } catch {
-    return false;
+    return false; // ignore: malformed base64url MAC fails closed
   }
   if (
     provided.length !== expected.length ||
@@ -314,7 +314,7 @@ function verifyTicket(
   try {
     parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
-    return false;
+    return false; // ignore: malformed base64url ticket payload fails closed
   }
   const result = ticketPayloadSchema.safeParse(parsed);
   if (!result.success || result.data.exp < nowSec) return false;
@@ -502,7 +502,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       sink.enqueue({ kind, payload: `${prefix}${body}` });
       sink.flush();
     } catch {
-      // Telemetry is loss-tolerant and must never block WebSocket or HTTP publishing.
+      // ignore: UDP telemetry is loss-tolerant and must never block WS/HTTP publishing
     }
   };
   /** uWebSockets is the only subscription store: Bun's `ServerWebSocket#subscriptions`. */
@@ -859,7 +859,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
         try {
           ws.close(1011);
         } catch {
-          // The socket may already be closed.
+          // ignore: websocket may already be closed
         }
       },
       message(ws, message) {

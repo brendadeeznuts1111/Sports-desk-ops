@@ -225,7 +225,7 @@ export default {
       try {
         await stub.resetIsolate();
       } catch {
-        // Expected: ctx.abort() terminates the old DO isolate immediately so the next call loads new code
+        // ignore: ctx.abort() terminates the old DO isolate immediately so the next call loads new code
       }
       return jsonResponse({ ok: true, reset: true });
     }

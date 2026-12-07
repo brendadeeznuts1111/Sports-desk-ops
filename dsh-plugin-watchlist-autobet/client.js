@@ -1828,6 +1828,7 @@ window.__ModuleLoader__.load({
         const value = window.localStorage.getItem(OPERATOR_STORAGE_KEY);
         return typeof value === "string" ? value : "";
       } catch {
+        // ignore: localStorage may be unavailable or restricted in this context
         return "";
       }
     }
@@ -1841,7 +1842,7 @@ window.__ModuleLoader__.load({
         if (typeof window === "undefined" || !window.localStorage) return;
         window.localStorage.setItem(OPERATOR_STORAGE_KEY, value);
       } catch {
-        /* the field keeps working for this page */
+        // ignore: localStorage write failed; the field keeps working for this page
       }
     }
 

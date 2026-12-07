@@ -1521,6 +1521,7 @@ function readText(path) {
     // ast-grep-ignore: node-fs-read-write-file -- Electron Node has no Bun.file; this is the one read site.
     return readFileSync(path, "utf8");
   } catch {
+    // ignore: missing or unreadable optional file returns null by contract
     return null;
   }
 }
@@ -1545,6 +1546,7 @@ function statFile(path) {
       ageMinutes,
     };
   } catch {
+    // ignore: missing path is reported as exists: false
     return { exists: false, bytes: null, mtime: null, ageMinutes: null };
   }
 }
@@ -1603,6 +1605,7 @@ function isExecutableFile(candidate) {
     accessSync(candidate, fsConstants.X_OK);
     return true;
   } catch {
+    // ignore: non-existent or non-executable PATH candidate
     return false;
   }
 }
@@ -1653,7 +1656,7 @@ async function readBoundedText(stream, maxBytes, onLimit) {
       total += buffer.length;
     }
   } catch {
-    // The stream was destroyed after the cap (or by the child exit); keep what was read.
+    // ignore: stream destroyed after output cap or child exit; retain read prefix
   }
   return { text: Buffer.concat(chunks, total).toString("utf8"), truncated };
 }

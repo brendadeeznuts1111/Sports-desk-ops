@@ -601,6 +601,7 @@ export function parseHash(hash) {
     try {
       value = decodeURIComponent(raw);
     } catch {
+      // ignore: skip malformed percent-encoded URL hash parameter
       continue;
     }
     if (name === "compare") {
@@ -701,6 +702,7 @@ function boot() {
     try {
       return window.localStorage.getItem(key);
     } catch {
+      // ignore: localStorage may be disabled in sandboxed preview iframes
       return null;
     }
   };
@@ -710,7 +712,7 @@ function boot() {
     try {
       window.localStorage.setItem(key, value);
     } catch {
-      // Storage disabled: the toggle still works for this view.
+      // ignore: storage disabled; the toggle still works for this view
     }
   };
   const probe = doc.getElementById("pv-probe");

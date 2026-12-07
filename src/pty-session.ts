@@ -38,6 +38,7 @@ async function loadDefaultLut(): Promise<
     };
     return generated.PROFILE_THEME_LUT ?? {};
   } catch {
+    // ignore: generated profile theme LUT is optional before codegen
     return {};
   }
 }
