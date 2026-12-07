@@ -20,7 +20,7 @@ Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`
 `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
-`audit:deps`, `typecheck`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
+`audit:deps`, `typecheck`, `check:agent-guards`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
 `check:hygiene-baselines`, `check:bet-path-guard`, `check:pr-duplicate-commits`, `check:hotspot-ssot`, `check:changed-test-coverage`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
 `bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
 (`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
@@ -81,6 +81,7 @@ bun test lib/f402_har_redaction_proof_verify.test.ts
 bun run format:check
 bun run format:debug-check
 bun run typecheck
+bun run check:agent-guards
 # lint-native is a separate required CI job on canary, not a step in this chain; on a machine
 # with a native bun lint binary, `bun run lint:check` is the equivalent read-only gate
 bun run check:derived-contracts
