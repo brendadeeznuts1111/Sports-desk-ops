@@ -235,6 +235,9 @@ jobs:
         run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
       - name: Bun test changed files
         run: bun run test:changed
+      - name: Colocated test suites (lib/, scripts/, workers/)
+        timeout-minutes: 3
+        run: bun run test:colocated
       - name: PM contract suite
         run: bun run test:pm-contracts
       - name: Changed dsh-plugin bundles (verify-load)
@@ -520,9 +523,9 @@ jobs:
           PGDATABASE: sportsdesk_test
           REQUIRE_DB_TESTS: "1"
         run: bun run test:db
-      - name: Colocated capture tests
-        timeout-minutes: 2
-        run: bun test scripts/capture/webview.test.ts scripts/capture/cookies.test.ts
+      - name: Colocated test suites (lib/, scripts/, workers/)
+        timeout-minutes: 3
+        run: bun run test:colocated
       - name: Archive Test Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

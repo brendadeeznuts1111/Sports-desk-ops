@@ -59,6 +59,12 @@ describe("GitHub Actions YAML under YAML 1.2", () => {
     const runs = (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
     expect(runs).toContain("bin/check-innerhtml.ts");
     expect(runs).toContain("tests/dashboard_credentials.test.ts");
+    expect(runs).toContain("bun run test:colocated");
+
+    const verifyRuns = (doc.jobs?.["verify"]?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(verifyRuns).toContain("bun run test:colocated");
   });
 });
 
