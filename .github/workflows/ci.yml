@@ -256,6 +256,11 @@ jobs:
       - name: Install-graph gates (React pairing, peer ranges)
         timeout-minutes: 2
         run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
+      # Repo-wide policy tests scan git ls-files or parse AGENTS.md / workflows / bunfig.toml
+      # without JS module imports, so `bun test --changed` never selects them on PRs.
+      - name: Repo-wide policy gates (layout, shared primitives, silent catches, suppressions, semver, CI/AGENTS parity, bunfig)
+        timeout-minutes: 2
+        run: bun run test:repo-policies
       - name: Bun test changed files
         run: bun run test:changed
       - name: Dead-code baseline ratchet (knip)
