@@ -27,7 +27,7 @@ PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:
 `bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
 `gen:tokens:gate`, `test:docs`, `f402_har_redaction_proof_verify.test.ts`),
 `check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
-gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:changed`,
+gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:repo-policies`, `test:changed`,
 `check:dead-code`, `test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
 `test-changed-nsh` — not the full `main`-branch test suite. `tests/ci_agents_parity.test.ts` pins
 this list against `.github/workflows/ci.yml`. Never run the whole suite (`bun test` /
