@@ -21,7 +21,7 @@
  * Bearer authentication unless explicitly disabled for local CLI inspection.
  */
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -4146,7 +4146,7 @@ export type McpAuthVerificationResult =
     };
 
 function sha256Bytes(input: string): Buffer {
-  return createHash("sha256").update(input, "utf8").digest();
+  return Bun.CryptoHasher.hash("sha256", input);
 }
 
 export function verifyMcpBearerAuth(

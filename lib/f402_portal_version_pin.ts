@@ -30,8 +30,7 @@ export async function loadPinnedManifest(): Promise<PinnedManifest> {
 
 export async function sha256HexFile(path: string): Promise<string> {
   const bytes = await Bun.file(path).bytes();
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Buffer.from(digest).toString("hex");
+  return Bun.CryptoHasher.hash("sha256", bytes, "hex");
 }
 
 export async function sha256HexText(text: string): Promise<string> {
@@ -41,8 +40,7 @@ export async function sha256HexText(text: string): Promise<string> {
 async function sha256HexFileBytes(
   bytes: Uint8Array<ArrayBuffer>,
 ): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Buffer.from(digest).toString("hex");
+  return Bun.CryptoHasher.hash("sha256", bytes, "hex");
 }
 
 export async function fetchLiveVersionJs(

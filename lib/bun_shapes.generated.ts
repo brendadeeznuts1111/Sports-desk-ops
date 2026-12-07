@@ -1128,7 +1128,6 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.inflateSync",
-    status: "declared-only",
     evidence: [
       "test:tests/bun_compression_contract.test.ts",
       "test:tests/bun_modules_surface.test.ts",
@@ -1259,7 +1258,6 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.SHA256",
-    status: "declared-only",
     evidence: [
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/bun_runtime_contracts.test.ts",
@@ -1820,6 +1818,7 @@ export const BUN_WEB_GLOBAL_SHAPES: readonly BunWebGlobalShape[] = [
     category: "encoding",
     topic: "Base64",
     expectedTypeof: "function",
+    status: "declared-only",
     note: "Base64 decode.",
   },
   {

@@ -17,7 +17,6 @@
  * Stdlib only (bun + node builtins); no third-party dependencies.
  */
 
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -178,9 +177,7 @@ function truncate(text: string, limit = 160): string {
 }
 
 export function sha256(bytes: Buffer | string): string {
-  const hash = createHash("sha256");
-  hash.update(bytes);
-  return hash.digest("hex");
+  return Bun.SHA256.hash(bytes, "hex");
 }
 
 function isHttpMethod(value: string): value is HttpMethod {

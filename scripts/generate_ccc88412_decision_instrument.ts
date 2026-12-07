@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -184,10 +183,10 @@ function main(): void {
   const md1 = renderCcc88412DecisionInstrumentMarkdown(run1);
   const md2 = renderCcc88412DecisionInstrumentMarkdown(run2);
 
-  const shaJson1 = createHash("sha256").update(json1).digest("hex");
-  const shaJson2 = createHash("sha256").update(json2).digest("hex");
-  const shaMd1 = createHash("sha256").update(md1).digest("hex");
-  const shaMd2 = createHash("sha256").update(md2).digest("hex");
+  const shaJson1 = Bun.SHA256.hash(json1, "hex");
+  const shaJson2 = Bun.SHA256.hash(json2, "hex");
+  const shaMd1 = Bun.SHA256.hash(md1, "hex");
+  const shaMd2 = Bun.SHA256.hash(md2, "hex");
 
   if (shaJson1 !== shaJson2 || shaMd1 !== shaMd2) {
     throw new Error(

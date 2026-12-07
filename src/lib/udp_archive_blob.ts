@@ -353,7 +353,7 @@ export async function readUdpArchiveBlob(
     throw new Error("ERR_ARCHIVE_MISSING_REQUIRED_MEMBER");
   }
 
-  const manifest = JSON.parse(await manifestFile.text()) as UdpArchiveManifest;
+  const manifest = (await manifestFile.json()) as UdpArchiveManifest;
   if (
     manifest.schemaVersion !== UDP_ARCHIVE_SCHEMA_VERSION ||
     manifest.codec !== "sdup-v1-crc32"

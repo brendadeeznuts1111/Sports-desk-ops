@@ -17,7 +17,7 @@ if (!values.in) {
   );
   process.exit(2);
 }
-const raw = JSON.parse(await Bun.file(values.in).text());
+const raw = await Bun.file(values.in).json();
 const roster = projectUsersRoster(raw);
 await Bun.write(values.out, `${JSON.stringify(roster, null, 2)}\n`);
 console.log(

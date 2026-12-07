@@ -367,24 +367,13 @@ export async function fetchAssetOutcome(url: string): Promise<FetchOutcome> {
   }
 }
 
-async function digestBytes(
-  algorithm: "SHA-256" | "SHA-384",
-  bytes: Uint8Array,
-): Promise<Uint8Array> {
-  // Copy into an ArrayBuffer-backed view: `crypto.subtle.digest` refuses a view whose buffer
-  // could be a SharedArrayBuffer.
-  return new Uint8Array(
-    await crypto.subtle.digest(algorithm, new Uint8Array(bytes)),
-  );
-}
-
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return (await digestBytes("SHA-256", bytes)).toHex();
+  return Bun.CryptoHasher.hash("sha256", bytes, "hex");
 }
 
 /** Subresource Integrity value for a byte string (`sha384-<base64>`). */
 export async function sriFor(bytes: Uint8Array): Promise<string> {
-  return `sha384-${(await digestBytes("SHA-384", bytes)).toBase64()}`;
+  return `sha384-${Bun.CryptoHasher.hash("sha384", bytes, "base64")}`;
 }
 
 export async function buildPin(

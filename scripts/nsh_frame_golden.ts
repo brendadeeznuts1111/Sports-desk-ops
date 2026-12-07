@@ -10,7 +10,6 @@
  * Every value here is a literal: the vectors must not depend on `Date.now()`,
  * the provenance palette, or any table that can move.
  */
-import { createHash } from "node:crypto";
 import {
   NshFrameWriter,
   packNshBinaryFrame,
@@ -87,7 +86,7 @@ export function hexOf(bytes: Uint8Array): string {
 }
 
 export function sha256Of(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
+  return Bun.SHA256.hash(bytes, "hex");
 }
 
 const FIXTURE_DIR = new URL("../tests/fixtures/nsh_frames/", import.meta.url);

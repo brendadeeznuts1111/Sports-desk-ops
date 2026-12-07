@@ -2443,7 +2443,7 @@ async function readGsliveWeblogRefreshJournal(
     );
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await Bun.file(journalPath).text());
+      parsed = await Bun.file(journalPath).json();
     } catch (err) {
       console.warn(
         "[fraud_logs] skipping unreadable or corrupt fraud journal JSON:",

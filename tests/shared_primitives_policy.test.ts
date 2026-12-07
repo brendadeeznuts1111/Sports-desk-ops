@@ -29,7 +29,7 @@ const ALLOWED_LOCAL_DEFINITIONS: Readonly<Record<string, string>> = {
   "dsh-plugin-sidebar/client.js::isRecord":
     "Standalone DSH plugin browser script cannot import root lib/.",
   "lib/auth.ts::sha256Hex":
-    "Async WebCrypto Promise<string> helper on the auth/credentials boundary.",
+    "Async Promise<string> SHA-256 helper on the auth/credentials boundary.",
   "lib/bridge_rollup_cron.ts::isRecord":
     "Cron/schedule module intentionally left untouched.",
   "lib/cookie_jar.ts::isRecord":
