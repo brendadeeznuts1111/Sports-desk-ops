@@ -1,28 +1,37 @@
 # Repository layout (root)
 
-The root holds **workspace metadata** (`package.json`, `bun.lock`, `bunfig.toml`, `tsconfig.json`, `.npmrc`, `.oxlintrc*.json`, `dashboard.md`, and top-level docs) alongside canonical root entrypoints (`index.js`, `index.jsx`, `index.ts`, `index.tsx`) which delegate to `cli/sportsdesk_cli.ts`. Executable CLIs, scripts, and SSOT live in subdirectories (`cli/`, `scripts/`, `bin/`, `packages/sportsdesk-ops/bin/`) and link into `node_modules/.bin/` for `bun x <cli>` execution.
+The root holds **workspace metadata and tool-discovered dotfiles** (`package.json`, `bun.lock`, `bunfig.toml`, `tsconfig.json`, `tsconfig.workspaces.json`, `.bun-version`, `.oxlintrc.json`, `.oxlintrc.type-aware.json`, `.env*.example`, `.git*`, `.mailmap`, `.1password/`, `.agents/`, `.cursor/`, `.cursor-plugin/`, `mcp.json`, `skills/`), live root docs (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `ROOT_LAYOUT.md`, and runtime-read `dashboard.md`), and the top-level source/ops directories listed below. Executable CLIs, scripts, and SSOT live in subdirectories (`cli/`, `scripts/`, `bin/`, `packages/sportsdesk-ops/bin/`) and link into `node_modules/.bin/` for `bun x <cli>` execution.
 
-| Path                    | Purpose                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------ |
-| `index.{js,jsx,ts,tsx}` | Root CLI & programmatic entrypoints delegating to `cli/sportsdesk_cli.ts`                  |
-| `cli/`                  | All `sportsdesk_*_cli.ts` entrypoints ([cli/README.md](cli/README.md))                     |
-| `services/`             | Daemon, bot, R2, churn engine, ingestion ([services/README.md](services/README.md))        |
-| `catalog/`              | Fantasy402 sport navigation catalog ([catalog/README.md](catalog/README.md))               |
-| `design/`               | `tokens.toml` + generated `domain-branded-types.ts` ([design/README.md](design/README.md)) |
-| `lib/`                  | Shared modules; token math in `lib/validation/`                                            |
-| `schema/`               | Migrations, local manifest, schema preload ([schema/README.md](schema/README.md))          |
-| `infra/`                | Pages `_headers` for docs deploy ([infra/README.md](infra/README.md))                      |
-| `types/`                | Ambient `env.d.ts` ([types/README.md](types/README.md))                                    |
-| `scripts/`              | Generators, Manager Tools fetchers, capture, audits; `scripts/deploy/` for VPS/docs        |
-| `reports/`              | Auditable surveillance outputs, Plane 3 ingestion JSONL, and docs-review artifacts         |
-| `static/`               | Token-compiled daemon HTML dashboards                                                      |
-| `docs/`                 | Evidence portal; `docs/runbooks/`; `docs/provenance/`                                      |
-| `tests/`                | Bun test suites                                                                            |
-| `client/`               | Browser-side overlay seam preload (`security-seams.preload.js`)                            |
-| `config/`               | Wagers capture configuration (`wagers.json`, `wagers-capture.toml`)                        |
-| `packages/`             | Workspace packages (`sportsdesk-ops` CLI bin package, `nsh-desk`, `ba-example`)            |
-| `verification/`         | TLA+/gate verification specs (e.g. the gen-tokens zero-drift gate)                         |
-| `bin/`                  | Operator wrappers (`bin/dx`, `bin/wrangler`), image/XML/blob CLIs, and CI AST gates        |
+`tests/root_layout_policy.test.ts` enforces an explicit allowlist over every tracked top-level entry so dead or misplaced files cannot creep back into the repository root.
+
+| Path            | Purpose                                                                                                          |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `bin/`          | Operator wrappers (`bin/dx`, `bin/wrangler`), image/XML/blob/seed CLIs, and CI AST gates                         |
+| `bench/`        | Standalone UDP telemetry microbenchmark (`bench/udp/telemetry_bench.ts`)                                         |
+| `catalog/`      | Fantasy402 sport navigation catalog ([catalog/README.md](catalog/README.md))                                     |
+| `cli/`          | All `sportsdesk_*_cli.ts` entrypoints ([cli/README.md](cli/README.md))                                           |
+| `client/`       | Browser-side overlay seam preload (`security-seams.preload.js`) and auth client                                  |
+| `config/`       | Capture, slab, and fail-on-growth CI ratchet baselines (`knip`, `no-floating-promises`, hygiene)                 |
+| `dashboard.md`  | Live surveillance dashboard template read at runtime by `bin/dx`, `packages/backend`, and UI panels              |
+| `data/`         | Committed agent-tree, registry, contest, and profile snapshot datasets                                           |
+| `design/`       | `tokens.toml` + generated `domain-branded-types.ts` ([design/README.md](design/README.md))                       |
+| `docs/`         | Evidence portal, `docs/runbooks/`, `docs/architecture/`, `docs/artifacts.lock.json`                              |
+| `examples/`     | Runnable feature-flag dashboard (`gen:features` / `check:features`) and Bun ANSI/PTY reference examples          |
+| `infra/`        | launchd plists for daemon/session-refresh and Cloudflare Pages `_headers` ([infra/README.md](infra/README.md))   |
+| `lib/`          | Shared modules; token math in `lib/validation/`                                                                  |
+| `market/`       | Format-1 DSH Discover plugin catalog (`market/index.json`), gated by required `market-index` CI job              |
+| `migrations/`   | PostgreSQL migrations (`001_operators.sql`, `002_sessions.sql`) run by `test:db`                                 |
+| `packages/`     | Workspace packages (`api`, `ba-example`, `backend`, `contracts`, `nsh-desk`, `sportsdesk-ops`, `ui`)             |
+| `schema/`       | SQLite/JSON schemas, `seed-profiles.sql`, and `preload/schema-inspect.ts` ([schema/README.md](schema/README.md)) |
+| `scripts/`      | Generators, Manager Tools fetchers, capture, audits, CI scripts; `scripts/deploy/` for VPS/docs                  |
+| `services/`     | Daemon, bot, R2, churn engine, webview server, ingestion ([services/README.md](services/README.md))              |
+| `skills/`       | Bundled Cursor plugin skill (`skills/sportsdesk-desk-tools/SKILL.md`) paired with `.cursor-plugin/`              |
+| `src/`          | SoA analytics, telemetry, pricing, and dashboard source modules                                                  |
+| `static/`       | Token-compiled daemon HTML dashboards                                                                            |
+| `tests/`        | Bun test suites and fixtures                                                                                     |
+| `types/`        | Ambient `.d.ts` declarations (`env.d.ts`, `bun-api.d.ts`, etc.) ([types/README.md](types/README.md))             |
+| `verification/` | TLA+/gate verification specs (`gen-tokens-zero-drift-gate`) and `manager-boot-oracle` pinned bundles             |
+| `workers/`      | Cloudflare Workers (`fantasy402-bet-ingest`, `ppm-live-ticks`) and scheduled edge watchers                       |
 
 **Harness plugins (`dsh-plugin*`).** Removable DeepSeek Harness bundles live at the root, each its own
 package with a `cordis.patch.yml` manifest and a dependency-free `verify-load.mjs` smoke harness so it

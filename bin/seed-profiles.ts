@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * @file bin/seed-profiles.ts
- * @description Initialize the profile_themes schema and apply seed-profiles.sql.
+ * @description Initialize the profile_themes schema and apply schema/seed-profiles.sql.
  *
  * Usage: bun bin/seed-profiles.ts <path/to/profiles.sqlite>
  */
@@ -24,7 +24,7 @@ initializer.close();
 
 const db = openSportsdeskSqlite(dbPath);
 try {
-  const seedPath = resolve(import.meta.dir, "../seed-profiles.sql");
+  const seedPath = resolve(import.meta.dir, "../schema/seed-profiles.sql");
   db.run(await Bun.file(seedPath).text());
   const rows = db
     .query(
