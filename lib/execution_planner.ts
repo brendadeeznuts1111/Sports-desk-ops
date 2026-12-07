@@ -70,12 +70,24 @@ interface LiveAdapterModule {
   }>;
 }
 
-async function loadLiveAdapter(): Promise<LiveAdapterModule | null> {
+export async function loadLiveAdapter(
+  specifier: string = KALSHI_ADAPTER_SPECIFIER,
+): Promise<LiveAdapterModule | null> {
   try {
-    const loaded = (await import(KALSHI_ADAPTER_SPECIFIER)) as unknown;
+    const loaded = (await import(specifier)) as unknown;
     if (typeof loaded !== "object" || loaded === null) return null;
     return loaded as LiveAdapterModule;
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT" && code !== "ERR_MODULE_NOT_FOUND") {
+      console.warn(
+        `[execution_planner] failed to load Kalshi live adapter (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return null;
   }
 }

@@ -135,6 +135,7 @@ describe("verifyLintSurface orchestration", () => {
       "typescript/no-duplicate-type-constituents",
       "typescript/no-for-in-array",
       "typescript/no-meaningless-void-operator",
+      "typescript/no-misused-promises",
       "typescript/no-unsafe-enum-assignment",
       "typescript/no-unsafe-enum-comparison",
       "typescript/no-useless-default-assignment",

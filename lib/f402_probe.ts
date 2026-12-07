@@ -779,9 +779,11 @@ export function buildProbeExpression(
   // The edge wants the token the app stored after login. Read it in-page: it never crosses into Bun.
   ${inPageReadSessionAuthJs()}
   ${inPageCloudApiHeadersJs(contentType)}
-  // Yesterday: today's date is not a settled day for this endpoint (it answers 500).
-  const now = new Date(Date.now() - 86_400_000);
-  const mdy = String(now.getMonth() + 1).padStart(2, "0") + "/" + String(now.getDate()).padStart(2, "0") + "/" + now.getFullYear();
+  // Yesterday in America/New_York (portal calendar clock): today's date is not a settled day for this endpoint (it answers 500).
+  const portalDateParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const portalPart = (t) => Number((portalDateParts.find((p) => p.type === t) || { value: "0" }).value);
+  const portalYesterday = new Date(Date.UTC(portalPart("year"), portalPart("month") - 1, portalPart("day") - 1));
+  const mdy = String(portalYesterday.getUTCMonth() + 1).padStart(2, "0") + "/" + String(portalYesterday.getUTCDate()).padStart(2, "0") + "/" + portalYesterday.getUTCFullYear();
   // Optional week override: an integer index, a date string, or any candidate the probe wants to try.
   // The portal's own client sends an integer week index (0 = current week, 1..N weeks ago),
   // not a date string. Default to "0"; a caller may override with --week.

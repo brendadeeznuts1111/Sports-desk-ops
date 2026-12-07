@@ -2451,7 +2451,7 @@ describe("Adversarial Round 2 regression hardening", () => {
   });
 
   test("check_sor_slippage over MCP SDK Client handles extreme floats, tiny midPrice, and malformed policyEnv without -32602 crashes", async () => {
-    const server = await startStandaloneMcpServer({
+    const server = startStandaloneMcpServer({
       hostname: "127.0.0.1",
       port: 0,
       stateless: false,
@@ -2733,7 +2733,7 @@ describe("Adversarial Round 2 regression hardening", () => {
     }
 
     // 4. Full 0..255 wire ID sweep on bytes 56 & 57 over MCP SDK Client + HEAD /mcp router auth + concurrent maxSessions=1 eviction
-    const server = await startStandaloneMcpServer({
+    const server = startStandaloneMcpServer({
       hostname: "127.0.0.1",
       port: 0,
       stateless: false,

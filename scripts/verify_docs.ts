@@ -2097,7 +2097,7 @@ async function checkLedgerFile(
   // every captureHash from the record, so a stale manifest cannot vouch for itself.
   const capturesDir = join(root, "docs", "evidence", "captures");
   const captureFiles = existsSync(capturesDir)
-    ? new Set((await loadManifestIndex(capturesDir)).hashes.keys())
+    ? new Set(loadManifestIndex(capturesDir).hashes.keys())
     : undefined;
   return checkLedger(
     parsed.value,

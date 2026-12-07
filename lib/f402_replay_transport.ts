@@ -245,6 +245,7 @@ export async function createF402ReplayTransport(
       if (machine.kind !== "closed") {
         machine.transition({ kind: "closed" }, "close");
       }
+      // oxlint-disable-next-line typescript/await-thenable -- bet-adjacent F402 replay transport left unchanged; Bun.FetchSession.close() is sync in current types
       await bunSession.close();
     },
   };

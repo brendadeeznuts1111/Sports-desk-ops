@@ -32,9 +32,9 @@ describe("execution approvals", () => {
       atIso: "2026-11-05T00:00:00.000Z",
     });
     expect(approved.style).toBe("maker");
-    expect(await approvedSignalIds(await readExecutionApprovals(ROOT))).toEqual(
-      ["sig-1"],
-    );
+    expect(approvedSignalIds(await readExecutionApprovals(ROOT))).toEqual([
+      "sig-1",
+    ]);
 
     await appendExecutionApproval(ROOT, {
       signalId: "sig-1",
@@ -46,7 +46,7 @@ describe("execution approvals", () => {
     const state = await readExecutionApprovals(ROOT);
     expect(state.latest.get("sig-1")?.actor).toBe("bob");
     expect(state.latest.get("sig-1")?.reason).toBe("price moved");
-    expect(await approvedSignalIds(state)).toEqual([]);
+    expect(approvedSignalIds(state)).toEqual([]);
   });
 
   test("actor and rejection reason are required", async () => {
@@ -80,7 +80,7 @@ describe("execution approvals", () => {
       style: "taker",
     });
     const state = await readExecutionApprovals(ROOT);
-    expect(await approvedSignalIds(state)).toEqual(["sig-3"]);
+    expect(approvedSignalIds(state)).toEqual(["sig-3"]);
     expect(state.latest.get("sig-3")?.actor).toBe("bob");
   });
 });

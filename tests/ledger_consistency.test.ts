@@ -351,9 +351,7 @@ describe("the committed ledger", () => {
     // The regression, at full strength: counts, tag counts, prose total, surface flags, capture
     // references and file citations. It fails on the ledger as it stood (12 issues: 4 numbers,
     // 8 capture ids that named no capture).
-    const manifest = await loadManifestIndex(
-      resolve(ROOT, "docs/evidence/captures"),
-    );
+    const manifest = loadManifestIndex(resolve(ROOT, "docs/evidence/captures"));
     expect(
       auditLedger(ledger, spec, {
         root: ROOT,

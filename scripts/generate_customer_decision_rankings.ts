@@ -175,7 +175,7 @@ async function describeInput(
     bytes: bytes.byteLength,
     records,
     capturedAtIso: new Date(
-      (await Bun.file(path).lastModified) ?? Date.now(),
+      Bun.file(path).lastModified ?? Date.now(),
     ).toISOString(),
     capturedAtSource:
       "file mtime; the export payload carries no capture timestamp of its own",

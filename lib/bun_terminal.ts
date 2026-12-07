@@ -721,7 +721,7 @@ export class TerminalSession implements AsyncDisposable {
       timestamp: this._startedAt,
     });
 
-    proc.exited.then((code) => {
+    void proc.exited.then((code) => {
       this._killEscalation?.markExited();
       this._cleanupTimeout();
       this._exitCode = code;
@@ -907,7 +907,7 @@ export class TerminalSession implements AsyncDisposable {
       this._listeners.push(onDataListener);
 
       if (this._proc) {
-        this._proc.exited.then(() => {
+        void this._proc.exited.then(() => {
           if (!matcher(this.text) && !matcher(this.raw)) {
             cleanup();
             reject(

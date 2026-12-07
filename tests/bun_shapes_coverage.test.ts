@@ -70,6 +70,9 @@ describe("Bun shape coverage", () => {
     const catalog = await Bun.file(join(root, SHAPE_CATALOG_PATH)).text();
     const rendered = await renderBunShapeContractsCatalog(root);
     expect(catalog).toBe(rendered.markdown);
+    // Keep volatile repo-wide file counts (e.g. `(+368)`) out of the committed
+    // runbook so unrelated console/global call sites do not churn docs.
+    expect(catalog).not.toMatch(/\(\+\d+\)/);
     // The shape table is derived too: a new `Bun.*` call or a bun-types bump
     // must show up as a regenerated file, not as a hand-typed row.
     const derivedShapes = await formattedCatalogSource(root);
