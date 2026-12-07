@@ -272,8 +272,51 @@ export const WRITER_LANES_BY_ORIGIN: Readonly<
  */
 export type VenueKind = "sportsbook" | "exchange" | "internal";
 
+/**
+ * Finer venue taxonomy for tradeable venues:
+ *  - `house_banked_sportsbook`: ticket-driven house book (stake -> payout liability)
+ *  - `clob_prediction_market`: binary contracts in integer cents, L2 depth, maker/taker fees
+ *  - `p2p_exchange`: back/lay ladders with commission on net winnings (type-only until registered)
+ *  - `broker_aggregator`: smart order routing & split fills across sub-venues (type-only until registered)
+ */
+export type TradeableVenueType =
+  | "house_banked_sportsbook"
+  | "clob_prediction_market"
+  | "p2p_exchange"
+  | "broker_aggregator";
+
+/** Every registered venue carries a finer `venueType` (tradeable taxonomy or `"internal"`). */
+export type VenueType = TradeableVenueType | "internal";
+
+/** Coarse `VenueKind` derived deterministically from `VenueType`. */
+export function venueKindForType(venueType: VenueType): VenueKind {
+  switch (venueType) {
+    case "house_banked_sportsbook":
+      return "sportsbook";
+    case "clob_prediction_market":
+    case "p2p_exchange":
+    case "broker_aggregator":
+      return "exchange";
+    case "internal":
+      return "internal";
+  }
+}
+
 /** How a venue's exposure settles. Only tradeable venues have a settlement. */
 export type SettlementModel = "cash_stake" | "token_position";
+
+/** Fee schedule model for a CLOB prediction market. */
+export type ClobFeeModel =
+  | {
+      readonly kind: "bps";
+      readonly makerBps: number;
+      readonly takerBps: number;
+    }
+  | {
+      readonly kind: "parabolic";
+      readonly formula: string;
+      readonly maxTakerBps: number;
+    };
 
 type VenueBase = {
   readonly venueId: VenueId;
@@ -282,24 +325,62 @@ type VenueBase = {
   readonly originDomainIds: readonly OriginDomainId[];
 };
 
-/** A book that holds the stake; its liability is the payout. */
-export type BookVenueEntry = VenueBase & {
+/** A house-banked sportsbook (ticket-driven); its liability is the payout. */
+export type HouseBankedSportsbookEntry = VenueBase & {
   readonly kind: "sportsbook";
+  readonly venueType: "house_banked_sportsbook";
   readonly settlement: "cash_stake";
+  readonly bookModel: "ticket_driven";
 };
 
-/** An exchange that matches two sides; its exposure is the position. */
-export type ExchangeVenueEntry = VenueBase & {
+/** Backwards-compatible alias for house-banked sportsbook venue entries. */
+export type BookVenueEntry = HouseBankedSportsbookEntry;
+
+/** A binary-contract CLOB prediction market (cents-denominated L2 depth + fee model). */
+export type ClobPredictionMarketEntry = VenueBase & {
   readonly kind: "exchange";
+  readonly venueType: "clob_prediction_market";
   readonly settlement: "token_position";
+  readonly tickSizeCents: number;
+  readonly feeModel: ClobFeeModel;
 };
+
+/** A P2P betting exchange (back/lay ladders, commission on net winnings). Type-only until registered. */
+export type P2pExchangeEntry = VenueBase & {
+  readonly kind: "exchange";
+  readonly venueType: "p2p_exchange";
+  readonly settlement: "token_position";
+  readonly ladderSides: readonly ["back", "lay"];
+  readonly commissionOnNetWinningsBps: number;
+};
+
+/** A broker / aggregator with smart order routing and split fills across sub-venues. Type-only until registered. */
+export type BrokerAggregatorEntry = VenueBase & {
+  readonly kind: "exchange";
+  readonly venueType: "broker_aggregator";
+  readonly settlement: "token_position";
+  readonly supportsSmartOrderRouting: boolean;
+  readonly supportsSplitFills: boolean;
+  readonly subVenues: readonly VenueId[];
+};
+
+/** An exchange that matches sides or routes across venues; its exposure is the position. */
+export type ExchangeVenueEntry =
+  ClobPredictionMarketEntry | P2pExchangeEntry | BrokerAggregatorEntry;
 
 /** A venue that settles nothing. It deliberately HAS NO settlement field, so
  *  asking an internal venue how it settles is a compile error, not a lie. */
-export type InternalVenueEntry = VenueBase & { readonly kind: "internal" };
+export type InternalVenueEntry = VenueBase & {
+  readonly kind: "internal";
+  readonly venueType: "internal";
+};
 
 export type VenueEntry =
-  BookVenueEntry | ExchangeVenueEntry | InternalVenueEntry;
+  | HouseBankedSportsbookEntry
+  | ClobPredictionMarketEntry
+  | P2pExchangeEntry
+  | BrokerAggregatorEntry
+  | InternalVenueEntry;
 
 /**
  * The venue level the other two registries point at.
@@ -339,26 +420,104 @@ export const VENUE_REGISTRY = {
   f402: {
     ...venueBase("f402", "Fantasy402"),
     kind: "sportsbook",
+    venueType: "house_banked_sportsbook",
     settlement: "cash_stake",
+    bookModel: "ticket_driven",
   },
   gslive_partner118: {
     ...venueBase("gslive_partner118", "GSLive Partner 118"),
     kind: "sportsbook",
+    venueType: "house_banked_sportsbook",
     settlement: "cash_stake",
+    bookModel: "ticket_driven",
   },
   polymarket: {
     ...venueBase("polymarket", "Polymarket"),
     kind: "exchange",
+    venueType: "clob_prediction_market",
     settlement: "token_position",
+    tickSizeCents: 1,
+    feeModel: { kind: "bps", makerBps: 0, takerBps: 0 },
   },
   kalshi: {
     ...venueBase("kalshi", "Kalshi"),
     kind: "exchange",
+    venueType: "clob_prediction_market",
     settlement: "token_position",
+    tickSizeCents: 1,
+    feeModel: {
+      kind: "parabolic",
+      formula: "0.07 * P * (1 - P)",
+      maxTakerBps: 175,
+    },
   },
-  desk: { ...venueBase("desk", "Desk Host"), kind: "internal" },
-  lakehouse: { ...venueBase("lakehouse", "R2 Lakehouse"), kind: "internal" },
+  desk: {
+    ...venueBase("desk", "Desk Host"),
+    kind: "internal",
+    venueType: "internal",
+  },
+  lakehouse: {
+    ...venueBase("lakehouse", "R2 Lakehouse"),
+    kind: "internal",
+    venueType: "internal",
+  },
 } as const satisfies Readonly<Record<VenueId, VenueEntry>>;
+
+/** Registered CLOB prediction-market venue IDs derived from `VENUE_REGISTRY`. */
+export type ClobVenueId = {
+  [K in VenueId]: (typeof VENUE_REGISTRY)[K] extends {
+    readonly venueType: "clob_prediction_market";
+  }
+    ? K
+    : never;
+}[VenueId];
+
+/** Registered house-banked sportsbook venue IDs derived from `VENUE_REGISTRY`. */
+export type SportsbookVenueId = {
+  [K in VenueId]: (typeof VENUE_REGISTRY)[K] extends {
+    readonly venueType: "house_banked_sportsbook";
+  }
+    ? K
+    : never;
+}[VenueId];
+
+/** Registered tradeable venue IDs derived from `VENUE_REGISTRY`. */
+export type TradeableVenueId = {
+  [K in VenueId]: (typeof VENUE_REGISTRY)[K] extends {
+    readonly kind: "internal";
+  }
+    ? never
+    : K;
+}[VenueId];
+
+/** Narrowed `VenueId` subtype for cross-venue combo observations (`"polymarket" | "f402"`). */
+export type ComboSourceVenueId = Extract<VenueId, "polymarket" | "f402">;
+
+/** Exhaustive summary of a `VenueEntry`'s finer `venueType` characteristics. */
+export function describeVenueEntryType(entry: VenueEntry): string {
+  switch (entry.venueType) {
+    case "house_banked_sportsbook":
+      return `${entry.venueType}(${entry.bookModel})`;
+    case "clob_prediction_market":
+      return `${entry.venueType}(tick=${entry.tickSizeCents}c,fee=${entry.feeModel.kind})`;
+    case "p2p_exchange":
+      return `${entry.venueType}(commission=${entry.commissionOnNetWinningsBps}bps)`;
+    case "broker_aggregator":
+      return `${entry.venueType}(subVenues=${entry.subVenues.length},sor=${entry.supportsSmartOrderRouting},split=${entry.supportsSplitFills})`;
+    case "internal":
+      return "internal(non_settling)";
+    default: {
+      const exhaustive: never = entry;
+      throw new DodGateFailureError({
+        gate: 8,
+        section: "SEC_VENUE_TYPE_EXHAUSTIVE",
+        expected:
+          "house_banked_sportsbook | clob_prediction_market | p2p_exchange | broker_aggregator | internal",
+        actual: String(exhaustive),
+      });
+    }
+  }
+}
 
 /**
  * Narrows to a venue whose exposure can be held. The settlement field only
