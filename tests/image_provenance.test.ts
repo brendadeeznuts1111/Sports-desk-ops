@@ -52,6 +52,27 @@ function textChunk(keyword: string, value: string): Uint8Array {
   );
 }
 
+function ztxtChunk(keyword: string, value: string): Uint8Array {
+  const key = new TextEncoder().encode(keyword);
+  const compressed = deflateSync(new TextEncoder().encode(value));
+  const data = new Uint8Array(key.length + 2 + compressed.length);
+  data.set(key, 0);
+  data[key.length] = 0;
+  data[key.length + 1] = 0;
+  data.set(compressed, key.length + 2);
+  return pngChunk("zTXt", data);
+}
+
+function readU32be(bytes: Uint8Array, offset: number): number {
+  return (
+    ((bytes[offset]! << 24) |
+      (bytes[offset + 1]! << 16) |
+      (bytes[offset + 2]! << 8) |
+      bytes[offset + 3]!) >>>
+    0
+  );
+}
+
 function itxtChunk(keyword: string, value: string): Uint8Array {
   return pngChunk(
     "iTXt",
@@ -131,6 +152,38 @@ describe("R2 image provenance (header-only WebP/PNG metadata)", () => {
     });
     expect(report.raw["sportsdesk:gen_u32"]).toBe("1042");
     expect(report.issues).toEqual([]);
+  });
+
+  test("reads a zlib-wrapped zTXt chunk", async () => {
+    const report = await readImageProvenance(
+      makePng([ztxtChunk("sportsdesk:stream_id", "zlib-wrapped")]),
+    );
+    expect(report.fields.streamId).toBe("zlib-wrapped");
+    expect(report.channels).toEqual(["png-text"]);
+    expect(report.issues).not.toContain("missing:sportsdesk:stream_id");
+  });
+
+  test("embedded PNG chunk CRCs match the ISO-HDLC table", () => {
+    expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
+    expect(Bun.hash.crc32("123456789") >>> 0).toBe(0xcbf43926);
+    const png = embedPngProvenance(makePng(), { streamId: "gslive-tally" });
+    let offset = 8;
+    let chunks = 0;
+    while (offset + 12 <= png.length) {
+      const length = readU32be(png, offset);
+      const type = new TextDecoder().decode(
+        png.subarray(offset + 4, offset + 8),
+      );
+      const dataEnd = offset + 8 + length;
+      expect(dataEnd + 4 <= png.length).toBe(true);
+      expect(readU32be(png, dataEnd)).toBe(
+        crc32(png.subarray(offset + 4, dataEnd)),
+      );
+      chunks += 1;
+      if (type === "IEND") break;
+      offset = dataEnd + 4;
+    }
+    expect(chunks).toBeGreaterThan(2);
   });
 
   test("reads XMP properties out of a PNG iTXt packet, decoding entities", async () => {

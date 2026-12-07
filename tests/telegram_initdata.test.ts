@@ -36,6 +36,13 @@ const FIELDS = {
 const now = () => AUTH_DATE + 10; // 10s after auth: well inside 300s
 
 describe("verifyTelegramInitData", () => {
+  test("signInitDataForTest hash matches the Node HMAC-SHA256 golden", () => {
+    const initData = signInitDataForTest(FIELDS, TOKEN);
+    expect(new URLSearchParams(initData).get("hash")).toBe(
+      "d79a85d0bbc22e57fbe4f4e75f6ae417fc2fee4457b3df9a9b549882db03ee79",
+    );
+  });
+
   test("a Telegram-signed payload verifies and the parsed fields match the inputs", () => {
     const initData = signInitDataForTest(FIELDS, TOKEN);
     const result = verifyTelegramInitData(initData, TOKEN, { now });

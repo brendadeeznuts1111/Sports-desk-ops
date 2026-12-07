@@ -15,6 +15,17 @@ describe("f402_browser_token_manager", () => {
     expect(decodeJwtExp(fakeJwtExpiringAt(expMs))).toBe(expMs);
   });
 
+  test("decodeJwtExp accepts an unpadded base64url payload containing underscore", () => {
+    expect(decodeJwtExp("h.eyJleHAiOjE3MDAwMDAwMDAsInEiOiI_In0.s")).toBe(
+      1_700_000_000_000,
+    );
+  });
+
+  test("decodeJwtExp returns null for a malformed payload", () => {
+    expect(decodeJwtExp("h.@@@.s")).toBeNull();
+    expect(decodeJwtExp("h..s")).toBeNull();
+  });
+
   describe("single-flight remint", () => {
     let remintPosts = 0;
 

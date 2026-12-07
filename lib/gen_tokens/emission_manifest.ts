@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -11,7 +10,7 @@ export const GEN_TOKENS_GATE_RUN_ID_ENV = "GEN_TOKENS_GATE_RUN_ID";
 
 export function sha256File(absolutePath: string): string {
   const buf = fs.readFileSync(absolutePath);
-  return createHash("sha256").update(buf).digest("hex");
+  return Bun.SHA256.hash(buf, "hex");
 }
 
 export function buildManifestFromDisk(

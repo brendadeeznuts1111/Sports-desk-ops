@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   loadPinnedManifest,
   sha256HexFile,
+  sha256HexText,
 } from "./f402_portal_version_pin.ts";
 
 describe("portal version pin manifest", () => {
@@ -19,5 +20,11 @@ describe("portal version pin manifest", () => {
     );
     const live = await sha256HexFile(path);
     expect(live).toBe(pinned);
+  });
+
+  test("sha256HexText matches SHA-256 of abc", async () => {
+    expect(await sha256HexText("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 });

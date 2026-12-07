@@ -18,6 +18,7 @@ import {
   parseCdnManifest,
   pinnedAssetFetchUrl,
   requireAliasUrl,
+  sha256Hex,
   sriFor,
 } from "../lib/f402_cdn_pin.ts";
 import type {
@@ -63,6 +64,12 @@ function manifest(assets: Record<string, CdnAssetPin>): CdnManifest {
 describe("sriFor", () => {
   test("matches the published sha384 of an empty response", async () => {
     expect(await sriFor(new Uint8Array(0))).toBe(EMPTY_SRI);
+  });
+
+  test("sha256Hex is lowercase SHA-256 of abc", async () => {
+    expect(await sha256Hex(new TextEncoder().encode("abc"))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 });
 

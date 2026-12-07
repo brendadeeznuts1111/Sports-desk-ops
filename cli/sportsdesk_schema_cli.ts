@@ -30,7 +30,6 @@
 import { Glob } from "bun";
 import { parseArgs } from "node:util";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   buildSqliteSchemaReport,
   buildSqliteSchemaReportForTable,
@@ -257,7 +256,7 @@ async function main(): Promise<number> {
     }
   }
 
-  const defaultManifestUrl = pathToFileURL(
+  const defaultManifestUrl = Bun.pathToFileURL(
     resolve(import.meta.dir, "../schema/manifest.bin"),
   );
   const manifestOutUrl = manifestPathEarly

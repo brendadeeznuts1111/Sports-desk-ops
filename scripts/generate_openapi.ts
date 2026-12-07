@@ -42,7 +42,6 @@
  *                                                        # temp-dir / test roots
  */
 
-import { createHash } from "node:crypto";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   existsSync,
@@ -5174,7 +5173,7 @@ function main(argv: readonly string[]): void {
   formatWithRepoFormatter(options.outputPath);
   const formattedText = readText(options.outputPath);
   JSON.parse(formattedText);
-  const digest = createHash("sha256").update(formattedText).digest("hex");
+  const digest = Bun.SHA256.hash(formattedText, "hex");
   const display = options.outputPath.startsWith(`${SCRIPT_ROOT}/`)
     ? options.outputPath.slice(SCRIPT_ROOT.length + 1)
     : options.outputPath;

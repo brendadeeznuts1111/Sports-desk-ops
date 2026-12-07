@@ -258,7 +258,7 @@ async function readArtifact(
     ageMinutes: Math.max(0, (nowMs - mtimeMs) / 60_000),
   } as const;
   try {
-    const value: unknown = JSON.parse(await bunFile.text());
+    const value: unknown = await bunFile.json();
     return { value, file: { ...base, records: null, note: null } };
   } catch {
     return {
