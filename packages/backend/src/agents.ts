@@ -71,8 +71,12 @@ export function createAgentDetailService(
       const parsed = (await Bun.file(agentTreePath).json()) as AgentTreeFile;
       treeCache.set(agentTreePath, stamp, parsed);
       return parsed;
-    } catch {
+    } catch (err) {
       // signal-honesty: intentional-agent-tree-optional-fallback
+      console.warn(
+        "[backend:agents] failed to read agent tree:",
+        err instanceof Error ? err.message : String(err),
+      );
       return null;
     }
   }

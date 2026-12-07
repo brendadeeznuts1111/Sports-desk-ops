@@ -146,7 +146,7 @@ export function createBetTickerService(options: BetTickerServiceOptions) {
         captureCache.set(candidatePath, stamp, cached);
         return cached;
       } catch {
-        // signal-honesty: intentional-fallback-next-bet-ticker-capture
+        // ignore: unreadable capture candidate falls through to next candidate (signal-honesty: intentional-fallback-next-bet-ticker-capture)
       }
     }
     return null;
@@ -197,8 +197,12 @@ export function createBetTickerService(options: BetTickerServiceOptions) {
       };
       pendingCache.set(pendingBetsPath, stamp, summary);
       return summary;
-    } catch {
+    } catch (err) {
       // signal-honesty: intentional-pending-bets-unparseable-fallback
+      console.warn(
+        "[backend:bet_ticker] failed to parse pending bets:",
+        err instanceof Error ? err.message : String(err),
+      );
       return {
         available: false,
         gameCount: 0,
@@ -265,8 +269,12 @@ export function createBetTickerService(options: BetTickerServiceOptions) {
       };
       healthCache.set(captureHealthPath, stamp, summary);
       return summary;
-    } catch {
+    } catch (err) {
       // signal-honesty: intentional-capture-health-unparseable-fallback
+      console.warn(
+        "[backend:bet_ticker] failed to parse capture health:",
+        err instanceof Error ? err.message : String(err),
+      );
       return {
         available: false,
         status: null,

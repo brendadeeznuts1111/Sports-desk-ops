@@ -105,7 +105,7 @@ export async function resolveAuditedBunCommit(
         return manifest.audited_bun_commit;
       }
     } catch {
-      // Missing catalog falls back to Bun.revision.
+      // ignore: missing or invalid R2 catalog falls back to Bun.revision
     }
   }
   return Bun.revision;

@@ -1219,7 +1219,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             dryRun = body.dryRun;
           }
         } catch {
-          // signal-honesty: intentional-empty-json-body-allowed
+          // ignore: empty JSON body is permitted on dryRun toggle (signal-honesty: intentional-empty-json-body-allowed)
         }
         const summary = await deps.runGsliveTicketVerify({ dryRun });
         publishTopic(
@@ -1254,7 +1254,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
             notes?: string;
           };
         } catch {
-          // signal-honesty: intentional-empty-json-body-allowed
+          // ignore: empty JSON body is permitted on dryRun toggle (signal-honesty: intentional-empty-json-body-allowed)
         }
         const ok = await deps.alerts.ack({
           deliveryId,
@@ -1279,7 +1279,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
         try {
           body = (await req.json()) as { operatorId?: string };
         } catch {
-          // signal-honesty: intentional-empty-json-body-allowed
+          // ignore: empty JSON body is permitted on dryRun toggle (signal-honesty: intentional-empty-json-body-allowed)
         }
         const newDeliveryId = await deps.alerts.retry({
           deliveryId,

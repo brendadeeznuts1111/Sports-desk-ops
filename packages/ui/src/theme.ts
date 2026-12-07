@@ -57,6 +57,7 @@ export function defaultThemeStorage(): ThemeStorage | null {
   try {
     return globalThis.localStorage ?? null;
   } catch {
+    // ignore: localStorage getter throws in restricted contexts
     return null;
   }
 }
@@ -76,6 +77,7 @@ export function readStoredTheme(
   try {
     return parseTheme(storage.getItem(THEME_STORAGE_KEY));
   } catch {
+    // ignore: storage access blocked or restricted
     return null;
   }
 }
@@ -90,6 +92,7 @@ export function writeStoredTheme(
     storage.setItem(THEME_STORAGE_KEY, theme);
     return true;
   } catch {
+    // ignore: storage write blocked or quota exceeded
     return false;
   }
 }
