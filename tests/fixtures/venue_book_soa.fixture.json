@@ -1,0 +1,42 @@
+{
+  "sportsbookExposure": [
+    {
+      "venueId": "f402",
+      "gameKey": "NBA:2026-12-07:ATL@WAS",
+      "marketKey": "moneyline:ATL",
+      "riskCents": "125000",
+      "openExposureCents": "238500",
+      "ticketCount": 14
+    },
+    {
+      "venueId": "gslive_partner118",
+      "gameKey": "NBA:2026-12-07:ATL@WAS",
+      "marketKey": "live_spread:ATL-3.5",
+      "riskCents": "80000",
+      "openExposureCents": "152727",
+      "ticketCount": 6
+    }
+  ],
+  "polymarketBook": {
+    "marketKey": "poly:atl-was-ml:ATL",
+    "bids": [
+      { "price": 0.54, "size": 420 },
+      { "price": 0.53, "size": 800 }
+    ],
+    "asks": [
+      { "price": 0.56, "size": 300 },
+      { "price": 0.58, "size": 500 }
+    ]
+  },
+  "kalshiBook": {
+    "marketKey": "KXNBAGAME-26DEC07ATLWAS-ATL",
+    "yes": [
+      { "price": 0.55, "size": 250 },
+      { "price": 0.54, "size": 600 }
+    ],
+    "no": [
+      { "price": 0.43, "size": 200 },
+      { "price": 0.41, "size": 450 }
+    ]
+  }
+}

@@ -27,6 +27,10 @@ export const RAW_STRING_ID_FIELDS_BASELINE_PATH = path.resolve(
   REPO_ROOT,
   "config/raw-string-id-fields-baseline.json",
 );
+export const HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH = path.resolve(
+  REPO_ROOT,
+  "config/handwritten-venue-unions-baseline.json",
+);
 
 const PRODUCTION_PREFIXES = [
   "lib/",
@@ -56,10 +60,29 @@ export const LOOPBACK_SSOT_FILES: ReadonlySet<string> = new Set([
 /** Matches camelCase `*Id` property signatures typed as raw `string`. */
 const RAW_STRING_ID_NAME_RE = /^[a-z][a-zA-Z0-9]*Id$/;
 
+/** Canonical venue IDs declared in `lib/domain_venue_registry.ts`. */
+const CANONICAL_VENUE_IDS: ReadonlySet<string> = new Set([
+  "f402",
+  "gslive_partner118",
+  "polymarket",
+  "kalshi",
+  "desk",
+  "lakehouse",
+]);
+
+/** Files allowed to declare canonical venue string unions (the venue registry SSOT itself). */
+export const VENUE_UNION_SSOT_FILES: ReadonlySet<string> = new Set([
+  "lib/domain_venue_registry.ts",
+  "scripts/check_code_hygiene_baselines.ts",
+]);
+
 export interface RatchetBaseline {
   readonly schemaVersion: 1;
   readonly metric:
-    "as-unknown-as" | "hardcoded-loopback-literals" | "raw-string-id-fields";
+    | "as-unknown-as"
+    | "hardcoded-loopback-literals"
+    | "raw-string-id-fields"
+    | "handwritten-venue-unions";
   readonly total: number;
   readonly files: Readonly<Record<string, number>>;
 }
@@ -190,6 +213,50 @@ export function scanRawStringIdFields(
   return count;
 }
 
+/** Count hand-written TypeScript union types containing 2+ canonical venue ID string literals. */
+export function scanHandwrittenVenueUnions(
+  sourceText: string,
+  fileName: string,
+): number {
+  if (VENUE_UNION_SSOT_FILES.has(fileName)) return 0;
+  if (
+    !sourceText.includes("kalshi") &&
+    !sourceText.includes("polymarket") &&
+    !sourceText.includes("f402") &&
+    !sourceText.includes("gslive_partner118")
+  ) {
+    return 0;
+  }
+  const sf = ts.createSourceFile(
+    fileName,
+    sourceText,
+    ts.ScriptTarget.ESNext,
+    true,
+    scriptKindFor(fileName),
+  );
+  let count = 0;
+  const visit = (node: ts.Node): void => {
+    if (ts.isUnionTypeNode(node)) {
+      let venueMembers = 0;
+      for (const member of node.types) {
+        if (
+          ts.isLiteralTypeNode(member) &&
+          ts.isStringLiteral(member.literal) &&
+          CANONICAL_VENUE_IDS.has(member.literal.text)
+        ) {
+          venueMembers++;
+        }
+      }
+      if (venueMembers >= 2) {
+        count++;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return count;
+}
+
 export function listProductionSourceFiles(repoRoot = REPO_ROOT): string[] {
   const res = spawnSyncBounded(["git", "ls-files"], {
     cwd: repoRoot,
@@ -219,11 +286,13 @@ export function scanRepoHygieneMetrics(repoRoot = REPO_ROOT): {
   readonly unknownCasts: Readonly<Record<string, number>>;
   readonly loopbackLiterals: Readonly<Record<string, number>>;
   readonly rawStringIdFields: Readonly<Record<string, number>>;
+  readonly handwrittenVenueUnions: Readonly<Record<string, number>>;
 } {
   const files = listProductionSourceFiles(repoRoot);
   const unknownCasts: Record<string, number> = {};
   const loopbackLiterals: Record<string, number> = {};
   const rawStringIdFields: Record<string, number> = {};
+  const handwrittenVenueUnions: Record<string, number> = {};
 
   for (const relPath of files) {
     const sourceText = readFileSync(path.resolve(repoRoot, relPath), "utf8");
@@ -233,9 +302,16 @@ export function scanRepoHygieneMetrics(repoRoot = REPO_ROOT): {
     if (lCount > 0) loopbackLiterals[relPath] = lCount;
     const rCount = scanRawStringIdFields(sourceText, relPath);
     if (rCount > 0) rawStringIdFields[relPath] = rCount;
+    const vCount = scanHandwrittenVenueUnions(sourceText, relPath);
+    if (vCount > 0) handwrittenVenueUnions[relPath] = vCount;
   }
 
-  return { unknownCasts, loopbackLiterals, rawStringIdFields };
+  return {
+    unknownCasts,
+    loopbackLiterals,
+    rawStringIdFields,
+    handwrittenVenueUnions,
+  };
 }
 
 export function buildBaseline(
@@ -320,8 +396,12 @@ function readBaseline(filePath: string): RatchetBaseline {
 
 function main(): void {
   const update = Bun.argv.includes("--update");
-  const { unknownCasts, loopbackLiterals, rawStringIdFields } =
-    scanRepoHygieneMetrics();
+  const {
+    unknownCasts,
+    loopbackLiterals,
+    rawStringIdFields,
+    handwrittenVenueUnions,
+  } = scanRepoHygieneMetrics();
 
   if (update) {
     const unknownBaseline = buildBaseline("as-unknown-as", unknownCasts);
@@ -332,6 +412,10 @@ function main(): void {
     const rawIdBaseline = buildBaseline(
       "raw-string-id-fields",
       rawStringIdFields,
+    );
+    const venueUnionBaseline = buildBaseline(
+      "handwritten-venue-unions",
+      handwrittenVenueUnions,
     );
     writeFileSync(
       UNKNOWN_CAST_BASELINE_PATH,
@@ -348,8 +432,13 @@ function main(): void {
       `${JSON.stringify(rawIdBaseline, null, 2)}\n`,
       "utf8",
     );
+    writeFileSync(
+      HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
+      `${JSON.stringify(venueUnionBaseline, null, 2)}\n`,
+      "utf8",
+    );
     console.log(
-      `Updated baselines: as-unknown-as=${unknownBaseline.total} (${Object.keys(unknownBaseline.files).length} files), hardcoded-loopback-literals=${loopbackBaseline.total} (${Object.keys(loopbackBaseline.files).length} files), raw-string-id-fields=${rawIdBaseline.total} (${Object.keys(rawIdBaseline.files).length} files)`,
+      `Updated baselines: as-unknown-as=${unknownBaseline.total} (${Object.keys(unknownBaseline.files).length} files), hardcoded-loopback-literals=${loopbackBaseline.total} (${Object.keys(loopbackBaseline.files).length} files), raw-string-id-fields=${rawIdBaseline.total} (${Object.keys(rawIdBaseline.files).length} files), handwritten-venue-unions=${venueUnionBaseline.total} (${Object.keys(venueUnionBaseline.files).length} files)`,
     );
     return;
   }
@@ -357,17 +446,25 @@ function main(): void {
   const unknownBaseline = readBaseline(UNKNOWN_CAST_BASELINE_PATH);
   const loopbackBaseline = readBaseline(LOOPBACK_LITERALS_BASELINE_PATH);
   const rawIdBaseline = readBaseline(RAW_STRING_ID_FIELDS_BASELINE_PATH);
+  const venueUnionBaseline = readBaseline(
+    HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
+  );
   const unknownDiff = compareRatchetBaseline(unknownBaseline, unknownCasts);
   const loopbackDiff = compareRatchetBaseline(
     loopbackBaseline,
     loopbackLiterals,
   );
   const rawIdDiff = compareRatchetBaseline(rawIdBaseline, rawStringIdFields);
+  const venueUnionDiff = compareRatchetBaseline(
+    venueUnionBaseline,
+    handwrittenVenueUnions,
+  );
 
   for (const [label, diff] of [
     ["as-unknown-as", unknownDiff],
     ["hardcoded-loopback-literals", loopbackDiff],
     ["raw-string-id-fields", rawIdDiff],
+    ["handwritten-venue-unions", venueUnionDiff],
   ] as const) {
     if (!diff.ok) {
       console.error(
@@ -387,7 +484,12 @@ function main(): void {
     }
   }
 
-  if (!unknownDiff.ok || !loopbackDiff.ok || !rawIdDiff.ok) {
+  if (
+    !unknownDiff.ok ||
+    !loopbackDiff.ok ||
+    !rawIdDiff.ok ||
+    !venueUnionDiff.ok
+  ) {
     process.exit(1);
   }
 }

@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import {
   buildBaseline,
   compareRatchetBaseline,
+  HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
   LOOPBACK_LITERALS_BASELINE_PATH,
   RAW_STRING_ID_FIELDS_BASELINE_PATH,
   type RatchetBaseline,
+  scanHandwrittenVenueUnions,
   scanHardcodedLoopbackLiterals,
   scanRawStringIdFields,
   scanRepoHygieneMetrics,
@@ -55,6 +57,19 @@ describe("code hygiene baseline scanners (unit)", () => {
     expect(scanRawStringIdFields(sample, "lib/sample.ts")).toBe(2);
   });
 
+  test("scanHandwrittenVenueUnions detects multi-venue literal unions and ignores the registry SSOT", () => {
+    const sample = `
+      type Bad1 = "kalshi" | "polymarket";
+      type Bad2 = "polymarket" | "f402" | "kalshi";
+      type OkSingle = ClobVenueId | "f402";
+      type OkNonVenue = "yes" | "no";
+    `;
+    expect(scanHandwrittenVenueUnions(sample, "lib/sample.ts")).toBe(2);
+    expect(
+      scanHandwrittenVenueUnions(sample, "lib/domain_venue_registry.ts"),
+    ).toBe(0);
+  });
+
   test("compareRatchetBaseline fails on new files or per-file growth and passes on shrinkage", () => {
     const baseline = buildBaseline("as-unknown-as", {
       "lib/a.ts": 2,
@@ -88,7 +103,7 @@ describe("code hygiene baseline scanners (unit)", () => {
 });
 
 describe("code hygiene baselines (repo-wide ratchet)", () => {
-  test("committed as-unknown-as, hardcoded-loopback-literals, and raw-string-id-fields baselines pass with zero regressions", () => {
+  test("committed hygiene baselines pass with zero regressions", () => {
     const unknownBaseline = JSON.parse(
       readFileSync(UNKNOWN_CAST_BASELINE_PATH, "utf8"),
     ) as RatchetBaseline;
@@ -98,6 +113,9 @@ describe("code hygiene baselines (repo-wide ratchet)", () => {
     const rawIdBaseline = JSON.parse(
       readFileSync(RAW_STRING_ID_FIELDS_BASELINE_PATH, "utf8"),
     ) as RatchetBaseline;
+    const venueUnionBaseline = JSON.parse(
+      readFileSync(HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH, "utf8"),
+    ) as RatchetBaseline;
 
     expect(unknownBaseline.schemaVersion).toBe(1);
     expect(unknownBaseline.metric).toBe("as-unknown-as");
@@ -105,15 +123,25 @@ describe("code hygiene baselines (repo-wide ratchet)", () => {
     expect(loopbackBaseline.metric).toBe("hardcoded-loopback-literals");
     expect(rawIdBaseline.schemaVersion).toBe(1);
     expect(rawIdBaseline.metric).toBe("raw-string-id-fields");
+    expect(venueUnionBaseline.schemaVersion).toBe(1);
+    expect(venueUnionBaseline.metric).toBe("handwritten-venue-unions");
 
-    const { unknownCasts, loopbackLiterals, rawStringIdFields } =
-      scanRepoHygieneMetrics();
+    const {
+      unknownCasts,
+      loopbackLiterals,
+      rawStringIdFields,
+      handwrittenVenueUnions,
+    } = scanRepoHygieneMetrics();
     const unknownDiff = compareRatchetBaseline(unknownBaseline, unknownCasts);
     const loopbackDiff = compareRatchetBaseline(
       loopbackBaseline,
       loopbackLiterals,
     );
     const rawIdDiff = compareRatchetBaseline(rawIdBaseline, rawStringIdFields);
+    const venueUnionDiff = compareRatchetBaseline(
+      venueUnionBaseline,
+      handwrittenVenueUnions,
+    );
 
     expect(unknownDiff.regressions).toEqual([]);
     expect(unknownDiff.ok).toBe(true);
@@ -121,5 +149,7 @@ describe("code hygiene baselines (repo-wide ratchet)", () => {
     expect(loopbackDiff.ok).toBe(true);
     expect(rawIdDiff.regressions).toEqual([]);
     expect(rawIdDiff.ok).toBe(true);
+    expect(venueUnionDiff.regressions).toEqual([]);
+    expect(venueUnionDiff.ok).toBe(true);
   });
 });
