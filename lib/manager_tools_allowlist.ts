@@ -27,6 +27,7 @@
  * the book. The deny-list (log API, write actions, credential bodies) still applies there.
  */
 
+import { LoopbackAddress } from "./loopback.ts";
 import { isDateFilterBy } from "./plive_date_filter.ts";
 
 export const MANAGER_TOOLS_ORIGIN = "https://plive.sportswidgets.pro" as const;
@@ -146,7 +147,6 @@ export interface ManagerGuardedRequest {
   readonly body?: unknown;
 }
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 const DENIED_ACTIONS: ReadonlySet<string> = new Set(
   MANAGER_DENIED_AJAX_ACTIONS.map((action) => action.toLowerCase()),
 );
@@ -351,7 +351,7 @@ export function assertManagerRequestAllowed(
   }
   assertDenyList(method, url, body);
 
-  if (LOOPBACK_HOSTS.has(url.hostname)) {
+  if (LoopbackAddress.isHostname(url.hostname)) {
     if (loopbackAllowed(read)) return "loopback-test";
     throw new EndpointNotAllowedError(
       method,

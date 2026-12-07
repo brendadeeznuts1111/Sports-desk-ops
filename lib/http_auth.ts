@@ -41,9 +41,9 @@ import {
   type LoginResult,
 } from "./auth.ts";
 import { auditAuth } from "./audit_log.ts";
+import { LoopbackAddress } from "./loopback.ts";
 
-const isLocal = (host: string): boolean =>
-  host === "localhost" || host === "127.0.0.1" || host === "::1";
+const isLocal = (host: string): boolean => LoopbackAddress.isHostname(host);
 
 export const parseCookies = (header: string | null): Record<string, string> => {
   const out: Record<string, string> = {};

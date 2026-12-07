@@ -27,6 +27,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { readHierarchyRows } from "../lib/live_bets.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -186,7 +187,7 @@ async function runRebuild(
   const indexOut = path.join(dir, "agent-index.json");
   const argv = [...job.args, "--out", treeOut, "--index-out", indexOut];
   try {
-    const proc = Bun.spawnSync({
+    const proc = spawnSyncBounded({
       cmd: [job.bin, ...argv],
       cwd: root,
       stdout: "ignore",

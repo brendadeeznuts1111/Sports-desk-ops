@@ -1532,8 +1532,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/binary_type.test.ts",
       "test:tests/blob_and_live_bets_server.test.ts",
+      "test:tests/bun_module_types.test.ts",
       "test:tests/bun_reference_symbols.test.ts",
-      "test:tests/bun_shapes_manifest.test.ts",
     ],
   },
   {

@@ -16,8 +16,7 @@
 
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { BunRequest } from "bun";
-
+import type { BunRequest, ServerWebSocketSendStatus } from "bun";
 import { imageErrorCode } from "../lib/image_errors.ts";
 import { readImageHeaderMetadata } from "../lib/image_header.ts";
 import { MIME_TYPE_BY_FORMAT } from "../lib/screenshot_encode.ts";
@@ -44,6 +43,7 @@ import {
   WS_BACKPRESSURE_OPTIONS,
   type WsFrameSocket,
 } from "../lib/ws_backpressure.ts";
+import { WsSendStatus } from "../lib/ws_send_status.ts";
 import { decodeBinaryFrameText } from "../src/lib/binary_type.ts";
 import {
   MAX_UDP_DATAGRAM_BYTES,
@@ -587,7 +587,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
           if (!CHANNEL_PATTERN.test(parsed.data.channel)) {
             return jsonError(400, "invalid_channel", "Invalid channel");
           }
-          let published: number;
+          let published: ServerWebSocketSendStatus;
           let serialized: string;
           try {
             serialized = JSON.stringify(parsed.data.event);
@@ -599,11 +599,11 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
               "Event is not serializable",
             );
           }
-          if (published !== -1) {
+          if (!WsSendStatus.isBackpressure(published)) {
             emitUdpTelemetry(parsed.data.channel, serialized);
           }
           const subscribers = server.subscriberCount(parsed.data.channel);
-          if (published === -1) {
+          if (WsSendStatus.isBackpressure(published)) {
             return jsonError(
               503,
               "backpressure",
@@ -614,10 +614,10 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
             {
               channel: parsed.data.channel,
               published,
-              delivered: published > 0,
+              delivered: WsSendStatus.isClean(published),
               subscribers,
             },
-            { status: published === 0 ? 202 : 200 },
+            { status: WsSendStatus.isDropped(published) ? 202 : 200 },
           );
         },
       },
@@ -946,13 +946,16 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       process.removeListener("memoryPressure", memoryPressure);
       server.stop(force);
     },
-    publish(channel: string, event: unknown): number {
+    publish(channel: string, event: unknown): ServerWebSocketSendStatus {
       if (!CHANNEL_PATTERN.test(channel)) {
         throw new Error("invalid channel");
       }
       const serialized = JSON.stringify(event);
-      const published = server.publish(channel, serialized);
-      if (published !== -1) {
+      const published: ServerWebSocketSendStatus = server.publish(
+        channel,
+        serialized,
+      );
+      if (!WsSendStatus.isBackpressure(published)) {
         emitUdpTelemetry(channel, serialized);
       }
       return published;
