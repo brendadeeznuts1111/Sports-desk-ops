@@ -69,6 +69,7 @@ describe("GitHub Actions YAML under YAML 1.2", () => {
     expect(runs).toContain("bun run verify:manager-oracle-slices");
     expect(runs).toContain("bun run gen:tokens:gate");
     expect(runs).toContain("bun run test:docs");
+    expect(runs).toContain("bun run test:repo-policies");
     expect(runs).toContain("bun run test:colocated");
 
     const verifyRuns = (doc.jobs?.["verify"]?.steps ?? [])
