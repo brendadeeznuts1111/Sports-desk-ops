@@ -5,7 +5,7 @@
  */
 
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -150,10 +150,7 @@ describe("Bun minifier", () => {
       { cwd: dir, env, stdout: "pipe", stderr: "pipe" },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    const js = require("node:fs").readFileSync(
-      join(dir, "prod.js"),
-      "utf8",
-    ) as string;
+    const js = readFileSync(join(dir, "prod.js"), "utf8");
     expect(js).toContain('"production"');
     expect(js).toContain("=3");
   });

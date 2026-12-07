@@ -77,6 +77,7 @@ const rows: Row[] = [
     if (count === 0) throw new Error("string");
   }),
   row("new Array(3) with escape", 1_000_000, () => {
+    // eslint-disable-next-line unicorn/no-new-array -- the benchmark measures this constructor.
     arraySink[0] = new Array(3);
   }),
   row("throw string / catch", 1_000_000, () => {

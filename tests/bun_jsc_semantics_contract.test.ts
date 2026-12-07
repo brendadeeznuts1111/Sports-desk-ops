@@ -20,6 +20,7 @@ function runCjs(source: string, name: string): string {
   const file = join(dir, name);
   writeFileSync(file, source);
   const result = Bun.spawnSync([process.execPath, file], {
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -70,6 +71,7 @@ describe("JSC v1.4.4 semantic changes", () => {
 
   test("unary plus on a BigInt throws TypeError", () => {
     // Runtime-only: TypeScript rejects mixing number and BigInt before the expression runs.
+    // eslint-disable-next-line no-eval -- runtime-only BigInt check.
     expect(() => eval("+1n * 2n")).toThrow(TypeError);
   });
 

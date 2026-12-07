@@ -179,7 +179,7 @@ export async function flushTicksBatchToR2(
 
   let minTsMs = Number.POSITIVE_INFINITY;
   let maxTsMs = Number.NEGATIVE_INFINITY;
-  const lines: string[] = new Array(ticks.length);
+  const lines: string[] = Array.from<string>({ length: ticks.length });
   for (let i = 0; i < ticks.length; i += 1) {
     const t = ticks[i]!;
     if (t.ts_ms < minTsMs) minTsMs = t.ts_ms;
@@ -394,7 +394,7 @@ export async function flushLineTicksBatchToR2(
 
   let minTsMs = Number.POSITIVE_INFINITY;
   let maxTsMs = Number.NEGATIVE_INFINITY;
-  const lines: string[] = new Array(ticks.length);
+  const lines: string[] = Array.from<string>({ length: ticks.length });
   for (let i = 0; i < ticks.length; i += 1) {
     const t = ticks[i]!;
     if (t.ts_ms < minTsMs) minTsMs = t.ts_ms;

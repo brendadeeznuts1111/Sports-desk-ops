@@ -24,6 +24,7 @@ describe("Bun.dns — unit contract", () => {
     const stats = Bun.dns.getCacheStats();
     expect(typeof stats).toBe("object");
     expect(stats).not.toBeNull();
-    expect(Bun.dns.resolve).toBeTypeOf("function");
+    // Runtime-only: @types/bun omits node:dns.resolve though Bun exposes it.
+    expect(typeof Reflect.get(Bun.dns, "resolve")).toBe("function");
   });
 });

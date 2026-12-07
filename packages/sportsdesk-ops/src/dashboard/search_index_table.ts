@@ -163,9 +163,9 @@ export function buildSearchIndexTable(
   }));
   const kinds: Uint8Array = compilePackedKindsColumn(rawRows);
   const lines = new Uint32Array(rows.length);
-  const symbols = new Array<string>(rows.length);
-  const leafPaths = new Array<string>(rows.length);
-  const blobUrls = new Array<string>(rows.length);
+  const symbols = Array.from<string>({ length: rows.length });
+  const leafPaths = Array.from<string>({ length: rows.length });
+  const blobUrls = Array.from<string>({ length: rows.length });
 
   for (const [index, row] of rows.entries()) {
     if (!Number.isInteger(row.line) || row.line < 1 || row.line > MAX_UINT32) {

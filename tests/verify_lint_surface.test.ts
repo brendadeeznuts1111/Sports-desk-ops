@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import {
   auditBunfigLintRules,
   DOMAIN_TARGETS,
+  effectiveRules,
   EXIT_UNAVAILABLE,
   findDoctorUnsupportedLines,
   isRuleActive,
@@ -64,7 +65,15 @@ exit 0
   writeFileSync(
     join(dir, "print-config.json"),
     JSON.stringify({
-      rules: Object.fromEntries(REQUIRED_ACTIVE_RULES.map((rule) => [rule, 2])),
+      rules: {},
+      overrides: [
+        {
+          files: ["**/*"],
+          rules: Object.fromEntries(
+            REQUIRED_ACTIVE_RULES.map((rule) => [rule, "deny"]),
+          ),
+        },
+      ],
     }),
   );
   return { dir, bin };
@@ -110,10 +119,18 @@ describe("verify_lint_surface preflight helpers", () => {
     }
   });
 
-  test("parseRuleCatalog accepts metadata objects and strings and fails closed on malformed JSON", () => {
+  test("parseRuleCatalog accepts metadata objects, ids/aliases, and strings and fails closed on malformed JSON", () => {
     expect(
-      parseRuleCatalog('["eqeqeq", {"name":"no-console"}, {"rule":"eqeqeq"}]'),
-    ).toEqual(["eqeqeq", "no-console", "eqeqeq"]);
+      parseRuleCatalog(
+        '["eqeqeq", {"name":"no-console"}, {"rule":"eqeqeq"}, {"id":"unicorn/no-null","aliases":["u/no-null"]}]',
+      ),
+    ).toEqual([
+      "eqeqeq",
+      "no-console",
+      "eqeqeq",
+      "unicorn/no-null",
+      "u/no-null",
+    ]);
     expect(parseRuleCatalog("not json")).toBeNull();
     expect(parseRuleCatalog("{}")).toBeNull();
     expect(parseRuleCatalog("[]")).toBeNull();
@@ -130,17 +147,73 @@ describe("verify_lint_surface preflight helpers", () => {
     expect(ci).toContain("run: bun run verify:lint-surface");
   });
 
-  test("isRuleActive distinguishes active warn/error severities from off/0", () => {
+  test("isRuleActive distinguishes active warn/error/deny severities from off/0", () => {
     expect(isRuleActive(1)).toBe(true);
     expect(isRuleActive(2)).toBe(true);
     expect(isRuleActive("warn")).toBe(true);
     expect(isRuleActive("error")).toBe(true);
+    expect(isRuleActive("deny")).toBe(true);
     expect(isRuleActive(["error", "smart"])).toBe(true);
+    expect(isRuleActive(["deny", ["smart"]])).toBe(true);
     expect(isRuleActive(0)).toBe(false);
     expect(isRuleActive([0])).toBe(false);
     expect(isRuleActive("off")).toBe(false);
     expect(isRuleActive(["off"])).toBe(false);
     expect(isRuleActive(undefined)).toBe(false);
+  });
+
+  test("effectiveRules merges only the overrides that match the printed target", () => {
+    const cfg = {
+      rules: { eqeqeq: "deny" },
+      overrides: [
+        { files: ["**/*"], rules: { "unicorn/no-null": "deny" } },
+        { files: ["packages/**"], rules: { "pkg/only": "deny" } },
+      ],
+    };
+    expect(effectiveRules(cfg, "lib/r2_s3_client.ts")).toMatchObject({
+      eqeqeq: "deny",
+      "unicorn/no-null": "deny",
+    });
+    expect(
+      effectiveRules(cfg, "lib/r2_s3_client.ts")["pkg/only"],
+    ).toBeUndefined();
+    expect(effectiveRules(cfg, "packages/a.ts")["pkg/only"]).toBe("deny");
+    expect(effectiveRules(null, "lib/r2_s3_client.ts")).toEqual({});
+  });
+
+  test("effectiveRules fails closed without files, applies negations, and honours excludeFiles", () => {
+    const noFiles = {
+      rules: {},
+      overrides: [{ rules: { "no-console": "deny" } }],
+    };
+    expect(effectiveRules(noFiles, "lib/a.ts")).toEqual({});
+
+    const negated = {
+      rules: {},
+      overrides: [
+        { files: ["!packages/**"], rules: { "unicorn/no-null": "deny" } },
+      ],
+    };
+    expect(effectiveRules(negated, "lib/a.ts")["unicorn/no-null"]).toBe("deny");
+    expect(
+      effectiveRules(negated, "packages/a.ts")["unicorn/no-null"],
+    ).toBeUndefined();
+
+    const excluded = {
+      rules: {},
+      overrides: [
+        {
+          files: ["packages/**", "lib/**"],
+          excludeFiles: ["packages/vendor/**"],
+          rules: { "pkg/only": "deny" },
+        },
+      ],
+    };
+    expect(effectiveRules(excluded, "lib/a.ts")["pkg/only"]).toBe("deny");
+    expect(effectiveRules(excluded, "packages/a.ts")["pkg/only"]).toBe("deny");
+    expect(
+      effectiveRules(excluded, "packages/vendor/b.ts")["pkg/only"],
+    ).toBeUndefined();
   });
 
   test("parsePrintConfigJson slices trailing note: lines cleanly (#47174)", () => {

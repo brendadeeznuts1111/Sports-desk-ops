@@ -15,7 +15,6 @@ import {
 import {
   DOMAIN_BUN_NATIVE,
   DOMAIN_NODE_CORE,
-  DOMAIN_NODE_NEXT,
   DOMAIN_SOA_DIM,
   DOMAIN_WEB_GLOBALS,
   packKindByte,
