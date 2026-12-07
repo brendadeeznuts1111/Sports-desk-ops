@@ -264,7 +264,7 @@ const probes: Probe[] = [
     note: "spawnSync returns stdout/exitCode and gc returns undefined",
     argv: [
       "-p",
-      '(function(){const r=spawnSyncBounded(["echo","ok"]);const g=Bun.gc(false);return JSON.stringify({out:r.stdout.toString().trim(),code:r.exitCode,gc:g===undefined})})()',
+      '(function(){const r=Bun.spawnSync(["echo","ok"]);const g=Bun.gc(false);return JSON.stringify({out:r.stdout.toString().trim(),code:r.exitCode,gc:g===undefined})})()',
     ],
   },
   {

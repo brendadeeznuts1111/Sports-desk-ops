@@ -19,6 +19,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   formatCronScheduleLine,
   previewCronSchedule,
@@ -1371,7 +1372,7 @@ export async function writeGraphLiveFeedOnce(
         "[GraphPoller] WARNING: publishing a FIXTURE feed to the public R2 edge.",
       );
     }
-    const res = Bun.spawnSync(
+    const res = spawnSyncBounded(
       [
         process.execPath,
         path.join(repoRoot, "scripts", "publish_r2_graph.mjs"),

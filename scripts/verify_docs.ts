@@ -28,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { resolveCitation } from "../lib/ledger_consistency.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { loadManifestIndex } from "./apply_captures.ts";
 
 /* -------------------------------------------------------------------------- */
@@ -1638,14 +1639,14 @@ function renderGeneratedFile(
   const tempDir = mkdtempSync(join(tmpdir(), "sportsdesk-docs-gen-"));
   try {
     const renderedPath = join(tempDir, "generated");
-    const withOut = Bun.spawnSync(
+    const withOut = spawnSyncBounded(
       [bun, "run", scriptRelativePath, "--out", renderedPath],
       { cwd: root, stdout: "pipe", stderr: "pipe", timeout },
     );
     if (withOut.exitCode === 0 && existsSync(renderedPath)) {
       return { bytes: readFileSync(renderedPath), failure: undefined };
     }
-    const inPlace = Bun.spawnSync([bun, "run", scriptRelativePath], {
+    const inPlace = spawnSyncBounded([bun, "run", scriptRelativePath], {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
