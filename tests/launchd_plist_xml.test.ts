@@ -95,6 +95,21 @@ describe("parseLaunchdPlist", () => {
   });
 });
 
+const SESSION_REFRESH_SHARED_LABEL =
+  "com.bookdeskops.sportsdesk.session-refresh";
+const SESSION_REFRESH_VARIANTS = new Set([
+  `${SESSION_REFRESH_SHARED_LABEL}.plist`,
+  `${SESSION_REFRESH_SHARED_LABEL}.env.plist`,
+  `${SESSION_REFRESH_SHARED_LABEL}.op.plist`,
+]);
+
+function expectedTemplateLabel(file: string): string {
+  // The three session-refresh templates (.plist, .env.plist, .op.plist) are
+  // mutually exclusive install targets that intentionally share one Label.
+  if (SESSION_REFRESH_VARIANTS.has(file)) return SESSION_REFRESH_SHARED_LABEL;
+  return file.replace(/\.plist$/, "");
+}
+
 describe("infra/launchd templates", () => {
   test("the repo ships launchd templates", () => {
     expect(TEMPLATES.length).toBeGreaterThan(0);
@@ -105,7 +120,7 @@ describe("infra/launchd templates", () => {
     async (rel) => {
       const dict = parseLaunchdPlist(await Bun.file(join(ROOT, rel)).text());
       const file = rel.split("/").pop()!;
-      expect(dict["Label"]).toBe(file.replace(/\.plist$/, ""));
+      expect(dict["Label"]).toBe(expectedTemplateLabel(file));
       expect(typeof dict["WorkingDirectory"]).toBe("string");
       expect(dict["RunAtLoad"]).toBe(true);
       expect(Array.isArray(dict["ProgramArguments"])).toBe(true);
