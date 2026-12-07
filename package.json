@@ -190,6 +190,7 @@
     "check:innerhtml": "bun run bin/check-innerhtml.ts",
     "check:home-paths": "bun run scripts/check_home_paths.ts",
     "check:bet-path-guard": "bun run scripts/check_bet_path_guard.ts",
+    "check:pr-duplicate-commits": "bun run scripts/check_pr_duplicate_commits.ts",
     "check:tracked-ignored": "bun run scripts/check_tracked_ignored.ts",
     "check:signal-honesty": "bun run bin/check-signal-honesty.ts",
     "probe:bun": "bun scripts/probe_bun.ts --check tests/bun_baseline.json",
