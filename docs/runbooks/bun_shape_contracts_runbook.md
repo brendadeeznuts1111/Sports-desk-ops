@@ -271,7 +271,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
-- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/audit_fetch_options.test.ts`
+- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/agent_text.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`
 
 #### Bun.stderr
 
@@ -473,7 +473,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (3):** `match`, `scan`, `scanSync`
 - **Here:** `lib/pm_policy.ts`, `scripts/dx_workspaces.ts`
-- **Evidence:** `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_check_contract.test.ts`
+- **Evidence:** `test:tests/agent_text.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_capabilities.test.ts`
 
 #### Bun.Import (type)
 

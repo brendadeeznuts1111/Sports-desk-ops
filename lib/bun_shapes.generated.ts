@@ -373,9 +373,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.spawnSync",
     evidence: [
       "test:lib/wagers_capture_config.test.ts",
+      "test:tests/agent_text.test.ts",
       "test:tests/ansi_color.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
-      "test:tests/audit_fetch_options.test.ts",
     ],
   },
   {
@@ -667,10 +667,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "data",
     heading: "Bun.Glob",
     evidence: [
+      "test:tests/agent_text.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_check_contract.test.ts",
     ],
   },
   {
