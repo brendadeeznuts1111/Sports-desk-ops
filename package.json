@@ -116,6 +116,7 @@
     "probe:parse-tree": "bun run scripts/probe/parse-tree-only.ts",
     "probe:ingest-tree": "bun run scripts/probe/ingest-parsed-tree.ts",
     "probe:client-seams": "bun run scripts/probe/client_seams_probe.ts",
+    "probe:regen": "bun bin/probe-fetch-content-type.ts --include-node --write-snapshot docs/artifacts/fetch-content-type.snapshot.json --update-doc docs/runbooks/fetch_content_type_wire_contract.md",
     "manager:ingest-hierarchy": "bun run cli/f402_manager_hierarchy_ingest_cli.ts",
     "graph:agent": "bun run scripts/build_agent_graph.ts",
     "graph:agent:view": "bun run scripts/serve_agent_graph_view.ts",

@@ -14,6 +14,7 @@ import type {
   S3Stats,
 } from "bun";
 import type { BunSecretSetOptions } from "../types/bun-api.ts";
+import { assertSignedHeadersMatchSent } from "./http/typed_body.ts";
 import { getSecretBounded, KeychainTimeoutError } from "./secrets.ts";
 
 export type R2S3Env = Readonly<Record<string, string | undefined>>;
@@ -394,15 +395,47 @@ export class R2PreconditionFailedError extends Error {
   }
 }
 
-async function buildSignedR2Headers(options: {
+export function assertNoProxyEnvVars(env: R2S3Env = Bun.env): void {
+  if (env.R2_ALLOW_PROXY === "1") return;
+  const proxyKeys = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+  ] as const;
+  const present = proxyKeys.filter((k) => {
+    const v = env[k];
+    return typeof v === "string" && v.trim().length > 0;
+  });
+  if (present.length > 0) {
+    throw new Error(
+      `R2 writer entrypoint blocked: ambient proxy env var(s) set (${present.join(", ")}). Unset them or pass R2_ALLOW_PROXY=1.`,
+    );
+  }
+}
+
+export function createBulkR2FetchSession(
+  idleTimeoutSeconds = 30,
+): Bun.FetchSession {
+  // `idleTimeout` is accepted by Bun.FetchSession at runtime but omitted from @types/bun@1.4.5 FetchSessionInit
+  return new Bun.FetchSession({
+    proxy: false,
+    idleTimeout: idleTimeoutSeconds,
+  } as Bun.FetchSessionInit);
+}
+
+export async function buildSignedR2Headers(options: {
   readonly auth: R2S3Auth;
   readonly method: "PUT" | "HEAD";
   readonly path: string;
   readonly host: string;
   readonly payloadHash: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly now?: Date;
 }): Promise<Headers> {
-  const now = new Date();
+  const now = options.now ?? new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.[0-9]{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const region = options.auth.region ?? "auto";
@@ -454,6 +487,8 @@ async function buildSignedR2Headers(options: {
   return requestHeaders;
 }
 
+export const DEFAULT_METADATA_PUT_CACHE_CONTROL = "no-store";
+
 async function putObjectWithMetadata(
   auth: R2S3Auth,
   bucket: string,
@@ -462,6 +497,7 @@ async function putObjectWithMetadata(
   type: string,
   metadata: Readonly<Record<string, string>>,
   retryOptions: {
+    readonly cacheControl?: string;
     readonly ifMatch?: string;
     readonly ifNoneMatch?: string;
     readonly retry?: number;
@@ -489,8 +525,18 @@ async function putObjectWithMetadata(
     ),
   );
   const doFetch = retryOptions.fetchImpl ?? fetch;
+  const cacheControl = (
+    retryOptions.cacheControl ?? DEFAULT_METADATA_PUT_CACHE_CONTROL
+  )
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+  const hasWriteId = Object.keys(metadata).some(
+    (name) => name.toLowerCase() === "write-id",
+  );
+  const autoWriteId = hasWriteId ? null : crypto.randomUUID();
 
   let lastError: Error | undefined;
+  let resignRetried = false;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0 && baseDelayMs > 0) {
       await Bun.sleep(baseDelayMs * attempt);
@@ -499,6 +545,9 @@ async function putObjectWithMetadata(
       "content-length": String(payload.byteLength),
       "content-type": type,
     };
+    if (cacheControl !== "") {
+      headers["cache-control"] = cacheControl;
+    }
     if (retryOptions.ifMatch !== undefined) {
       headers["if-match"] = retryOptions.ifMatch
         .replace(/[\r\n]+/g, " ")
@@ -508,6 +557,9 @@ async function putObjectWithMetadata(
       headers["if-none-match"] = retryOptions.ifNoneMatch
         .replace(/[\r\n]+/g, " ")
         .trim();
+    }
+    if (autoWriteId !== null) {
+      headers["x-amz-meta-write-id"] = autoWriteId;
     }
     for (const [name, value] of Object.entries(metadata)) {
       headers[`x-amz-meta-${name.toLowerCase()}`] = value
@@ -522,12 +574,15 @@ async function putObjectWithMetadata(
       payloadHash,
       headers,
     });
+    assertSignedHeadersMatchSent(headers, requestHeaders);
     let response: Response;
     try {
       response = await doFetch(`${endpoint.origin}${path}`, {
         method: "PUT",
         headers: requestHeaders,
         body: payload,
+        proxy: false,
+        keepalive: false,
       });
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
@@ -537,6 +592,16 @@ async function putObjectWithMetadata(
     if (response.ok) return;
     if (response.status === 412) {
       throw new R2PreconditionFailedError(key);
+    }
+    if (response.status === 403 && !resignRetried) {
+      const errBody = await response.text().catch(() => "");
+      if (
+        errBody.includes("SignatureDoesNotMatch") ||
+        errBody.includes("RequestTimeTooSkewed")
+      ) {
+        resignRetried = true;
+        continue;
+      }
     }
     lastError = new Error(`R2 PUT ${key} failed (${response.status})`);
     if (!isTransientPutStatus(response.status) || attempt === maxRetries) {
@@ -578,6 +643,7 @@ export class R2S3Client {
   }
 
   static fromEnv(env: R2S3Env = Bun.env): R2S3Client | null {
+    assertNoProxyEnvVars(env);
     const options = resolveR2S3Options(env);
     return options === null ? null : R2S3Client.fromOptions(options);
   }
@@ -587,6 +653,7 @@ export class R2S3Client {
     env: R2S3Env = Bun.env,
     secrets: BunSecretsReader | null = Bun.secrets,
   ): Promise<R2S3Client | null> {
+    assertNoProxyEnvVars(env);
     const resolved = await resolveSecretBackedEnv(env, secrets);
     const options = resolveR2S3Options(resolved);
     return options === null ? null : R2S3Client.fromOptions(options);
@@ -647,6 +714,7 @@ export class R2S3Client {
     data: Uint8Array | string,
     options: {
       readonly type?: string;
+      readonly cacheControl?: string;
       readonly metadata?: Readonly<Record<string, string>>;
       readonly ifMatch?: string;
       readonly ifNoneMatch?: string;
@@ -659,6 +727,7 @@ export class R2S3Client {
     const metadata = options.metadata ?? {};
     if (
       Object.keys(metadata).length === 0 &&
+      options.cacheControl === undefined &&
       options.ifMatch === undefined &&
       options.ifNoneMatch === undefined &&
       options.retry === undefined &&
@@ -678,6 +747,9 @@ export class R2S3Client {
       type,
       metadata,
       {
+        ...(options.cacheControl === undefined
+          ? {}
+          : { cacheControl: options.cacheControl }),
         ...(options.ifMatch === undefined ? {} : { ifMatch: options.ifMatch }),
         ...(options.ifNoneMatch === undefined
           ? {}
@@ -722,6 +794,8 @@ export class R2S3Client {
     const response = await doFetch(`${endpoint.origin}${path}`, {
       method: "HEAD",
       headers: requestHeaders,
+      proxy: false,
+      keepalive: false,
     });
     if (response.status === 404) return null;
     if (!response.ok) {

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  assertNoProxyEnvVars,
   assertR2S3Endpoint,
+  createBulkR2FetchSession,
   isS3Error,
   isS3ErrorCode,
   R2S3Client,
@@ -271,6 +273,10 @@ describe("R2S3Client uploads", () => {
     );
     expect(captured?.headers.get("x-amz-meta-surface")).toBe("blob");
     expect(captured?.headers.get("x-amz-meta-author")).toBe("desk");
+    expect(captured?.headers.get("x-amz-meta-write-id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(captured?.headers.get("cache-control")).toBe("no-store");
     expect(captured?.headers.get("content-type")).toBe("image/webp");
   });
 
@@ -635,5 +641,55 @@ describe("R2 S3 endpoint validation", () => {
     expect(isS3ErrorCode(caught.code)).toBe(true);
     expect(isS3Error(caught)).toBe(true);
     expect(caught.message).toContain("not-a-url");
+  });
+});
+
+describe("R2 retry & proxy safety", () => {
+  test("writeWithMetadata re-signs and retries once on 403 SignatureDoesNotMatch", async () => {
+    const client = R2S3Client.fromOptions(
+      resolveR2S3Options(openaiEnv)!,
+      new FakeBackend(),
+    );
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(
+          "<Error><Code>SignatureDoesNotMatch</Code></Error>",
+          { status: 403 },
+        );
+      }
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      client.writeWithMetadata("k.json", new Uint8Array([123, 125]), {
+        type: "application/json",
+        metadata: { source: "test" },
+        retry: 1,
+        retryDelayMs: 0,
+        fetchImpl,
+      }),
+    ).resolves.toBe(2);
+    expect(calls).toBe(2);
+  });
+
+  test("assertNoProxyEnvVars blocks ambient proxy vars unless R2_ALLOW_PROXY=1", () => {
+    expect(() =>
+      assertNoProxyEnvVars({ HTTP_PROXY: "http://127.0.0.1:8080" }),
+    ).toThrow(/ambient proxy env var/);
+    expect(() =>
+      assertNoProxyEnvVars({
+        HTTP_PROXY: "http://127.0.0.1:8080",
+        R2_ALLOW_PROXY: "1",
+      }),
+    ).not.toThrow();
+    expect(() => assertNoProxyEnvVars({})).not.toThrow();
+  });
+
+  test("createBulkR2FetchSession constructs a Bun.FetchSession", () => {
+    const session = createBulkR2FetchSession(30);
+    expect(session).toBeInstanceOf(Bun.FetchSession);
+    session.close();
   });
 });
