@@ -81,4 +81,19 @@ test("dev pushes run changed verification against a valid main baseline", async 
   expect(text).toContain(
     "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
   );
+
+  const parsed = doc as {
+    jobs?: Record<string, { if?: string; steps?: Array<{ run?: string }> }>;
+  };
+  const verifyRuns = (parsed.jobs?.["verify"]?.steps ?? [])
+    .map((s) => s.run ?? "")
+    .join("\n");
+  expect(verifyRuns).not.toContain("pin:cdn");
+  const cdnJob = parsed.jobs?.["cdn-pin-drift"];
+  expect(cdnJob).toBeDefined();
+  expect(cdnJob?.if).toBe(
+    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+  );
+  const cdnRuns = (cdnJob?.steps ?? []).map((s) => s.run ?? "").join("\n");
+  expect(cdnRuns).toContain("bun run pin:cdn");
 });
