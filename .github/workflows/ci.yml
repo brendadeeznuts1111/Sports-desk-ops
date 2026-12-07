@@ -205,6 +205,14 @@ jobs:
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
+      - name: Bet-path change guard
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 1
+        env:
+          CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun run check:bet-path-guard -- --base "origin/${CI_BASE_BRANCH}" --head HEAD
       - name: PR duplicate-commit guard
         if: github.event_name == 'pull_request'
         timeout-minutes: 2
@@ -262,6 +270,11 @@ jobs:
       - name: Install-graph gates (React pairing, peer ranges)
         timeout-minutes: 2
         run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
+      # Repo-wide policy tests scan git ls-files or parse AGENTS.md / workflows / bunfig.toml
+      # without JS module imports, so `bun test --changed` never selects them on PRs.
+      - name: Repo-wide policy gates (layout, shared primitives, silent catches, suppressions, semver, CI/AGENTS parity, bunfig)
+        timeout-minutes: 2
+        run: bun run test:repo-policies
       - name: Bun test changed files
         run: bun run test:changed
       - name: Dead-code baseline ratchet (knip)
