@@ -151,3 +151,26 @@ guard. File references are to the DSH checkout.
    test suites that start a server per test: `scripts/wagers_by_state_history.test.ts` fails 0–1
    of its 30 tests per run, and _which_ test fails moves between runs. Treat that pattern as an
    environment flake, re-run to confirm, and do not “fix” the capture code for it.
+
+## 9. Pre-push gate: fix the install, not the bypass (measured 2026-12-07)
+
+The global hook chain is `core.hooksPath=~/dotfiles/git/hooks` → `~/dotfiles/bin/prepush-gate`.
+The repo has no tracked pre-push script; the gate delegates to the repo-local hook when one exists.
+
+A worktree can point `node_modules` at an install whose internal `.bun` targets have been removed
+from the shared Bun cache. That produces **89 `@modelcontextprotocol/sdk` TS2307 and implicit-any
+errors in `lib/sportsdesk_mcp_server.ts`** even though the source and lockfile are unchanged. They
+are an install state, not a type defect and not a reason to weaken `tsconfig`.
+
+Recovery, measured on this machine:
+
+```sh
+bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+bun run typecheck          # 0 errors
+```
+
+Keep the cache out of git (`.bun-cache/` is ignored). Plain `git push` then runs the gate without
+`SKIP_PREPUSH=1`. If an SDK install genuinely cannot be repaired, split the hook so a scoped
+`SKIP_GLOBAL_TSC=1` bypasses only the global third-party typecheck while still running
+`lint-native`, changed-files typecheck, `gen:tokens:gate`, `check:derived-contracts` and
+`audit:secrets`; do not use the all-stages `SKIP_PREPUSH=1` bypass.
