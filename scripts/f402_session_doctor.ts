@@ -22,6 +22,7 @@ import {
   PlistXmlParseError,
   type PlistDict,
 } from "../lib/launchd_plist.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 import {
   flagValue,
@@ -196,7 +197,7 @@ function readPlistFacts(path: string): SessionDoctorFacts["agent"] {
 }
 
 function gitOutput(tree: string, args: readonly string[]): string | null {
-  const proc = Bun.spawnSync({
+  const proc = spawnSyncBounded({
     cmd: ["git", "-C", tree, ...args],
     stdout: "pipe",
     stderr: "ignore",
