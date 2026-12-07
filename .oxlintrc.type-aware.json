@@ -16,6 +16,14 @@
     "typescript/no-useless-default-assignment": "error",
     "typescript/return-await": ["error", "error-handling-correctness-only"]
   },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"],
+      "rules": {
+        "typescript/await-thenable": "off"
+      }
+    }
+  ],
   "ignorePatterns": [
     "**/node_modules/**",
     "packages/nsh-desk/**",

@@ -155,7 +155,7 @@ function collectCurrentCounts(root: string): Record<string, number> {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      timeoutMs: 120_000,
+      timeout: 120_000,
     },
   );
   const stdout = new TextDecoder().decode(result.stdout);
