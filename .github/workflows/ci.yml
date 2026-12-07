@@ -307,6 +307,9 @@ jobs:
       - name: Native lint (type-aware)
         timeout-minutes: 5
         run: bun run lint:native:type-aware
+      - name: Floating-promises baseline ratchet
+        timeout-minutes: 3
+        run: bun run lint:floating-promises:baseline
       - name: Verify lint surface (preflight)
         timeout-minutes: 2
         run: bun run lint:verify-surface

@@ -75,29 +75,31 @@ describe("Bun 1.4.1 streaming and backpressure", () => {
         );
         let count = 0;
         let pausedAt = -1;
-        socket.addEventListener("message", async () => {
-          count += 1;
-          if (pausedAt !== -1) return;
-          pausedAt = count;
-          try {
-            const paused = socket.pause();
-            await Bun.sleep(200);
-            const afterPause = count;
-            const resumed = socket.resume();
-            await Bun.sleep(150);
-            clearTimeout(deadline);
-            resolve({
-              pausedAt,
-              afterPause,
-              final: count,
-              paused,
-              resumed,
-              isPaused: socket.isPaused,
-            });
-          } catch (error) {
-            clearTimeout(deadline);
-            reject(error);
-          }
+        socket.addEventListener("message", () => {
+          void (async () => {
+            count += 1;
+            if (pausedAt !== -1) return;
+            pausedAt = count;
+            try {
+              const paused = socket.pause();
+              await Bun.sleep(200);
+              const afterPause = count;
+              const resumed = socket.resume();
+              await Bun.sleep(150);
+              clearTimeout(deadline);
+              resolve({
+                pausedAt,
+                afterPause,
+                final: count,
+                paused,
+                resumed,
+                isPaused: socket.isPaused,
+              });
+            } catch (error) {
+              clearTimeout(deadline);
+              reject(error);
+            }
+          })();
         });
       });
       expect(result.paused).toBe(true);

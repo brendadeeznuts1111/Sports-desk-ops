@@ -113,7 +113,7 @@ export async function spawnProfiledPty(
     process.stdin.on("data", onInput);
   }
 
-  proc.exited.finally(() => {
+  void proc.exited.finally(() => {
     process.stdout.off("resize", onResize);
     if (raw) {
       process.stdin.off("data", onInput);

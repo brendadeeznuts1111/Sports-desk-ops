@@ -59,16 +59,18 @@ for (const mode of ["nested-run", "exit"] as const) {
           });
           started.resolve();
         } else {
-          immediate = setImmediate(async () => {
-            observed.push(storage.getStore());
-            started.resolve();
-            try {
-              await latch.promise;
+          immediate = setImmediate(() => {
+            void (async () => {
               observed.push(storage.getStore());
-              completed.resolve();
-            } catch (error) {
-              completed.reject(error);
-            }
+              started.resolve();
+              try {
+                await latch.promise;
+                observed.push(storage.getStore());
+                completed.resolve();
+              } catch (error) {
+                completed.reject(error);
+              }
+            })();
           });
         }
       }
