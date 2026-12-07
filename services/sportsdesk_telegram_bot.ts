@@ -290,7 +290,11 @@ export class SportsDeskTelegramService {
       });
       await res.body?.cancel();
       return true;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[telegram_bot] API reachability probe failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       return false;
     }
   }
@@ -1151,7 +1155,11 @@ export class SportsDeskTelegramService {
       .flatMap((line): TelegramActivityEntry[] => {
         try {
           return [JSON.parse(line) as TelegramActivityEntry];
-        } catch {
+        } catch (err) {
+          console.warn(
+            "[telegram_bot] skipping malformed activity log line:",
+            err instanceof Error ? err.message : String(err),
+          );
           return [];
         }
       });

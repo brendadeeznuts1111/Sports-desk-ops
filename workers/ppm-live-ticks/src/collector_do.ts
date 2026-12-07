@@ -369,7 +369,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       try {
         sock.close(1000, reason);
       } catch {
-        // ignore close race
+        // ignore: websocket close race on disconnect
       }
     }
   }

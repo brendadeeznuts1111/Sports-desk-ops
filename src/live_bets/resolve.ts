@@ -183,7 +183,11 @@ async function loadHierarchyIndex(repoRoot: string): Promise<{
   let bytes: Uint8Array;
   try {
     bytes = await Bun.file(indexPath).bytes();
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_bets] failed to read hierarchy index:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
   const hash = sha256Hex(bytes);
@@ -198,7 +202,11 @@ async function loadHierarchyIndex(repoRoot: string): Promise<{
     if (hierarchyCache.size >= PARSED_CACHE_MAX) hierarchyCache.clear();
     hierarchyCache.set(indexPath, entry);
     return entry;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_bets] failed to parse hierarchy index:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -221,7 +229,11 @@ async function resolveScoreboard(
   let bytes: Uint8Array;
   try {
     bytes = await Bun.file(path).bytes();
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_bets] failed to read scoreboard:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
   const hash = sha256Hex(bytes);
@@ -235,7 +247,11 @@ async function resolveScoreboard(
     if (scoreboardCache.size >= PARSED_CACHE_MAX) scoreboardCache.clear();
     scoreboardCache.set(path, { stamp, hash, file: board });
     return board;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_bets] failed to parse scoreboard:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

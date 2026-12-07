@@ -578,7 +578,7 @@ export async function sendRawHttpRequest(
       try {
         activeSocket?.end();
       } catch {
-        // Best-effort socket teardown
+        // ignore: best-effort TCP socket teardown on error
       }
       reject(err instanceof Error ? err : new Error(String(err)));
     };

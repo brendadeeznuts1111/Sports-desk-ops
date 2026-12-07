@@ -2104,7 +2104,7 @@ window.__ModuleLoader__.load({
         try {
           await reader.cancel();
         } catch {
-          // Already closed by the desk.
+          // ignore: stream reader was already closed by the desk
         }
       }
       return ended;
@@ -2116,7 +2116,7 @@ window.__ModuleLoader__.load({
         const body = await response.json();
         if (isRecord(body) && typeof body.error === "string") return body.error;
       } catch {
-        // Non-JSON bodies are described by their status instead.
+        // ignore: non-JSON bodies are described by their HTTP status instead
       }
       return null;
     }
@@ -2480,7 +2480,7 @@ window.__ModuleLoader__.load({
         try {
           socket.close(1011, "backpressure");
         } catch {
-          // Already closing.
+          // ignore: bridge socket is already closing
         }
         publishBridge({
           ...bridgeState,
@@ -2493,7 +2493,7 @@ window.__ModuleLoader__.load({
         socket.send(JSON.stringify({ type: "PING" }));
         bridgePingSentAt = Date.now();
       } catch {
-        // The close event reports the transport failure.
+        // ignore: close event reports the transport failure
       }
     }
 
@@ -2503,7 +2503,11 @@ window.__ModuleLoader__.load({
       for (const topic of BRIDGE_TOPICS) {
         try {
           socket.send(JSON.stringify({ type: "SUBSCRIBE", channel: topic }));
-        } catch {
+        } catch (err) {
+          console.warn(
+            "[sidebar] websocket subscribe failed:",
+            err instanceof Error ? err.message : String(err),
+          );
           return;
         }
       }
@@ -2514,7 +2518,11 @@ window.__ModuleLoader__.load({
       let message;
       try {
         message = JSON.parse(String(raw));
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[sidebar] ignoring malformed websocket frame:",
+          err instanceof Error ? err.message : String(err),
+        );
         return;
       }
       if (!isRecord(message)) return;
@@ -2631,7 +2639,7 @@ window.__ModuleLoader__.load({
           try {
             socket.close(1000, "superseded");
           } catch {
-            // Already closing.
+            // ignore: superseded socket is already closing
           }
           return;
         }
@@ -2735,7 +2743,7 @@ window.__ModuleLoader__.load({
         try {
           socket.close(1000, "panel stopped");
         } catch {
-          // Already closed.
+          // ignore: stopped panel socket is already closed
         }
       }
       if (nextState !== undefined && bridgeState.state !== nextState) {
@@ -3232,7 +3240,7 @@ window.__ModuleLoader__.load({
                                       );
                                     }
                                   } catch {
-                                    /* clipboard blocked */
+                                    // ignore: browser clipboard access may be blocked
                                   }
                                 })();
                               },

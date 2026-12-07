@@ -406,6 +406,7 @@ export function staleVariantFiles(root: string): string[] {
     try {
       current = readFileSync(resolve(root, path), "utf8");
     } catch {
+      // ignore: missing or unreadable output file is treated as stale
       return [path];
     }
     return current === content ? [] : [path];

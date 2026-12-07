@@ -198,7 +198,9 @@ export async function apiCall(operation, body, opts = {}) {
     let detail = "";
     try {
       detail = (await res.text()).slice(0, 200);
-    } catch {}
+    } catch {
+      // ignore: unreadable error body still surfaces the HTTP status below
+    }
     throw new Error("http_" + res.status + (detail ? ": " + detail : ""));
   }
   if (res.status === 204) return null;
@@ -382,7 +384,11 @@ export async function bootstrapSession() {
   if (!isUsableToken(getToken())) {
     try {
       await refreshNow();
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[auth] bootstrap session refresh failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       return false;
     }
   }

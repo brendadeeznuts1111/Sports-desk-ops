@@ -119,6 +119,7 @@ export async function checkHealth(
     });
     return response.ok;
   } catch {
+    // ignore: unreachable or timed-out health endpoint reports unhealthy
     return false;
   }
 }
@@ -348,7 +349,7 @@ export async function supervise(
         try {
           proc.kill("SIGTERM");
         } catch {
-          // already gone
+          // ignore: child process may already have exited
         }
       }
     }
@@ -440,7 +441,7 @@ export async function supervise(
                 try {
                   current.process.kill("SIGTERM");
                 } catch {
-                  // already gone
+                  // ignore: unhealthy child process may already have exited
                 }
               }
             });

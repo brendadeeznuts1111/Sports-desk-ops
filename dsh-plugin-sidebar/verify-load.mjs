@@ -2641,7 +2641,7 @@ function streamResponse(
           try {
             controller.error(new Error("stream aborted"));
           } catch {
-            // The stream may already be closed.
+            // ignore: stream controller may already be closed on abort
           }
         };
         if (signal !== null) {

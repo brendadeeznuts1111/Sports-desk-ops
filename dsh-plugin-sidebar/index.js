@@ -216,7 +216,7 @@ function rejectUpgrade(socket, status, error) {
         body,
     );
   } catch {
-    // The client may already be gone.
+    // ignore: client socket may already be closed
   }
 }
 
@@ -338,7 +338,7 @@ export function apply(ctx, config) {
           try {
             res.end();
           } catch {
-            // The socket is already gone; nothing left to close.
+            // ignore: client socket is already closed
           }
         }
       };
@@ -407,7 +407,7 @@ export function apply(ctx, config) {
           try {
             res.end();
           } catch {
-            // The socket is already gone.
+            // ignore: client socket is already closed
           }
           return;
         }
@@ -466,12 +466,12 @@ export function apply(ctx, config) {
         try {
           upstream.destroy();
         } catch {
-          // Already closed.
+          // ignore: upstream tunnel socket is already closed
         }
         try {
           socket.destroy();
         } catch {
-          // Already closed.
+          // ignore: client tunnel socket is already closed
         }
       };
       const fail = (status, error) => {
@@ -483,7 +483,7 @@ export function apply(ctx, config) {
         try {
           upstream.destroy();
         } catch {
-          // Already closed.
+          // ignore: upstream socket is already closed
         }
         rejectUpgrade(socket, status, error);
       };
@@ -598,12 +598,12 @@ export function apply(ctx, config) {
       try {
         upgrade.upstream.destroy();
       } catch {
-        // Already closed.
+        // ignore: upstream socket is already closed on disposal
       }
       try {
         upgrade.client.destroy();
       } catch {
-        // Already closed.
+        // ignore: client socket is already closed on disposal
       }
     }
     activeUpgrades.clear();

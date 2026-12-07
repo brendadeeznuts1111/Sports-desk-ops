@@ -247,7 +247,7 @@ export function parseSportsdeskIngestionLogRow(
     try {
       out.color_int = parseAsColorHexInt(row.color_int);
     } catch {
-      /* optional field */
+      // ignore: optional color_int field may be absent or malformed in replay row
     }
   }
   const pin = row.xml_golden_ast_sha256;
