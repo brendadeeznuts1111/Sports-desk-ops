@@ -379,8 +379,12 @@ export class DashboardHealthTracker<
         this.lastSweep = now;
         try {
           purgedSessions = await this.deps.cleanupSessions();
-        } catch {
+        } catch (err) {
           // signal-honesty: intentional-fire-and-forget-session-cleanup
+          console.warn(
+            "[backend:health] session cleanup failed:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
     } else {

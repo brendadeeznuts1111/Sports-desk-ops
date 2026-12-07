@@ -148,8 +148,12 @@ export function startDashboardWsLifecycle<
             topics: options.subscribeTopics,
           }),
         );
-      } catch {
+      } catch (err) {
         // signal-honesty: intentional-ignore-ws-subscribe-on-closing
+        console.warn(
+          "[ui:ws] failed to send initial subscribe frame:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     };
 

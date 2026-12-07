@@ -362,7 +362,7 @@ export function parseDashboardWsSignal(raw: string): ParsedDashboardWsAction {
     }
     return { kind: "ignore" };
   } catch {
-    // signal-honesty: intentional-ignore-malformed-ws-frame
+    // ignore: malformed WebSocket hydration frame (signal-honesty: intentional-ignore-malformed-ws-frame)
     return { kind: "ignore" };
   }
 }

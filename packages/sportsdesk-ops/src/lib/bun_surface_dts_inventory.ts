@@ -56,6 +56,7 @@ export function resolveInstalledBunTypesEntry(
     try {
       return Bun.resolveSync("@types/bun/index.d.ts", root);
     } catch {
+      // ignore: @types/bun not installed under this search root; try next root
       continue;
     }
   }
@@ -98,6 +99,7 @@ function resolveTypesPackageEntry(
         }
         return resolved;
       } catch {
+        // ignore: candidate module entry not found in this root; try next candidate
         continue;
       }
     }
@@ -124,6 +126,7 @@ function enqueueBunTypesRootLeaves(
       if (!visited.has(fullPath)) queue.push(fullPath);
     }
   } catch {
+    // ignore: unreadable bun-types root directory leaves closure unchanged
     return;
   }
 }

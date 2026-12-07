@@ -852,7 +852,7 @@ export function App(): React.ReactElement {
         setLiveBetsSnapshot(parsed);
       }
     } catch {
-      // Optional enrichment strip: ignore when endpoint unavailable
+      // ignore: optional live-bets enrichment strip is skipped when endpoint unavailable
     }
   };
 
@@ -1034,6 +1034,7 @@ export function App(): React.ReactElement {
     try {
       return localStorage.getItem("kpisCollapsed") === "1";
     } catch {
+      // ignore: localStorage may be unavailable in restricted contexts
       return false;
     }
   });
@@ -3100,7 +3101,9 @@ export function App(): React.ReactElement {
                 setBannerDismissed(true);
                 try {
                   sessionStorage.setItem("portalBannerDismissed", "1");
-                } catch {}
+                } catch {
+                  // ignore: sessionStorage may be unavailable in restricted contexts
+                }
               }}
               kpisCollapsed={kpisCollapsed}
               onToggleKpis={() => {
@@ -3108,7 +3111,9 @@ export function App(): React.ReactElement {
                 setKpisCollapsed(next);
                 try {
                   localStorage.setItem("kpisCollapsed", next ? "1" : "0");
-                } catch {}
+                } catch {
+                  // ignore: localStorage may be unavailable in restricted contexts
+                }
               }}
               cohortsReport={cohortsReport}
               cohortsStatus={cohortsStatus}

@@ -104,7 +104,7 @@ export function apiUsageKey(
   try {
     pathname = new URL(rawUrl, "http://dashboard.local").pathname;
   } catch {
-    // Keep the raw value; a malformed URL is still useful as a usage key.
+    // ignore: malformed URL retains raw value as the API usage key
   }
   const normalized = pathname
     .split("/")

@@ -511,7 +511,11 @@ async function readDaemon4020HealthSummary(
       ...(reasonSummary !== undefined ? { reasonSummary } : {}),
       ...(auth !== undefined ? { auth } : {}),
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[backend:r2_pipeline] failed to parse health response JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return {};
   }
 }
@@ -872,8 +876,12 @@ export function createR2PipelineService(
         if (r2.ok) {
           rollupBody = (await r2.json()) as unknown;
         }
-      } catch {
+      } catch (err) {
         // signal-honesty: intentional-r2-rollup-deref-optional-fallback
+        console.warn(
+          "[backend:r2_pipeline] optional R2 rollup dereference failed:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
 

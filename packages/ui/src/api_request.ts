@@ -32,6 +32,7 @@ export function csrfTokenFromCookie(cookie: string): string {
   try {
     return decodeURIComponent(match[1]);
   } catch {
+    // ignore: malformed percent-encoded CSRF cookie treated as absent
     return "";
   }
 }

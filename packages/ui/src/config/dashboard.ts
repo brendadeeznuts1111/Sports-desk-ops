@@ -103,6 +103,7 @@ function devApiBaseOverride(): string | null {
     const url = new URL(raw);
     return DEV_OVERRIDE_HOSTS.has(url.hostname) ? url.origin : null;
   } catch {
+    // ignore: malformed apiBase query param is discarded
     return null;
   }
 }
