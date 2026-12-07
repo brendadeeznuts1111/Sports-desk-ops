@@ -21,7 +21,7 @@ Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
 `audit:deps`, `typecheck`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
-`check:hygiene-baselines`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
+`check:hygiene-baselines`, `check:changed-test-coverage`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
 `bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
 (`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
 `bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
