@@ -65,7 +65,14 @@ export async function checkTelegramGetMe(options: {
   };
 }
 
-export function formatGetMeAnnotation(detail: string): string {
+function isUnauthorized401(detail: string, status?: number): boolean {
+  return status === 401 || /\b401\b/.test(detail);
+}
+
+export function formatGetMeAnnotation(detail: string, status?: number): string {
+  if (isUnauthorized401(detail, status)) {
+    return `::error::TELEGRAM_BOT_TOKEN rejected (401) (${detail}) — rotate or verify repository secret TELEGRAM_BOT_TOKEN (value not printed). Refs #672`;
+  }
   return `::error::telegram-health getMe check failed (${detail}) — verify repository secret TELEGRAM_BOT_TOKEN (value not printed).`;
 }
 
@@ -76,10 +83,13 @@ export function formatGetMeSummary(result: GetMeCheckResult): string {
       : `id=${result.botId ?? "unknown"}`;
     return `## Telegram bot health\n\n- Status: OK (\`getMe\` 200, bot \`${label}\`)\n`;
   }
+  const statusLine = isUnauthorized401(result.detail, result.status)
+    ? `- Status: TELEGRAM_BOT_TOKEN rejected (401) (\`${result.detail}\`)`
+    : `- Status: FAILED (\`${result.detail}\`)`;
   return [
     "## Telegram bot health",
     "",
-    `- Status: FAILED (\`${result.detail}\`)`,
+    statusLine,
     "- Action: verify repository secret `TELEGRAM_BOT_TOKEN` (and `TELEGRAM_CHAT_ID` for delivery); values are never printed.",
     "",
   ].join("\n");
@@ -116,7 +126,7 @@ async function main(): Promise<number> {
   const result = await checkTelegramGetMe({ botToken: token });
   await appendSummary(formatGetMeSummary(result));
   if (!result.ok) {
-    console.log(formatGetMeAnnotation(result.detail));
+    console.log(formatGetMeAnnotation(result.detail, result.status));
     return 1;
   }
   console.log(

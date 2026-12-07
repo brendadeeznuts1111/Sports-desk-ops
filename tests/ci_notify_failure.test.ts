@@ -28,6 +28,10 @@ import {
   renderFailureMessage,
   writeStepSummary,
 } from "../scripts/ci/notify_failure.ts";
+import {
+  formatR2TelegramFailureAnnotation,
+  formatR2TelegramFailureSummary,
+} from "../scripts/r2_staleness_alerter.ts";
 
 import type { RunContext } from "../scripts/ci/notify_failure.ts";
 
@@ -331,14 +335,14 @@ describe("contextFromEnv", () => {
 });
 
 describe("Telegram failure fallback (step summary + ::error annotation)", () => {
-  test("annotation and summary name the secret identifiers without any secret value", async () => {
-    const annotation = formatFailureAnnotation("HTTP 401");
+  test("annotation and summary name the secret identifiers on non-401 failure without any secret value", async () => {
+    const annotation = formatFailureAnnotation("HTTP 502", 502);
     expect(annotation).toStartWith("::error::");
-    expect(annotation).toContain("HTTP 401");
+    expect(annotation).toContain("HTTP 502");
     expect(annotation).toContain("TELEGRAM_BOT_TOKEN");
     expect(annotation).toContain("TELEGRAM_CHAT_ID");
 
-    const summary = formatFailureSummary(ctx, "HTTP 401");
+    const summary = formatFailureSummary(ctx, "HTTP 502", 502);
     expect(summary).toContain("TELEGRAM_BOT_TOKEN");
     expect(summary).toContain("TELEGRAM_CHAT_ID");
     expect(summary).toContain("verify-changed");
@@ -352,6 +356,42 @@ describe("Telegram failure fallback (step summary + ::error annotation)", () => 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("on HTTP 401, step summary and annotation report 'TELEGRAM_BOT_TOKEN rejected (401)' without retrying (Refs #672)", async () => {
+    const { fetchFn, calls } = stubFetch([
+      new Response(JSON.stringify({ ok: false, description: "Unauthorized" }), {
+        status: 401,
+      }),
+    ]);
+    const res = await postMessage("ci failed", {
+      botToken: "123456:FAKE_TOKEN_VALUE_DO_NOT_LEAK",
+      chatId: "42",
+      fetchFn,
+      sleepFn: noSleep,
+    });
+    expect(res.ok).toBe(false);
+    expect(calls()).toBe(1);
+    const detail = res.ok ? "" : res.detail;
+    const status = res.ok ? undefined : res.status;
+
+    const summary = formatFailureSummary(ctx, detail, status);
+    expect(summary).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
+    expect(summary.toLowerCase()).not.toContain("retry");
+    expect(summary).not.toContain("FAKE_TOKEN_VALUE_DO_NOT_LEAK");
+
+    const annotation = formatFailureAnnotation(detail, status);
+    expect(annotation).toStartWith("::error::");
+    expect(annotation).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
+
+    const r2Summary = formatR2TelegramFailureSummary(
+      "telegram HTTP 401 Unauthorized",
+      401,
+    );
+    expect(r2Summary).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
+    expect(
+      formatR2TelegramFailureAnnotation("telegram HTTP 401 Unauthorized", 401),
+    ).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
   });
 });
 
@@ -371,7 +411,7 @@ describe("daily Telegram getMe check", () => {
     expect(summary).not.toContain(fakeToken);
   });
 
-  test("fails on non-2xx and names TELEGRAM_BOT_TOKEN without leaking the token value", async () => {
+  test("fails on HTTP 401 with 'TELEGRAM_BOT_TOKEN rejected (401)' without leaking the token value", async () => {
     const fakeToken = "123456:FAKE_TOKEN_VALUE_DO_NOT_LEAK";
     const { fetchFn } = stubFetch([
       new Response(JSON.stringify({ ok: false, description: "Unauthorized" }), {
@@ -384,12 +424,15 @@ describe("daily Telegram getMe check", () => {
       status: 401,
       detail: "HTTP 401 (Unauthorized)",
     });
-    const annotation = formatGetMeAnnotation(res.ok ? "" : res.detail);
+    const annotation = formatGetMeAnnotation(
+      res.ok ? "" : res.detail,
+      res.ok ? undefined : res.status,
+    );
     const summary = formatGetMeSummary(res);
     expect(annotation).toStartWith("::error::");
-    expect(annotation).toContain("TELEGRAM_BOT_TOKEN");
+    expect(annotation).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
     expect(annotation).not.toContain(fakeToken);
-    expect(summary).toContain("TELEGRAM_BOT_TOKEN");
+    expect(summary).toContain("TELEGRAM_BOT_TOKEN rejected (401)");
     expect(summary).not.toContain(fakeToken);
   });
 });
