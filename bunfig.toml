@@ -182,6 +182,11 @@ correctness = "warn"
 "@typescript-eslint/no-implied-eval" = "off"
 "@typescript-eslint/unbound-method" = "off"
 
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
+[lint.overrides.rules]
+"typescript/await-thenable" = "off"
+
 [run]
 # Exit automatically when the parent process dies (macOS kqueue EVFILT_PROC/NOTE_EXIT)
 # and stop-verify-kill all spawned descendants (including headless Bun.WebView).
