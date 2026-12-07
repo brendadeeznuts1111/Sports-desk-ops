@@ -120,6 +120,7 @@ export class UnresolvedImports {
       try {
         stat = lstatSync(abs);
       } catch {
+        // ignore: deleted-but-listed path cannot be inspected
         continue;
       }
 
