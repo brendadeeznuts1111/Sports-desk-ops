@@ -745,7 +745,7 @@ function collectRecentByMtime(minutes: number): string[] {
         found.push(rel);
       }
     } catch {
-      // signal-honesty: intentional-ignore transient file removed mid-scan
+      // ignore: transient file removed mid-scan (signal-honesty: intentional-ignore)
     }
   }
   for (const top of [

@@ -78,6 +78,7 @@ async function readJson(target: string): Promise<unknown | null> {
   try {
     return (await Bun.file(target).json()) as unknown;
   } catch {
+    // ignore: optional diagnostic JSON file returns null when missing or unreadable
     return null;
   }
 }
@@ -88,6 +89,7 @@ export async function sha256Hex(target: string): Promise<string | null> {
     const bytes = await Bun.file(target).arrayBuffer();
     return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   } catch {
+    // ignore: optional file hash returns null when file is missing
     return null;
   }
 }
@@ -195,6 +197,7 @@ async function runRebuild(
     });
     if (proc.exitCode !== 0) return null;
   } catch {
+    // ignore: optional doctor subprocess failure returns null
     return null;
   }
   const [treeThere, indexThere] = await Promise.all([
@@ -683,6 +686,7 @@ async function readLiveStatus(): Promise<unknown | null> {
     if (!response.ok) return null;
     return (await response.json()) as unknown;
   } catch {
+    // ignore: daemon status probe returns null when server is offline
     return null;
   }
 }

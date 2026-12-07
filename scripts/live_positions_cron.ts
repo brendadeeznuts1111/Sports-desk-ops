@@ -443,8 +443,11 @@ function computeCumulativeAndDelta(
             newRiskCents += amt;
             newToWinCents += win;
             newVolumeCents += vol;
-          } catch {
-            // ignore malformed line
+          } catch (err) {
+            console.warn(
+              "[live_positions_cron] skipping malformed JSONL bet row:",
+              err instanceof Error ? err.message : String(err),
+            );
           }
         }
       }
@@ -701,8 +704,11 @@ export async function runLivePositionsPulse(options?: {
         wager,
         tsMs: parseEtInsertTimestampMs(wager.insertedAt),
       });
-    } catch {
-      // skip malformed line
+    } catch (err) {
+      console.warn(
+        "[live_positions_cron] skipping malformed tail JSONL row:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

@@ -74,6 +74,7 @@ export async function loadF402PlayerCredentials(
     try {
       return (await SecretsService.get(secrets, name))?.trim() ?? "";
     } catch {
+      // ignore: locked or unavailable keychain secret falls back to empty string
       return "";
     }
   };

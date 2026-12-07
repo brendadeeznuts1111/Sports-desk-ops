@@ -59,8 +59,10 @@ function loadManifest(): GenTokenEmissionManifest | null {
     return JSON.parse(
       fs.readFileSync(manifestPath, "utf-8"),
     ) as GenTokenEmissionManifest;
-  } catch {
-    return null;
+  } catch (err) {
+    throw new Error("corrupt gen:tokens emission manifest JSON", {
+      cause: err,
+    });
   }
 }
 

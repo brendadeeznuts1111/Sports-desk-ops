@@ -170,7 +170,7 @@ export async function refreshGradedWagerExport(
       if (saved.rosterHash === rosterHash && saved.next < accounts.length)
         offset = saved.next;
     } catch {
-      /* A missing checkpoint starts a new roster sweep. */
+      // ignore: missing or invalid checkpoint starts a fresh roster sweep
     }
     const selected = accounts.slice(offset, offset + 50);
     progress = { rosterHash, deskDate: date, next: offset + selected.length };

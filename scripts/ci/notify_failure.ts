@@ -66,7 +66,11 @@ export function parseNeeds(raw: string): readonly string[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[notify_failure] failed to parse failed-jobs JSON payload:",
+      err instanceof Error ? err.message : String(err),
+    );
     return [];
   }
   if (typeof parsed !== "object" || parsed === null) return [];
@@ -170,6 +174,7 @@ async function retryAfterMs(res: Response): Promise<number | null> {
       return null;
     return Math.min(60_000, Math.max(0, retryAfter * 1000));
   } catch {
+    // ignore: non-JSON Telegram retry response has no retry_after field
     return null;
   }
 }
@@ -226,6 +231,7 @@ export async function postMessage(
         }
         return { ok: true, messageId: null };
       } catch {
+        // ignore: HTTP 2xx Telegram response with non-JSON body still succeeded without message_id
         return { ok: true, messageId: null };
       }
     }

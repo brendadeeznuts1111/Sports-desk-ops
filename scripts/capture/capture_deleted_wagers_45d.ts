@@ -611,7 +611,7 @@ async function main(): Promise<void> {
       "utf8",
     );
   } catch {
-    // Ignore if main checkout path is not writable.
+    // ignore: optional scratch mirror write is skipped if main checkout is read-only
   }
 
   console.log(

@@ -134,6 +134,7 @@ async function readCache(
     if (ttl === 0 || Date.now() - fetchedAt > ttl) return null;
     return parsed.observation;
   } catch {
+    // ignore: missing or corrupt bridge cache file triggers a fresh fetch
     return null;
   }
 }

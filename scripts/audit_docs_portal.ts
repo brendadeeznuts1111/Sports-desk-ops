@@ -478,6 +478,7 @@ function defaultIsProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch {
+    // ignore: process.kill(pid, 0) throws ESRCH when PID is not running
     return false;
   }
 }
@@ -496,6 +497,7 @@ export function readAuditLock(lockPath: string): AuditLockState | undefined {
     }
     return { pid: parsed.pid, startedAt: parsed.startedAt };
   } catch {
+    // ignore: missing or invalid lock file is treated as unlocked
     return undefined;
   }
 }
@@ -681,6 +683,7 @@ export async function readDocumentTitle(view: WebViewHandle): Promise<string> {
     const value = await view.evaluate(DOCUMENT_TITLE_EXPRESSION);
     return typeof value === "string" ? value.trim() : "";
   } catch {
+    // ignore: document.title probe returns empty string while page navigates
     return "";
   }
 }
@@ -815,7 +818,7 @@ async function launchPortalWebView(
         try {
           await view.resize(1440, 900);
         } catch {
-          // Best-effort: an un-resizable backend still renders.
+          // ignore: viewport resize is best-effort for backends that disallow resizing
         }
       }
       if (!(await waitForTitle(view))) {
@@ -835,7 +838,7 @@ async function launchPortalWebView(
         try {
           await view.close();
         } catch {
-          // Already gone; nothing to release.
+          // ignore: webview may already be closed during teardown
         }
       }
     }

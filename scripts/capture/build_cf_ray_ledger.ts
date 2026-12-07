@@ -38,7 +38,11 @@ for await (const rel of glob.scan({ cwd: root, absolute: true })) {
   let raw: Record<string, unknown>;
   try {
     raw = (await Bun.file(rel).json()) as Record<string, unknown>;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[build_cf_ray_ledger] skipping unreadable probe JSON file:",
+      err instanceof Error ? err.message : String(err),
+    );
     continue;
   }
   if (raw["kind"] !== "webview-probe") continue;

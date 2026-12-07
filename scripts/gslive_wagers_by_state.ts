@@ -2424,7 +2424,11 @@ export async function readWagersArtifactCapturedAt(
       })
       .safeParse(await file.json());
     return parsed.success ? parsed.data.source.capturedAt : null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[gslive_wagers_by_state] failed to parse snapshot capturedAt timestamp:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

@@ -41,6 +41,7 @@ function exists(target: string): boolean {
     fs.accessSync(target);
     return true;
   } catch {
+    // ignore: fs.accessSync existence probe returns boolean
     return false;
   }
 }
@@ -54,12 +55,14 @@ export function binLinkState(target: string): "ok" | "missing" | "dangling" {
   try {
     fs.lstatSync(target);
   } catch {
+    // ignore: lstatSync throws ENOENT when symlink target is missing
     return "missing";
   }
   try {
     fs.accessSync(target);
     return "ok";
   } catch {
+    // ignore: accessSync throws when symlink target is dangling
     return "dangling";
   }
 }
@@ -68,6 +71,7 @@ function readJson(target: string): unknown {
   try {
     return JSON.parse(fs.readFileSync(target, "utf8"));
   } catch {
+    // ignore: diagnostic JSON reader returns null for missing or invalid files
     return null;
   }
 }
@@ -87,6 +91,7 @@ function spawnText(command: readonly string[], cwd: string): string | null {
     });
     return result.exitCode === 0 ? result.stdout.toString().trim() : null;
   } catch {
+    // ignore: optional probe command may not be installed on PATH
     return null;
   }
 }
@@ -190,6 +195,7 @@ export function findDependencyDrift(root: string): DependencyDrift[] {
   try {
     lockText = fs.readFileSync(path.join(root, "bun.lock"), "utf8");
   } catch {
+    // ignore: missing bun.lock produces an empty dependency list
     return [];
   }
   const locked = lockedRegistryVersions(lockText);
@@ -211,6 +217,7 @@ export function findDependencyDrift(root: string): DependencyDrift[] {
       try {
         scoped = fs.readdirSync(scopedDir);
       } catch {
+        // ignore: skip unreadable scoped node_modules directory during scan
         continue;
       }
       for (const name of scoped) {
@@ -250,6 +257,7 @@ async function probe(url: string): Promise<boolean> {
     });
     return response.ok;
   } catch {
+    // ignore: daemon health probe treats unreachable endpoint as false
     return false;
   }
 }
@@ -260,6 +268,7 @@ function hashOf(target: string): string | null {
       .update(fs.readFileSync(target))
       .digest("hex");
   } catch {
+    // ignore: missing file returns null SHA-256 in diagnostic probe
     return null;
   }
 }

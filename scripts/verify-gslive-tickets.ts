@@ -634,7 +634,11 @@ export function readGsliveTicketVerifyArtifact(
       return null;
     }
     return parsed as unknown as TicketVerificationSummary;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[verify-gslive-tickets] failed to read ticket verification cache:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -651,7 +655,7 @@ function writeAtomicJson(targetPath: string, payload: unknown): void {
     try {
       unlinkSync(tmpPath);
     } catch {
-      // Ignore cleanup failure for non-existent tmp file
+      // ignore: best-effort cleanup of optional temporary file
     }
     throw err;
   }

@@ -275,7 +275,7 @@ export class HttpSession {
       try {
         await session.close();
       } catch {
-        // Closing must never mask a capture error.
+        // ignore: session close must never mask an upstream capture error
       }
     }
   }

@@ -101,7 +101,7 @@ function getInstalledPrBinaries(): Array<{
           sizeBytes,
         });
       } catch {
-        // Skip unreadable files
+        // ignore: skip unreadable or vanished binary entry during directory scan
       }
     }
   }

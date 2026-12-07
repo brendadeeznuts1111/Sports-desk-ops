@@ -183,8 +183,11 @@ async function main(): Promise<void> {
       sessionGate = await bootstrapGanchrowSession({
         cookieHeader: session.cookieHeader,
       });
-    } catch {
-      // The cookie alone is enough on some days; the fetch will fail closed if not.
+    } catch (err) {
+      console.warn(
+        "[gslive_corpus] session bootstrap failed; continuing with existing cookie:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

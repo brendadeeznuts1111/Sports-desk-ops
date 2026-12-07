@@ -186,7 +186,7 @@ view.onCdpEvent<{ requestId: string }>("Network.loadingFinished", (event) => {
         })) as { postData?: string };
         postText = post.postData ?? "";
       } catch {
-        // Post body unavailable (evicted).
+        // ignore: CDP request postData may already be evicted from memory
       }
       entries.push({
         startedDateTime: request?.startedDateTime ?? new Date().toISOString(),
@@ -210,7 +210,7 @@ view.onCdpEvent<{ requestId: string }>("Network.loadingFinished", (event) => {
         },
       });
     } catch {
-      // Body evicted: skip the entry.
+      // ignore: CDP response body may already be evicted from memory
     }
   });
 });

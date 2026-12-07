@@ -484,6 +484,7 @@ export async function readCaptureManifest(
   try {
     text = await readFile(join(root, MANIFEST_FILE), "utf8");
   } catch {
+    // ignore: missing capture manifest returns null
     return null;
   }
   let parsed: unknown;
