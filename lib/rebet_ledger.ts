@@ -58,7 +58,17 @@ export async function readRebetLedger(root: string): Promise<{
   let text: string;
   try {
     text = await readFile(resolveRebetLedgerPath(root), "utf8");
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[rebet_ledger] failed to read rebet ledger (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return { rows: [], dedupeKeys: new Set(), opportunities: new Map() };
   }
   const rows: RebetLedgerRow[] = [];
@@ -81,8 +91,11 @@ export async function readRebetLedger(root: string): Promise<{
       ) {
         rows.push(parsed);
       }
-    } catch {
-      // Malformed lines are skipped; the valid rows remain usable.
+    } catch (err) {
+      console.warn(
+        "[rebet_ledger] skipping malformed rebet ledger JSONL line:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   const opportunities = new Map<string, RebetOpportunityState>();

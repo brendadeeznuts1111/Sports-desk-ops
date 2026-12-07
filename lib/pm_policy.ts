@@ -609,6 +609,7 @@ function findUnregisteredWorkspaceDirs(
     try {
       entries = readdirSync(parentAbs);
     } catch {
+      // ignore: skip missing or unreadable workspace parent directory
       continue;
     }
     const glob = new Bun.Glob(pattern.replace(/\/+$/, ""));
@@ -619,6 +620,7 @@ function findUnregisteredWorkspaceDirs(
       try {
         if (!lstatSync(childAbs).isDirectory()) continue;
       } catch {
+        // ignore: skip broken symlink or vanished workspace entry
         continue;
       }
       const childRel = normalizePosixDir(path.posix.join(parentRel, entry));
@@ -633,6 +635,7 @@ function findUnregisteredWorkspaceDirs(
           (f) => !f.startsWith(".") && f !== "node_modules",
         );
       } catch {
+        // ignore: skip unreadable workspace child directory
         continue;
       }
       if (childFiles.length > 0) {
@@ -1215,6 +1218,7 @@ export async function auditWorkspaceSelfContainment(
           continue;
         }
       } catch {
+        // ignore: skip broken symlink during workspace self-containment scan
         continue;
       }
 
@@ -1224,6 +1228,7 @@ export async function auditWorkspaceSelfContainment(
       try {
         imports = transpilers[loader].scanImports(source);
       } catch {
+        // ignore: skip unparseable non-standard source file during import scan
         continue;
       }
 

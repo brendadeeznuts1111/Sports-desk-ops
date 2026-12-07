@@ -33,7 +33,7 @@ describe("core profile seeds", () => {
 
     const db = openSportsdeskSqlite(dbPath);
     try {
-      const sql = await Bun.file("seed-profiles.sql").text();
+      const sql = await Bun.file("schema/seed-profiles.sql").text();
       db.run(sql);
       db.run(sql);
       const rows = db

@@ -91,9 +91,17 @@ describe("manifest", () => {
     const values = BUN_SHAPES.filter((s) => s.kind === "value");
     expect(values.length + types.length).toBe(BUN_SHAPES.length);
     expect(types.map((s) => s.name).sort()).toEqual([
+      "BinaryType",
+      "BinaryTypeList",
+      "BufferSource",
+      "BuildConfig",
+      "BuildMetafile",
       "BunFile",
+      "BunPlugin",
       "BunRequest",
       "ColorInput",
+      "CompileBuildOptions",
+      "CompressionFormat",
       "CronController",
       "CryptoHashInterface",
       "Env",
@@ -105,6 +113,8 @@ describe("manifest", () => {
       "ImportKind",
       "MatchedRoute",
       "Password",
+      "ReadableSubprocess",
+      "ReadableSyncSubprocess",
       "ResourceUsage",
       "S3File",
       "S3FilePresignOptions",
@@ -114,11 +124,16 @@ describe("manifest", () => {
       "S3Stats",
       "Serve",
       "Server",
+      "ServerWebSocket",
+      "ServerWebSocketSendStatus",
+      "SocketHandler",
       "SpawnOptions",
       "Subprocess",
       "TerminalOptions",
       "WebSocket",
+      "WebSocketOptions",
       "Worker",
+      "udp",
     ]);
   });
 

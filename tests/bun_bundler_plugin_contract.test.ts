@@ -131,11 +131,14 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
           {
             name: "resolve-shape",
             setup(build) {
-              build.onResolve({ filter: /^virt-ext$/ }, () => ({
-                path: "virt-ext",
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                ...({ external: true } as any),
-              }));
+              build.onResolve(
+                { filter: /^virt-ext$/ },
+                () =>
+                  ({
+                    path: "virt-ext",
+                    external: true,
+                  }) as unknown as Bun.OnResolveResult,
+              );
               build.onResolve({ filter: /^virt-rs$/ }, (args) => {
                 argKeys = Object.keys(args).sort();
                 return { path: "virt-rs", namespace: "v" };
@@ -182,8 +185,7 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
           {
             name: "binary",
             setup(build) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              beforeParse = typeof (build as any).onBeforeParse;
+              beforeParse = typeof build.onBeforeParse;
               build.onResolve({ filter: /^virt-bin$/ }, () => ({
                 path: "virt-bin",
                 namespace: "v",
@@ -260,8 +262,14 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
             {
               name: "before-parse",
               setup(build) {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (build as any).onBeforeParse(
+                (
+                  build as unknown as {
+                    onBeforeParse: (
+                      constraints: { filter: RegExp },
+                      opts: { napiModule: object; symbol: string },
+                    ) => void;
+                  }
+                ).onBeforeParse(
                   { filter: /.*/ },
                   { napiModule: {}, symbol: "x" },
                 );
@@ -284,19 +292,19 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
   test("exports wins only with loader:'object'; contents wins otherwise", async () => {
     const root = project();
     writeFileSync(join(root, "entry.ts"), "export const original = 0;\n");
-    const build = (plugin: unknown) =>
+    const build = (plugin: Bun.BunPlugin) =>
       Bun.build({
         entrypoints: [join(root, "entry.ts")],
         outdir: join(root, `out-${Math.random().toString(36).slice(2)}`),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        plugins: [plugin as any],
+        plugins: [plugin],
       });
-    const loadWith = (ret: unknown) => ({
+    const loadWith = (ret: unknown): Bun.BunPlugin => ({
       name: "precedence",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      setup(build: any) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        build.onLoad({ filter: /entry\.ts$/ }, () => ret as any);
+      setup(pluginBuild) {
+        pluginBuild.onLoad(
+          { filter: /entry\.ts$/ },
+          () => ret as Bun.OnLoadResult,
+        );
       },
     });
     try {
@@ -892,8 +900,7 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
             name: "mutating-start",
             setup(build) {
               build.onStart(() => {
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                (build.config as any).outdir = target;
+                (build.config as { outdir?: string }).outdir = target;
               });
             },
           },
@@ -974,8 +981,7 @@ describe("Bun bundler plugin lifecycle (1.4.4)", () => {
             setup(build) {
               build.onLoad(
                 { filter: /entry\.ts$/ },
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                () => ({ exports: { x: 1 } }) as any,
+                () => ({ exports: { x: 1 } }) as unknown as Bun.OnLoadResult,
               );
             },
           },

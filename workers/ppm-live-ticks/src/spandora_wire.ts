@@ -235,6 +235,7 @@ export function parseBinaryAttachmentTopic(frame: string): string | null {
       return parsed[0];
     }
   } catch {
+    // ignore: non-JSON Socket.IO frame has no event name
     return null;
   }
   return null;

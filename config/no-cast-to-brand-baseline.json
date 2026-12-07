@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "rule": "bun/no-cast-to-brand",
+  "total": 104,
+  "nonTestTotal": 43,
+  "counts": {
+    "lib/agent_tree.ts": 1,
+    "lib/bridge_and_channel_router.ts": 15,
+    "lib/desk-parser.ts": 5,
+    "lib/f402_figure_date_enricher.ts": 4,
+    "lib/layoff_risk_engine.ts": 4,
+    "lib/live_bets.ts": 4,
+    "lib/plive_ppm_readonly.ts": 4,
+    "lib/portal_period_taxonomy.ts": 4,
+    "lib/wager_telemetry_hub.ts": 1,
+    "services/downline_risk_route.ts": 1,
+    "tests/layoff_risk_engine.test.ts": 12,
+    "tests/live_bets_summary.test.ts": 2,
+    "tests/nsh_frame_codec.test.ts": 1,
+    "tests/plive_report_semantics.test.ts": 36,
+    "tests/portal_period_taxonomy.test.ts": 4,
+    "tests/profile_seeds.test.ts": 3,
+    "tests/verify_tokens.test.ts": 3
+  }
+}

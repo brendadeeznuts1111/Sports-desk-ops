@@ -126,6 +126,12 @@ describe("Operator Authentication & Argon2id Password Storage", () => {
     expect(needsRehash("plaintext_or_invalid")).toBe(true);
   });
 
+  it("sha256Hex is lowercase SHA-256 of abc", async () => {
+    expect(await sha256Hex("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+
   it("mints high-entropy session tokens and matches constant-time SHA-256", async () => {
     const { token, hash } = await mintSessionToken();
 

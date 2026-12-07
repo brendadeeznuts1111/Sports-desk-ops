@@ -100,8 +100,8 @@ import {
   loginF402,
   MissingF402CredentialsError,
   SECRET_NAMES,
-  SECRETS_SERVICE,
 } from "./f402_login.ts";
+import { SecretsService } from "../../lib/secrets.ts";
 import { provenanceFromProbePage } from "./provenance_helpers.ts";
 import { promoteProbeFromFile } from "./promote_probe_from_file.ts";
 import { buildCaptureRecord, CaptureStore } from "./recorder.ts";
@@ -222,7 +222,7 @@ export function extractFormKeys(postData: string | undefined): string[] {
           .sort();
       }
     } catch {
-      // Fall back to URLSearchParams.
+      // ignore: non-JSON request payload falls back to URLSearchParams parsing
     }
   }
   const keys = new Set<string>();
@@ -237,15 +237,11 @@ export async function resolveAgentId(): Promise<string> {
   if (fromEnv !== "") return fromEnv;
   try {
     return (
-      (
-        await Bun.secrets.get({
-          service: SECRETS_SERVICE,
-          name: SECRET_NAMES.agentId,
-        })
-      )?.trim() ?? ""
+      (await SecretsService.get(Bun.secrets, SECRET_NAMES.agentId))?.trim() ??
+      ""
     );
   } catch {
-    return "";
+    return ""; // ignore: locked or unavailable keychain secret falls back to empty string
   }
 }
 
@@ -491,7 +487,7 @@ async function main(): Promise<number> {
         >;
         if (siblingRun["tls"]) latestRunTls = siblingRun["tls"];
       } catch {
-        // Ignore missing sibling run.json.
+        // ignore: sibling run.json is optional on first capture of the day
       }
     }
 
@@ -508,7 +504,7 @@ async function main(): Promise<number> {
         if (Array.isArray(prev.ops)) existingOps = [...prev.ops];
         if (prev.tls) existingTls = prev.tls;
       } catch {
-        // First run.json for this date directory.
+        // ignore: previous run.json is absent on first capture of the day
       }
       const mergedOps = [...new Set([...existingOps, ...promotedOps])].sort();
       await Bun.write(
@@ -681,7 +677,7 @@ async function main(): Promise<number> {
               formKeys: extractFormKeys(event.request?.postData),
             });
           } catch {
-            // Ignore malformed URLs.
+            // ignore: skip malformed request URLs from CDP network events
           }
         },
       );
@@ -1005,7 +1001,7 @@ async function main(): Promise<number> {
                 }
               }
             } catch {
-              /* shape check best-effort */
+              // ignore: best-effort agent login collision shape check on raw response
             }
             const hash = await envelopeTreeHash(
               parseListAgentsByAgentEnvelope(JSON.parse(filtered.trim())),
@@ -1091,7 +1087,7 @@ async function main(): Promise<number> {
           };
           if (Array.isArray(prev.ops)) existingOps = [...prev.ops];
         } catch {
-          // First run.json for this date directory.
+          // ignore: previous run.json is absent on first capture of the day
         }
         const mergedOps = [...new Set([...existingOps, ...promotedOps])].sort();
         await Bun.write(

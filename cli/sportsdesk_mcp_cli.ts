@@ -10,9 +10,11 @@
 
 import { parseArgs } from "node:util";
 import type { Server } from "bun";
+import { LoopbackAddress } from "../lib/loopback.ts";
 import {
   SPORTSDESK_MCP_SERVER_NAME,
   SPORTSDESK_MCP_SERVER_VERSION,
+  SportsdeskMcpDiscovery,
   SportsdeskMcpWireError,
   createSportsdeskMcpHttpHandler,
   resolveMcpAllowedOrigins,
@@ -23,6 +25,12 @@ const EXIT_OK = 0;
 const EXIT_USAGE = 2;
 const DEFAULT_STANDALONE_PORT = 4021;
 const MAX_MCP_BODY_BYTES = 1 << 20;
+/** Headers on the CLI's own `/health` and 404/405 responses (the `/mcp` handler adds its own). */
+const CLI_RESPONSE_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "Cache-Control": "no-store",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+});
 
 export interface StandaloneMcpCliConfig {
   readonly help: boolean;
@@ -33,16 +41,6 @@ export interface StandaloneMcpCliConfig {
   readonly requireAuth: boolean;
   readonly maxSessions: number;
   readonly jsonOutput: boolean;
-}
-
-function isLoopbackBindHost(hostname: string): boolean {
-  const normalized = hostname.trim().toLowerCase();
-  return (
-    normalized === "127.0.0.1" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    normalized === "localhost"
-  );
 }
 
 export function formatStandaloneMcpHelp(): string {
@@ -70,6 +68,9 @@ export function formatStandaloneMcpHelp(): string {
     "  - get_live_line_trading_board",
     "  - get_active_bet_blotter",
     "  - get_liability_and_polymarket_liquidity",
+    "  - resolve_ppm_feed_endpoint",
+    "  - inspect_f402_server_timestamp",
+    "  - get_r2_manifest_contract",
     "",
     "Environment:",
     "  SPORTSDESK_ADMIN_TOKEN     Required Bearer token when --no-auth is not set",
@@ -132,7 +133,7 @@ export function parseSportsdeskMcpCliArgs(
     (parsed.values.hostname ?? env.HOST ?? "127.0.0.1").trim() || "127.0.0.1";
   const requireAuth = !parsed.values["no-auth"];
 
-  if (!requireAuth && !isLoopbackBindHost(hostname)) {
+  if (!requireAuth && !LoopbackAddress.isHostname(hostname)) {
     throw new SportsdeskMcpWireError(
       "invalid_cli_arg",
       `Refusing --no-auth on non-loopback bind host '${hostname}'; bind to 127.0.0.1/localhost or configure SPORTSDESK_ADMIN_TOKEN.`,
@@ -191,7 +192,7 @@ export function startStandaloneMcpServer(
 ): StandaloneMcpServerHandle {
   const hostname = options.hostname ?? "127.0.0.1";
   const requireAuth = options.requireAuth ?? true;
-  if (!requireAuth && !isLoopbackBindHost(hostname)) {
+  if (!requireAuth && !LoopbackAddress.isHostname(hostname)) {
     throw new SportsdeskMcpWireError(
       "invalid_cli_arg",
       `Refusing unauthenticated MCP server on non-loopback host '${hostname}'`,
@@ -227,10 +228,21 @@ export function startStandaloneMcpServer(
       if (url.pathname === "/mcp") {
         return mcpHandler.handleRequest(req);
       }
-      if (
-        url.pathname === "/health" &&
-        (req.method === "GET" || req.method === "HEAD")
-      ) {
+      if (SportsdeskMcpDiscovery.matches(url.pathname)) {
+        return SportsdeskMcpDiscovery.respond(req, {
+          authRequired: mcpHandler.requireAuth,
+        });
+      }
+      if (url.pathname === "/health") {
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          return Response.json(
+            { error: "Method Not Allowed", pathname: url.pathname },
+            {
+              status: 405,
+              headers: { ...CLI_RESPONSE_HEADERS, Allow: "GET, HEAD" },
+            },
+          );
+        }
         const body = {
           status: "ok",
           service: `${SPORTSDESK_MCP_SERVER_NAME}-mcp`,
@@ -239,13 +251,11 @@ export function startStandaloneMcpServer(
           authRequired: mcpHandler.requireAuth,
           activeSessions: mcpHandler.getActiveSessionCount(),
         };
-        return Response.json(body, {
-          headers: { "Cache-Control": "no-store" },
-        });
+        return Response.json(body, { headers: CLI_RESPONSE_HEADERS });
       }
       return Response.json(
         { error: "Not Found", pathname: url.pathname },
-        { status: 404, headers: { "Cache-Control": "no-store" } },
+        { status: 404, headers: CLI_RESPONSE_HEADERS },
       );
     },
   });
@@ -261,7 +271,7 @@ export function startStandaloneMcpServer(
     port: resolvedPort,
     async stop(closeActiveConnections = true): Promise<void> {
       await mcpHandler.closeAll();
-      server.stop(closeActiveConnections);
+      await server.stop(closeActiveConnections);
     },
   };
 }

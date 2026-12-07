@@ -16,6 +16,12 @@ import {
   scriptPrefix,
 } from "../scripts/dx_scripts.ts";
 import { parseModeFilter } from "../scripts/dx_modes.ts";
+import { R2_SECRET_NAMES } from "../lib/r2_s3_client.ts";
+
+/** `dx status` probes R2 credentials env-first; filling every name keeps it off the keychain. */
+const KEYCHAIN_FREE_ENV = Object.fromEntries(
+  R2_SECRET_NAMES.map((name) => [name, `test-${name.toLowerCase()}`]),
+);
 
 /**
  * `bin/dx` runs for every operator command, so these spawn the real script against a scratch
@@ -75,6 +81,7 @@ async function dx(
     cwd: ROOT,
     env: {
       ...Bun.env,
+      ...(args[0] === "status" ? KEYCHAIN_FREE_ENV : {}),
       HOME: home,
       DX_DOTFILES_DIR: dotfiles,
       DX_STATUS_OFFLINE: "1",
@@ -151,8 +158,8 @@ describe("dx exec --with", () => {
     R2_BUCKET_NAME: "test-bucket",
   };
 
-  // Every requested name is already in the environment, so the keychain is never read: a test
-  // must not reach the real keychain (see the "Hard rules" note in AGENTS.md).
+  // Every requested name is already in the environment, so the keychain is never read; the
+  // bun test preload (lib/keychain_guard.ts) fails any test whose dx child reaches it.
   test("--with r2 delivers exactly the r2 group to the child", async () => {
     const result = await dx(["exec", "--with", "r2", "--", "env"], R2_ENV);
     expect(result.code).toBe(0);
@@ -407,5 +414,42 @@ describe("dx scripts", () => {
     const miss = await dx(["scripts", "definitely-not-a-script-name"]);
     expect(miss.code).toBe(1);
     expect(miss.stderr).toContain("no script name contains");
+  });
+});
+
+describe("dx health & dev commands", () => {
+  test("dx health --help and dx dev --help exit 0 with flag docs", async () => {
+    const healthHelp = await dx(["health", "--help"]);
+    expect(healthHelp.code).toBe(0);
+    expect(healthHelp.stdout).toContain("--strict");
+    expect(healthHelp.stdout).toContain("--schedules");
+    expect(healthHelp.stderr).toBe("");
+
+    const devHelp = await dx(["dev", "--help"]);
+    expect(devHelp.code).toBe(0);
+    expect(devHelp.stdout).toContain("--companion");
+    expect(devHelp.stdout).toContain("--print-url");
+    expect(devHelp.stderr).toBe("");
+  });
+
+  test("dx dev --port 4024 --tab risk-overview --matrix --print-url prints canonical URL", async () => {
+    const res = await dx([
+      "dev",
+      "--port",
+      "4024",
+      "--tab",
+      "risk-overview",
+      "--matrix",
+      "--print-url",
+    ]);
+    expect(res.code).toBe(0);
+    expect(res.stdout.trim()).toBe(
+      "http://127.0.0.1:4024/?matrix=1#risk-overview",
+    );
+    expect(res.stderr).toBe("");
+
+    const bad = await dx(["dev", "--tab", "not-a-tab"]);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('unknown tab "not-a-tab"');
   });
 });

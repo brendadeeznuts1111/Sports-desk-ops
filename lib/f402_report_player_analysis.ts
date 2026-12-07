@@ -10,8 +10,13 @@
  *   2. `POST /cloud/api/Manager/getReportPlayerAnalysis` (`application/x-www-form-urlencoded; charset=UTF-8`):
  *      `agentID`, `agentOwner`, `customerID` (`""` for all customers or a specific customer ID),
  *      `reportType` (default `1`), `startDate` (`YYYY-MM-DD`, default `now - 14d`),
- *      `endDate` (`YYYY-MM-DD`, default `now`), `lineType` (default `1`, or `-1` for all),
+ *      `endDate` (`YYYY-MM-DD`, default `now`), `lineType` (default `1`),
  *      `operation: "getReportPlayerAnalysis"`, `RRO: 1`.
+ *      `lineType` is not an "all line types" switch: `-1` returned 0 rows in both report types
+ *      when probed 2026-11-28 (agent `BILLY666`, 2026-10-31..2026-11-14, two customers plus one
+ *      book-wide summary call). In `reportType: 2`, `1` is the complete detail set: the exact
+ *      union of `2` (`POINTS` rows) and `3` (`PRICE` rows). Treat that as a dated observation,
+ *      not a contract — see ANALYSIS_LINE_TYPES below.
  * - Response envelope: `{ LIST: [...] }` where each row carries:
  *   - `CustomerID`: 10-char right-padded string (e.g. `"CUST04_1  "`)
  *   - `PlayerLogin`: unpadded base login (e.g. `"CUST04"`)
@@ -42,6 +47,10 @@ import {
   buildAuthenticateCustomerBody,
   decodeJwtExp,
 } from "./f402_browser_token_manager.ts";
+import {
+  f402ServerDateYmd,
+  parseF402ServerTimestampMs,
+} from "./f402_eastern_time.ts";
 import { SPORT_FIELD_WIDTH } from "./f402_field_widths.ts";
 import { MANAGER_RRO, PROBE_HOST } from "./f402_hierarchy_config.ts";
 import { resolveF402BearerTokenDetailed } from "./f402_pending_fetch.ts";
@@ -78,6 +87,12 @@ export const ANALYSIS_REPORT_TYPES = {
  * `lineType` values sent by `analysis.js` (`1` = summary default) and
  * `customer-admin/analysis.html` `<select data-list="line-type">` (`2` = Points wagers, `3` = Price wagers).
  * For any customer in `[startDate, endDate]`, `pointsWagers.length + priceWagers.length === summary.TOTALBETS`.
+ *
+ * Observed 2026-11-28 (`reportType: 2`, agent `BILLY666`, 2026-10-31..2026-11-14): `lineType: 1`
+ * returned the exact union of the `2` and `3` sets with an empty intersection (`TEX719` 13 = 12 + 1,
+ * `J8005` 66 = 53 + 13), so `1` was the complete detail mode in that sample. Treat it as measured,
+ * not contractual: reconcile `1` against `2 + 3` (or against `TOTALBETS`) where completeness matters.
+ * `-1` returned 0 rows in both `reportType: 2` and `reportType: 1`.
  */
 export const ANALYSIS_LINE_TYPES = {
   SUMMARY_DEFAULT: 1,
@@ -130,8 +145,10 @@ export interface ReportPlayerAnalysisRequest {
   /** `YYYY-MM-DD` end date (default: today). */
   readonly endDate: string;
   /**
-   * Line type code (`1` = default all wagers in detail mode `reportType=2`, `2` = closing-points comparison subset, `-1` = all line types).
-   * Default `1`.
+   * Line type code. In detail mode (`reportType: 2`): `1` = all wagers (the observed union of `2` and `3`),
+   * `2` = closing-points comparison subset (`POINTS` set, `PRICE` null), `3` = closing-price comparison
+   * subset (`PRICE` set, `POINTS` null). `-1` is not a supported "all" value: it returned 0 rows when
+   * probed 2026-11-28. Default `1`.
    */
   readonly lineType?: number | string;
   readonly rro?: number;
@@ -650,22 +667,24 @@ function parseCentsInt(value: unknown): number {
   return n === null ? 0 : Math.round(n);
 }
 
-function computeLeadTimeHours(
+/**
+ * Whole portal days (America/New_York) from the posted stamp to the figure date, in hours, floored at
+ * 0. `null` when either side is empty or not a parseable F402 timestamp.
+ */
+export function computeLeadTimeHours(
   postedDateTime: string,
   dailyFigureDate: string,
 ): number | null {
   if (postedDateTime === "" || dailyFigureDate === "") return null;
-  const postedMs = Date.parse(postedDateTime.replace(" ", "T") + "Z");
+  const postedMs = parseF402ServerTimestampMs(postedDateTime);
   const figureDateYmd = dailyFigureDate.slice(0, 10);
   if (!YMD_PATTERN.test(figureDateYmd) || !Number.isFinite(postedMs)) {
     return null;
   }
-  // Compare against the end of the figure date (23:59:59Z) or figure date midnight;
-  // using figureDate 23:59:59Z avoids negative lead times for same-day afternoon games.
   const figureDayStartMs = Date.parse(`${figureDateYmd}T00:00:00Z`);
   if (!Number.isFinite(figureDayStartMs)) return null;
   const postedDayStartMs = Date.parse(
-    `${postedDateTime.slice(0, 10)}T00:00:00Z`,
+    `${f402ServerDateYmd(postedMs)}T00:00:00Z`,
   );
   if (!Number.isFinite(postedDayStartMs)) return null;
   const diffHours = (figureDayStartMs - postedDayStartMs) / 3_600_000;
@@ -697,7 +716,7 @@ export function parseReportPlayerAnalysisEnvelope(
         return { LIST: parsed as ReportPlayerAnalysisRowRaw[] };
       }
     } catch {
-      // fall through
+      // ignore: non-JSON payload falls through to alternative response parser
     }
   }
   throw new ReportPlayerAnalysisError(
@@ -2015,7 +2034,11 @@ async function mintBearerViaAuthenticateCustomer(
     const expMs = decodeJwtExp(code) ?? now + 20 * 60_000;
     cachedMintedBearer = { token: code, expMs };
     return `Bearer ${code}`;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_player_analysis] failed to parse authenticateCustomer JSON response:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -2054,7 +2077,7 @@ async function buildManagerFormHeaders(
           return headers;
         }
       } catch {
-        // fall through to authenticateCustomer mint
+        // ignore: missing or expired bearer token falls through to authenticateCustomer mint
       }
     }
   }

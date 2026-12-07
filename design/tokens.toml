@@ -5,7 +5,7 @@
 
 [meta]
 schema = "sportsdesk-tokens/v1"
-version = "1.5.0"
+version = "1.9.0"
 author = "bw496915-cmyk"
 updated_at = "2026-11-18T00:00:00Z" # quoted ISO-8601 — avoids Temporal.* in browser bundles
 
@@ -44,6 +44,122 @@ aria_live_coalesce_ms = 500 # <= 2 Hz polite throttle latch (ARIA_LIVE_COALESCE_
 tooltip_delay_ms = 250
 drawer_transition_ms = 140
 pulse_critical_period_ms = 1600
+
+# ------------------------------------------------------------------------------
+# Primitive Palette, Typography & Stacking (dashboard-only emission)
+# [palette] -> --sd-palette-<name>: <color> (@property-typed). Primitives only:
+#   a value held by a [surfaces.*] / [ui.*] token is rejected
+#   (ERR_TOKEN_PALETTE_SHADOWS_CHROME) - reference the semantic token instead.
+#   Tailwind-equivalent values keep their Tailwind names; custom dark navies are
+#   ink-<N> where N = round(CIELAB L* x 100), so the scale sorts by lightness.
+# [typography] -> --sd-font-<name>. System stacks only: no web-font request, no
+#   font-display swap, zero font-induced layout shift.
+# [z_index] -> --sd-z-<name>. Invariant: frozen-col (11) > sticky-header (10).
+# ------------------------------------------------------------------------------
+[palette]
+"slate-50" = "#f8fafc"
+"slate-200" = "#e2e8f0"
+"slate-500" = "#64748b"
+"slate-600" = "#475569"
+"slate-700" = "#334155"
+"slate-800" = "#1e293b"
+"slate-900" = "#0f172a"
+"ink-254" = "#060913"
+"ink-338" = "#070c18"
+"ink-365" = "#090d16"
+"ink-374" = "#080d1a"
+"ink-412" = "#090e1c"
+"ink-481" = "#091020"
+"ink-487" = "#0a1020"
+"ink-549" = "#0b1220"
+"ink-559" = "#0b1222"
+"ink-631" = "#0b1424"
+"ink-694" = "#0d1527"
+"ink-944" = "#111a2e"
+"ink-1109" = "#131d35"
+"red-300" = "#fca5a5"
+"red-400" = "#f87171"
+"red-500" = "#ef4444"
+"orange-400" = "#fb923c"
+"amber-200" = "#fde68a"
+"amber-300" = "#fcd34d"
+"amber-400" = "#fbbf24"
+"yellow-400" = "#facc15"
+"green-300" = "#86efac"
+"green-500" = "#22c55e"
+"emerald-300" = "#6ee7b7"
+"emerald-400" = "#34d399"
+"emerald-500" = "#10b981"
+"sky-100" = "#e0f2fe"
+"sky-200" = "#bae6fd"
+"sky-300" = "#7dd3fc"
+"sky-600" = "#0284c7"
+"cyan-500" = "#06b6d4"
+"blue-400" = "#60a5fa"
+"blue-500" = "#3b82f6"
+"blue-600" = "#2563eb"
+"violet-300" = "#c4b5fd"
+"violet-400" = "#a78bfa"
+"purple-400" = "#c084fc"
+"purple-500" = "#a855f7"
+"white" = "#ffffff"
+"black" = "#000000"
+"ink-436" = "#0b0f19"
+"cyan-glow" = "#00f0ff"
+
+# Translucent-tint primitives: packages/ui panels tint() these (Round 4 rgba() -> 0).
+# Tailwind names and values; each was previously an inline rgba() literal.
+"yellow-500" = "#eab308"
+"purple-300" = "#d8b4fe"
+"indigo-400" = "#818cf8"
+"indigo-500" = "#6366f1"
+"emerald-900" = "#064e3b"
+"red-900" = "#7f1d1d"
+"amber-950" = "#451a03"
+"gray-950" = "#030712"
+
+# Light-theme primitives (only referenced by [themes.light]; Tailwind names and values).
+"slate-950" = "#020617"
+"gray-50" = "#f9fafb"
+"gray-100" = "#f3f4f6"
+"gray-200" = "#e5e7eb"
+"gray-300" = "#d1d5db"
+"gray-600" = "#4b5563"
+"sky-50" = "#f0f9ff"
+"sky-700" = "#0369a1"
+"sky-800" = "#075985"
+"blue-100" = "#dbeafe"
+"blue-700" = "#1d4ed8"
+"cyan-800" = "#155e75"
+"cyan-900" = "#164e63"
+"teal-800" = "#115e59"
+"emerald-100" = "#d1fae5"
+"emerald-700" = "#047857"
+"emerald-800" = "#065f46"
+"green-800" = "#166534"
+"amber-100" = "#fef3c7"
+"amber-700" = "#b45309"
+"amber-800" = "#92400e"
+"orange-800" = "#9a3412"
+"red-100" = "#fee2e2"
+"red-600" = "#dc2626"
+"red-700" = "#b91c1c"
+"red-800" = "#991b1b"
+"rose-700" = "#be123c"
+"indigo-700" = "#4338ca"
+"purple-700" = "#7e22ce"
+
+[typography]
+sans = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Cantarell, "Helvetica Neue", sans-serif'
+mono = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace'
+
+[z_index]
+sticky-header = 10 # BettorTable thead th
+frozen-col = 11 # directive column right edge; must outrank sticky-header
+inspector = 20 # DetailPanel sticky sidebar
+pty = 30 # terminal overlay / drawer
+banner = 40 # portal notice banner
+modal = 50 # shift handoff modal / dialogs
 
 # ------------------------------------------------------------------------------
 # Surfaces & Base Design Canvas
@@ -599,11 +715,304 @@ operational_role = "Terminal Risk Containment & Manager Write-Gate"
 "--sd-state-danger" = "--sd-tier-alert"
 "--sd-state-info" = "--sd-tier-phone"
 "--sd-state-accent" = "--sd-focus-ring"
+# Desk chrome roles (formerly hand-written in packages/ui/src/styles/tokens.css).
+"--sd-surface-backdrop" = "--sd-palette-ink-694"
+"--sd-surface-row-hover" = "--sd-palette-ink-1109"
+"--sd-surface-table-header" = "--sd-palette-slate-900"
+"--sd-surface-inset" = "--sd-palette-slate-900" # inset well: own OKLCH step between card and elevated
+"--sd-border-subtle" = "--sd-palette-slate-800"
+"--sd-border-emphasis" = "--sd-palette-slate-700"
+"--sd-text-hover" = "--sd-palette-slate-50"
+"--sd-accent-link-hover" = "--sd-palette-sky-300"
+"--sd-accent-soft" = "--sd-palette-sky-200"
+"--sd-scrollbar-thumb" = "--sd-palette-slate-700"
+"--sd-scrollbar-thumb-hover" = "--sd-palette-slate-600"
+"--sd-scrollbar-track" = "--sd-palette-ink-365"
+"--sd-scrollbar-track-terminal" = "--sd-palette-ink-254"
+# Risk grammar axis (desk threat vs retained profit) - deliberately separate from --sd-state-*.
+"--sd-risk-exposure" = "--sd-palette-red-400"
+"--sd-risk-retained" = "--sd-tier-whale"
+"--sd-risk-watch" = "--sd-palette-amber-400"
+"--sd-risk-elevated" = "--sd-palette-orange-400"
+# Desk text/chip roles used by packages/ui/src/style_primitives.ts (dark values unchanged).
+"--sd-surface-chip" = "--sd-palette-slate-900"
+"--sd-text-on-accent" = "--sd-palette-slate-900"
+"--sd-text-subtle" = "--sd-palette-slate-500"
+"--sd-accent-link" = "--sd-palette-sky-300"
 
 [aliases.accessibility]
 # Optional @media (prefers-contrast: more) alias mappings
 "--border" = "--sd-border-strong"
 "--muted" = "--sd-text-secondary"
+
+# ------------------------------------------------------------------------------
+# Themes: [themes.light] -> `:root[data-theme="light"] { ... }` (dashboard CSS only)
+#   Opt-in: set data-theme="light" on <html>. The dark :root above stays the default
+#   for everyone (no prefers-color-scheme switch), so dark output is unchanged.
+#   Keys: canonical tokens, [cas_states] colours, and aliases whose dark target is a
+#   palette primitive. Values: --sd-palette-* only (the palette is the only tier that
+#   holds hex). gen:tokens fails on an unknown key, a non-palette value, an override of
+#   an alias that follows a canonical token, or any themable token left uncovered.
+# ------------------------------------------------------------------------------
+[themes.light]
+# Shell surfaces, chrome and text (15 semantic roles resolve through these)
+"--sd-surface-bg" = "--sd-palette-slate-50"
+"--sd-surface-cli" = "--sd-palette-gray-100"
+"--sd-surface-card" = "--sd-palette-white"
+"--sd-surface-elevated" = "--sd-palette-gray-50"
+"--sd-surface-hover" = "--sd-palette-blue-100"
+"--sd-surface-raised" = "--sd-palette-slate-200"
+"--sd-surface-selected" = "--sd-palette-sky-200"
+"--sd-surface-border" = "--sd-palette-gray-300"
+"--sd-border-strong" = "--sd-palette-slate-500"
+"--sd-focus-ring" = "--sd-palette-sky-800"
+"--sd-focus-ring-offset" = "--sd-palette-slate-50"
+"--sd-text-primary" = "--sd-palette-slate-900"
+"--sd-text-secondary" = "--sd-palette-slate-700"
+"--sd-text-muted" = "--sd-palette-slate-600"
+
+# SLA freshness states
+"--sd-sla-fresh" = "--sd-palette-emerald-800"
+"--sd-sla-fresh-bg" = "--sd-palette-emerald-100"
+"--sd-sla-fresh-border" = "--sd-palette-emerald-700"
+"--sd-sla-warn" = "--sd-palette-sky-800"
+"--sd-sla-warn-bg" = "--sd-palette-sky-100"
+"--sd-sla-warn-border" = "--sd-palette-sky-600"
+"--sd-sla-stale" = "--sd-palette-amber-800"
+"--sd-sla-stale-bg" = "--sd-palette-amber-100"
+"--sd-sla-stale-border" = "--sd-palette-amber-700"
+"--sd-sla-poison" = "--sd-palette-red-800"
+"--sd-sla-poison-bg" = "--sd-palette-red-100"
+"--sd-sla-poison-border" = "--sd-palette-red-600"
+
+# R2 CAS manifest states (mirror the SLA mapping, as in dark)
+"--sd-cas-committed" = "--sd-palette-emerald-800"
+"--sd-cas-committed-bg" = "--sd-palette-emerald-100"
+"--sd-cas-committed-border" = "--sd-palette-emerald-700"
+"--sd-cas-retry" = "--sd-palette-sky-800"
+"--sd-cas-retry-bg" = "--sd-palette-sky-100"
+"--sd-cas-retry-border" = "--sd-palette-sky-600"
+"--sd-cas-conflict" = "--sd-palette-amber-800"
+"--sd-cas-conflict-bg" = "--sd-palette-amber-100"
+"--sd-cas-conflict-border" = "--sd-palette-amber-700"
+"--sd-cas-quarantined" = "--sd-palette-red-800"
+"--sd-cas-quarantined-bg" = "--sd-palette-red-100"
+"--sd-cas-quarantined-border" = "--sd-palette-red-600"
+
+# Ingestion tiers
+"--sd-tier-drop" = "--sd-palette-gray-600"
+"--sd-tier-retail" = "--sd-palette-sky-800"
+"--sd-tier-blocked" = "--sd-palette-slate-600"
+"--sd-tier-gateway" = "--sd-palette-teal-800"
+"--sd-tier-alert" = "--sd-palette-red-700"
+"--sd-tier-steam" = "--sd-palette-amber-800"
+"--sd-tier-whale" = "--sd-palette-green-800"
+"--sd-tier-rec-bias" = "--sd-palette-blue-700"
+"--sd-tier-live-cws" = "--sd-palette-cyan-800"
+"--sd-tier-phone" = "--sd-palette-indigo-700"
+"--sd-tier-house" = "--sd-palette-slate-800"
+
+# Route circuits
+"--sd-route-devig" = "--sd-palette-cyan-900"
+"--sd-route-sharp" = "--sd-palette-purple-700"
+"--sd-route-pending" = "--sd-palette-orange-800"
+"--sd-route-manager" = "--sd-palette-rose-700"
+
+# Risk grammar (dashboard aliases that point at palette primitives)
+"--sd-risk-exposure" = "--sd-palette-red-700"
+"--sd-risk-watch" = "--sd-palette-amber-800"
+"--sd-risk-elevated" = "--sd-palette-orange-800"
+
+# Desk-role aliases that point at palette primitives
+"--sd-surface-backdrop" = "--sd-palette-gray-100"
+"--sd-surface-row-hover" = "--sd-palette-sky-50"
+"--sd-surface-table-header" = "--sd-palette-gray-100"
+"--sd-surface-inset" = "--sd-palette-gray-200"
+"--sd-border-subtle" = "--sd-palette-slate-200"
+"--sd-border-emphasis" = "--sd-palette-gray-300"
+"--sd-text-hover" = "--sd-palette-slate-950"
+"--sd-accent-link-hover" = "--sd-palette-sky-800"
+"--sd-accent-soft" = "--sd-palette-sky-700"
+"--sd-scrollbar-thumb" = "--sd-palette-gray-300"
+"--sd-scrollbar-thumb-hover" = "--sd-palette-slate-500"
+"--sd-scrollbar-track" = "--sd-palette-gray-100"
+"--sd-scrollbar-track-terminal" = "--sd-palette-gray-200"
+"--sd-surface-chip" = "--sd-palette-gray-100"
+"--sd-text-on-accent" = "--sd-palette-white"
+"--sd-text-subtle" = "--sd-palette-gray-600"
+"--sd-accent-link" = "--sd-palette-sky-800"
+
+# ------------------------------------------------------------------------------
+# Variants: [variants.*] -> design/variants.ts (bun design/variants.ts --write)
+#   Emits the marked block in packages/ui/src/desk.css and the typed module
+#   packages/ui/src/design_variants.generated.ts; tests/design_variants_build.test.ts
+#   fails when either drifts from this table. gen:tokens does not read [variants],
+#   so the generated dark :root and [themes.light] stay byte-identical.
+#   Defaults (density comfortable, size md, theme dark) emit no CSS and touch no DOM:
+#   only data-density="compact" and data-theme="high-contrast" opt in.
+#   Integers only (px). Colour values are --sd-* token names; themes point at
+#   --sd-palette-* primitives only, exactly like [themes.light].
+# ------------------------------------------------------------------------------
+[variants.density]
+default = "comfortable"
+attribute = "data-density"
+
+# Comfortable = the shipped literal desk geometry (desk.css .sd-ops-toolbar, .kpi-strip,
+# [layout] row_height_comfortable_px); tests pin each value to its current literal.
+[variants.density.comfortable]
+gap_px = 8
+pad_y_px = 8
+pad_x_px = 24
+section_gap_px = 12
+section_margin_px = 16
+row_height_px = 36
+
+[variants.density.compact]
+gap_px = 4
+pad_y_px = 4
+pad_x_px = 16
+section_gap_px = 8
+section_margin_px = 10
+row_height_px = 28
+
+# Control/chip sizes. md/comfortable = desk.css .chip and sd.panel.theme-toggle.
+[variants.size.sm]
+comfortable = { font_px = 10, pad_y_px = 1, pad_x_px = 6, gap_px = 3 }
+compact = { font_px = 9, pad_y_px = 0, pad_x_px = 4, gap_px = 2 }
+
+[variants.size.md]
+comfortable = { font_px = 11, pad_y_px = 2, pad_x_px = 8, gap_px = 4 }
+compact = { font_px = 10, pad_y_px = 1, pad_x_px = 6, gap_px = 3 }
+
+[variants.size.lg]
+comfortable = { font_px = 13, pad_y_px = 4, pad_x_px = 12, gap_px = 6 }
+compact = { font_px = 12, pad_y_px = 2, pad_x_px = 10, gap_px = 4 }
+
+# Semantic surface tiers (lowest to highest). radius = an [layout] radius token or "none".
+[variants.surface.canvas]
+bg = "--sd-surface-bg"
+border = "--sd-border-subtle"
+radius = "none"
+
+[variants.surface.sunken]
+bg = "--sd-surface-backdrop"
+border = "--sd-border-subtle"
+radius = "--sd-layout-radius-badge"
+
+[variants.surface.inset]
+bg = "--sd-surface-inset"
+border = "--sd-border-subtle"
+radius = "--sd-layout-radius-card"
+
+[variants.surface.card]
+bg = "--sd-surface-card"
+border = "--sd-surface-border"
+radius = "--sd-layout-radius-card"
+
+[variants.surface.elevated]
+bg = "--sd-surface-elevated"
+border = "--sd-border-strong"
+radius = "--sd-layout-radius-modal"
+
+# Status/chip tones: one foreground token each (fill and border are tints of it).
+[variants.status]
+ok = "--sd-state-ok"
+warn = "--sd-state-warn"
+danger = "--sd-state-danger"
+info = "--sd-state-info"
+accent = "--sd-state-accent"
+neutral = "--sd-text-muted"
+
+# High-contrast theme: opt-in via <html data-theme="high-contrast">. Same key set as
+# [themes.light] (tests enforce it); AAA (>= 7:1) text and >= 4.5:1 status colours on
+# every surface, >= 3:1 borders and focus ring. Values are --sd-palette-* only.
+[variants.themes.high-contrast]
+# Shell surfaces, chrome and text
+"--sd-surface-bg" = "--sd-palette-black"
+"--sd-surface-cli" = "--sd-palette-black"
+"--sd-surface-card" = "--sd-palette-ink-254"
+"--sd-surface-elevated" = "--sd-palette-ink-436"
+"--sd-surface-hover" = "--sd-palette-slate-800"
+"--sd-surface-raised" = "--sd-palette-slate-900"
+"--sd-surface-selected" = "--sd-palette-ink-1109"
+"--sd-surface-border" = "--sd-palette-slate-500"
+"--sd-border-strong" = "--sd-palette-slate-200"
+"--sd-focus-ring" = "--sd-palette-sky-300"
+"--sd-focus-ring-offset" = "--sd-palette-black"
+"--sd-text-primary" = "--sd-palette-white"
+"--sd-text-secondary" = "--sd-palette-slate-200"
+"--sd-text-muted" = "--sd-palette-gray-300"
+
+# SLA freshness states
+"--sd-sla-fresh" = "--sd-palette-green-300"
+"--sd-sla-fresh-bg" = "--sd-palette-black"
+"--sd-sla-fresh-border" = "--sd-palette-green-500"
+"--sd-sla-warn" = "--sd-palette-sky-300"
+"--sd-sla-warn-bg" = "--sd-palette-black"
+"--sd-sla-warn-border" = "--sd-palette-sky-600"
+"--sd-sla-stale" = "--sd-palette-amber-300"
+"--sd-sla-stale-bg" = "--sd-palette-black"
+"--sd-sla-stale-border" = "--sd-palette-amber-400"
+"--sd-sla-poison" = "--sd-palette-red-300"
+"--sd-sla-poison-bg" = "--sd-palette-black"
+"--sd-sla-poison-border" = "--sd-palette-red-400"
+
+# R2 CAS manifest states (mirror the SLA mapping)
+"--sd-cas-committed" = "--sd-palette-green-300"
+"--sd-cas-committed-bg" = "--sd-palette-black"
+"--sd-cas-committed-border" = "--sd-palette-green-500"
+"--sd-cas-retry" = "--sd-palette-sky-300"
+"--sd-cas-retry-bg" = "--sd-palette-black"
+"--sd-cas-retry-border" = "--sd-palette-sky-600"
+"--sd-cas-conflict" = "--sd-palette-amber-300"
+"--sd-cas-conflict-bg" = "--sd-palette-black"
+"--sd-cas-conflict-border" = "--sd-palette-amber-400"
+"--sd-cas-quarantined" = "--sd-palette-red-300"
+"--sd-cas-quarantined-bg" = "--sd-palette-black"
+"--sd-cas-quarantined-border" = "--sd-palette-red-400"
+
+# Ingestion tiers
+"--sd-tier-drop" = "--sd-palette-gray-300"
+"--sd-tier-retail" = "--sd-palette-sky-300"
+"--sd-tier-blocked" = "--sd-palette-slate-50"
+"--sd-tier-gateway" = "--sd-palette-emerald-300"
+"--sd-tier-alert" = "--sd-palette-red-300"
+"--sd-tier-steam" = "--sd-palette-amber-300"
+"--sd-tier-whale" = "--sd-palette-green-300"
+"--sd-tier-rec-bias" = "--sd-palette-blue-400"
+"--sd-tier-live-cws" = "--sd-palette-cyan-glow"
+"--sd-tier-phone" = "--sd-palette-violet-300"
+"--sd-tier-house" = "--sd-palette-sky-100"
+
+# Route circuits
+"--sd-route-devig" = "--sd-palette-sky-200"
+"--sd-route-sharp" = "--sd-palette-purple-300"
+"--sd-route-pending" = "--sd-palette-orange-400"
+"--sd-route-manager" = "--sd-palette-red-400"
+
+# Risk grammar (dashboard aliases that point at palette primitives)
+"--sd-risk-exposure" = "--sd-palette-red-300"
+"--sd-risk-watch" = "--sd-palette-yellow-400"
+"--sd-risk-elevated" = "--sd-palette-orange-400"
+
+# Desk-role aliases that point at palette primitives
+"--sd-surface-backdrop" = "--sd-palette-gray-950"
+"--sd-surface-row-hover" = "--sd-palette-slate-800"
+"--sd-surface-table-header" = "--sd-palette-ink-254"
+"--sd-surface-inset" = "--sd-palette-slate-900"
+"--sd-border-subtle" = "--sd-palette-slate-500"
+"--sd-border-emphasis" = "--sd-palette-slate-200"
+"--sd-text-hover" = "--sd-palette-white"
+"--sd-accent-link-hover" = "--sd-palette-sky-100"
+"--sd-accent-soft" = "--sd-palette-sky-200"
+"--sd-scrollbar-thumb" = "--sd-palette-slate-200"
+"--sd-scrollbar-thumb-hover" = "--sd-palette-white"
+"--sd-scrollbar-track" = "--sd-palette-black"
+"--sd-scrollbar-track-terminal" = "--sd-palette-black"
+"--sd-surface-chip" = "--sd-palette-black"
+"--sd-text-on-accent" = "--sd-palette-black"
+"--sd-text-subtle" = "--sd-palette-slate-200"
+"--sd-accent-link" = "--sd-palette-sky-300"
 
 # ------------------------------------------------------------------------------
 # Axis 3: Deterministic BitSet32 Masks (Unsigned >>> 0 Shift Contract; Bit <= 30)

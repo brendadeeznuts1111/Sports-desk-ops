@@ -53,7 +53,7 @@ describe("xml CLI dispatch", () => {
   test("ingest forwards --help to the shipped publisher", () => {
     const result = run(["ingest", "--help"]);
     expect(result.code).toBe(0);
-    expect(result.out).toContain("xml-parse — canonical XML ingest");
+    expect(result.out).toContain("xml-ingest — canonical XML ingest");
     expect(result.out).toContain("--dry-run");
   });
 

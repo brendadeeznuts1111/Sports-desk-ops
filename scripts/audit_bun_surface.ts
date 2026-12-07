@@ -6,12 +6,14 @@
  *  - https://bun.sh/reference/bun — documented Bun functions/classes/variables/namespaces;
  *  - lib/bun_shapes.ts — the shape catalog the docs gates reference;
  *  - bin/bun_surface.ts — the pinned runtime presence checks;
- *  - the tracked source tree — `Bun.<name>` call sites.
+ *  - the tracked source tree — `Bun.<name>` and `import { <name> } from "bun"` call sites.
  *
  * Usage: bun run scripts/audit_bun_surface.ts [--json] [--limit N]
  */
 import { readFileSync } from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { join } from "node:path";
+import { scanBunShapeSource } from "../lib/bun_shapes.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const URL_REFERENCE = "https://bun.sh/reference/bun";
@@ -143,7 +145,7 @@ function namesFromCatalog(relativePath: string): string[] {
 }
 
 function trackedSourceFiles(roots: readonly string[]): string[] {
-  const result = Bun.spawnSync({
+  const result = spawnSyncBounded({
     cmd: ["git", "ls-files", ...roots],
     cwd: ROOT,
     stdout: "pipe",
@@ -160,25 +162,18 @@ function trackedSourceFiles(roots: readonly string[]): string[] {
     .filter((path) => !CATALOG_FILES.has(path));
 }
 
-/** Comments and string/template literals are not call sites (they caused `Bun.not`). */
-function codeOnly(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "")
-    .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-    .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-    .replace(/`(?:[^`\\]|\\.)*`/g, "``");
-}
-
+/**
+ * Bun members a tracked file reads, through the `Bun` global or the `"bun"` module
+ * (`import { x } from "bun"`, `import * as ns`, `await import("bun")`, ...). Delegates to the
+ * shape catalog's AST scanner so the audit and the catalog count the same call sites; comments
+ * and string/template literals are not call sites (they once produced `Bun.not`).
+ */
 function scanUsage(roots: readonly string[]): string[] {
   const used = new Set<string>();
-  const pattern = /\bBun\.([A-Za-z_$][\w$]*)/g;
   for (const path of trackedSourceFiles(roots)) {
-    const text = codeOnly(readFileSync(join(ROOT, path), "utf8"));
-    for (const match of text.matchAll(pattern)) {
-      const name = match[1];
-      if (name !== undefined && name !== "") used.add(name);
-    }
+    const text = readFileSync(join(ROOT, path), "utf8");
+    for (const name of scanBunShapeSource(path, text).hits.keys())
+      used.add(name);
   }
   return [...used].sort();
 }

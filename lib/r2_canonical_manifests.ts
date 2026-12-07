@@ -28,6 +28,7 @@ import {
   type StalenessProbe,
   type StalenessState,
 } from "./r2_staleness.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** Canonical sink ids in declaration order, so a consumer renders a stable list. */
 export const CANONICAL_MANIFEST_SINK_IDS: readonly CanonicalR2SinkId[] =
@@ -77,10 +78,6 @@ const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 /** The public URL of one canonical manifest pointer. */
 export function canonicalManifestPublicUrl(sinkId: CanonicalR2SinkId): string {
   return `${R2_PUBLIC_BASE}/${CANONICAL_R2_SINK_SPECS[sinkId].manifestKey}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readText(value: unknown): string | null {

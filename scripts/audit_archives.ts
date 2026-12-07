@@ -9,9 +9,12 @@
  * Untracked archives are reported but do not fail the gate: the common case is a local download that
  * was never meant to be committed. The gate exists so that committing one requires a checksum and a
  * statement of where it came from, not a guess made months later.
+ *
+ * Policy and sidecar format docs: `docs/provenance/README.md` (sidecars live under `provenance/`).
  */
 
 import { basename } from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   type ArchiveFact,
   type ArchiveProvenance,
@@ -27,7 +30,7 @@ function flag(args: readonly string[], name: string): string {
 }
 
 function gitList(listArgs: readonly string[]): string[] {
-  const result = Bun.spawnSync(["git", "ls-files", ...listArgs], {
+  const result = spawnSyncBounded(["git", "ls-files", ...listArgs], {
     env: {
       ...Bun.env,
       GIT_CONFIG_GLOBAL: Bun.env.GIT_CONFIG_GLOBAL ?? "/dev/null",

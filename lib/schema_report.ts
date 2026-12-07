@@ -55,6 +55,7 @@ export function schemaReportUrl(value: URL | string): URL {
   try {
     return new URL(value);
   } catch {
+    // ignore: plain filesystem path falls back to Bun.pathToFileURL
     return Bun.pathToFileURL(value);
   }
 }

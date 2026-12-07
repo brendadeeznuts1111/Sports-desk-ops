@@ -55,7 +55,11 @@ function readBridgeSnapshot(statePath: string): {
         ...(job.error === undefined ? {} : { error: job.error }),
       })),
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[automations_status] failed to read or parse bridge rollup status file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return { updatedAt: null, jobs: [] };
   }
 }

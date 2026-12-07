@@ -614,6 +614,7 @@ async function dirExists(p: string): Promise<boolean> {
   try {
     return (await stat(p)).isDirectory();
   } catch {
+    // ignore: missing path returns false for isDirectory check
     return false;
   }
 }
@@ -622,6 +623,7 @@ async function canonicalPath(p: string): Promise<string> {
   try {
     return await realpath(p);
   } catch {
+    // ignore: realpath fallback keeps resolved path for non-existent directories
     return path.resolve(p);
   }
 }
@@ -947,8 +949,11 @@ async function loadGithubState(
           prCount += 1;
         }
       }
-    } catch {
-      // Non-fatal if gh JSON cannot be parsed.
+    } catch (err) {
+      console.warn(
+        "[dx_worktrees] failed to parse gh pr list JSON output:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 
@@ -961,8 +966,11 @@ async function loadGithubState(
       if (typeof parsed.deleteBranchOnMerge === "boolean") {
         deleteBranchOnMerge = parsed.deleteBranchOnMerge;
       }
-    } catch {
-      // Non-fatal
+    } catch (err) {
+      console.warn(
+        "[dx_worktrees] failed to parse gh repo view JSON output:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 
@@ -1343,6 +1351,7 @@ export async function runWorktreeHygiene(
     try {
       entries = await readdir(container);
     } catch {
+      // ignore: skip missing or unreadable worktree container directory
       continue;
     }
     for (const name of entries.sort()) {

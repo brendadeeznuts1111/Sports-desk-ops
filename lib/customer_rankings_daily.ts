@@ -8,6 +8,7 @@
  * `ReportingSchedulerService`.
  */
 import { existsSync, statSync } from "node:fs";
+import { spawnSyncBounded } from "./spawn_sync_bounded.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
@@ -77,6 +78,7 @@ function defaultStat(path: string): { size: number; mtimeMs: number } | null {
     const st = statSync(path);
     return { size: st.size, mtimeMs: st.mtimeMs };
   } catch {
+    // ignore: missing rankings file returns null stat
     return null;
   }
 }
@@ -89,7 +91,7 @@ export async function loadCustomerRankingsDailyState(
     const parsed = JSON.parse(raw) as CustomerRankingsDailyState;
     if (parsed?.schemaVersion === 1) return parsed;
   } catch {
-    /* first run */
+    // ignore: missing daily rankings state file is expected on first run
   }
   return {
     schemaVersion: 1,
@@ -141,7 +143,7 @@ export function computeRankingInputStamp(
 async function defaultRunGenerator(
   cwd: string,
 ): Promise<{ readonly exitCode: number; readonly stderr?: string }> {
-  const proc = Bun.spawnSync(
+  const proc = spawnSyncBounded(
     [
       process.execPath,
       "--no-orphans",

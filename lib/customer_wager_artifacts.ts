@@ -175,7 +175,7 @@ export async function listUsersReportPaths(
       const stat = await Bun.file(relative).stat();
       candidates.push({ path: relative, mtimeMs: stat.mtimeMs });
     } catch {
-      // A file that vanished between scan and stat is simply not a candidate.
+      // ignore: file vanished between directory scan and stat is skipped
     }
   }
   candidates.sort(
@@ -258,7 +258,7 @@ async function readArtifact(
     ageMinutes: Math.max(0, (nowMs - mtimeMs) / 60_000),
   } as const;
   try {
-    const value: unknown = JSON.parse(await bunFile.text());
+    const value: unknown = await bunFile.json();
     return { value, file: { ...base, records: null, note: null } };
   } catch {
     return {

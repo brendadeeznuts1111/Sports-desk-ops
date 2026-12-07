@@ -10,12 +10,14 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord } from "./shared_primitives.ts";
 
 export const BUN_RUNTIME_PIN_CODES = {
   missing: "E_BUN_RUNTIME_PIN_MISSING",
   mismatch: "E_BUN_RUNTIME_PIN_MISMATCH",
   unreadable: "E_BUN_RUNTIME_PIN_UNREADABLE",
   workspaceDrift: "E_BUN_RUNTIME_PIN_WORKSPACE_DRIFT",
+  oracleDrift: "E_BUN_RUNTIME_PIN_ORACLE_DRIFT",
 } as const;
 
 export type BunRuntimePinCode =
@@ -69,10 +71,6 @@ export function normalizeBunVersion(
 function readTextIfExists(path: string): string | undefined {
   if (!existsSync(path)) return undefined;
   return readFileSync(path, "utf8");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -252,6 +250,50 @@ export function assertWorkspaceBunPins(
     );
   }
   return pins;
+}
+
+export const ORACLE_MANIFEST_PIN_PATH =
+  "verification/manager-boot-oracle/pinned/manifest.json";
+
+export function assertOracleManifestBunPin(root: string, pin: string): string {
+  const rel = ORACLE_MANIFEST_PIN_PATH;
+  const text = readTextIfExists(join(root, rel));
+  if (text === undefined) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} is missing (expected runtime.bunVersion=${pin})`,
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.unreadable,
+      `${rel} is not valid JSON: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+  const runtime = isRecord(parsed) ? parsed.runtime : undefined;
+  const bunVersion = isRecord(runtime)
+    ? normalizeBunVersion(
+        typeof runtime.bunVersion === "string" ? runtime.bunVersion : undefined,
+      )
+    : undefined;
+  if (bunVersion === undefined) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} is missing runtime.bunVersion (expected ${pin})`,
+    );
+  }
+  if (bunVersion !== pin) {
+    throw new BunRuntimePinError(
+      BUN_RUNTIME_PIN_CODES.oracleDrift,
+      `${BUN_RUNTIME_PIN_CODES.oracleDrift}: ${rel} pins runtime.bunVersion=${bunVersion}, but derived Bun pin is ${pin}`,
+    );
+  }
+  return bunVersion;
 }
 
 export interface BunPinMention {

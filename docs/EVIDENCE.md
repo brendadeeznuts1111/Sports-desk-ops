@@ -301,7 +301,7 @@ Nine operator-supplied screenshots of the Manager Tools console (Manage Players 
 profile grids, Find Player, Events → Last Bets, and the five Reports pages) are filed as **UI
 observation only**, with sha256 and dimensions per image, in
 [evidence/manager-ui-observations-2026-11-03.md](./evidence/manager-ui-observations-2026-11-03.md)
-(images under `docs/evidence/screenshots/manager-ui-2026-11-03/`). They record the console's control
+(images under `docs/evidence/manager-ui-2026-11-03/`). They record the console's control
 vocabulary — including `State: All` on Last Bets and the `Grade time / Bet time` date-filter choice —
 and the profile totals shown at that moment (190 agent profiles, 2,964 player profiles). They do not
 carry a method, request, headers, auth or response, so they do **not** change the `ajax.php`
@@ -323,6 +323,7 @@ the graph data plane's companion JSON and `docs/assets/*`, and the blocked GS CL
 | `surface.manager-getHistory`           | D    | Wired settlement-history poll: `POST {base}/cloud/api/Manager/getHistory`                                     |
 | `surface.manager-getGrading`           | D    | Declared settlement feed; no fetch client exists ("wired" is a type/config claim only)                        |
 | `surface.daemon-dashboard`             | D    | `GET /` and `GET /dashboard` dashboard HTML                                                                   |
+| `surface.daemon-static-routes`         | D    | `/healthz`, `/ready`, `/api/version`, `/api/config`, `POST /api/admin/reload-static`                          |
 | `surface.daemon-miniapp`               | D    | `GET /miniapp` Telegram Mini App HTML                                                                         |
 | `surface.daemon-telegram-admin-routes` | D    | Webhook, telegram status/activity, preflight, error trigger                                                   |
 | `surface.daemon-live-bets`             | D    | `GET /api/live-bets` + `/summary`; derives games and aggregates from captured rows (PII stripped)             |

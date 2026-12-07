@@ -9,8 +9,8 @@
 
 .sd-ops-toolbar {
   padding: 8px 24px;
-  background-color: #0b1120;
-  border-bottom: 1px solid #1e293b;
+  background-color: var(--sd-surface-card);
+  border-bottom: 1px solid var(--sd-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -26,14 +26,25 @@
 }
 
 .sd-page-btn:not(:disabled):hover {
-  border-color: rgba(56, 189, 248, 0.5) !important;
-  color: #38bdf8 !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 50%,
+    transparent
+  ) !important;
+  color: var(--sd-state-accent) !important;
 }
 
+/* One focus ring for every interactive desk control. */
 .sd-page-btn:focus-visible,
 .sd-quick-jump-ribbon button:focus-visible,
-.sd-quick-jump-ribbon a:focus-visible {
-  outline: 2px solid #38bdf8;
+.sd-quick-jump-ribbon a:focus-visible,
+.sd-tab-btn:focus-visible,
+.sd-filter-pill:focus-visible,
+.sd-kpi-card:focus-visible,
+.sd-telemetry-btn:focus-visible,
+.sd-telemetry-link:focus-visible,
+.sd-footer-link:focus-visible {
+  outline: 2px solid var(--sd-focus-ring);
   outline-offset: 2px;
 }
 
@@ -46,68 +57,164 @@
 }
 
 .sd-tab-btn:hover {
-  border-color: rgba(56, 189, 248, 0.4) !important;
-  color: #f8fafc !important;
-  background-color: rgba(30, 41, 59, 0.9) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 40%,
+    transparent
+  ) !important;
+  color: var(--sd-text-hover) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-border-subtle) 90%,
+    transparent
+  ) !important;
 }
 
 .sd-tab-btn[aria-pressed="true"]:hover {
-  border-color: rgba(56, 189, 248, 0.7) !important;
-  color: #38bdf8 !important;
-  background-color: rgba(56, 189, 248, 0.22) !important;
-}
-
-.sd-tab-btn:focus-visible,
-.sd-filter-pill:focus-visible,
-.sd-kpi-card:focus-visible {
-  outline: 2px solid #38bdf8;
-  outline-offset: 2px;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 70%,
+    transparent
+  ) !important;
+  color: var(--sd-state-accent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 22%,
+    transparent
+  ) !important;
 }
 
 button.sd-kpi-card:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45) !important;
+  box-shadow: 0 6px 18px
+    color-mix(in srgb, var(--sd-palette-slate-950) 45%, transparent) !important;
 }
 
 .sd-filter-pill:hover {
-  border-color: rgba(56, 189, 248, 0.45) !important;
-  color: #f8fafc !important;
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 45%,
+    transparent
+  ) !important;
+  color: var(--sd-text-hover) !important;
 }
 
 .sd-search-input:focus {
-  border-color: #38bdf8 !important;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+  border-color: var(--sd-state-accent) !important;
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--sd-state-accent) 18%, transparent);
+}
+
+.sd-telemetry-btn,
+.sd-telemetry-link,
+.sd-footer-link {
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.sd-telemetry-btn:hover {
+  filter: brightness(1.12);
+}
+
+.sd-telemetry-link:hover,
+.sd-footer-link:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 55%,
+    transparent
+  ) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--sd-state-accent) 16%,
+    transparent
+  ) !important;
+  color: var(--sd-accent-soft) !important;
+}
+
+/* ── Thin dark scrollbars (one rule set; containers pick the track colour) ── */
+.sd-terminal-body,
+.sd-terminal-output,
+.profiles-wrap,
+.detail-panel {
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sd-scrollbar-thumb) var(--sd-scrollbar-track-current);
+}
+
+.sd-terminal-body,
+.sd-terminal-output {
+  --sd-scrollbar-track-current: var(--sd-scrollbar-track-terminal);
+}
+
+.sd-terminal-body::-webkit-scrollbar,
+.sd-terminal-output::-webkit-scrollbar,
+.profiles-wrap::-webkit-scrollbar,
+.detail-panel::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.sd-terminal-body::-webkit-scrollbar-track,
+.sd-terminal-output::-webkit-scrollbar-track,
+.profiles-wrap::-webkit-scrollbar-track,
+.detail-panel::-webkit-scrollbar-track {
+  background: var(--sd-scrollbar-track-current);
+}
+
+.sd-terminal-body::-webkit-scrollbar-thumb,
+.sd-terminal-output::-webkit-scrollbar-thumb,
+.profiles-wrap::-webkit-scrollbar-thumb,
+.detail-panel::-webkit-scrollbar-thumb {
+  background: var(--sd-scrollbar-thumb);
+  border-radius: 999px;
+}
+
+.sd-terminal-body::-webkit-scrollbar-thumb:hover,
+.sd-terminal-output::-webkit-scrollbar-thumb:hover,
+.profiles-wrap::-webkit-scrollbar-thumb:hover,
+.detail-panel::-webkit-scrollbar-thumb:hover {
+  background: var(--sd-scrollbar-thumb-hover);
+}
+
+.sd-terminal-output a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.sd-terminal-output a:hover {
+  color: var(--sd-accent-link-hover) !important;
+  background-color: color-mix(in srgb, var(--sd-state-accent) 12%, transparent);
 }
 
 /* ── Framed table: enables sticky header + frozen directive column ── */
 .profiles-wrap {
   max-height: min(62vh, 720px);
   overflow: auto;
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--sd-border-subtle);
   border-radius: 8px;
-  background-color: var(--surface-panel);
-  scrollbar-width: thin;
-  scrollbar-color: #334155 #090d16;
+  background-color: var(--sd-surface-backdrop);
 
   thead th {
     position: sticky;
     top: 0;
-    z-index: var(--z-sticky-header);
-    background: #0f172a;
-    box-shadow: 0 1px 0 var(--border-strong);
+    z-index: var(--sd-z-sticky-header);
+    background: var(--sd-surface-table-header);
+    box-shadow: 0 1px 0 var(--sd-border-emphasis);
     user-select: none;
 
     &.sortable {
       cursor: pointer;
       transition: color 0.15s ease;
       &:hover {
-        color: var(--accent-primary);
+        color: var(--sd-state-accent);
       }
     }
     .sort-arrow {
       font-size: 0.7em;
       margin-inline-start: 4px;
-      color: var(--accent-primary);
+      color: var(--sd-state-accent);
     }
   }
 
@@ -116,19 +223,20 @@ button.sd-kpi-card:hover {
   th.directive {
     position: sticky;
     right: -1px;
-    z-index: var(--z-frozen-col);
-    background: var(--surface-overlay);
+    z-index: var(--sd-z-frozen-col);
+    background: var(--sd-surface-card);
     background-clip: padding-box;
     box-shadow:
-      -6px 0 14px rgba(2, 6, 23, 0.55),
-      -1px 0 0 var(--border-default);
+      -6px 0 14px
+        color-mix(in srgb, var(--sd-palette-slate-950) 55%, transparent),
+      -1px 0 0 var(--sd-border-subtle);
   }
   thead th.directive {
-    z-index: calc(var(--z-frozen-col) + 1);
-    background: #0f172a;
+    z-index: calc(var(--sd-z-frozen-col) + 1);
+    background: var(--sd-surface-table-header);
   }
   tbody tr:hover td.directive {
-    background: var(--surface-elevated);
+    background: var(--sd-surface-row-hover);
   }
 }
 
@@ -138,31 +246,7 @@ button.sd-kpi-card:hover {
   top: 80px;
   max-height: calc(100vh - 96px);
   overflow-y: auto;
-  z-index: var(--z-inspector);
-  scrollbar-width: thin;
-  scrollbar-color: #334155 #090d16;
-}
-
-.profiles-wrap::-webkit-scrollbar,
-.detail-panel::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.profiles-wrap::-webkit-scrollbar-track,
-.detail-panel::-webkit-scrollbar-track {
-  background: #090d16;
-}
-
-.profiles-wrap::-webkit-scrollbar-thumb,
-.detail-panel::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 999px;
-}
-
-.profiles-wrap::-webkit-scrollbar-thumb:hover,
-.detail-panel::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  z-index: var(--sd-z-inspector);
 }
 
 @media (max-width: 1080px) {
@@ -211,11 +295,11 @@ button.sd-kpi-card:hover {
 
 /* ── Semantic color grammar (desk-profit: green = desk retained, red = desk exposure) ── */
 .hold-pos {
-  color: var(--risk-retained);
+  color: var(--sd-risk-retained);
   font-weight: 600;
 }
 .hold-neg {
-  color: var(--risk-exposure);
+  color: var(--sd-risk-exposure);
   font-weight: 600;
 }
 
@@ -232,26 +316,26 @@ button.sd-kpi-card:hover {
   line-height: 1.4;
 
   &.tier-1 {
-    color: var(--color-red);
+    color: var(--sd-risk-exposure);
   } /* 🚨 elite originator */
   &.tier-2 {
-    color: var(--color-amber);
+    color: var(--sd-risk-watch);
   } /* ⚡ steam syndicate */
   &.tier-3,
   &.tier-4 {
-    color: var(--accent-primary);
+    color: var(--sd-state-accent);
   }
   &.tier-5 {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   } /* ✅ recreational */
   &.action-alert {
-    color: var(--risk-exposure);
+    color: var(--sd-risk-exposure);
   }
   &.action-monitor {
-    color: var(--risk-watch);
+    color: var(--sd-risk-watch);
   }
   &.action-accept {
-    color: var(--risk-retained);
+    color: var(--sd-risk-retained);
   }
 }
 
@@ -272,14 +356,133 @@ button.sd-kpi-card:hover {
   0%,
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.6);
+    box-shadow: 0 0 0 0
+      color-mix(in srgb, var(--sd-risk-exposure) 60%, transparent);
   }
   50% {
     transform: scale(1.08);
-    box-shadow: 0 0 0 4px rgba(248, 113, 113, 0);
+    box-shadow: 0 0 0 4px
+      color-mix(in srgb, var(--sd-risk-exposure) 0%, transparent);
   }
 }
 
 .live-alert-pulse {
   animation: alertPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
+
+/* @generated design-variants:begin (design/tokens.toml [variants]; bun design/variants.ts --write). DO NOT EDIT BY HAND. */
+
+/* Density: compact (variants.density.compact). Opt-in via <html data-density="compact">;
+   comfortable is the literal geometry above and emits nothing. */
+:root[data-density="compact"] {
+  --sd-density-gap: 4px;
+  --sd-density-pad-y: 4px;
+  --sd-density-pad-x: 16px;
+  --sd-density-section-gap: 8px;
+  --sd-density-section-margin: 10px;
+  --sd-density-row-height: 28px;
+  --sd-density-chip-font: 10px;
+  --sd-density-chip-pad-y: 1px;
+  --sd-density-chip-pad-x: 6px;
+  --sd-density-chip-gap: 3px;
+}
+
+:root[data-density="compact"] .sd-ops-toolbar {
+  padding: var(--sd-density-pad-y) var(--sd-density-pad-x);
+  gap: var(--sd-density-gap);
+}
+
+:root[data-density="compact"] .kpi-strip {
+  gap: var(--sd-density-section-gap);
+  margin-bottom: var(--sd-density-section-margin);
+}
+
+:root[data-density="compact"] .chip {
+  gap: var(--sd-density-chip-gap);
+  padding: var(--sd-density-chip-pad-y) var(--sd-density-chip-pad-x);
+  font-size: var(--sd-density-chip-font);
+}
+
+:root[data-density="compact"] .profiles-wrap tbody tr {
+  height: var(--sd-density-row-height);
+}
+
+/* Theme: high-contrast (variants.themes.high-contrast). Opt-in via <html data-theme="high-contrast">. */
+:root[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --sd-surface-bg: var(--sd-palette-black);
+  --sd-surface-cli: var(--sd-palette-black);
+  --sd-surface-card: var(--sd-palette-ink-254);
+  --sd-surface-elevated: var(--sd-palette-ink-436);
+  --sd-surface-hover: var(--sd-palette-slate-800);
+  --sd-surface-raised: var(--sd-palette-slate-900);
+  --sd-surface-selected: var(--sd-palette-ink-1109);
+  --sd-surface-border: var(--sd-palette-slate-500);
+  --sd-border-strong: var(--sd-palette-slate-200);
+  --sd-focus-ring: var(--sd-palette-sky-300);
+  --sd-focus-ring-offset: var(--sd-palette-black);
+  --sd-text-primary: var(--sd-palette-white);
+  --sd-text-secondary: var(--sd-palette-slate-200);
+  --sd-text-muted: var(--sd-palette-gray-300);
+  --sd-sla-fresh: var(--sd-palette-green-300);
+  --sd-sla-fresh-bg: var(--sd-palette-black);
+  --sd-sla-fresh-border: var(--sd-palette-green-500);
+  --sd-sla-warn: var(--sd-palette-sky-300);
+  --sd-sla-warn-bg: var(--sd-palette-black);
+  --sd-sla-warn-border: var(--sd-palette-sky-600);
+  --sd-sla-stale: var(--sd-palette-amber-300);
+  --sd-sla-stale-bg: var(--sd-palette-black);
+  --sd-sla-stale-border: var(--sd-palette-amber-400);
+  --sd-sla-poison: var(--sd-palette-red-300);
+  --sd-sla-poison-bg: var(--sd-palette-black);
+  --sd-sla-poison-border: var(--sd-palette-red-400);
+  --sd-cas-committed: var(--sd-palette-green-300);
+  --sd-cas-committed-bg: var(--sd-palette-black);
+  --sd-cas-committed-border: var(--sd-palette-green-500);
+  --sd-cas-retry: var(--sd-palette-sky-300);
+  --sd-cas-retry-bg: var(--sd-palette-black);
+  --sd-cas-retry-border: var(--sd-palette-sky-600);
+  --sd-cas-conflict: var(--sd-palette-amber-300);
+  --sd-cas-conflict-bg: var(--sd-palette-black);
+  --sd-cas-conflict-border: var(--sd-palette-amber-400);
+  --sd-cas-quarantined: var(--sd-palette-red-300);
+  --sd-cas-quarantined-bg: var(--sd-palette-black);
+  --sd-cas-quarantined-border: var(--sd-palette-red-400);
+  --sd-tier-drop: var(--sd-palette-gray-300);
+  --sd-tier-retail: var(--sd-palette-sky-300);
+  --sd-tier-blocked: var(--sd-palette-slate-50);
+  --sd-tier-gateway: var(--sd-palette-emerald-300);
+  --sd-tier-alert: var(--sd-palette-red-300);
+  --sd-tier-steam: var(--sd-palette-amber-300);
+  --sd-tier-whale: var(--sd-palette-green-300);
+  --sd-tier-rec-bias: var(--sd-palette-blue-400);
+  --sd-tier-live-cws: var(--sd-palette-cyan-glow);
+  --sd-tier-phone: var(--sd-palette-violet-300);
+  --sd-tier-house: var(--sd-palette-sky-100);
+  --sd-route-devig: var(--sd-palette-sky-200);
+  --sd-route-sharp: var(--sd-palette-purple-300);
+  --sd-route-pending: var(--sd-palette-orange-400);
+  --sd-route-manager: var(--sd-palette-red-400);
+  --sd-risk-exposure: var(--sd-palette-red-300);
+  --sd-risk-watch: var(--sd-palette-yellow-400);
+  --sd-risk-elevated: var(--sd-palette-orange-400);
+  --sd-surface-backdrop: var(--sd-palette-gray-950);
+  --sd-surface-row-hover: var(--sd-palette-slate-800);
+  --sd-surface-table-header: var(--sd-palette-ink-254);
+  --sd-surface-inset: var(--sd-palette-slate-900);
+  --sd-border-subtle: var(--sd-palette-slate-500);
+  --sd-border-emphasis: var(--sd-palette-slate-200);
+  --sd-text-hover: var(--sd-palette-white);
+  --sd-accent-link-hover: var(--sd-palette-sky-100);
+  --sd-accent-soft: var(--sd-palette-sky-200);
+  --sd-scrollbar-thumb: var(--sd-palette-slate-200);
+  --sd-scrollbar-thumb-hover: var(--sd-palette-white);
+  --sd-scrollbar-track: var(--sd-palette-black);
+  --sd-scrollbar-track-terminal: var(--sd-palette-black);
+  --sd-surface-chip: var(--sd-palette-black);
+  --sd-text-on-accent: var(--sd-palette-black);
+  --sd-text-subtle: var(--sd-palette-slate-200);
+  --sd-accent-link: var(--sd-palette-sky-300);
+}
+
+/* @generated design-variants:end */

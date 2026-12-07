@@ -29,8 +29,14 @@ import {
   takeTop,
   toColumnar,
 } from "../lib/wagers_report.ts";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { WagerRow } from "../types/wagers";
-import { loadConfig, resetConfig } from "../lib/wagers_config.ts";
+import {
+  getDefaultCsvPath,
+  loadConfig,
+  resetConfig,
+} from "../lib/wagers_config.ts";
 
 async function testConfig() {
   resetConfig();
@@ -61,6 +67,10 @@ describe("wagers config", () => {
     expect(Object.keys(cfg.states)).toContain("cancel");
     expect(cfg.columns.state).toBe(40);
     expect(cfg.columns.ticket).toBe(4);
+    expect(cfg.default.csvPath.startsWith("~/")).toBe(true);
+    expect(getDefaultCsvPath(cfg)).toBe(
+      join(homedir(), cfg.default.csvPath.slice(2)),
+    );
   });
 
   test("rejects an invalid config", async () => {
@@ -222,6 +232,17 @@ describe("group sizes, filters, buckets", () => {
     expect(body.toTime).toBe(cfg.live.toTime);
   });
 
+  test("buildBetReportBody refuses a live basis that is not calcTime or logTime", async () => {
+    const cfg = await testConfig();
+    const bad = {
+      ...cfg,
+      live: { ...cfg.live, dateFilterBy: "betTime" },
+    } as unknown as typeof cfg;
+    expect(() => buildBetReportBody(bad, 1792904400, 1793771999)).toThrow(
+      /unknown dateFilterBy "betTime"/,
+    );
+  });
+
   test("buckets sum risk/toWin/result and sort by config order", async () => {
     const cfg = await testConfig();
     const wagers = [
@@ -376,7 +397,7 @@ describe("group sizes, filters, buckets", () => {
       player: "NIPS214",
       agent: "NOASTE50",
       event: "Wisconsin vs USC",
-      betTime: new Date(2026, 9, 24, 20, 50, 49),
+      betTime: new Date("2026-10-25T01:50:49Z"), // 20:50:49 CDT on 2026-10-24
     });
     expect(groupValue(r, "state")).toBe("win");
     expect(groupValue(r, "day")).toBe("2026-10-24");
@@ -385,12 +406,37 @@ describe("group sizes, filters, buckets", () => {
     expect(groupValue(r, "agent")).toBe("NOASTE50");
   });
 
+  test("groupValue(day) uses explicit America/Chicago across UTC midnight boundary", () => {
+    // 2026-10-25T03:30:00Z is 2026-10-24 22:30 CDT (America/Chicago) — never 2026-10-25.
+    const lateEveningChicago = row({
+      betTime: new Date("2026-10-25T03:30:00.000Z"),
+    });
+    expect(groupValue(lateEveningChicago, "day")).toBe("2026-10-24");
+    // 2026-10-25T05:00:00Z is 2026-10-25 00:00 CDT (America/Chicago).
+    const midnightChicago = row({
+      betTime: new Date("2026-10-25T05:00:00.000Z"),
+    });
+    expect(groupValue(midnightChicago, "day")).toBe("2026-10-25");
+  });
+
   test("bucketBy + sortGroups honor the group strategy", async () => {
     const cfg = await testConfig();
     const wagers = [
-      row({ event: "E-small", risk: 10, betTime: new Date(2026, 9, 20) }),
-      row({ event: "E-big", risk: 500, betTime: new Date(2026, 9, 21) }),
-      row({ event: "E-big", risk: 100, betTime: new Date(2026, 9, 21) }),
+      row({
+        event: "E-small",
+        risk: 10,
+        betTime: new Date("2026-10-20T17:00:00.000Z"),
+      }),
+      row({
+        event: "E-big",
+        risk: 500,
+        betTime: new Date("2026-10-21T17:00:00.000Z"),
+      }),
+      row({
+        event: "E-big",
+        risk: 100,
+        betTime: new Date("2026-10-21T17:00:00.000Z"),
+      }),
     ];
     const sizes = computeGroupSizes(wagers);
     const byEvent = bucketBy(wagers, sizes, (w) => groupValue(w, "event"));

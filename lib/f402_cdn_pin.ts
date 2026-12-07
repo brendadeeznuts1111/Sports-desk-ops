@@ -146,6 +146,7 @@ export function requireAliasUrl(host: string, value: string): string | null {
     if (!/\.js$/i.test(url.pathname)) url.pathname += ".js";
     return url.toString();
   } catch {
+    // ignore: malformed script reference URL returns null
     return null;
   }
 }
@@ -366,24 +367,13 @@ export async function fetchAssetOutcome(url: string): Promise<FetchOutcome> {
   }
 }
 
-async function digestBytes(
-  algorithm: "SHA-256" | "SHA-384",
-  bytes: Uint8Array,
-): Promise<Uint8Array> {
-  // Copy into an ArrayBuffer-backed view: `crypto.subtle.digest` refuses a view whose buffer
-  // could be a SharedArrayBuffer.
-  return new Uint8Array(
-    await crypto.subtle.digest(algorithm, new Uint8Array(bytes)),
-  );
-}
-
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return (await digestBytes("SHA-256", bytes)).toHex();
+  return Bun.CryptoHasher.hash("sha256", bytes, "hex");
 }
 
 /** Subresource Integrity value for a byte string (`sha384-<base64>`). */
 export async function sriFor(bytes: Uint8Array): Promise<string> {
-  return `sha384-${(await digestBytes("SHA-384", bytes)).toBase64()}`;
+  return `sha384-${Bun.CryptoHasher.hash("sha384", bytes, "base64")}`;
 }
 
 export async function buildPin(
@@ -723,6 +713,56 @@ export function isToleratedVendorRotation(input: {
   try {
     return ROTATING_VENDOR_ORIGINS.has(new URL(input.url).origin);
   } catch {
+    // ignore: malformed input URL fails closed to false
     return false;
   }
+}
+
+/** One drifted bundle row for the `pin:cdn` drift summary table (Refs #675). */
+export interface DriftedBundleRow {
+  readonly kind: string;
+  readonly url: string;
+  readonly pinnedBytes: number | null;
+  readonly liveBytes: number | null;
+  readonly detail: string;
+}
+
+function escapeMdCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function formatByteDelta(
+  pinnedBytes: number | null,
+  liveBytes: number | null,
+): string {
+  if (pinnedBytes === null || liveBytes === null) return "—";
+  const delta = liveBytes - pinnedBytes;
+  return delta >= 0 ? `+${delta}` : `${delta}`;
+}
+
+/** Render a Markdown summary table of drifted bundles for stderr and `GITHUB_STEP_SUMMARY`. */
+export function formatDriftedBundlesSummaryTable(
+  rows: readonly DriftedBundleRow[],
+  options: {
+    readonly vendorVersion: string;
+    readonly documentUrl: string;
+  },
+): string {
+  const lines = [
+    `## CDN drift summary (${rows.length} drifted bundle(s))`,
+    "",
+    `Document: ${escapeMdCell(options.documentUrl)} · Pinned vendor version: \`${escapeMdCell(options.vendorVersion)}\``,
+    "",
+    "| Kind | Bundle | Pinned bytes | Live bytes | Delta | Detail |",
+    "| --- | --- | ---: | ---: | ---: | --- |",
+  ];
+  for (const row of rows) {
+    const pinned = row.pinnedBytes === null ? "—" : String(row.pinnedBytes);
+    const live = row.liveBytes === null ? "—" : String(row.liveBytes);
+    const delta = formatByteDelta(row.pinnedBytes, row.liveBytes);
+    lines.push(
+      `| \`${escapeMdCell(row.kind)}\` | \`${escapeMdCell(row.url)}\` | ${pinned} | ${live} | ${delta} | ${escapeMdCell(row.detail)} |`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
 }

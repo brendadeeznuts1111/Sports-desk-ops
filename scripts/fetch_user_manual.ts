@@ -17,10 +17,8 @@
  *   bun run manual:fetch --url https://fantasy402.com/doc/FAQ.pdf --out scratch/portal-manual
  */
 
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { inflateSync } from "node:zlib";
 
 const DEFAULT_URL = "https://fantasy402.com/doc/FAQ.pdf";
 const DEFAULT_OUT = "scratch/portal-manual";
@@ -92,7 +90,11 @@ function parseObjects(bytes: Uint8Array): Map<number, PdfObject> {
         const raw = bytes.subarray(dataStart, eIdx);
         if (dict.includes("/FlateDecode")) {
           try {
-            stream = new Uint8Array(inflateSync(raw));
+            const input =
+              raw.buffer instanceof ArrayBuffer
+                ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+                : new Uint8Array(raw);
+            stream = Bun.inflateSync(input, { windowBits: 15 });
           } catch {
             stream = null;
           }
@@ -339,7 +341,7 @@ async function main(): Promise<void> {
   if (!res.ok) throw new Error(`${args.url} -> HTTP ${res.status}`);
 
   const bytes = new Uint8Array(await res.arrayBuffer());
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const sha256 = Bun.SHA256.hash(bytes, "hex");
   const { pages, fonts } = extractText(bytes);
   const text = pages.join("\n\n--- page ---\n\n");
 

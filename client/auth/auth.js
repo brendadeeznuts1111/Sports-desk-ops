@@ -198,7 +198,9 @@ export async function apiCall(operation, body, opts = {}) {
     let detail = "";
     try {
       detail = (await res.text()).slice(0, 200);
-    } catch {}
+    } catch {
+      // ignore: unreadable error body still surfaces the HTTP status below
+    }
     throw new Error("http_" + res.status + (detail ? ": " + detail : ""));
   }
   if (res.status === 204) return null;
@@ -345,24 +347,26 @@ export async function refreshNow() {
 
 export function startRefresh() {
   stopRefresh();
-  refreshTimer = setInterval(async () => {
-    try {
-      await refreshNow();
-    } catch (e) {
-      const message = String(e && e.message);
-      if (message === "session_expired" || message.startsWith("http_401")) {
-        logout();
-        return;
+  refreshTimer = setInterval(() => {
+    void (async () => {
+      try {
+        await refreshNow();
+      } catch (e) {
+        const message = String(e && e.message);
+        if (message === "session_expired" || message.startsWith("http_401")) {
+          logout();
+          return;
+        }
+        refreshFailures += 1;
+        if (
+          refreshFailures === CONFIG.REFRESH_WARN_AFTER &&
+          CONFIG.onRefreshError
+        ) {
+          CONFIG.onRefreshError(e, refreshFailures);
+        }
+        if (refreshFailures >= CONFIG.REFRESH_LOGOUT_AFTER) logout();
       }
-      refreshFailures += 1;
-      if (
-        refreshFailures === CONFIG.REFRESH_WARN_AFTER &&
-        CONFIG.onRefreshError
-      ) {
-        CONFIG.onRefreshError(e, refreshFailures);
-      }
-      if (refreshFailures >= CONFIG.REFRESH_LOGOUT_AFTER) logout();
-    }
+    })();
   }, CONFIG.REFRESH_MS);
 }
 
@@ -382,7 +386,11 @@ export async function bootstrapSession() {
   if (!isUsableToken(getToken())) {
     try {
       await refreshNow();
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[auth] bootstrap session refresh failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       return false;
     }
   }

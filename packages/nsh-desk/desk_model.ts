@@ -368,7 +368,7 @@ export function extractApiFailureCause(
       }
     }
   } catch {
-    // signal-honesty: intentional-non-json-fallback — bodyText prefix is surfaced directly below.
+    // ignore: non-JSON HTTP failure body falls through to raw bodyText prefix (signal-honesty: intentional-non-json-fallback)
   }
   const snippet = bodyText.trim().slice(0, 140) || "empty response body";
   return {
@@ -925,6 +925,7 @@ export function parseWorkspacePrefsJson(
       },
     };
   } catch {
+    // ignore: malformed persisted workspace prefs fall back to defaults
     return defaults;
   }
 }
@@ -1087,6 +1088,17 @@ export const DESK_ENDPOINT_CATALOG: readonly DeskEndpointCatalogEntry[] = [
     summary: "Execute paper-fill pass (auto / maker / taker)",
   },
 
+  {
+    id: "admin-reload-static",
+    method: "POST",
+    path: "/api/admin/reload-static",
+    aliases: [],
+    plane: "ops",
+    auth: "admin-bearer",
+    autoSweep: false,
+    sweepPath: "",
+    summary: "Refresh cached static routes from the current manifest",
+  },
   // Board, Sports & Live Bets Plane
   {
     id: "game-admin-board",

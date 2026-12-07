@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -313,12 +314,25 @@ describe("acquireProfileLock", () => {
 });
 
 describe("concurrent acquisition", () => {
-  const CHILD_SOURCE = `import { renameSync, writeFileSync } from "node:fs";
+  const CHILD_SOURCE = `import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { acquireProfileLock } from ${JSON.stringify(LOCK_MODULE_PATH)};
 
-const [profileDir, startAtRaw, statusPath] = process.argv.slice(2);
-const startAt = Number(startAtRaw);
-// Spin until every sibling is resident, so the acquire calls really interleave.
+const [profileDir, readyPath, goPath, statusPath] = process.argv.slice(2);
+// Handshake: report that this process is resident, then wait for the parent to publish a start
+// instant once every sibling has reported. The barrier therefore costs only as long as the
+// slowest spawn, not a fixed delay.
+writeFileSync(readyPath, "");
+let startAt = Number.NaN;
+const goDeadline = Date.now() + 10_000;
+while (Number.isNaN(startAt) && Date.now() < goDeadline) {
+  try {
+    const raw = readFileSync(goPath, "utf8");
+    if (raw !== "") startAt = Number(raw);
+  } catch {}
+  if (Number.isNaN(startAt)) Bun.sleepSync(1);
+}
+if (Number.isNaN(startAt)) throw new Error("no start instant from the parent");
+// Spin until the shared start instant, so the acquire calls really interleave.
 while (Date.now() < startAt) Bun.sleepSync(1);
 
 let status;
@@ -339,8 +353,9 @@ try {
 writeFileSync(\`\${statusPath}.partial\`, JSON.stringify(status));
 renameSync(\`\${statusPath}.partial\`, statusPath);
 if (status.status === "acquired") {
-  // Hold it until the parent kills us; a normal exit would release it.
-  while (true) Bun.sleepSync(50);
+  // Hold it until the parent kills us; a normal exit would release it. An interval keeps the
+  // event loop alive without waking the process in a sleep loop.
+  setInterval(() => {}, 60_000);
 }
 `;
 
@@ -366,21 +381,41 @@ if (status.status === "acquired") {
     const scriptPath = join(root, `race-child-${round}.ts`);
     writeFileSync(scriptPath, CHILD_SOURCE);
 
-    const startAt = Date.now() + 200;
     const statusPaths = Array.from({ length: contenders }, (_, index) =>
       join(root, `status-${round}-${index}.json`),
     );
-    const procs = statusPaths.map((statusPath) =>
+    const readyPaths = statusPaths.map((_, index) =>
+      join(root, `ready-${round}-${index}`),
+    );
+    const goPath = join(root, `go-${round}`);
+    const procs = statusPaths.map((statusPath, index) =>
       Bun.spawn(
-        [process.execPath, scriptPath, profile, String(startAt), statusPath],
+        [
+          process.execPath,
+          scriptPath,
+          profile,
+          readyPaths[index]!,
+          goPath,
+          statusPath,
+        ],
         { stdin: "ignore", stdout: "ignore", stderr: "inherit" },
       ),
     );
 
     try {
+      // Wait until every contender is resident, then release them together. The start instant is
+      // published by rename so a child never reads a partial value.
+      const readyDeadline = Date.now() + 10_000;
+      while (!readyPaths.every(existsSync) && Date.now() < readyDeadline) {
+        await Bun.sleep(2);
+      }
+      expect(readyPaths.filter((path) => !existsSync(path))).toEqual([]);
+      writeFileSync(`${goPath}.partial`, String(Date.now() + 25));
+      renameSync(`${goPath}.partial`, goPath);
+
       const deadline = Date.now() + 10_000;
       while (!statusPaths.every(existsSync) && Date.now() < deadline) {
-        await Bun.sleep(10);
+        await Bun.sleep(2);
       }
       const missing = statusPaths.filter((path) => !existsSync(path));
       expect(missing).toEqual([]);

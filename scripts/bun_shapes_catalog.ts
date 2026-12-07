@@ -15,7 +15,7 @@
  * Derivation sources, in layer order:
  *   - membership: `collectBunShapeUsage` over the tracked production files, so a
  *     new `Bun.*` call changes the table without anyone editing it
- *   - kind: `declarationDrift` over `bun-types@1.4.4`
+ *   - kind: `declarationDrift` over `bun-types@1.4.5`
  *   - heading: `Bun.<name>`, with ` (type)` for type-only symbols
  *   - subsystem + evidence: the overlay
  *   - `status: "declared-only"`: an overlay row that the scan does not use yet
@@ -26,6 +26,7 @@
  */
 
 import { resolve } from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { tmpdir } from "node:os";
 import { rmSync } from "node:fs";
 
@@ -96,7 +97,7 @@ export async function renderBunShapeCatalog(
   );
   // Tracked tests only: a scratch or vendored file is not evidence the gate can
   // resolve in CI, and a ref to one would be a broken citation.
-  const tracked = Bun.spawnSync(
+  const tracked = spawnSyncBounded(
     ["git", "-C", root, "ls-files", "-z", "*.test.ts", "*.test-d.ts"],
     {
       stdout: "pipe",
@@ -272,7 +273,7 @@ export async function renderBunShapeCatalog(
     " * DO NOT EDIT — the coverage test fails when this file is stale.",
     " *",
     " * Membership comes from the tracked-source usage scan, `kind` and `heading`",
-    " * from `bun-types@1.4.4` declarations, and subsystem/evidence from",
+    " * from `bun-types@1.4.5` declarations, and subsystem/evidence from",
     " * `lib/bun_shapes_overlay.ts`.",
     " */",
     "",
@@ -349,7 +350,7 @@ async function formatted(source: string): Promise<string> {
   const tmp = `${tmpdir()}/bun-shapes-${crypto.randomUUID()}.ts`;
   await Bun.write(tmp, source);
   try {
-    const proc = Bun.spawnSync(["bun", "fmt", tmp], {
+    const proc = spawnSyncBounded(["bun", "fmt", tmp], {
       stdout: "ignore",
       stderr: "pipe",
     });

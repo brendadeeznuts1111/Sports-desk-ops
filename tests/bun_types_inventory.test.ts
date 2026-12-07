@@ -9,7 +9,7 @@ describe("deriveAmbientDtsKindNumbers", () => {
     const inventory = await deriveAmbientDtsKindNumbersFromProject();
     expect(inventory.error).toBeNull();
     expect(inventory.doc).toBe(E_DOC_SNAPSHOT_ENTITY_INVENTORY);
-    // Locked to the active `@types/bun` AST (Bun 1.4.4 today), not bun.com HTML totals.
+    // Locked to the active `@types/bun` AST (Bun 1.4.5 today), not bun.com HTML totals.
     expect(inventory).toMatchObject({
       functions: 51,
       classes: 25,

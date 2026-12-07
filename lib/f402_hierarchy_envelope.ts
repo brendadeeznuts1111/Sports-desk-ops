@@ -101,6 +101,7 @@ export function countPlayersInJsonText(bodyText: string): number | null {
     const parsed = JSON.parse(bodyText.trim()) as { PLAYERS?: unknown };
     return Array.isArray(parsed.PLAYERS) ? parsed.PLAYERS.length : null;
   } catch {
+    // ignore: non-JSON body has no PLAYERS array count
     return null;
   }
 }

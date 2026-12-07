@@ -114,7 +114,7 @@ async function waitForSecurityModule(timeoutMs: number): Promise<boolean> {
       );
       if (ready === true) return true;
     } catch {
-      // The page may be mid-navigation; keep polling until the deadline.
+      // ignore: page may be mid-navigation; keep polling until deadline
     }
     await Bun.sleep(500);
   }
@@ -210,6 +210,6 @@ try {
   );
   process.exit(4);
 } finally {
-  view.close();
+  await view.close();
   lock.release();
 }

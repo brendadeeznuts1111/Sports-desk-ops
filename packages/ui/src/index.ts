@@ -24,8 +24,17 @@ export * from "./ansi.tsx";
 export * from "./hydration.ts";
 export * from "./links.ts";
 export * from "./runtime_flags.ts";
+export * from "./theme.ts";
+export * from "./density.ts";
 
 // 5. Visual Tokens, Terminal Command Catalog & Canonical Tab/Domain Types
 export * from "./dashboard_styles.ts";
+export {
+  chipBox,
+  densityBox,
+  statusChip,
+  surfaceVariant,
+} from "./style_primitives.ts";
 export * from "./terminal_catalog.ts";
 export * from "./types.ts";
+export * from "./ws_connection_machine.ts";

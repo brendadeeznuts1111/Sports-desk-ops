@@ -388,6 +388,7 @@ export function describeListAgentsByAgentProbeResponse(
   try {
     parsed = JSON.parse(rawBody);
   } catch {
+    // ignore: non-JSON response body returns null summary
     return null;
   }
   try {
@@ -403,6 +404,7 @@ export function describeListAgentsByAgentProbeResponse(
     ];
     return parts.join(" ");
   } catch {
+    // ignore: non-conforming list-agents envelope returns null summary
     return null;
   }
 }

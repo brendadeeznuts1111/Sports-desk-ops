@@ -18,9 +18,10 @@
  */
 
 import fs from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const docsAssetsDir = path.join(repoRoot, "docs", "assets");
@@ -49,21 +50,8 @@ export interface PipelineArtifactSpec {
 // ============================================================================
 // CRC32 & PNG tEXt / iTXt CHUNK INJECTOR (RFC 2083 Compliant)
 // ============================================================================
-const crcTable = new Uint32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) {
-    c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  }
-  crcTable[n] = c >>> 0;
-}
-
 function crc32(buf: Buffer): number {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c = crcTable[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
+  return Bun.hash.crc32(buf) >>> 0;
 }
 
 function buildPngChunk(typeFourCc: string, dataBuf: Buffer): Buffer {
@@ -100,15 +88,16 @@ function buildPngItxtChunk(keyword: string, utf8Value: string): Buffer {
  * Readers that only understand `tEXt` still get the ASCII keywords.
  */
 function buildPngTextChunkSmart(keyword: string, value: string): Buffer {
-  // eslint-disable-next-line no-control-regex
-  const isLatin1 = !/[^\u0000-\u00ff]/.test(value);
+  let isLatin1 = true;
+  for (let i = 0; i < value.length; i += 1) {
+    if (value.charCodeAt(i) > 0xff) {
+      isLatin1 = false;
+      break;
+    }
+  }
   return isLatin1
     ? buildPngTextChunk(keyword, value)
     : buildPngItxtChunk(keyword, value);
-}
-
-function sha256Hex(buf: Buffer): string {
-  return new Bun.CryptoHasher("sha256").update(buf).digest("hex");
 }
 
 // ============================================================================
@@ -298,8 +287,8 @@ export function decodePngToRaster(png: Buffer): DecodedRaster {
             ? 4
             : 1;
   const stride = width * sourceChannels;
-  // PNG IDAT is a zlib stream (RFC 1950): Bun.inflateSync only handles raw DEFLATE, so use node:zlib.
-  const inflated = new Uint8Array(zlib.inflateSync(Buffer.concat(idat)));
+  // PNG IDAT is a zlib stream (RFC 1950). windowBits 15 reads that wrapper; the default is raw DEFLATE.
+  const inflated = Bun.inflateSync(Buffer.concat(idat), { windowBits: 15 });
   if (inflated.length < (stride + 1) * height) {
     throw new Error(
       `decodePngToRaster: truncated IDAT (${inflated.length} < ${(stride + 1) * height})`,
@@ -522,7 +511,7 @@ function runRasterizer(
   command: readonly string[],
   timeoutMs = 30_000,
 ): { status: number; stderr: string } {
-  const result = Bun.spawnSync({
+  const result = spawnSyncBounded({
     cmd: [...command],
     stdout: "pipe",
     stderr: "pipe",

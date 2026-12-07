@@ -52,7 +52,6 @@ files = [
   "lib/inspect_redactor.ts",
   "packages/ui/src/format_bytes.ts",
   "packages/ui/src/panels/BunAssetsTabPanel.tsx",
-  "src/odds/image-*.ts",
   "scripts/bun_lint.ts",
   "scripts/image_asset_*.ts",
   "tests/bun_lint*.test.ts",
@@ -89,115 +88,20 @@ hoist = false
 [install.security]
 scanner = "./scripts/bun_security_scanner.ts"
 
-# Native Bun lint config. Only the native linter reads it. That linter exists on the 1.4.5
-# canary (`bun lint --no-script`), which the CI `lint-native` job runs, and is expected in
-# Bun 1.5+; it is not on the pinned 1.4.4, which parses this section without error but has
-# no command that uses it. The local gate is `bun run lint:check`, which resolves a native
-# binary and exits 2 without one; CI's required lint-native job supplies the canary runtime.
-# Keep this block aligned with .oxlintrc.json (auto-discovered by the native linter).
-#
-# `typeAware` stays off deliberately: the full type-aware pass currently reports 605
-# warnings (166 no-floating-promises), and `bun check` has 11 unrelated errors.
+# Native Bun lint config (canary / 1.5+; ignored by stable 1.4.5). Pointing `config` at an
+# oxlint JSON file uses oxlint defaults (123 rules) whereas omitting it falls back to Bun's broader
+# defaults (225 rules / 466 problems). `ignorePatterns` stays here because patterns inside
+# `config/oxlintrc*.json` resolve relative to `config/` rather than the repo root.
 [lint]
+config = "./config/oxlintrc.json"
 ignorePatterns = [
   "**/node_modules/**",
   "verification/manager-boot-oracle/pinned/**",
+  "workers/ppm-live-ticks/worker-configuration.d.ts",
   "scratch/**",
   "Scratch/**",
   "dist/**",
 ]
-
-[lint.categories]
-correctness = "warn"
-
-# [[lint.overrides]] — measured 2026-11-11 on a canary build (1.4.4-canary.1); not observable on
-# the pinned 1.4.4, which has no native linter. Measured before any override exists here.
-# Add the first one only after re-checking these rows; the dialect differs from minimatch.
-#   files         union of independent matchers, Bun.Glob syntax (braces, [ab], @(a|b) all work),
-#                 anchored to this file's directory rather than the invocation cwd.
-#   `!p` in files matches paths that do NOT match p, and the list is a union — so a negation can
-#                 only broaden: ["src/**", "!src/a.ts"] still applies to src/a.ts. It is not
-#                 subtraction; with a single entry ["!src/a.ts"] it means "every other file".
-#   excludeFiles  the only subtractive operator; same syntax, applied after files.
-#   dot           no gate: lint matches an already-enumerated list, so `**/*` reaches .config/.
-# Re-probe when bumping Bun: a dialect change is invisible to config hashing.
-
-[lint.rules]
-# Off by default upstream: `with {}` is a leftover shell or a placeholder for a
-# missing `type`. Bun 1.4.4 has no native `bun lint` command (it resolves to the
-# package script and `--no-script` does not bypass it), so locally oxlint cannot
-# enforce this rule and tests/module_attributes.test.ts covers the intent; the CI
-# `lint-native` job on the canary runtime enforces it natively.
-"unicorn/require-module-attributes" = "error" # https://bun.com/docs/lint/rules/unicorn/require-module-attributes
-# Enforced today by oxlint 1.90 (.oxlintrc.json), which ships the same unicorn rule. Measured
-# with a probe: `.map(fn).flat()` and `.flat(1)` are reported and fixed to `.flatMap(fn)`;
-# `.flat(2)`/`.flat(Infinity)` are not (different semantics), and this repo has zero hits.
-"unicorn/prefer-array-flat-map" = "error" # https://bun.com/docs/lint/rules/unicorn/prefer-array-flat-map
-"eqeqeq" = ["error", "smart"] # same policy as .oxlintrc.json; "smart" keeps the `x == null` guards
-"@typescript-eslint/no-explicit-any" = "error"
-"@typescript-eslint/no-require-imports" = "error"
-"preserve-caught-error" = "warn"
-# Property tests must draw all randomness from the fast-check seed; Math.random()
-# or fc.sample() inside fc.property/fc.asyncProperty makes failures unreplayable.
-"bun/fast-check-no-unseeded-random" = "error" # https://bun.com/docs/lint/rules/bun/fast-check-no-unseeded-random
-# `text.split(oneChar).length` allocates one string per separator just for a count.
-"bun/no-array-just-to-count" = "error" # https://bun.com/docs/lint/rules/bun/no-array-just-to-count
-# Browsers disagree about clicks when a link/button/label/form is nested inside
-# the same kind of element; reject the HTML-invalid combinations at lint time.
-"bun/jsx-no-forbidden-nesting" = ["error", {
-  # The defaults, plus the repo's button wrappers (DeskButton/DeskIconButton
-  # render nsh/base Button, which renders a real <button>). pairs replaces the
-  # default list, so every default pair is repeated here.
-  pairs = [
-    { outer = "a", inner = "a" },
-    { outer = "a", inner = "button" },
-    { outer = "Link", inner = "Button" },
-    { outer = "a", inner = "DeskButton" },
-    { outer = "a", inner = "DeskIconButton" },
-    { outer = "button", inner = "a" },
-    { outer = "button", inner = "button" },
-    { outer = "button", inner = "DeskButton" },
-    { outer = "button", inner = "DeskIconButton" },
-    { outer = "DeskButton", inner = "a" },
-    { outer = "DeskButton", inner = "button" },
-    { outer = "DeskButton", inner = "DeskButton" },
-    { outer = "DeskButton", inner = "DeskIconButton" },
-    { outer = "DeskIconButton", inner = "a" },
-    { outer = "DeskIconButton", inner = "button" },
-    { outer = "DeskIconButton", inner = "DeskButton" },
-    { outer = "DeskIconButton", inner = "DeskIconButton" },
-    { outer = "form", inner = "form" },
-    { outer = "label", inner = "label" },
-  ],
-}] # https://bun.com/docs/lint/rules/bun/jsx-no-forbidden-nesting
-
-# Type-aware gate: mirror .oxlintrc.type-aware.json, whose correctness category is off and
-# whose eight rules are the only type-aware errors. `bun lint --type-aware` turns on Bun's
-# recommended type-aware set, so the rules this repo has not triaged are named explicitly.
-"typescript/no-array-delete" = "error"
-"typescript/no-duplicate-type-constituents" = "error"
-"typescript/no-for-in-array" = "error"
-"typescript/no-meaningless-void-operator" = "error"
-"typescript/no-unsafe-enum-assignment" = "error"
-"typescript/no-unsafe-enum-comparison" = "error"
-"typescript/no-useless-default-assignment" = "error"
-"typescript/return-await" = ["error", "error-handling-correctness-only"]
-
-# Untriaged recommended type-aware rules (canary `bun lint --type-aware`, 2026-11-04):
-# 215 no-base-to-string, 166 no-floating-promises, 74 restrict-template-expressions,
-# 40 no-redundant-type-constituents, 10 require-array-sort-compare, 8 await-thenable,
-# 6 no-misused-spread, 6 no-implied-eval, 4 unbound-method, 1 no-unsafe-unary-minus.
-# Turning one on here (or fixing it) is the ratchet; the counts are the cleanup size.
-"@typescript-eslint/no-base-to-string" = "off"
-"@typescript-eslint/no-floating-promises" = "off"
-"@typescript-eslint/restrict-template-expressions" = "off"
-"@typescript-eslint/no-redundant-type-constituents" = "off"
-"@typescript-eslint/require-array-sort-compare" = "off"
-"@typescript-eslint/await-thenable" = "off"
-"@typescript-eslint/no-misused-spread" = "off"
-"@typescript-eslint/no-implied-eval" = "off"
-"@typescript-eslint/unbound-method" = "off"
-"@typescript-eslint/no-unsafe-unary-minus" = "off"
 
 [run]
 # Exit automatically when the parent process dies (macOS kqueue EVFILT_PROC/NOTE_EXIT)
@@ -225,13 +129,16 @@ depth = 8
 # its workflow names, so a colocated-only failure shows up locally first.
 pathIgnorePatterns = [
   "scratch/**",
-  "Scratch/**",
   "verification/**",
   "tests/fixtures/**",
   "packages/nsh-desk/**",
   # One-off OpenAPI authoring script (`*_spec.mjs` otherwise matches Bun's test glob):
   "scripts/author_openapi_spec.mjs",
 ]
+
+# Tests never read the real keychain: Bun.secrets and the keychain CLIs throw in every test
+# process and its children (lib/keychain_guard.ts, proven by tests/keychain_guard.test.ts).
+preload = ["./tests/support/keychain_guard_preload.ts"]
 
 # Only applies with `--coverage` (no CI job passes it today): console text table plus
 # coverage/lcov.info.
@@ -242,7 +149,6 @@ coveragePathIgnorePatterns = [
   "tests/**",
   "verification/**",
   "scratch/**",
-  "Scratch/**",
   "dist/**",
   "docs/**",
 ]

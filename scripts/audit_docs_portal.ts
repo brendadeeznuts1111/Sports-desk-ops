@@ -21,8 +21,6 @@
  * A lockfile (reports/.docs_audit.lock) prevents overlapping daemons/audits.
  * Exit code is 0 unless a CRITICAL or HIGH issue was recorded.
  */
-
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -33,6 +31,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 
 import { startInProcessCron, type InProcessCronJob } from "../lib/bun_cron.ts";
+import { isRecord, sha256Hex } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 const SCRIPT_DIR = import.meta.dir;
 const DEFAULT_ROOT_DIR = resolve(SCRIPT_DIR, "..");
@@ -116,21 +116,9 @@ export function summarizeStatus(
     : "PASS";
 }
 
-/* -------------------------------------------------------------------------- */
-/* Small helpers                                                              */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function timestampSlug(isoTimestamp: string): string {
@@ -478,6 +466,7 @@ function defaultIsProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch {
+    // ignore: process.kill(pid, 0) throws ESRCH when PID is not running
     return false;
   }
 }
@@ -496,6 +485,7 @@ export function readAuditLock(lockPath: string): AuditLockState | undefined {
     }
     return { pid: parsed.pid, startedAt: parsed.startedAt };
   } catch {
+    // ignore: missing or invalid lock file is treated as unlocked
     return undefined;
   }
 }
@@ -681,6 +671,7 @@ export async function readDocumentTitle(view: WebViewHandle): Promise<string> {
     const value = await view.evaluate(DOCUMENT_TITLE_EXPRESSION);
     return typeof value === "string" ? value.trim() : "";
   } catch {
+    // ignore: document.title probe returns empty string while page navigates
     return "";
   }
 }
@@ -815,7 +806,7 @@ async function launchPortalWebView(
         try {
           await view.resize(1440, 900);
         } catch {
-          // Best-effort: an un-resizable backend still renders.
+          // ignore: viewport resize is best-effort for backends that disallow resizing
         }
       }
       if (!(await waitForTitle(view))) {
@@ -835,7 +826,7 @@ async function launchPortalWebView(
         try {
           await view.close();
         } catch {
-          // Already gone; nothing to release.
+          // ignore: webview may already be closed during teardown
         }
       }
     }

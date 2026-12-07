@@ -95,7 +95,11 @@ export async function readAssetBaseline(
       return null;
     }
     return parsed as AssetBaseline;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[asset_baseline] corrupt or unreadable asset baseline JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

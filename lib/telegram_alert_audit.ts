@@ -74,6 +74,7 @@ async function trimAuditIfNeeded(
     const info = await stat(path);
     if (info.size <= maxBytes) return;
   } catch {
+    // ignore: missing audit file needs no rotation
     return;
   }
   const lines = (await readFile(path, "utf8"))
@@ -191,6 +192,7 @@ export async function readAlertAudit(
   try {
     text = await readFile(resolveAlertAuditPath(root), "utf8");
   } catch {
+    // ignore: missing alert audit ledger returns empty list
     return [];
   }
   const sinceMs =
@@ -211,8 +213,11 @@ export async function readAlertAudit(
         continue;
       if (statuses !== null && !statuses.has(sanitized.status)) continue;
       rows.push(sanitized);
-    } catch {
-      // Malformed lines are skipped; valid rows stay readable.
+    } catch (err) {
+      console.warn(
+        "[telegram_alert_audit] skipping malformed alert audit JSONL row:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   rows.sort((a, b) => Date.parse(b.atIso) - Date.parse(a.atIso));
@@ -237,6 +242,7 @@ export async function readTelegramActivityLog(
   try {
     text = await readFile(resolveTelegramActivityPath(root), "utf8");
   } catch {
+    // ignore: missing telegram activity log returns empty list
     return [];
   }
   const rows: TelegramAlertAuditRow[] = [];
@@ -262,8 +268,11 @@ export async function readTelegramActivityLog(
         messageChars: parsed.summary.length,
         ...(parsed.detail === undefined ? {} : { detail: parsed.detail }),
       });
-    } catch {
-      // Skip malformed activity rows.
+    } catch (err) {
+      console.warn(
+        "[telegram_alert_audit] skipping malformed telegram activity JSONL row:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   return rows;
@@ -309,13 +318,14 @@ export async function backfillAlertAuditFromActivity(
             const parsed: unknown = JSON.parse(line);
             return isAuditRow(parsed) ? auditRowKey(parsed) : null;
           } catch {
+            // ignore: malformed audit row JSON returns null dedupe key
             return null;
           }
         })
         .filter((key): key is string => key !== null),
     );
   } catch {
-    // Missing ledger: every activity row is new.
+    // ignore: missing alert audit ledger treats all activity rows as new
   }
   const activity = await readTelegramActivityLog(root);
   const sinceMs =

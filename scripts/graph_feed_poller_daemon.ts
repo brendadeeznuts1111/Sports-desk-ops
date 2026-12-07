@@ -19,7 +19,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   formatCronScheduleLine,
   previewCronSchedule,
@@ -205,6 +205,7 @@ function formatCdtTimestamp(date: Date): string {
   try {
     return CDT_TIMESTAMP_FORMAT.format(date);
   } catch {
+    // ignore: Intl timestamp formatter falls back to ISO-8601 string
     return date.toISOString();
   }
 }
@@ -1193,8 +1194,11 @@ function readPositionCache(filePath: string): PositionCache {
     ) {
       return parsed as PositionCache;
     }
-  } catch {
-    // Missing or corrupt cache: start cold and let the next successful poll fill it.
+  } catch (err) {
+    console.warn(
+      "[GraphPoller] position cache unreadable or corrupt; starting cold:",
+      err instanceof Error ? err.message : String(err),
+    );
   }
   return { schemaVersion: 1, wallets: {} };
 }
@@ -1216,7 +1220,11 @@ async function readGsliveWagersSidecar(): Promise<WagersLiveEvent | null> {
       "[GraphPoller] gslive-wagers sidecar is present but not a valid event; ignoring",
     );
     return null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[GraphPoller] failed to read gslive-wagers local sidecar:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1327,6 +1335,7 @@ export async function writeGraphLiveFeedOnce(
       };
       return typeof prior.dataMode === "string" ? prior.dataMode : null;
     } catch {
+      // ignore: prior output artifact is optional on first daemon run
       return null;
     }
   })();
@@ -1372,21 +1381,25 @@ export async function writeGraphLiveFeedOnce(
         "[GraphPoller] WARNING: publishing a FIXTURE feed to the public R2 edge.",
       );
     }
-    const res = spawnSync(
-      process.execPath,
-      [path.join(repoRoot, "scripts", "publish_r2_graph.mjs")],
+    const res = spawnSyncBounded(
+      [
+        process.execPath,
+        path.join(repoRoot, "scripts", "publish_r2_graph.mjs"),
+      ],
       {
         cwd: repoRoot,
-        stdio: "inherit",
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
       },
     );
-    if (res.status === 0) {
+    if (res.exitCode === 0) {
       console.log(
         `[GraphPoller] ✓ Published live feed & graph.html to Cloudflare R2 edge @ ${payload.lastUpdatedCdt}`,
       );
     } else {
       console.error(
-        `[GraphPoller] ✗ R2 publish failed (status ${String(res.status)}; signal ${String(res.signal)})`,
+        `[GraphPoller] ✗ R2 publish failed (status ${String(res.exitCode)}; signal ${String(res.signalCode)})`,
       );
     }
   }

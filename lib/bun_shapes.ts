@@ -3,9 +3,9 @@
  * @description The Bun shapes this repository actually calls, and the evidence that
  * keeps each one's contract honest.
  *
- * Single source of truth, by layer: names and signatures come from `bun-types@1.4.4`
+ * Single source of truth, by layer: names and signatures come from `bun-types@1.4.5`
  * (the declarations the bun.com/reference site renders), behaviour comes from probes
- * against the local 1.4.4 binary (`tests/bun_baseline.json`), and property attributes
+ * against the local 1.4.5 binary (`tests/bun_baseline.json`), and property attributes
  * come from the pinned Bun commit. This module quotes no upstream text — it points at
  * the sources so there is only ever one copy to drift.
  *
@@ -18,13 +18,14 @@
  */
 
 import * as ts from "typescript";
+import { BunModuleBindings } from "./bun_module_bindings.ts";
 import { listSourceFiles } from "./source_files.ts";
 
 /** The exact upstream artifacts this table is written against. */
 export const BUN_SHAPE_PINS = {
-  bunVersion: "1.4.4",
-  bunCommit: "38afee6c84fcf48c0edb2466aa4b27d287a59c30",
-  typesVersion: "1.4.4",
+  bunVersion: "1.4.5",
+  bunCommit: "a7733435cf40429e3b35c36072769df2052b80f1",
+  typesVersion: "1.4.5",
 } as const;
 
 export const SHAPE_SUBSYSTEMS = [
@@ -77,7 +78,7 @@ export interface BunShape {
 }
 
 /**
- * Shapes the binary exposes that `bun-types` does not declare. Empty today: `bun-types@1.4.4`
+ * Shapes the binary exposes that `bun-types` does not declare. Empty today: `bun-types@1.4.5`
  * declares every shape in `BUN_SHAPES` (including `CSRF`, `isStandaloneExecutable`, and
  * `sliceAnsi`). An entry here must name the source anchor that justifies it, or
  * `analyzeBunShapes` reports `runtime-only-without-source`; once `bun-types` adds a
@@ -233,6 +234,16 @@ export const VOLATILE_SHAPES: ReadonlySet<string> = new Set([
   "argv",
   "stdin",
   "stdout",
+]);
+
+/**
+ * Shapes whose prototype surface comes from the host platform rather than the
+ * Bun pin (`WebView` is the host WebKit build), so comparing it against a
+ * snapshot generated on another platform would report false drift. Their static
+ * surface stays ratcheted under `shapes`.
+ */
+export const PROTOTYPE_SNAPSHOT_EXCLUDED: ReadonlySet<string> = new Set([
+  "WebView",
 ]);
 
 /** Properties every function inherits that say nothing about the API surface. */
@@ -403,16 +414,7 @@ function isBunNamespaceExpression(
   expr: ts.Expression,
   bunNamespaces: ReadonlySet<string>,
 ): boolean {
-  if (ts.isIdentifier(expr) && bunNamespaces.has(expr.text)) return true;
-  if (
-    ts.isPropertyAccessExpression(expr) &&
-    ts.isIdentifier(expr.expression) &&
-    expr.expression.text === "globalThis" &&
-    expr.name.text === "Bun"
-  ) {
-    return true;
-  }
-  return false;
+  return BunModuleBindings.isNamespaceExpression(expr, bunNamespaces);
 }
 
 function isBunEntityPrefix(
@@ -503,7 +505,8 @@ function isBareWebGlobalReference(node: ts.Identifier): boolean {
  *
  * Tracks both `globalThis.Bun` (`Bun.<name>`, `globalThis.Bun.<name>`, `const { x } = Bun`)
  * and the `"bun"` module surface (`import { x, type T } from "bun"`, `import * as bunNs from "bun"`,
- * `export { x } from "bun"`, `import("bun").<Member>`), plus built-in `bun:*` submodules
+ * `export { x } from "bun"`, `import("bun").<Member>`, `await import("bun")` / `require("bun")`
+ * namespaces and destructures, and `const ns = Bun` aliases), plus built-in `bun:*` submodules
  * (`bun:sqlite`, `bun:jsc`, `bun:bundle`, `bun:ffi`, excluding `bun:test`) and
  * `TRACKED_WEB_GLOBAL_NAMES` (`globalThis.<Name>` or unshadowed bare identifiers).
  * Comments and string literals are ignored by construction.
@@ -523,6 +526,8 @@ export function scanBunShapeSource(
   const elementAccess: string[] = [];
   const bump = (name: string): void => {
     if (name === "default" || name === "__esModule") return;
+    // Type-only and shimmed in types/bun-int32.d.ts: no runtime member, no shape to snapshot.
+    if (BunModuleBindings.SHIM_TYPES.has(name)) return;
     hits.set(name, (hits.get(name) ?? 0) + 1);
   };
   const bumpSubmodule = (mod: string, name: string): void => {
@@ -544,7 +549,12 @@ export function scanBunShapeSource(
     scriptKindForFile(file),
   );
 
-  const bunNamespaces = new Set<string>(["Bun"]);
+  // Every local holding the whole surface, at any depth: `Bun`, `globalThis.Bun`, static
+  // `import * as ns` / `import B from "bun"`, `await import("bun")`, `require("bun")` and
+  // `const ns = Bun` aliases. Destructures of those are counted by the visitor below.
+  const bunNamespaces = new Set<string>(
+    BunModuleBindings.collectFromSourceFile(sf).namespaces,
+  );
   const submoduleNamespaces = new Map<string, string>();
   const shadowedWebGlobals = new Set<string>();
 
@@ -819,7 +829,7 @@ export interface ShapeWorld {
   readonly memberBaseline: ReadonlyMap<string, readonly string[]>;
   /** Catalog section title → headings listed under it. */
   readonly sections: ReadonlyMap<string, ReadonlySet<string>>;
-  /** Value members declared by bun-types@1.4.4. */
+  /** Value members declared by bun-types@1.4.5. */
   readonly declaredValues: ReadonlySet<string>;
   /** Raw bun-types source text, used to confirm type-only declarations. */
   readonly typesSource: string;

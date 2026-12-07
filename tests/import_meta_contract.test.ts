@@ -14,15 +14,6 @@ const FILE = fileURLToPath(import.meta.url);
 const SOURCE_ROOTS = ["lib", "scripts", "services", "tests", "bin"];
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
 const NODE_PATH_GLOBALS = /\b__(?:dirname|filename)\b/;
-// These files test or catalogue the Node globals on purpose; the contract is about
-// production sources, not the fixtures that assert the compatibility surface.
-const NODE_GLOBALS_FIXTURES = new Set([
-  "lib/bun_globals_contract.ts",
-  "scripts/diff-bun-globals.ts",
-  "tests/bun_build_target_contract.test.ts",
-  "tests/bun_globals_contract.test.ts",
-  "tests/bun_repl_contract.test.ts",
-]);
 
 function trackedSourceFiles(): string[] {
   const result = Bun.spawnSync({
@@ -139,10 +130,19 @@ describe("import.meta contract", () => {
   });
 
   test("source files do not use Node's __dirname or __filename", async () => {
+    // Files whose sole purpose is cataloging or probing Bun's global/module-scoped
+    // inventory (including Node's `__dirname` / `__filename` symbols) are allowed.
+    const allowedInventoryFiles = new Set([
+      "tests/import_meta_contract.test.ts",
+      "lib/bun_globals_contract.ts",
+      "scripts/diff-bun-globals.ts",
+      "tests/bun_globals_contract.test.ts",
+      "tests/bun_build_target_contract.test.ts",
+      "tests/bun_repl_contract.test.ts",
+    ]);
     const offenders: string[] = [];
     for (const path of trackedSourceFiles()) {
-      if (path === "tests/import_meta_contract.test.ts") continue;
-      if (NODE_GLOBALS_FIXTURES.has(path)) continue;
+      if (allowedInventoryFiles.has(path)) continue;
       const text = await Bun.file(join(ROOT, path)).text();
       if (NODE_PATH_GLOBALS.test(text)) offenders.push(path);
     }

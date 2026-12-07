@@ -628,7 +628,7 @@ node_modules/
 
 `pm:doctor` **`installed tree`** checks for `node_modules/.bun`. **`bun pm cache rm`** wipes cache **and** `links/` — every project using `globalStore` needs reinstall ([global cache](https://bun.com/docs/pm/global-cache)). Preview cache eviction safely first with **`bun pm cache rm --dry-run`** or **`bun pm cache prune --max-age <days> --dry-run`** (default `30` days; trims stale entries without wiping active `links/`).
 
-**Oxlint on this repo:** devDependency `oxlint` pulls one native `@oxlint/binding-*` matching the host OS/CPU/libc; other bindings stay in `bun.lock` but are not installed ([optionalDependencies](https://bun.com/docs/pm/cli/install#platform-specific-dependencies)). macOS dev and Linux CI both validate the same lockfile.
+**Native linting on this repo:** linting uses Bun canary's native `bun lint` (reading `config/oxlintrc*.json` via `bunfig.toml` `[lint].config`), so there is no npm `oxlint` devDependency in `package.json` or `bun.lock`. macOS dev and Linux CI validate the same lockfile for all remaining optional native dependencies ([optionalDependencies](https://bun.com/docs/pm/cli/install#platform-specific-dependencies)).
 
 ## Hand-editing manifests
 
@@ -721,3 +721,35 @@ The age gate is a delay, not a guarantee: it only affects new resolution, and th
 check can extend the wait. The compiled-binary strict flag closes code-from-strings, not package
 contents; a cache pack is as trusted as the cache directory, so never restore a pack from an
 untrusted PR or fork.
+
+## Workspace Publishing (`bun publish --filter` vs `bun --filter ... publish`)
+
+Root `package.json` stays `"private": true`; `@sportsdesk-ops/contracts` is the sole publishable (`"private": false`) workspace under `@sportsdesk-ops/*`.
+
+| Command                                    | Behavior                                                                                                                                                                | Policy                                                                     |
+| :----------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
+| `bun publish --filter "@sportsdesk-ops/*"` | Invokes Bun's native topological publisher (flags **after** `publish`). Automatically skips `"private": true` packages (including root) and already-published versions. | **Canonical.** Always use for CI dry-runs and releases.                    |
+| `bun --filter "@sportsdesk-ops/*" publish` | Runs each workspace's `"publish"` lifecycle script (flags **before** `publish`).                                                                                        | **Forbidden in release CI.** Bypasses native topological publish ordering. |
+
+### Prerelease Tagging & Dry-Run Gate
+
+Bun enforces npm 11 parity and rejects prerelease versions (e.g., `*-next`) unless `--tag` or `publishConfig.tag` is set:
+
+```sh
+# Read-only CI probe (safe on Bun >= 1.4.4)
+bun publish --filter "@sportsdesk-ops/contracts" --tag next --dry-run
+
+# Idempotent release invocation (stops on first failure; re-run resumes cleanly)
+bun publish --filter "@sportsdesk-ops/contracts" --tag next --tolerate-republish --ignore-scripts
+```
+
+Never add `publishConfig.tag` to root `package.json`; declare it only on publishable workspace packages. Also note:
+
+- **Initial publish always sets `latest`:** Even with `--tag next`, the first-ever publish of a new package also assigns `latest`.
+- **No provenance / CA overrides:** Never set `NPM_CONFIG_PROVENANCE=true`, `publishConfig.provenance: true`, `--provenance`, `--trust`, or CA-override flags in workflows (enforced by Contract #37 in `tests/pm_state.test.ts`).
+
+## `packageExtensions` Governance
+
+- **Location:** Root `package.json` only (never in `bunfig.toml`, whose `[install]` remains restricted to `exact = true`; `ignoreScripts` is deliberately not set because it also suppresses pack/publish lifecycle — see the `bunfig.toml` comment).
+- **Scope:** Use `packageExtensions` to patch missing transitive `dependencies`, `optionalDependencies`, `peerDependencies`, or `peerDependenciesMeta` on third-party packages (range keys such as `pkg@1` are supported).
+- **Lockfile Parity:** Any `packageExtensions` edit changes resolution. Regenerate `bun.lock` on the pinned `.bun-version` so CI's `bun install --frozen-lockfile && git diff --exit-code bun.lock` gate stays green.

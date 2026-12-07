@@ -33,6 +33,7 @@ export function jsonArray(value: unknown): string[] {
       ? parsed.map((entry) => text(entry)).filter(Boolean)
       : [];
   } catch {
+    // ignore: non-JSON string returns empty string array
     return [];
   }
 }

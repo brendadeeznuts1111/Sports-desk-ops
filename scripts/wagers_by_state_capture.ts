@@ -29,6 +29,10 @@
  *  No file written here carries cookie material or customer identifiers: history/alerts carry
  *  counts, deltas, timestamps and alert text only.
  *
+ *  Subcommand `state-report` (`./bin/dx wagers-by-state-live`) is the one-shot report variant: it
+ *  reads the same `getBetReport` and renders the per-state/day/event/player/agent table instead of
+ *  writing the artifact (`bun run scripts/wagers_by_state_capture.ts state-report --help`).
+ *
  *  The session comes from the environment (SSOT `.env` mount). A cookie pasted into chat, a
  *  commit or a script is a credential incident: revoke it and provision again.
  */
@@ -40,6 +44,7 @@ import {
   sessionFromGsliveProfile,
   sessionFromRunningChrome,
 } from "../lib/gslive_session.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
 import {
   createWagersLiveSink,
   resolveWagersGatewayUrl,
@@ -121,6 +126,37 @@ import {
   sleep,
   version,
 } from "bun";
+import { z } from "zod";
+import {
+  assertBunFloor,
+  assertJsonResponse,
+  postJsonWithRetry,
+  requireGsid,
+  writeTextFileIfChanged,
+} from "../lib/manager_fetch.ts";
+import {
+  applyFilters,
+  bucketBy,
+  buildBetReportBody,
+  computeGroupSizes,
+  deskDayBounds,
+  filterLabels,
+  formatElapsed,
+  groupValue,
+  parseDateArgYmd,
+  parseFilters,
+  parseFormat,
+  parseGroupBy,
+  parseOutArg,
+  parseTopArg,
+  parseWagersFromBets,
+  renderReport,
+  reportConfig,
+  sortGroups,
+  splitOutput,
+  takeTop,
+} from "../lib/wagers_report.ts";
+import type { GroupKey, ReportFormat } from "../types/wagers";
 
 /** Re-exported so the CLI/tests decide the `--fail-on-alert` exit from the outcome alone. */
 export { hasBlockingAlert };
@@ -156,6 +192,7 @@ export function redactPayloadForTrace(body: string): string {
   try {
     parsed = JSON.parse(body);
   } catch {
+    // ignore: non-JSON response body is returned verbatim
     return body;
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -213,6 +250,7 @@ export function describeJsonShape(text: string): string {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body formatted as unparseable byte-count summary
     return `unparseable (${text.length} B)`;
   }
   return describeValue(parsed, 0);
@@ -224,6 +262,7 @@ function describeRowCoverage(text: string): string | null {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body returns null when extracting structured field
     return null;
   }
   let rows: unknown[] | null = null;
@@ -257,8 +296,6 @@ function describeRowCoverage(text: string): string | null {
 
 export type VerboseFetchMode = "curl" | "true";
 
-const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
 export function parseVerboseFetchMode(value: string): VerboseFetchMode {
   const normalized = value.trim().toLowerCase();
   if (normalized === "curl" || normalized === "true") return normalized;
@@ -284,7 +321,7 @@ export function assertVerboseFetchAllowed(options: {
       `--verbose-fetch needs an absolute endpoint URL, got ${options.endpoint}`,
     );
   }
-  if (!LOOPBACK_HOSTS.has(hostname)) {
+  if (!LoopbackAddress.isHostname(hostname)) {
     throw new Error(
       "--verbose-fetch is loopback-only: BUN_CONFIG_VERBOSE_FETCH prints the Cookie value " +
         `verbatim, so ${hostname} is refused. Use --debug-wire for the live manager endpoint.`,
@@ -592,8 +629,11 @@ export async function runLiveCapture(
         run,
         config.keepRuns ?? DEFAULT_KEEP_RUNS,
       );
-    } catch {
-      // A journal write failure must not mask the capture result.
+    } catch (err) {
+      console.warn(
+        "[wagers_capture] capture journal write failed:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   };
 
@@ -1023,6 +1063,227 @@ export default {
     await runScheduledCapture(controller);
   },
 };
+
+// ---------------------------------------------------------------------------------------------
+// `state-report` subcommand — one-shot live per-state wagers report (absorbs the
+// former standalone live script). Same `getBetReport` read as the capture above, rendered as a
+// table/json/csv/... document through the data-driven `lib/wagers_report.ts` pipeline instead of
+// writing the v2 artifact. Invoked as `wagers_by_state_capture.ts state-report --from=… --to=…`
+// (`./bin/dx wagers-by-state-live`). Failures exit 1 under the `wagers-by-state-live:` prefix.
+// ---------------------------------------------------------------------------------------------
+
+/** Subcommand name that selects the one-shot report instead of the capture flow. */
+export const STATE_REPORT_SUBCOMMAND = "state-report";
+
+/** Bet object returned by getBetReport (parse once at boundary with zod). */
+const betSchema = z.object({
+  Partner: z.string().optional(),
+  EventId: z.string().optional(),
+  Player: z.string().optional(),
+  Agent: z.string().optional(),
+  Ticket: z.string().optional(),
+  BetGroup: z.string().optional(),
+  Sport: z.string().optional(),
+  League: z.string().optional(),
+  EventDetails: z.string().optional(),
+  Risk: z.string().optional(),
+  ToWin: z.string().optional(),
+  BetTime: z.string().optional(),
+  Type: z.string().optional(),
+  BetId: z.string().optional(),
+  Result: z.string().optional(),
+  State: z.string().optional(),
+});
+
+const betReportSchema = z.object({ bets: z.array(betSchema).optional() });
+
+/** Shared fail-closed guard + POST, bound to the getBetReport tool name. */
+function assertBetReport(response: Response): void {
+  assertJsonResponse(response, "getBetReport");
+}
+
+async function fetchBetReport(
+  url: string,
+  cookie: string,
+  body: ReturnType<typeof buildBetReportBody>,
+  retry: { attempts: number; baseMs: number },
+): Promise<Response> {
+  return await postJsonWithRetry(url, cookie, body, "getBetReport", retry);
+}
+
+export interface StateReportDeskWindow {
+  readonly fromYmd: string;
+  readonly toYmd: string;
+  readonly fromDay: Date;
+  readonly toDay: Date;
+  readonly fromEpoch: number;
+  readonly toEpoch: number;
+  readonly label: string;
+}
+
+/** Resolve `--from` / `--to` into explicit `America/Chicago` desk-day bounds and epoch seconds. */
+export function resolveStateReportDeskWindow(
+  fromRaw: string,
+  toRaw: string,
+): StateReportDeskWindow | null {
+  const fromYmd = parseDateArgYmd(fromRaw);
+  const toYmd = parseDateArgYmd(toRaw);
+  if (fromYmd === null || toYmd === null) return null;
+  const fromBounds = deskDayBounds(fromYmd);
+  const toBounds = deskDayBounds(toYmd);
+  return {
+    fromYmd,
+    toYmd,
+    fromDay: fromBounds.start,
+    toDay: toBounds.end,
+    fromEpoch: Math.floor(fromBounds.start.getTime() / 1000),
+    toEpoch: Math.floor(toBounds.end.getTime() / 1000),
+    label: `${fromYmd} → ${toYmd}`,
+  };
+}
+
+export async function runStateReport(argsIn: readonly string[]): Promise<void> {
+  // `bin/dx` forwards a literal `--` (Bun swallows `--flag=value` without it); drop it here.
+  const args: string[] = argsIn[0] === "--" ? argsIn.slice(1) : [...argsIn];
+  if (args.includes("--help") || args.includes("-h")) {
+    console.log(
+      `Usage: bun run scripts/wagers_by_state_capture.ts state-report [--help|-h] --from=M/D/YYYY --to=M/D/YYYY [--state=X] [--nlegs=N] [--wager-number N] [--format=table|json|csv|summary|inspect|columns|grid] [--out=PATH] [--group-by=state|day|event|player|agent] [--top=N]
+
+Sort all wagers by state, day, event, player, or agent via the live Manager Tools API — data-driven (config/wagers.json).
+
+  POST https://plive.sportswidgets.pro/manager-tools/ajax.php  (action: "getBetReport")
+
+Auth: GSID session cookie from Bun.env.GSLIVE_SESSION_ID (.env, gitignored; legacy GSID also read).
+
+"Wager legs" = number of rows sharing the same Bet Group (parlay legs).
+"Wager number" = the Ticket column.
+
+Options:
+  --from=M/D/YYYY   Start date (inclusive, required)
+  --to=M/D/YYYY     End date (inclusive, required)
+  --state=X         Filter to one state (from config state list)
+  --nlegs=N         Filter to N-leg parlay groups
+  --wager-number N  Filter to a specific Ticket/wager number
+  --format=F        Output format: table (default), json, csv, summary, inspect, columns, or grid
+  --out=PATH        Write the stdout document to PATH as well
+  --group-by=G      Dimension: state (default), day, event, player, agent
+  --top=N           Show only the first N groups (after sorting)
+
+Output: table, json, csv, one-line summaries, or full pretty-printed objects.
+
+Exit codes:
+  0  success
+  1  missing GSLIVE_SESSION_ID, non-ok HTTP, non-JSON body, redirect-to-login, or invalid args`,
+    );
+    return;
+  }
+
+  const cfg = await reportConfig();
+  assertBunFloor("wagers-by-state-live");
+  const t0 = nanoseconds();
+  const filters = parseFilters(args, cfg);
+  let format: ReportFormat;
+  let group: GroupKey;
+  let top: number | undefined;
+  try {
+    format = parseFormat(args, cfg);
+    group = parseGroupBy(args, cfg);
+    top = parseTopArg(args);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`wagers-by-state-live: ${message}`);
+    process.exit(1);
+    return;
+  }
+  const groupLabel = cfg.groups[group].label;
+
+  const fromArg = args.find((a) => a.startsWith("--from="));
+  const toArg = args.find((a) => a.startsWith("--to="));
+
+  if (!fromArg || !toArg) {
+    console.error(
+      "Usage: wagers-by-state-live --from=M/D/YYYY --to=M/D/YYYY [--state=X] [--nlegs=N] [--wager-number N] [--format=table|json|csv|summary|inspect|columns|grid] [--out=PATH] [--group-by=state|day|event|player|agent] [--top=N]",
+    );
+    process.exit(1);
+  }
+
+  const window = resolveStateReportDeskWindow(
+    fromArg.slice("--from=".length),
+    toArg.slice("--to=".length),
+  );
+  if (window === null) {
+    console.error(
+      "wagers-by-state-live: invalid --from/--to date (use M/D/YYYY or YYYY-MM-DD)",
+    );
+    process.exit(1);
+  }
+
+  const gsid = requireGsid("wagers-by-state-live");
+
+  const { fromDay, toDay, fromEpoch, toEpoch, label } = window;
+
+  const activeLabels = filterLabels(cfg, filters);
+  const filterTxt = activeLabels.length ? ` (${activeLabels.join(", ")})` : "";
+
+  const body = buildBetReportBody(cfg, fromEpoch, toEpoch);
+  const response = await fetchBetReport(
+    cfg.live.url,
+    gsid,
+    body,
+    cfg.live.retry,
+  );
+  assertBetReport(response);
+
+  const raw: unknown = await response.json();
+  const parsed = betReportSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `getBetReport: unexpected response shape — ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`,
+    );
+  }
+
+  const bets = parsed.data.bets ?? [];
+
+  // ---- Shared data-driven pipeline (same as CSV script) ----
+  const { wagers, unparseableTime } = parseWagersFromBets(
+    bets,
+    cfg,
+    fromDay,
+    toDay,
+  );
+  const groupSize = computeGroupSizes(wagers);
+  const filtered = applyFilters(wagers, groupSize, filters);
+  const buckets = bucketBy(filtered, groupSize, (w) => groupValue(w, group));
+  const sorted = takeTop(sortGroups([...buckets.values()], cfg, group), top);
+  const outPath = parseOutArg(args);
+
+  const title = `Wagers by ${groupLabel} (live) — ${label}${filterTxt}`;
+  const docLines = renderReport(sorted, cfg, format, group);
+  const metaLines = [
+    ...(unparseableTime > 0
+      ? [
+          `⚠️  ${unparseableTime} wager(s) had an unparseable Bet Time and were skipped.`,
+        ]
+      : []),
+    `Source: ${cfg.live.url} (getBetReport, dateFilterBy=${cfg.live.dateFilterBy})`,
+    `Bets returned: ${bets.length}`,
+    `Wagers in window: ${wagers.length}`,
+    `After filters: ${filtered.length}`,
+    `Computed in ${formatElapsed(t0, nanoseconds())}`,
+  ];
+
+  const { stdout, stderr } = splitOutput(format, title, docLines, metaLines);
+  for (const line of stdout) console.log(line);
+  for (const line of stderr) console.error(line);
+
+  if (outPath) {
+    const wrote = await writeTextFileIfChanged(
+      outPath,
+      `${stdout.join("\n")}\n`,
+    );
+    console.error(wrote ? `wrote ${outPath}` : `${outPath} unchanged`);
+  }
+}
 
 async function main(args: readonly string[]): Promise<void> {
   const { values } = parseArgs({
@@ -1495,7 +1756,20 @@ async function main(args: readonly string[]): Promise<void> {
   process.exitCode = 1;
 }
 
-if (import.meta.main && !isBunOsCronInvocation(argv)) {
+if (
+  import.meta.main &&
+  !isBunOsCronInvocation(argv) &&
+  argv[2] === STATE_REPORT_SUBCOMMAND
+) {
+  try {
+    await runStateReport(argv.slice(3));
+  } catch (error) {
+    console.error(
+      `wagers-by-state-live: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
+} else if (import.meta.main && !isBunOsCronInvocation(argv)) {
   try {
     await main(argv.slice(2));
   } catch (error) {

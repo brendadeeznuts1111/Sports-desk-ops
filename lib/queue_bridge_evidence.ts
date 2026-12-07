@@ -9,6 +9,7 @@
  * Wilson intervals, so a hand-written `true` cannot open the gate on divergent arms.
  */
 import { join } from "node:path";
+import { isRecord } from "./shared_primitives.ts";
 
 export const QUEUE_BRIDGE_COVERAGE_REL_PATH =
   "reports/security/bridge-coverage.json";
@@ -89,10 +90,6 @@ async function loadJsonObject(path: string): Promise<JsonObjectLoad> {
     return { ok: false, reason: "unreadable: expected a JSON object" };
   }
   return { ok: true, value: raw as Record<string, unknown> };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isFiniteNumber(value: unknown): value is number {

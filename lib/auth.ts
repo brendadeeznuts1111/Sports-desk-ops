@@ -31,7 +31,8 @@ export const verifyPassword = async (
   try {
     return await password.verify(pw, phc);
   } catch {
-    return false; // malformed / unsupported PHC string fails closed as mismatch
+    // ignore: malformed or unsupported PHC password hash fails closed as mismatch
+    return false;
   }
 };
 
@@ -52,15 +53,8 @@ export const needsRehash = (phc: string): boolean => {
 // a fast hash + constant-time compare; argon2 here would add ~200ms per check
 // for zero security gain.
 
-export const sha256Hex = async (data: string): Promise<string> => {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(data),
-  );
-  return Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-};
+export const sha256Hex = async (data: string): Promise<string> =>
+  Bun.CryptoHasher.hash("sha256", data, "hex");
 
 const constantTimeEqual = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.byteLength !== b.byteLength) return false;

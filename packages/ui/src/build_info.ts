@@ -1,7 +1,9 @@
 /**
  * @file build_info.ts
  * @description Build-time metadata injected by `Bun.build({ define })` in
- * `scripts/build_dashboard.ts`.
+ * `scripts/build_dashboard.ts`. The identifiers are registered (with their value
+ * kind and validation) in `lib/build_constants.ts` (`dashboardBuildDefines`);
+ * `tests/build_constants_registry.test.ts` keeps the two lists identical.
  *
  * In an unbundled HMR session these identifiers are undeclared; the `typeof`
  * guard is intentional and keeps `getDashboardBuildInfo()` null there. The

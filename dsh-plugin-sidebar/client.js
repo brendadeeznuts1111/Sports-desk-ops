@@ -254,6 +254,10 @@ window.__ModuleLoader__.load({
         reports: "Scheduled reports",
         enabledCount: "{enabled} of {total} enabled",
         off: "off",
+        runNever: "never run",
+        runOk: "ran",
+        runSkipped: "skipped",
+        runFailed: "failed",
         on: "on",
         what: "What this checks",
         explain:
@@ -492,6 +496,10 @@ window.__ModuleLoader__.load({
         reports: "定时报告",
         enabledCount: "已启用 {enabled}/{total}",
         off: "停用",
+        runNever: "从未运行",
+        runOk: "已运行",
+        runSkipped: "已跳过",
+        runFailed: "失败",
         on: "启用",
         what: "检测内容",
         explain:
@@ -827,11 +835,17 @@ window.__ModuleLoader__.load({
         if (name === null || when === null) continue;
         const isEnabled = item.enabled === true;
         if (isEnabled) enabled += 1;
+        // `/api/status` publishes the last dispatch; absent means the schedule has never fired
+        // since the daemon started, which is a different fact from "succeeded".
+        const run = isRecord(item.lastRun) ? item.lastRun : null;
         rows.push({
           id: readText(item.id) ?? `schedule-${rows.length}`,
           name,
           when,
           enabled: isEnabled,
+          runStatus: run === null ? null : readText(run.status),
+          runDetail: run === null ? null : readText(run.detail),
+          runAt: run === null ? null : readText(run.at),
         });
       }
       if (rows.length === 0) return null;
@@ -2090,7 +2104,7 @@ window.__ModuleLoader__.load({
         try {
           await reader.cancel();
         } catch {
-          // Already closed by the desk.
+          // ignore: stream reader was already closed by the desk
         }
       }
       return ended;
@@ -2102,7 +2116,7 @@ window.__ModuleLoader__.load({
         const body = await response.json();
         if (isRecord(body) && typeof body.error === "string") return body.error;
       } catch {
-        // Non-JSON bodies are described by their status instead.
+        // ignore: non-JSON bodies are described by their HTTP status instead
       }
       return null;
     }
@@ -2466,7 +2480,7 @@ window.__ModuleLoader__.load({
         try {
           socket.close(1011, "backpressure");
         } catch {
-          // Already closing.
+          // ignore: bridge socket is already closing
         }
         publishBridge({
           ...bridgeState,
@@ -2479,7 +2493,7 @@ window.__ModuleLoader__.load({
         socket.send(JSON.stringify({ type: "PING" }));
         bridgePingSentAt = Date.now();
       } catch {
-        // The close event reports the transport failure.
+        // ignore: close event reports the transport failure
       }
     }
 
@@ -2489,7 +2503,11 @@ window.__ModuleLoader__.load({
       for (const topic of BRIDGE_TOPICS) {
         try {
           socket.send(JSON.stringify({ type: "SUBSCRIBE", channel: topic }));
-        } catch {
+        } catch (err) {
+          console.warn(
+            "[sidebar] websocket subscribe failed:",
+            err instanceof Error ? err.message : String(err),
+          );
           return;
         }
       }
@@ -2500,7 +2518,11 @@ window.__ModuleLoader__.load({
       let message;
       try {
         message = JSON.parse(String(raw));
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[sidebar] ignoring malformed websocket frame:",
+          err instanceof Error ? err.message : String(err),
+        );
         return;
       }
       if (!isRecord(message)) return;
@@ -2617,7 +2639,7 @@ window.__ModuleLoader__.load({
           try {
             socket.close(1000, "superseded");
           } catch {
-            // Already closing.
+            // ignore: superseded socket is already closing
           }
           return;
         }
@@ -2721,7 +2743,7 @@ window.__ModuleLoader__.load({
         try {
           socket.close(1000, "panel stopped");
         } catch {
-          // Already closed.
+          // ignore: stopped panel socket is already closed
         }
       }
       if (nextState !== undefined && bridgeState.state !== nextState) {
@@ -3218,7 +3240,7 @@ window.__ModuleLoader__.load({
                                       );
                                     }
                                   } catch {
-                                    /* clipboard blocked */
+                                    // ignore: browser clipboard access may be blocked
                                   }
                                 })();
                               },
@@ -3909,8 +3931,30 @@ window.__ModuleLoader__.load({
                   h("span", { className: "spsd-list-name" }, row.name),
                   h(
                     "span",
-                    { className: "spsd-when" },
-                    row.enabled ? row.when : `${row.when} · ${t("off")}`,
+                    {
+                      className: `spsd-when${
+                        row.runStatus === null
+                          ? " spsd-run-never"
+                          : row.runStatus === "failed"
+                            ? " spsd-run-failed"
+                            : row.runStatus === "skipped"
+                              ? " spsd-run-skipped"
+                              : ""
+                      }`,
+                      title:
+                        row.runDetail !== null
+                          ? row.runDetail
+                          : (row.runAt ?? ""),
+                    },
+                    `${row.enabled ? row.when : `${row.when} · ${t("off")}`} · ${
+                      row.runStatus === null
+                        ? t("runNever")
+                        : row.runStatus === "failed"
+                          ? t("runFailed")
+                          : row.runStatus === "skipped"
+                            ? t("runSkipped")
+                            : t("runOk")
+                    }`,
                   ),
                 ),
               ),

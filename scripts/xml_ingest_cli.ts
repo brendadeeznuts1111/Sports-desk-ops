@@ -7,7 +7,7 @@
  *
  *   status   — is `manifests/xml-ingest/latest` published, and would `GET /api/xml-odds/soa`
  *              serve rows? Read through the credential-free public base, so it works anywhere.
- *   ingest   — run the shipped publisher (`packages/sportsdesk-ops/src/bin/xml-parse.ts`).
+ *   ingest   — run the shipped publisher (`packages/sportsdesk-ops/src/bin/xml-ingest.ts`).
  *              `--dry-run` parses the live feed and plans the snapshot without writing anything.
  *   parse    — the repo's XML parser (`bin/xml-parse.ts`), for inspecting a local file.
  *
@@ -18,6 +18,7 @@
  *      bun run xml:status            bun run xml:ingest -- --dry-run
  */
 import { join } from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { R2S3Client } from "../lib/r2_s3_client.ts";
 import {
   PORTAL_TAXONOMY_MANIFEST_KEY,
@@ -29,7 +30,7 @@ import { XML_INGEST_SINK } from "../src/lib/xml_ingest_r2_publish.ts";
 import { CliInspectCard, type CliInspectContext } from "../lib/cli_inspect.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PUBLISHER = "packages/sportsdesk-ops/src/bin/xml-parse.ts";
+const PUBLISHER = "packages/sportsdesk-ops/src/bin/xml-ingest.ts";
 const PARSER = "bin/xml-parse.ts";
 
 const USAGE = `xml — canonical XML-ingest snapshot
@@ -225,7 +226,7 @@ export async function probeDaemonEndpoint(
     const body = JSON.parse(text) as Record<string, unknown>;
     if (typeof body["error"] === "string") reason = body["error"];
   } catch {
-    // Non-JSON body: the status alone is the reason.
+    // ignore: non-JSON HTTP failure body falls through to status message
   }
   return new EndpointProbe({
     origin,
@@ -271,7 +272,7 @@ export function describeStatus(outcome: ArtifactOutcome): StatusLine {
 }
 
 function forward(script: string, args: readonly string[]): number {
-  const result = Bun.spawnSync(
+  const result = spawnSyncBounded(
     [process.execPath, "run", join(ROOT, script), ...args],
     {
       cwd: ROOT,
@@ -430,7 +431,7 @@ export async function taxonomyCommand(
       nextGenerationU32 = ((current.generation_u32 ?? 0) >>> 0) + 1;
     }
   } catch {
-    // Absent manifest: first publish, generation 1, If-None-Match: *.
+    // ignore: absent manifest on first publish uses generation 1 with If-None-Match: *
   }
 
   const published = await publishPortalTaxonomyToR2({

@@ -21,6 +21,7 @@ const COVERAGE: Readonly<Record<string, string>> = {
   mjs: "bun fmt + bun lint + bun check + tests",
   cjs: "bun fmt + bun lint + bun check + tests",
   json: "bun fmt + schema/docs gates + JSON5.parse",
+  jsonc: "bun fmt + Bun.JSONC.parse",
   json5: "Bun.JSON5.parse",
   jsonl: "Bun.JSONL.parseChunk",
   md: "bun fmt + test:docs + verify:docs",
@@ -49,7 +50,6 @@ const COVERAGE: Readonly<Record<string, string>> = {
   gitattributes: "git attributes (bun.lock text/binary order)",
   rgignore: "config",
   npmignore: "config",
-  jsonc: "Bun.JSONC.parse",
   mailmap: "display-only author mapping",
   "git-blame-ignore-revs": "config",
   "bun-version": "runtime pin",
@@ -65,6 +65,7 @@ const COVERAGE: Readonly<Record<string, string>> = {
 
 const EXACT_FILES: Readonly<Record<string, string>> = {
   _headers: "Cloudflare Pages headers gate",
+  ".github/CODEOWNERS": "check:hotspot-ssot (CODEOWNERS coverage gate)",
   "infra/pages/_headers": "Cloudflare Pages headers gate",
   "bin/dx": "bash -n",
   "bin/wrangler": "bash -n",
@@ -72,6 +73,7 @@ const EXACT_FILES: Readonly<Record<string, string>> = {
   "packages/sportsdesk-ops/bin/wrangler": "bash -n",
   LICENSE: "plain-text license",
   ".githooks/pre-commit": "bash -n",
+  ".githooks/commit-msg": "bash -n",
 };
 
 function trackedFiles(): string[] {
@@ -172,8 +174,15 @@ describe("language coverage", () => {
     expect(failures).toEqual([]);
   });
 
-  test("JSON5, JSONL, XML/SVG, YAML and TOML files parse", async () => {
+  test("JSONC, JSON5, JSONL, XML/SVG, YAML and TOML files parse", async () => {
     const failures: string[] = [];
+    for (const path of filesWith("jsonc")) {
+      try {
+        Bun.JSONC.parse(await Bun.file(join(ROOT, path)).text());
+      } catch (error) {
+        failures.push(`${path}: ${String(error)}`);
+      }
+    }
     for (const path of filesWith("json5")) {
       try {
         Bun.JSON5.parse(await Bun.file(join(ROOT, path)).text());

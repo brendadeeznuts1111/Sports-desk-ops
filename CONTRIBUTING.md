@@ -8,7 +8,7 @@ repository.
 ## Testing an upstream Bun PR build
 
 Upstream Bun publishes a release build as a GitHub Actions artifact on each pull request, and its
-[CONTRIBUTING guide](https://github.com/oven-sh/bun/blob/38afee6c84fcf48c0edb2466aa4b27d287a59c30/CONTRIBUTING.md#download-release-build-from-pull-requests)
+[CONTRIBUTING guide](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/CONTRIBUTING.md#download-release-build-from-pull-requests)
 documents fetching it with the [`bun-pr`](https://www.npmjs.com/package/bun-pr) package:
 
 ```sh
@@ -61,7 +61,7 @@ on `main`, which is the full chain in [AGENTS.md](AGENTS.md).
 - **`gh` authenticated.** The artifact lives on the pull request's workflow run and needs
   repository access.
 - The build is written to `~/.bun/bin`, never into this checkout, so a PR build cannot change the
-  repository's pinned runtime. The pin stays `1.4.4` until a PR that bumps it merges.
+  repository's pinned runtime. The pin stays `1.4.5` until a PR that bumps it merges.
 
 ## Sending a change here
 

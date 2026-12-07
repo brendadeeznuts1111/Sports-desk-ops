@@ -135,6 +135,7 @@ export function redactProxyUrl(input: string): string {
       url.username.length > 0 || url.password.length > 0 ? "<redacted>@" : "";
     return `${url.protocol}//${credentials}${url.host}`;
   } catch {
+    // ignore: malformed proxy URL fails closed to redacted placeholder
     return "<redacted>";
   }
 }
@@ -165,18 +166,9 @@ function hasUrlCredentials(value: string): boolean {
     );
     return url.username.length > 0 || url.password.length > 0;
   } catch {
+    // ignore: malformed proxy URL returns false for credential check
     return false;
   }
-}
-
-/** True for loopback-only hosts where a proxy hop would be pointless. */
-export function isLoopbackHost(host: string): boolean {
-  const normalized = host
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/g, "");
-  if (normalized === "localhost" || normalized === "::1") return true;
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(normalized);
 }
 
 /**

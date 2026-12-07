@@ -15,6 +15,7 @@
  */
 
 import { lstatSync, realpathSync, statSync } from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { join, resolve } from "node:path";
 
 export type NodeModulesState =
@@ -41,6 +42,7 @@ export function nodeModulesState(root: string): NodeModulesState {
   try {
     stats = lstatSync(target);
   } catch {
+    // ignore: lstatSync throws ENOENT when target path is missing
     return "missing";
   }
   if (stats.isSymbolicLink()) {
@@ -49,6 +51,7 @@ export function nodeModulesState(root: string): NodeModulesState {
         ? "linked-directory"
         : "broken-symlink";
     } catch {
+      // ignore: realpathSync/statSync throws for broken symlinks
       return "broken-symlink";
     }
   }
@@ -79,7 +82,7 @@ function run(): never {
     process.exit(1);
   }
 
-  const prune = Bun.spawnSync([process.execPath, "prune", "--check"], {
+  const prune = spawnSyncBounded([process.execPath, "prune", "--check"], {
     cwd: root,
     stdout: "inherit",
     stderr: "inherit",

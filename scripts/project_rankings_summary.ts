@@ -18,7 +18,6 @@
  * dashboard where they would read as current.
  */
 
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -150,7 +149,7 @@ function runMain(options?: {
   const projection: Projection = {
     schemaVersion: 1,
     sourceArtifact: ARTIFACT.split("/").pop() ?? ARTIFACT,
-    sourceSha256: createHash("sha256").update(bytes).digest("hex"),
+    sourceSha256: Bun.SHA256.hash(bytes, "hex"),
     population: {
       rule,
       summaryCustomerCount: num("summaryCustomerCount"),

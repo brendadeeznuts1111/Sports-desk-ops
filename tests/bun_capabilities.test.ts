@@ -21,7 +21,7 @@ import { isAbsolute, join } from "node:path";
  */
 describe("Bun capabilities used by the ops tooling", () => {
   test("version floor", () => {
-    expect(Bun.semver.satisfies(Bun.version, ">=1.4.4-0")).toBe(true);
+    expect(Bun.semver.order(Bun.version, "1.4.4-0")).toBeGreaterThanOrEqual(0);
   });
 
   test("network primitives exist", () => {
@@ -92,11 +92,8 @@ describe("Bun capabilities used by the ops tooling", () => {
   });
 
   test("DNS resolution is available for the capture preflight", () => {
-    // `Bun.dns.lookup` is the call `capture:preflight` depends on; verify it exists in this build.
-    // `resolve` is present at runtime but missing from the 1.4.4 type surface, hence the cast.
-    const dns = Bun.dns as unknown as Record<string, unknown>;
-    expect(typeof dns["lookup"]).toBe("function");
-    expect(typeof dns["resolve"]).toBe("function");
+    expect(typeof Bun.dns.lookup).toBe("function");
+    expect(typeof Bun.dns.resolve).toBe("function");
   });
 
   test("storage and parsing APIs exist", () => {
@@ -463,7 +460,10 @@ describe("Bun capabilities used by the ops tooling", () => {
     expect(matches("v{01..10}.ts", "v07.ts")).toBe(true);
     expect(matches("v{a..e}.ts", "vc.ts")).toBe(true);
 
-    // extended globs: one-or-more, zero-or-more, exactly-one, negation
+    // extended globs: zero-or-one, one-or-more, zero-or-more, exactly-one, negation
+    expect(matches("?(a|b).ts", ".ts")).toBe(true);
+    expect(matches("?(a|b).ts", "a.ts")).toBe(true);
+    expect(matches("?(a|b).ts", "ab.ts")).toBe(false);
     expect(matches("+(a|b).ts", "ab.ts")).toBe(true);
     expect(matches("*(a|b).ts", "abba.ts")).toBe(true);
     expect(matches("@(a|b).ts", "c.ts")).toBe(false);
@@ -1004,7 +1004,7 @@ describe("Bun capabilities used by the ops tooling", () => {
       stderr: "ignore",
     });
     await proc.exited;
-    const usage = await proc.resourceUsage();
+    const usage = proc.resourceUsage();
     if (usage === undefined) {
       throw new Error("resourceUsage() returned undefined after exit");
     }

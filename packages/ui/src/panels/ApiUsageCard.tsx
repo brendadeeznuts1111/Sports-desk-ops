@@ -1,6 +1,6 @@
 /**
  * @file panels/ApiUsageCard.tsx
- * @description Session API usage meter rendered in the Telemetry tab.
+ * @description Session API usage meter rendered in the Risk Overview tab.
  *
  * Shows one row per normalized endpoint (method + path) with calls, outcomes,
  * average latency and the last status. Backed by `trackedFetch` in
@@ -11,6 +11,7 @@ import type React from "react";
 import { useState } from "react";
 import { resetApiUsage, useApiUsage } from "../api_usage.ts";
 import { styles } from "../dashboard_styles.ts";
+import { flexRow, scrollX, textTone } from "../style_primitives.ts";
 
 const VISIBLE_ROWS = 14;
 
@@ -27,10 +28,10 @@ function formatAge(lastAtMs: number | null): string {
 }
 
 function statusColor(status: number | null): string {
-  if (status === null) return "#fca5a5";
-  if (status >= 500) return "#fca5a5";
-  if (status >= 400) return "#fbbf24";
-  return "#4ade80";
+  if (status === null) return "var(--sd-palette-red-300)";
+  if (status >= 500) return "var(--sd-palette-red-300)";
+  if (status >= 400) return "var(--sd-palette-amber-400)";
+  return "var(--sd-state-ok)";
 }
 
 export function ApiUsageCard(): React.ReactElement {
@@ -50,7 +51,7 @@ export function ApiUsageCard(): React.ReactElement {
               marginLeft: "8px",
               fontSize: "11px",
               fontWeight: 400,
-              color: "#64748b",
+              color: "var(--sd-palette-slate-500)",
             }}
           >
             {usage.calls} calls
@@ -63,7 +64,7 @@ export function ApiUsageCard(): React.ReactElement {
             {usage.pending > 0 ? ` · ${usage.pending} pending` : ""}
           </span>
         </h3>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div style={flexRow("8px", { center: true })}>
           <span style={styles.kpiSub}>
             normalized routes only · no query values or customer ids
           </span>
@@ -81,9 +82,12 @@ export function ApiUsageCard(): React.ReactElement {
               fontSize: "11px",
               fontWeight: 600,
               appearance: "none",
-              backgroundColor: "#1e293b",
-              border: "1px solid #334155",
-              color: usage.calls === 0 ? "#475569" : "#e2e8f0",
+              backgroundColor: "var(--sd-palette-slate-800)",
+              border: "1px solid var(--sd-palette-slate-700)",
+              color:
+                usage.calls === 0
+                  ? "var(--sd-palette-slate-600)"
+                  : "var(--sd-palette-slate-200)",
               cursor: usage.calls === 0 ? "default" : "pointer",
             }}
           >
@@ -97,7 +101,7 @@ export function ApiUsageCard(): React.ReactElement {
           data-api-usage-empty="true"
           style={{
             padding: "18px 14px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
             fontSize: "12px",
           }}
         >
@@ -106,7 +110,7 @@ export function ApiUsageCard(): React.ReactElement {
         </div>
       ) : (
         <>
-          <div style={{ overflowX: "auto" }}>
+          <div style={scrollX()}>
             <table style={styles.table}>
               <thead>
                 <tr>
@@ -137,7 +141,7 @@ export function ApiUsageCard(): React.ReactElement {
                 {rows.map((row) => (
                   <tr key={row.key} data-api-usage-row={row.key}>
                     <td style={styles.td}>
-                      <code style={{ fontSize: "11px", color: "#cbd5e1" }}>
+                      <code style={textTone("--sd-text-secondary", "11px")}>
                         {row.key}
                       </code>
                     </td>
@@ -149,11 +153,21 @@ export function ApiUsageCard(): React.ReactElement {
                         </div>
                       ) : null}
                     </td>
-                    <td style={{ ...styles.td, color: "#86efac" }}>{row.ok}</td>
                     <td
                       style={{
                         ...styles.td,
-                        color: row.failed > 0 ? "#fca5a5" : "#64748b",
+                        color: "var(--sd-palette-green-300)",
+                      }}
+                    >
+                      {row.ok}
+                    </td>
+                    <td
+                      style={{
+                        ...styles.td,
+                        color:
+                          row.failed > 0
+                            ? "var(--sd-palette-red-300)"
+                            : "var(--sd-palette-slate-500)",
                       }}
                     >
                       {row.failed}
@@ -168,14 +182,14 @@ export function ApiUsageCard(): React.ReactElement {
                     <td
                       style={{
                         ...styles.td,
-                        fontFamily: "monospace",
+                        fontFamily: "var(--sd-font-mono)",
                         fontWeight: 700,
                         color:
                           row.lastStatus !== null
                             ? statusColor(row.lastStatus)
                             : row.pending > 0
-                              ? "#94a3b8"
-                              : "#fca5a5",
+                              ? "var(--sd-text-muted)"
+                              : "var(--sd-palette-red-300)",
                       }}
                     >
                       {row.lastStatus ?? (row.pending > 0 ? "…" : "ERR")}
@@ -193,9 +207,9 @@ export function ApiUsageCard(): React.ReactElement {
                 justifyContent: "space-between",
                 alignItems: "center",
                 padding: "8px 14px",
-                borderTop: "1px solid #1e293b",
+                borderTop: "1px solid var(--sd-palette-slate-800)",
                 fontSize: "11px",
-                color: "#94a3b8",
+                color: "var(--sd-text-muted)",
               }}
             >
               <span>

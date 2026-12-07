@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-18T21:56:06.521Z",
-  "runtime": "Bun 1.4.4",
+  "generatedAt": "2026-12-02T22:43:05.256Z",
+  "runtime": "Bun 1.4.5",
   "shapes": {
     "$": {
       "documented": true,
@@ -23,13 +23,37 @@
       "documented": true,
       "link": "https://bun.com/docs/runtime/streams#bun-arraybuffersink"
     },
+    "BinaryType": {
+      "documented": true,
+      "link": "https://bun.com/blog/bun-v0.7.0#nodebuffer-is-now-the-default-binarytype"
+    },
+    "BinaryTypeList": {
+      "documented": false,
+      "link": null
+    },
+    "BufferSource": {
+      "documented": true,
+      "link": "https://bun.com/docs/project/bindgen#buffers"
+    },
     "build": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/check#bun-build-1"
     },
+    "BuildConfig": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/plugins#reference"
+    },
+    "BuildMetafile": {
+      "documented": true,
+      "link": "https://bun.com/docs/bundler#outputs"
+    },
     "BunFile": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/binary-data#bunfile"
+    },
+    "BunPlugin": {
+      "documented": true,
+      "link": "https://bun.com/docs/bundler/plugins#usage"
     },
     "BunRequest": {
       "documented": true,
@@ -40,6 +64,14 @@
       "link": "https://bun.com/docs/runtime/color#format-colors-as-css"
     },
     "ColorInput": {
+      "documented": false,
+      "link": null
+    },
+    "CompileBuildOptions": {
+      "documented": true,
+      "link": "https://bun.com/docs/compiler/executables#api-reference"
+    },
+    "CompressionFormat": {
       "documented": false,
       "link": null
     },
@@ -299,6 +331,14 @@
       "documented": true,
       "link": "https://bun.com/docs/runtime/utils#bun-readablestreamto"
     },
+    "ReadableSubprocess": {
+      "documented": false,
+      "link": null
+    },
+    "ReadableSyncSubprocess": {
+      "documented": false,
+      "link": null
+    },
     "redis": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/redis"
@@ -375,6 +415,14 @@
       "documented": true,
       "link": "https://bun.com/docs/test/writing-tests#fixtures"
     },
+    "ServerWebSocket": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/http/websockets#reference"
+    },
+    "ServerWebSocketSendStatus": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/http/server#reference"
+    },
     "sha": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/sql#authentication"
@@ -414,6 +462,10 @@
     "sliceAnsi": {
       "documented": true,
       "link": "https://bun.com/blog/bun-v1.3.11#bun-sliceansi-ansi-grapheme-aware-string-slicing"
+    },
+    "SocketHandler": {
+      "documented": false,
+      "link": null
     },
     "spawn": {
       "documented": true,
@@ -475,6 +527,10 @@
       "documented": true,
       "link": "https://bun.com/docs/runtime/transpiler"
     },
+    "udp": {
+      "documented": true,
+      "link": "https://bun.com/docs/runtime/networking/udp"
+    },
     "udpSocket": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/networking/udp#bind-a-udp-socket-bun-udpsocket"
@@ -494,6 +550,10 @@
     "WebSocket": {
       "documented": true,
       "link": "https://bun.com/docs/runtime/http/websockets"
+    },
+    "WebSocketOptions": {
+      "documented": false,
+      "link": null
     },
     "WebView": {
       "documented": true,

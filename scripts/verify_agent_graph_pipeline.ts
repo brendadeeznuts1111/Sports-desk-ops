@@ -386,4 +386,4 @@ function printAndExit(): void {
   process.exit(failed.length === 0 ? 0 : 1);
 }
 
-main();
+await main();

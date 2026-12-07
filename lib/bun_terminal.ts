@@ -19,10 +19,42 @@ import {
   type BuildTarget,
   BUILD_FEATURES,
 } from "../types/features.ts";
+import {
+  createKillEscalation,
+  type KillEscalation,
+} from "./kill_escalation.ts";
+import { createStateMachine, defineStateGraph } from "./state_machine.ts";
+
+export const TERMINAL_SESSION_STATES = [
+  "unstarted",
+  "authorizing",
+  "running",
+  "stopping",
+  "exited",
+] as const;
+export type TerminalSessionStateKind = (typeof TERMINAL_SESSION_STATES)[number];
+
+export const TERMINAL_SESSION_GRAPH = defineStateGraph(
+  "TerminalSession",
+  TERMINAL_SESSION_STATES,
+  {
+    unstarted: ["authorizing", "running"],
+    authorizing: ["unstarted", "running"],
+    running: ["stopping", "exited"],
+    stopping: ["stopping", "exited"],
+    exited: [],
+  },
+);
 
 export const BUN_TERMINAL_DOCS = bunUrl(
   "/docs/runtime/child-process#terminal-pty-support",
 );
+
+export const BUN_TERMINAL_WRITE_REF_URL = bunUrl(
+  "/reference/bun/Terminal/write",
+);
+
+export const BUN_BUFFER_SOURCE_REF_URL = bunUrl("/reference/bun/BufferSource");
 
 export const BUN_TERMINAL_V14_BLOG_URL = bunUrl("/blog/bun-v1.4#bun-terminal");
 
@@ -86,6 +118,7 @@ export function canAllocatePty(): boolean {
     probe.close();
     return probe.closed;
   } catch {
+    // ignore: PTY capability probe returns false when Bun.Terminal is unsupported
     return false;
   }
 }
@@ -94,6 +127,8 @@ export interface SpawnInPtyOptions {
   readonly cwd?: SpawnBaseOptions["cwd"];
   readonly cols?: Bun.TerminalOptions["cols"];
   readonly rows?: Bun.TerminalOptions["rows"];
+  /** Extra child environment; merged over Bun.env by TerminalSession. */
+  readonly env?: SpawnBaseOptions["env"];
 }
 
 export interface PtyRunResult {
@@ -115,6 +150,20 @@ export type PtyRunUntilResult = PtyRunResult & {
     | { readonly mode: "simple"; readonly killed: false }
     | { readonly mode: "watch"; readonly killed: boolean }
   );
+
+/** Accepted input data types for writing to a terminal (`string | BufferSource`). */
+export type TerminalInputData = Parameters<Bun.Terminal["write"]>[0];
+
+/**
+ * Compute the exact byte count `Bun.Terminal.write(data)` will accept for any
+ * `string | BufferSource` payload (UTF-8 byte length for strings, including
+ * multi-byte code points and lone surrogates; `.byteLength` for views/buffers).
+ */
+export function terminalInputByteLength(data: TerminalInputData): number {
+  return typeof data === "string"
+    ? Buffer.byteLength(data, "utf8")
+    : data.byteLength;
+}
 
 /** Narrow `proc.terminal` after `Bun.spawn({ terminal })` — boundary guard. */
 export function requireSubprocessTerminal(proc: {
@@ -178,8 +227,15 @@ export async function spawnInPtyUntil(
   options: SpawnInPtyUntilOptions = {},
 ): Promise<PtyRunUntilResult> {
   let raw = "";
+  const defaultTerm =
+    !Bun.env.TERM || Bun.env.TERM === "dumb" ? "xterm-256color" : Bun.env.TERM;
   const proc = Bun.spawn([...cmd], {
     cwd: options.cwd ?? process.cwd(),
+    env: {
+      ...Bun.env,
+      TERM: defaultTerm,
+      ...options.env,
+    },
     terminal: {
       cols: options.cols ?? 120,
       rows: options.rows ?? 40,
@@ -280,9 +336,6 @@ export async function spawnBunInPty(
   return await spawnInPty(fullCmd, options);
 }
 
-/** Accepted input data types for writing to a terminal. */
-export type TerminalInputData = Parameters<Bun.Terminal["write"]>[0];
-
 /** Thrown when a terminal session operation times out. */
 export class TerminalTimeoutError extends Error {
   constructor(message: string) {
@@ -339,6 +392,16 @@ export type TerminalAuditEvent =
       readonly type: "timeout";
       readonly timeoutMs: number;
       readonly timestamp: number;
+    }
+  | {
+      readonly type: "kill_escalation";
+      readonly graceMs: number;
+      readonly timestamp: number;
+    }
+  | {
+      readonly type: "output_limit";
+      readonly maxOutputBytes: number;
+      readonly timestamp: number;
     };
 
 /** Options for configuring a TerminalSession instance. */
@@ -353,6 +416,15 @@ export interface TerminalSessionOptions extends NativeSpawnPassThrough {
   readonly env?: SpawnBaseOptions["env"];
   /** Overall session timeout in milliseconds (0 or undefined for no timeout). */
   readonly timeoutMs?: SpawnBaseOptions["timeout"];
+  /**
+   * Retain at most this many output bytes, keeping the tail (default unlimited).
+   * Reading continues so the retained bytes are the END of the stream; the cap
+   * bounds memory only. `timeoutMs` (with SIGTERM->SIGKILL escalation) bounds a
+   * runaway producer's CPU.
+   */
+  readonly maxOutputBytes?: number;
+  /** Grace between SIGTERM and SIGKILL in milliseconds (default 2000). */
+  readonly killGraceMs?: number;
   /** Compile-time feature flags to forward when executing bun. */
   readonly features?: readonly Feature[];
   /** Compile-time build target to forward when executing bun. */
@@ -380,11 +452,29 @@ export interface TerminalSessionOptions extends NativeSpawnPassThrough {
  *    preserved in `.raw` for terminal replay; `.text` strips escapes for assertions.
  * 3. Resource safety: implements `[Symbol.asyncDispose]` for seamless `await using`.
  */
+type TerminalSessionSnapshot =
+  | { readonly kind: "unstarted" }
+  | { readonly kind: "authorizing" }
+  | { readonly kind: "running" }
+  | { readonly kind: "stopping" }
+  | { readonly kind: "exited"; readonly exitCode: number };
+
 export class TerminalSession implements AsyncDisposable {
+  private readonly _machine = createStateMachine<TerminalSessionSnapshot>({
+    graph: TERMINAL_SESSION_GRAPH,
+    initial: { kind: "unstarted" },
+  });
   private _proc: ReturnType<typeof Bun.spawn> | null = null;
   private _term: Bun.Terminal | null = null;
   private _raw: string = "";
+  private readonly _retainedChunks: Uint8Array[] = [];
+  private _retainedBytes = 0;
+  private _totalOutputBytes = 0;
+  private _truncated = false;
+  private readonly _maxOutputBytes: number;
+  private _killEscalation: KillEscalation | null = null;
   private readonly _decoder = new TextDecoder();
+  private _decoderFlushed = false;
   private _exitCode: number | null = null;
   private _ptyExitCode: number | null = null;
   private _signalCode: Bun.Subprocess["signalCode"] = null;
@@ -400,7 +490,18 @@ export class TerminalSession implements AsyncDisposable {
   private _ptyClosedPromise: Promise<void> | null = null;
   private _resolvePtyClosed: (() => void) | null = null;
 
-  constructor(private readonly _options: TerminalSessionOptions = {}) {}
+  constructor(private readonly _options: TerminalSessionOptions = {}) {
+    const cap = _options.maxOutputBytes ?? Number.POSITIVE_INFINITY;
+    if (
+      cap !== Number.POSITIVE_INFINITY &&
+      (!Number.isFinite(cap) || cap <= 0)
+    ) {
+      throw new RangeError(
+        `ERR_PTY_OUTPUT_LIMIT_INVALID: expected a positive finite byte count, got ${String(cap)}`,
+      );
+    }
+    this._maxOutputBytes = cap;
+  }
 
   /** Static factory to create and start a terminal session in one step. */
   static async start(
@@ -438,13 +539,26 @@ export class TerminalSession implements AsyncDisposable {
 
   /** Starts the subprocess attached to the PTY. */
   async start(cmd: readonly string[]): Promise<void> {
-    if (this._proc !== null) {
+    const readState = (): TerminalSessionStateKind => this._machine.kind;
+    if (readState() !== "unstarted") {
       throw new Error("TerminalSession is already started");
     }
 
     if (this._options.authorize) {
-      const allowed = await this._options.authorize(cmd);
+      this._machine.transition({ kind: "authorizing" }, "authorize_start");
+      let allowed = false;
+      try {
+        allowed = await this._options.authorize(cmd);
+      } catch (error) {
+        if (readState() === "authorizing") {
+          this._machine.transition({ kind: "unstarted" }, "authorize_error");
+        }
+        throw error;
+      }
       if (!allowed) {
+        if (readState() === "authorizing") {
+          this._machine.transition({ kind: "unstarted" }, "authorize_denied");
+        }
         throw new TerminalUnauthorizedError(
           `Command execution rejected by authorization policy: ${cmd.join(" ")}`,
         );
@@ -463,15 +577,48 @@ export class TerminalSession implements AsyncDisposable {
       rows: this._options.rows ?? 24,
       name: terminalName,
       data: (_terminal, chunk) => {
-        const text = this._decoder.decode(chunk, { stream: true });
-        this._raw += text;
-        this._options.onData?.(text, chunk);
+        const bytes =
+          chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+        this._totalOutputBytes += bytes.byteLength;
+        const text = this._decoder.decode(bytes, { stream: true });
+        this._options.onData?.(text, bytes);
         for (const listener of this._listeners) {
           listener(text);
+        }
+
+        if (this._maxOutputBytes === Number.POSITIVE_INFINITY) {
+          this._raw += text;
+          return;
+        }
+        // Keep a byte-accurate tail: the ring must never exceed the cap.
+        // Reading continues after the cap so the retained bytes are the stream's end.
+        this._retainedChunks.push(bytes.slice());
+        this._retainedBytes += bytes.byteLength;
+        while (this._retainedBytes > this._maxOutputBytes) {
+          const first = this._retainedChunks[0];
+          if (first === undefined) break;
+          const excess = this._retainedBytes - this._maxOutputBytes;
+          if (first.byteLength <= excess) {
+            this._retainedChunks.shift();
+            this._retainedBytes -= first.byteLength;
+          } else {
+            this._retainedChunks[0] = first.subarray(excess);
+            this._retainedBytes -= excess;
+          }
+        }
+
+        if (!this._truncated && this._totalOutputBytes > this._maxOutputBytes) {
+          this._truncated = true;
+          this._emitAudit({
+            type: "output_limit",
+            maxOutputBytes: this._maxOutputBytes,
+            timestamp: Date.now(),
+          });
         }
       },
       exit: (_terminal, ptyCode, signal) => {
         this._ptyExitCode = ptyCode;
+        this._flushDecoderOnce();
         this._resolvePtyClosed?.();
         this._options.onPtyClose?.(ptyCode, signal);
         this._emitAudit({
@@ -535,10 +682,34 @@ export class TerminalSession implements AsyncDisposable {
       spawnOptions.timeout = this._options.timeoutMs;
     }
 
-    const proc = Bun.spawn([...cmd], spawnOptions);
+    let proc: ReturnType<typeof Bun.spawn>;
+    try {
+      proc = Bun.spawn([...cmd], spawnOptions);
+    } catch (error) {
+      try {
+        term.close();
+      } catch {
+        // ignore: terminal handle may already be closed during cleanup
+      }
+      if (readState() === "authorizing") {
+        this._machine.transition({ kind: "unstarted" }, "spawn_failed");
+      }
+      throw error;
+    }
 
     this._proc = proc;
     this._term = term;
+    this._machine.transition({ kind: "running" }, "spawned");
+    this._killEscalation = createKillEscalation(proc, {
+      graceMs: this._options.killGraceMs ?? 2_000,
+      onEscalate: (graceMs) => {
+        this._emitAudit({
+          type: "kill_escalation",
+          graceMs,
+          timestamp: Date.now(),
+        });
+      },
+    });
 
     this._emitAudit({
       type: "start",
@@ -547,15 +718,21 @@ export class TerminalSession implements AsyncDisposable {
       timestamp: this._startedAt,
     });
 
-    proc.exited.then((code) => {
+    void proc.exited.then((code) => {
+      this._killEscalation?.markExited();
       this._cleanupTimeout();
       this._exitCode = code;
       this._signalCode = proc.signalCode;
       this._resourceUsage = proc.resourceUsage();
       this._exitedAt = Date.now();
-      const final = this._decoder.decode();
-      if (final) {
-        this._raw += final;
+      if (this._ptyExitCode !== null) {
+        this._flushDecoderOnce();
+      }
+      if (this._machine.kind !== "exited") {
+        this._machine.transition(
+          { kind: "exited", exitCode: code },
+          "proc_exited",
+        );
       }
       this._emitAudit({
         type: "exit",
@@ -573,7 +750,10 @@ export class TerminalSession implements AsyncDisposable {
             timeoutMs: this._options.timeoutMs!,
             timestamp: Date.now(),
           });
-          this.stop("SIGTERM");
+          if (this._machine.kind === "running") {
+            this._machine.transition({ kind: "stopping" }, "timeout");
+          }
+          this._killEscalation?.terminate();
         }
       }, this._options.timeoutMs);
     }
@@ -624,10 +804,7 @@ export class TerminalSession implements AsyncDisposable {
     const drainPty = async (): Promise<void> => {
       if (!this._ptyClosedPromise) return;
       await Promise.race([this._ptyClosedPromise, Bun.sleep(25)]);
-      const final = this._decoder.decode();
-      if (final) {
-        this._raw += final;
-      }
+      this._flushDecoderOnce();
     };
 
     if (!effectiveTimeout || effectiveTimeout <= 0) {
@@ -639,7 +816,10 @@ export class TerminalSession implements AsyncDisposable {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        this.stop("SIGTERM");
+        if (this._machine.kind === "running") {
+          this._machine.transition({ kind: "stopping" }, "wait_timeout");
+        }
+        this._killEscalation?.terminate();
         reject(
           new TerminalTimeoutError(
             `Terminal session timed out after ${effectiveTimeout}ms waiting for process exit`,
@@ -724,7 +904,7 @@ export class TerminalSession implements AsyncDisposable {
       this._listeners.push(onDataListener);
 
       if (this._proc) {
-        this._proc.exited.then(() => {
+        void this._proc.exited.then(() => {
           if (!matcher(this.text) && !matcher(this.raw)) {
             cleanup();
             reject(
@@ -741,6 +921,12 @@ export class TerminalSession implements AsyncDisposable {
   /** Send a termination signal to the subprocess. */
   stop(signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): void {
     if (this._proc && this.active) {
+      if (
+        this._machine.kind === "running" ||
+        this._machine.kind === "stopping"
+      ) {
+        this._machine.transition({ kind: "stopping" }, "stop");
+      }
       this._emitAudit({
         type: "stop",
         signal,
@@ -783,25 +969,45 @@ export class TerminalSession implements AsyncDisposable {
           await Promise.race([this._proc.exited, Bun.sleep(200)]);
         }
       } catch {
-        // ignore errors during cleanup
+        // ignore: best-effort subprocess termination cleanup ignores exit race
       }
     }
     this.close();
   }
 
+  /** Explicit lifecycle phase (`unstarted | authorizing | running | stopping | exited`). */
+  get state(): TerminalSessionStateKind {
+    return this._machine.kind;
+  }
+
   /** Combined raw ANSI output (stdout + stderr multiplexed) preserved for accurate terminal replay. */
   get raw(): string {
-    return this._raw;
+    if (this._maxOutputBytes === Number.POSITIVE_INFINITY) return this._raw;
+    return Buffer.concat(this._retainedChunks, this._retainedBytes).toString(
+      "utf8",
+    );
   }
 
   /** Plain text output with ANSI escapes and CRs stripped for assertions and log ingestion. */
   get text(): string {
-    return stripPtyCapture(this._raw);
+    return stripPtyCapture(this.raw);
   }
 
-  /** Total raw characters captured from the terminal stream. */
+  /** Retained output bytes: the byte-accurate length of `.raw` under a cap. */
   get rawBytes(): number {
-    return this._raw.length;
+    return this._maxOutputBytes === Number.POSITIVE_INFINITY
+      ? Buffer.byteLength(this._raw, "utf8")
+      : this._retainedBytes;
+  }
+
+  /** True when the output cap was hit and the tail was retained. */
+  get truncated(): boolean {
+    return this._truncated;
+  }
+
+  /** Total bytes produced by the child (before any cap), byte-accurate. */
+  get totalOutputBytes(): number {
+    return this._totalOutputBytes;
   }
 
   /** Subprocess exit code from `proc.exited`, or null if still running. */
@@ -844,7 +1050,9 @@ export class TerminalSession implements AsyncDisposable {
 
   /** Whether the subprocess is currently running. */
   get active(): boolean {
-    return this._proc !== null && this._exitCode === null;
+    return (
+      this._machine.kind === "running" || this._machine.kind === "stopping"
+    );
   }
 
   /** Process ID of the spawned child process. */
@@ -872,6 +1080,15 @@ export class TerminalSession implements AsyncDisposable {
   /** Readonly log of all recorded audit events for this session. */
   get auditEvents(): readonly TerminalAuditEvent[] {
     return this._auditEvents;
+  }
+
+  private _flushDecoderOnce(): void {
+    if (this._decoderFlushed) return;
+    this._decoderFlushed = true;
+    const final = this._decoder.decode();
+    if (final && this._maxOutputBytes === Number.POSITIVE_INFINITY) {
+      this._raw += final;
+    }
   }
 
   private _cleanupTimeout(): void {

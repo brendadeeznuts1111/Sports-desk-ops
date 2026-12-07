@@ -24,12 +24,12 @@ const native =
 
 test("repo config keeps every default and component pair", async () => {
   const root = join(import.meta.dir, "..");
-  const config = Bun.TOML.parse(
-    await Bun.file(join(root, "bunfig.toml")).text(),
-  ) as {
-    lint?: { rules?: Record<string, unknown> };
+  const config = (await Bun.file(
+    join(root, "config/oxlintrc.json"),
+  ).json()) as {
+    rules?: Record<string, unknown>;
   };
-  const rule = config.lint?.rules?.["bun/jsx-no-forbidden-nesting"];
+  const rule = config.rules?.["bun/jsx-no-forbidden-nesting"];
   if (!Array.isArray(rule) || typeof rule[1] !== "object" || rule[1] === null) {
     throw new Error(
       "bun/jsx-no-forbidden-nesting is not configured with options",

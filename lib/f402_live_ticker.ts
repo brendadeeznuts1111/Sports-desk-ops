@@ -20,6 +20,7 @@
  * is read but never copied into the result.
  */
 
+import { firstF402AgentId } from "./f402_agent_id.ts";
 import type { F402ProbeFetch } from "./f402_ingest.ts";
 import { resolveF402BearerToken } from "./f402_pending_fetch.ts";
 import {
@@ -35,6 +36,7 @@ import {
   BET_TICKER_OPERATION,
   LIVE_TICKER_SOURCE_PREFIX,
 } from "./live_wagers.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** `getBetTicker` (tier A live request+response); same URL the capture script records. */
 export const F402_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
@@ -63,6 +65,7 @@ export function resolveWireProvenBearerHeader(
     });
     return `Bearer ${token}`;
   } catch {
+    // ignore: optional bearer token resolution returns undefined when unavailable
     return undefined;
   }
 }
@@ -130,10 +133,6 @@ export interface LiveTickerFetchResult {
   readonly diagnostic: LiveTickerDiagnostic;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** `{LIST: [...]}` (getBetTicker), a bare array, or the probe's `data`/`rows` envelopes. */
 function extractRows(payload: unknown): readonly unknown[] | null {
   if (Array.isArray(payload)) return payload;
@@ -172,9 +171,7 @@ function knownAgentId(
   options: LiveTickerFetchOptions,
   env: Readonly<Record<string, string | undefined>>,
 ): string | null {
-  const explicit = (options.agentId ?? "").trim();
-  if (explicit !== "") return explicit;
-  return (env["F402_AGENT_ID"] ?? "").trim() || null;
+  return firstF402AgentId(options.agentId, env["F402_AGENT_ID"]);
 }
 
 /**
@@ -202,6 +199,7 @@ async function resolveAgentId(
   try {
     return (await readSecret())?.trim() || null;
   } catch {
+    // ignore: locked or unavailable keychain secret returns null
     return null;
   }
 }

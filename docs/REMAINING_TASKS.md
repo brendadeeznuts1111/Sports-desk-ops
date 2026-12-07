@@ -151,7 +151,7 @@ so an id resolves without guessing which artifact it came from.
     `docs/evidence/captures/schema/`).
   - **Runtime & TLS sidecars:** The `1152x720` WebP viewport proof (`Bun.Image` on WebKit, 1,536 B, sha256
     `3f302482ed919d3da6a0a6293d297660774b03a8ea3571201dfd8b8edf0959da`) lives under
-    `docs/evidence/captures/runtime/bun-image/`, and `docs/evidence/captures/2026-11-01/run.json` records the live
+    `docs/evidence/captures/bun-image/`, and `docs/evidence/captures/2026-11-01/run.json` records the live
     `TLSv1.3` (`TLS_AES_128_GCM_SHA256`, 73 ms, Google Trust Services WE1) handshake beside the promoted captures.
   - **Done when:** (1) one upstream server error log line is retrieved for the `[unknown]` 500-on-both handler group,
     (2) the six dated 500s (`3` from `2026-11-01` and `3` from `2026-10-31`) are re-probed with their identical captured

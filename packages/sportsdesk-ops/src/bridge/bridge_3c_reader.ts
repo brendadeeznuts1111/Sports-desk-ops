@@ -145,7 +145,7 @@ function trimLeadingWhitespace(
  * gzip, zstd, and deflate if not explicitly configured.
  */
 async function resolveDecompressedStream(
-  body: ReadableStream<Uint8Array>,
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
   explicitCompression?: Bridge3cCompression,
   contentEncodingHeader?: string | null,
 ): Promise<{
@@ -157,9 +157,7 @@ async function resolveDecompressedStream(
       return { stream: body, compression: "none" };
     }
     return {
-      stream: (body as ReadableStream).pipeThrough(
-        new DecompressionStream(explicitCompression as never) as never,
-      ) as ReadableStream<Uint8Array>,
+      stream: body.pipeThrough(new DecompressionStream(explicitCompression)),
       compression: explicitCompression,
     };
   }
@@ -169,10 +167,8 @@ async function resolveDecompressedStream(
     const enc = contentEncodingHeader.toLowerCase().trim();
     if (enc === "gzip" || enc === "zstd" || enc === "deflate") {
       return {
-        stream: (body as ReadableStream).pipeThrough(
-          new DecompressionStream(enc as never) as never,
-        ) as ReadableStream<Uint8Array>,
-        compression: enc as Bridge3cCompression,
+        stream: body.pipeThrough(new DecompressionStream(enc)),
+        compression: enc,
       };
     }
   }
@@ -193,7 +189,7 @@ async function resolveDecompressedStream(
 
   const sniffed = sniffStreamCompression(first.value) ?? "none";
 
-  const reconstructed = new ReadableStream<Uint8Array>({
+  const reconstructed = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async start(controller) {
       controller.enqueue(first.value);
       try {
@@ -219,9 +215,7 @@ async function resolveDecompressedStream(
   }
 
   return {
-    stream: (reconstructed as ReadableStream).pipeThrough(
-      new DecompressionStream(sniffed as never) as never,
-    ) as ReadableStream<Uint8Array>,
+    stream: reconstructed.pipeThrough(new DecompressionStream(sniffed)),
     compression: sniffed,
   };
 }

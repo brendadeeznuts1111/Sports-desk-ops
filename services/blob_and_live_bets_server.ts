@@ -8,14 +8,15 @@
  * - Deterministic image output: `Bun.Image.backend = "bun"` before resize/webp bytes.
  * - WebSocket access by short-lived HMAC ticket (browser-friendly); message size + JSON limits.
  * - Injectable `BlobStore` so the tests never touch R2.
+ * - Boot reads `config/blob-live.yaml` and each channel's latest chunk manifest; `/health`
+ *   reports `streams`, with NO ACTIVE STREAM when a manifest is missing or its body was used.
  *
  * Run: BLOB_API_TOKEN=… BLOB_TICKET_SECRET=… R2_* env bun services/blob_and_live_bets_server.ts
  */
 
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { BunRequest } from "bun";
-
+import type { BunRequest, ServerWebSocketSendStatus } from "bun";
 import { imageErrorCode } from "../lib/image_errors.ts";
 import { readImageHeaderMetadata } from "../lib/image_header.ts";
 import { MIME_TYPE_BY_FORMAT } from "../lib/screenshot_encode.ts";
@@ -30,11 +31,27 @@ import {
   resolveR2CredentialsAsync,
   resolveSecretBackedEnv,
 } from "../lib/r2_s3_client.ts";
+import { loadBlobLiveConfig } from "../lib/blob_live_config.ts";
+import {
+  LiveStreamConsumer,
+  loadStreamTelemetry,
+  type StreamTelemetryEntry,
+} from "../lib/r2_chunk_manifest.ts";
+import { createScopedR2S3Client } from "../lib/r2_manifest_cas.ts";
 import {
   sendFrameOrClose,
   WS_BACKPRESSURE_OPTIONS,
   type WsFrameSocket,
 } from "../lib/ws_backpressure.ts";
+import { WsSendStatus } from "../lib/ws_send_status.ts";
+import { decodeBinaryFrameText } from "../src/lib/binary_type.ts";
+import {
+  MAX_UDP_DATAGRAM_BYTES,
+  UDP_TELEMETRY_OVERHEAD_BYTES,
+  type UdpTelemetryKind,
+  type UdpTelemetryPublisher,
+  type UdpTelemetryPublisherStats,
+} from "../src/lib/udp_telemetry.ts";
 
 export interface BlobStat {
   readonly size: number;
@@ -136,6 +153,13 @@ export interface BlobLiveBetsOptions {
   readonly nowSec?: () => number;
   /** Visibility tier applied by `GET ?attributes=1` and the PUT attribute block. Default RISK_MANAGER. */
   readonly diagnosticVisibility?: InspectVisibility;
+  /** Per-channel manifest state read on boot; `/health` reports it as `streams`. */
+  readonly streamTelemetry?: readonly StreamTelemetryEntry[];
+  /** Optional non-blocking UDP telemetry sink mirrored on every live-bets publish. */
+  readonly udpTelemetry?: Pick<
+    UdpTelemetryPublisher,
+    "enqueue" | "flush" | "getStats"
+  >;
 }
 
 export interface SocketData {
@@ -206,7 +230,7 @@ export async function readResponsePrefix(
     try {
       await reader.cancel();
     } catch {
-      // The stream may already be closed; there is nothing left to release.
+      // ignore: stream reader may already be closed
     }
     reader.releaseLock();
   }
@@ -249,6 +273,11 @@ function validKey(key: string): boolean {
   return KEY_PATTERN.test(key) && !key.includes("..");
 }
 
+/** HMAC-SHA256 of a ticket payload. Raw bytes match `createHmac("sha256", secret)`. */
+export function wsTicketMacBytes(secret: string, payload: string): Buffer {
+  return new Bun.CryptoHasher("sha256", secret).update(payload).digest();
+}
+
 function createTicket(
   secret: string,
   nowSec: number,
@@ -259,7 +288,7 @@ function createTicket(
   const payload = Buffer.from(JSON.stringify({ exp, nonce })).toString(
     "base64url",
   );
-  const mac = createHmac("sha256", secret).update(payload).digest("base64url");
+  const mac = wsTicketMacBytes(secret, payload).toString("base64url");
   return { ticket: `${payload}.${mac}`, nonce, exp };
 }
 
@@ -273,12 +302,12 @@ function verifyTicket(
   if (parts.length !== 2) return false;
   const [payload, mac] = parts;
   if (payload === undefined || mac === undefined) return false;
-  const expected = createHmac("sha256", secret).update(payload).digest();
+  const expected = wsTicketMacBytes(secret, payload);
   let provided: Buffer;
   try {
     provided = Buffer.from(mac, "base64url");
   } catch {
-    return false;
+    return false; // ignore: malformed base64url MAC fails closed
   }
   if (
     provided.length !== expected.length ||
@@ -290,7 +319,7 @@ function verifyTicket(
   try {
     parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
-    return false;
+    return false; // ignore: malformed base64url ticket payload fails closed
   }
   const result = ticketPayloadSchema.safeParse(parsed);
   if (!result.success || result.data.exp < nowSec) return false;
@@ -451,6 +480,36 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
   const pendingTickets = new Map<string, number>();
   const maxActiveTickets = options.maxActiveTickets ?? MAX_ACTIVE_TICKETS;
   const maxWsSubscriptions = options.maxWsSubscriptions ?? 32;
+  const maxUdpPayloadBytes =
+    MAX_UDP_DATAGRAM_BYTES - UDP_TELEMETRY_OVERHEAD_BYTES;
+  const emitUdpTelemetry = (channel: string, serializedEvent: string): void => {
+    const sink = options.udpTelemetry;
+    if (sink === undefined) return;
+    try {
+      const kind: UdpTelemetryKind = /alert/i.test(channel)
+        ? "alert"
+        : /pending|volume/i.test(channel)
+          ? "volume_ping"
+          : "tick";
+      const prefix = `${channel}:`;
+      const budget = Math.max(
+        0,
+        maxUdpPayloadBytes - Buffer.byteLength(prefix),
+      );
+      let body = serializedEvent;
+      if (Buffer.byteLength(body) > budget) {
+        // Bound to safe MTU ceiling (ASCII slice conservative bound) so UDP never blocks WS publish.
+        body = body.slice(0, budget);
+        while (Buffer.byteLength(body) > budget && body.length > 0) {
+          body = body.slice(0, body.length - 1);
+        }
+      }
+      sink.enqueue({ kind, payload: `${prefix}${body}` });
+      sink.flush();
+    } catch {
+      // ignore: UDP telemetry is loss-tolerant and must never block WS/HTTP publishing
+    }
+  };
   /** uWebSockets is the only subscription store: Bun's `ServerWebSocket#subscriptions`. */
   const subscriptionsOf = (socket: {
     readonly subscriptions: readonly string[];
@@ -463,12 +522,22 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
     hostname: options.hostname ?? "127.0.0.1",
     routes: {
       "/health": {
-        GET: () =>
-          Response.json({
+        GET: () => {
+          const healthPayload: Record<string, unknown> = {
             status: "ok",
             bunRevision: Bun.revision,
             uptimeNs: Bun.nanoseconds(),
-          }),
+            ...(options.streamTelemetry === undefined
+              ? {}
+              : { streams: options.streamTelemetry }),
+          };
+          if (options.udpTelemetry !== undefined) {
+            const udpStats: UdpTelemetryPublisherStats =
+              options.udpTelemetry.getStats();
+            healthPayload.udpTelemetry = udpStats;
+          }
+          return Response.json(healthPayload);
+        },
       },
       "/api/v1/ws-tickets": {
         POST: (request: Request) => {
@@ -506,7 +575,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
           }
           let body: unknown;
           try {
-            body = JSON.parse(new TextDecoder().decode(raw));
+            body = JSON.parse(decodeBinaryFrameText(raw));
           } catch {
             return jsonError(400, "invalid_json", "Body is not JSON");
           }
@@ -523,12 +592,11 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
           if (!CHANNEL_PATTERN.test(parsed.data.channel)) {
             return jsonError(400, "invalid_channel", "Invalid channel");
           }
-          let published: number;
+          let published: ServerWebSocketSendStatus;
+          let serialized: string;
           try {
-            published = server.publish(
-              parsed.data.channel,
-              JSON.stringify(parsed.data.event),
-            );
+            serialized = JSON.stringify(parsed.data.event);
+            published = server.publish(parsed.data.channel, serialized);
           } catch {
             return jsonError(
               422,
@@ -536,8 +604,11 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
               "Event is not serializable",
             );
           }
+          if (!WsSendStatus.isBackpressure(published)) {
+            emitUdpTelemetry(parsed.data.channel, serialized);
+          }
           const subscribers = server.subscriberCount(parsed.data.channel);
-          if (published === -1) {
+          if (WsSendStatus.isBackpressure(published)) {
             return jsonError(
               503,
               "backpressure",
@@ -548,10 +619,10 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
             {
               channel: parsed.data.channel,
               published,
-              delivered: published > 0,
+              delivered: WsSendStatus.isClean(published),
               subscribers,
             },
-            { status: published === 0 ? 202 : 200 },
+            { status: WsSendStatus.isDropped(published) ? 202 : 200 },
           );
         },
       },
@@ -785,6 +856,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       ...WS_BACKPRESSURE_OPTIONS,
       open(ws) {
         // Bun auto-corks open/message; this stays synchronous on purpose.
+        ws.binaryType = "uint8array";
         ws.subscribe("live-bets");
       },
       error(error, ws) {
@@ -792,7 +864,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
         try {
           ws.close(1011);
         } catch {
-          // The socket may already be closed.
+          // ignore: websocket may already be closed
         }
       },
       message(ws, message) {
@@ -806,9 +878,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
         }
         let parsed: unknown;
         try {
-          parsed = JSON.parse(
-            typeof message === "string" ? message : message.toString("utf8"),
-          );
+          parsed = JSON.parse(decodeBinaryFrameText(message));
         } catch {
           sendFrame(ws, { type: "ERROR", code: "invalid_json" });
           return;
@@ -881,11 +951,19 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       process.removeListener("memoryPressure", memoryPressure);
       server.stop(force);
     },
-    publish(channel: string, event: unknown): number {
+    publish(channel: string, event: unknown): ServerWebSocketSendStatus {
       if (!CHANNEL_PATTERN.test(channel)) {
         throw new Error("invalid channel");
       }
-      return server.publish(channel, JSON.stringify(event));
+      const serialized = JSON.stringify(event);
+      const published: ServerWebSocketSendStatus = server.publish(
+        channel,
+        serialized,
+      );
+      if (!WsSendStatus.isBackpressure(published)) {
+        emitUdpTelemetry(channel, serialized);
+      }
+      return published;
     },
   };
 }
@@ -940,13 +1018,18 @@ if (import.meta.main) {
         "R2 credentials are unavailable in env or Bun.secrets service com.bookdeskops.sportsdesk",
       );
     }
+    const config = loadBlobLiveConfig();
+    const secretEnv = await resolveSecretBackedEnv();
+    const streamTelemetry = await loadStreamTelemetry(
+      new LiveStreamConsumer(createScopedR2S3Client(secretEnv)),
+      config.streams,
+    );
     const blobs = createS3BlobStore({
       accessKeyId: resolved.accessKeyId,
       secretAccessKey: resolved.secretAccessKey,
       bucket: resolved.bucket,
       endpoint: resolved.endpoint,
     });
-    const secretEnv = await resolveSecretBackedEnv();
     const apiToken = secretEnv.BLOB_API_TOKEN ?? "";
     const ticketSecret = secretEnv.BLOB_TICKET_SECRET ?? "";
     if (apiToken.trim() === "" || ticketSecret.trim() === "") {
@@ -956,7 +1039,9 @@ if (import.meta.main) {
       blobs,
       apiToken,
       ticketSecret,
-      port: numberEnv("BLOB_PORT", 4021, 0),
+      port: numberEnv("BLOB_PORT", config.port, 0),
+      hostname: config.hostname,
+      streamTelemetry,
       maxUploadBytes: numberEnv("BLOB_MAX_UPLOAD_BYTES", MAX_UPLOAD_BYTES),
       maxPixels: numberEnv("BLOB_MAX_PIXELS", MAX_PIXELS),
     });
@@ -965,6 +1050,7 @@ if (import.meta.main) {
         service: "blob-and-live-bets",
         port: server.port,
         hostname: server.hostname,
+        streams: streamTelemetry,
       }),
     );
   } catch (error) {

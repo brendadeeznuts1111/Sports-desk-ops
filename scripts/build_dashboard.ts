@@ -9,13 +9,19 @@
  */
 
 import { mkdirSync } from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import type { BuildTarget, Feature } from "../types/features.ts";
 import {
-  BUILD_FEATURES,
-  type BuildTarget,
-  type Feature,
-} from "../types/features.ts";
+  assertBuildTarget,
+  BUILD_TARGETS,
+  buildConstantDefines,
+  buildTargetFeatures,
+  currentDashboardBuildStamp,
+  dashboardBuildDefines,
+  isBuildTarget,
+} from "../lib/build_constants.ts";
 import { runBunBuild } from "./build.ts";
 import { slabConfigGuard } from "./build_plugins/slab_config_guard.ts";
 import {
@@ -60,14 +66,10 @@ export interface DashboardBuildManifest {
 const DEFAULT_OUT_DIR = resolve(process.cwd(), "dist/dashboard");
 const DASHBOARD_HTML_ENTRY = resolve(process.cwd(), "src/dashboard/index.html");
 
-function isValidTarget(raw: string | undefined): raw is BuildTarget {
-  return raw === "prod" || raw === "dev" || raw === "test";
-}
-
 /** Short commit for the build footer; "unknown" outside a git checkout. */
 function resolveGitCommit(): string {
   try {
-    const result = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
+    const result = spawnSyncBounded(["git", "rev-parse", "--short", "HEAD"], {
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -76,7 +78,7 @@ function resolveGitCommit(): string {
       if (commit !== "") return commit;
     }
   } catch {
-    // A source archive has no .git; the build must still succeed.
+    // ignore: source archive without .git falls back to unknown commit hash
   }
   return "unknown";
 }
@@ -84,11 +86,16 @@ function resolveGitCommit(): string {
 export async function buildEnhancedDashboard(
   options: DashboardBuildOptions = {},
 ): Promise<DashboardBuildManifest> {
-  const target: BuildTarget = options.target ?? "prod";
+  const target = assertBuildTarget(options.target ?? "prod", "options.target");
   const outdir = options.outdir ?? DEFAULT_OUT_DIR;
   const minify = options.minify ?? target === "prod";
-  const enabledFeatures = [...BUILD_FEATURES[target]];
-  const builtAt = new Date().toISOString();
+  const enabledFeatures = buildTargetFeatures(target);
+  const stamp = currentDashboardBuildStamp({
+    target,
+    builtAt: new Date().toISOString(),
+    commit: resolveGitCommit(),
+  });
+  const { builtAt } = stamp;
 
   mkdirSync(outdir, { recursive: true });
 
@@ -101,16 +108,7 @@ export async function buildEnhancedDashboard(
     plugins: [slabConfigGuard],
     minify,
     sourcemap: target === "prod" ? "external" : "inline",
-    define: {
-      __DASHBOARD_BUILD_TARGET__: JSON.stringify(target),
-      __DASHBOARD_BUILD_TIME__: JSON.stringify(builtAt),
-      __DASHBOARD_BUILD_COMMIT__: JSON.stringify(resolveGitCommit()),
-      __DASHBOARD_BUILD_BUN_VERSION__: JSON.stringify(Bun.version),
-      __DASHBOARD_BUILD_BUN_REVISION__: JSON.stringify(Bun.revision),
-      __DASHBOARD_BUILD_PLATFORM__: JSON.stringify(
-        `${process.platform}/${process.arch}`,
-      ),
-    },
+    define: dashboardBuildDefines(stamp),
   });
 
   if (!result.success) {
@@ -188,9 +186,9 @@ export async function buildEnhancedDashboard(
     minify,
     elapsedMs,
     entrypoint: "src/dashboard/index.html",
-    bunVersion: Bun.version,
-    bunRevision: Bun.revision,
-    builtOn: `${process.platform}/${process.arch}`,
+    bunVersion: stamp.bunVersion,
+    bunRevision: stamp.bunRevision,
+    builtOn: stamp.platform,
     searchIndex,
     artifacts,
   };
@@ -222,15 +220,15 @@ export async function computeDashboardDceMatrix(): Promise<
     readonly hasAnalyticsSentinel: boolean;
   }[]
 > {
-  const targets: readonly BuildTarget[] = ["prod", "dev", "test"];
   return Promise.all(
-    targets.map(async (t) => {
-      const feats = [...BUILD_FEATURES[t]];
+    BUILD_TARGETS.map(async (t) => {
+      const feats = buildTargetFeatures(t);
       const build = await runBunBuild({
         entrypoints: [DASHBOARD_HTML_ENTRY],
         target: "browser",
         features: feats,
         minify: t === "prod",
+        define: buildConstantDefines(t),
         metafile: true,
       });
       if (!build.success) {
@@ -299,9 +297,9 @@ if (import.meta.main) {
   });
 
   const rawTarget = typeof values.target === "string" ? values.target : "prod";
-  if (!isValidTarget(rawTarget)) {
+  if (!isBuildTarget(rawTarget)) {
     console.error(
-      `❌ Invalid --target="${rawTarget}" (expected prod | dev | test)`,
+      `❌ Invalid --target="${rawTarget}" (expected ${BUILD_TARGETS.join(" | ")})`,
     );
     process.exit(1);
   }

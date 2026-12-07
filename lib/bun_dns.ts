@@ -92,10 +92,65 @@ export function prefetchSportsDeskEndpoints(
       dns.prefetch(target.hostname, target.port);
       count++;
     } catch {
-      // Non-fatal prefetch failure
+      // ignore: DNS prefetch is best-effort startup warmup
     }
   }
   return count;
+}
+
+export interface NetworkWarmth {
+  /** DNS entries the prefetch pass attempted. */
+  readonly dnsPrefetched: number;
+  /** Origins the fetch pool was preconnected to. */
+  readonly preconnected: number;
+}
+
+function preconnectOrigin(origin: string): void {
+  fetch.preconnect(origin);
+}
+
+function originFor(target: HostTarget): string {
+  return target.port === 443
+    ? `https://${target.hostname}`
+    : `https://${target.hostname}:${target.port}`;
+}
+
+/**
+ * Warms the fetch connection pool for the core hosts: one TCP + TLS handshake per origin, which
+ * the first real `fetch` then reuses. DNS prefetch alone only resolves names; it does not open the
+ * sockets, so a cold first request still pays the handshake.
+ */
+export function preconnectSportsDeskEndpoints(
+  hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
+  preconnect: (origin: string) => void = preconnectOrigin,
+): number {
+  let count = 0;
+  for (const target of hosts) {
+    try {
+      preconnect(originFor(target));
+      count++;
+    } catch {
+      // ignore: preconnect is best-effort warmup; offline hosts must not fail startup
+    }
+  }
+  return count;
+}
+
+/**
+ * Warms both layers the desk's long-lived processes need: Bun's DNS cache (name resolution) and
+ * the fetch connection pool (TCP/TLS reuse). Short-lived capture scripts only need the former.
+ */
+export function warmSportsDeskNetwork(
+  hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
+  options: { readonly preconnect?: (origin: string) => void } = {},
+): NetworkWarmth {
+  return {
+    dnsPrefetched: prefetchSportsDeskEndpoints(hosts),
+    preconnected: preconnectSportsDeskEndpoints(
+      hosts,
+      options.preconnect ?? preconnectOrigin,
+    ),
+  };
 }
 
 export type DnsCacheStats = ReturnType<typeof dns.getCacheStats>;
@@ -336,7 +391,7 @@ export async function classifyIpAddress(
   try {
     hostnames = await nodeDns.reverse(ipAddress);
   } catch {
-    // Reverse resolution may fail for unmapped IP literals
+    // ignore: reverse DNS lookup fails normally for unmapped IP literals
   }
 
   const primaryHostname = hostnames[0] ?? null;
@@ -417,22 +472,32 @@ export async function resolveDnsRecordSet(
 
   try {
     aRecords = await nodeDns.resolve(hostname, "A");
-  } catch {}
+  } catch {
+    // ignore: DNS A record absence throws ENODATA/ENOTFOUND
+  }
   try {
     aaaaRecords = await nodeDns.resolve(hostname, "AAAA");
-  } catch {}
+  } catch {
+    // ignore: DNS AAAA record absence throws ENODATA/ENOTFOUND
+  }
   try {
     mxRecords = (await nodeDns.resolveMx(hostname)) as Array<{
       exchange: string;
       priority: number;
     }>;
-  } catch {}
+  } catch {
+    // ignore: DNS MX record absence throws ENODATA/ENOTFOUND
+  }
   try {
     txtRecords = (await nodeDns.resolveTxt(hostname)) as string[][];
-  } catch {}
+  } catch {
+    // ignore: DNS TXT record absence throws ENODATA/ENOTFOUND
+  }
   try {
     cnameRecords = await nodeDns.resolveCname(hostname);
-  } catch {}
+  } catch {
+    // ignore: DNS CNAME record absence throws ENODATA/ENOTFOUND
+  }
 
   return {
     hostname,
@@ -451,20 +516,35 @@ export async function resolveDnsRecordSet(
 export class ContinuousDnsWarmingManager {
   private timer: Timer | null = null;
   private isRunning = false;
+  private lastCycleValue: NetworkWarmth | null = null;
 
   constructor(
     private readonly hosts: readonly HostTarget[] = SPORTSDESK_CORE_HOSTS,
     private readonly intervalMs: number = 20_000,
+    private readonly options: {
+      readonly preconnect?: (origin: string) => void;
+    } = {},
   ) {}
+
+  private warmOnce(): void {
+    this.lastCycleValue = warmSportsDeskNetwork(this.hosts, {
+      preconnect: this.options.preconnect ?? preconnectOrigin,
+    });
+  }
 
   public start(): void {
     if (this.isRunning) return;
     this.isRunning = true;
     // Initial warmup
-    prefetchSportsDeskEndpoints(this.hosts);
+    this.warmOnce();
     this.timer = setInterval(() => {
-      prefetchSportsDeskEndpoints(this.hosts);
+      this.warmOnce();
     }, this.intervalMs);
+  }
+
+  /** Counts from the most recent warm cycle; null before the first cycle. */
+  public lastCycle(): NetworkWarmth | null {
+    return this.lastCycleValue;
   }
 
   public stop(): void {

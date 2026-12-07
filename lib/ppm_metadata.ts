@@ -14,6 +14,8 @@
  * here (1 Baseball, 93 Table Tennis, 102 College Basketball, …).
  */
 
+import { isRecord } from "./shared_primitives.ts";
+
 export interface PpmMetadata {
   /** sportId -> display name. */
   readonly sportNames: ReadonlyMap<number, string>;
@@ -42,10 +44,6 @@ export class PpmMetadataError extends Error {
     super(message);
     this.name = "PpmMetadataError";
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Parses the sports dictionary; throws if the shape is not recognisable. */

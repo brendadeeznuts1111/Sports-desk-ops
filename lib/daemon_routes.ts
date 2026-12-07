@@ -68,6 +68,14 @@ export const DAEMON_ROUTES: readonly DaemonRoute[] = [
     surface: "surface.daemon-dashboard",
   }),
   defineRoute({
+    // Read-only MCP discovery document; public metadata, no tenant data.
+    path: "/.well-known/mcp.json",
+    method: "GET",
+    guard: "none",
+    dataClass: "static",
+    surface: null,
+  }),
+  defineRoute({
     path: "/agent-graph.webp",
     method: "ANY",
     // A rendering of the graph `/graph` serves: the node labels are logins.
@@ -499,6 +507,41 @@ export const DAEMON_ROUTES: readonly DaemonRoute[] = [
     guard: "pii",
     dataClass: "customer-identifying",
     surface: null,
+  }),
+  defineRoute({
+    path: "/healthz",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/ready",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/version",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/config",
+    method: "GET",
+    guard: "none",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
+  }),
+  defineRoute({
+    path: "/api/admin/reload-static",
+    method: "POST",
+    guard: "admin",
+    dataClass: "operational",
+    surface: "surface.daemon-static-routes",
   }),
   defineRoute({
     path: "/health",

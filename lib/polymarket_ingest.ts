@@ -417,7 +417,7 @@ async function describeHttpError(response: Response): Promise<string> {
       }
     }
   } catch {
-    // Unreadable error body: the status alone is still a useful failure.
+    // ignore: unreadable error response body still surfaces HTTP status
   }
   return detail === "" ? base : `${base}: ${detail}`;
 }

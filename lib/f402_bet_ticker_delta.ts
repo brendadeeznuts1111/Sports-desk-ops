@@ -26,7 +26,10 @@
  */
 
 import type { F402TickerRow } from "./f402_ingest.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { countShortDescLegs } from "./live_wagers.ts";
+import { sha256Hex } from "./shared_primitives.ts";
+export { sha256Hex };
 
 /** The 11 bounded channel codes from the design note, plus the fail-closed `other`. */
 export const F402_BET_TICKER_CHANNELS = [
@@ -350,6 +353,7 @@ export class Bridge3aTicketColumnStore {
   public readonly slotMask: number;
   public count: number = 0;
   public highestNumericWagerNumber: number = 0;
+  public dataWindowMaxEpochMs: number | null = null;
   public overflowRejectionCount: number = 0;
 
   public readonly slots: Uint32Array;
@@ -446,6 +450,14 @@ export class Bridge3aTicketColumnStore {
         throw err;
       }
     }
+
+    const epoch = parseF402ServerTimestampMs(row.insertedAt);
+    if (
+      Number.isFinite(epoch) &&
+      epoch > 0 &&
+      (this.dataWindowMaxEpochMs === null || epoch > this.dataWindowMaxEpochMs)
+    )
+      this.dataWindowMaxEpochMs = epoch;
 
     if (foundIndex === -1) {
       if (this.count >= this.capacity) {
@@ -667,11 +679,6 @@ export function stableJson(value: unknown): string {
     .join(",")}}`;
 }
 
-/** SHA-256 of the canonical sanitized artifact text (Bun runtime; the service is Bun). */
-export function sha256Hex(text: string): string {
-  return Bun.CryptoHasher.hash("sha256", text, "hex");
-}
-
 export interface F402TickerChannelAggregate {
   readonly channel: F402BetTickerChannel;
   readonly ticketCount: number;
@@ -690,6 +697,8 @@ export interface F402TickerDeltaEvent {
   readonly schemaVersion: typeof F402_BET_TICKER_SCHEMA_VERSION;
   readonly kind: typeof F402_BET_TICKER_KIND;
   readonly polledAt: string;
+  /** Additive JSON lineage; excluded from the legacy aggregate digest and binary v2 layout. */
+  readonly data_window_max_epoch_ms?: number | null;
   readonly deskDate: string;
   readonly deskHour: number;
   readonly watermark: string;
@@ -710,6 +719,8 @@ export interface F402TickerSnapshot {
   readonly schemaVersion: typeof F402_BET_TICKER_SCHEMA_VERSION;
   readonly kind: typeof F402_BET_TICKER_KIND;
   readonly generatedAt: string;
+  /** Additive JSON lineage; excluded from the legacy aggregate digest and binary v2 layout. */
+  readonly data_window_max_epoch_ms?: number | null;
   readonly deskDate: string;
   readonly deskHour: number;
   readonly watermark: string;
@@ -874,6 +885,11 @@ export function projectF402TickerDeltaFromStores(
     schemaVersion: F402_BET_TICKER_SCHEMA_VERSION,
     kind: F402_BET_TICKER_KIND,
     polledAt,
+    data_window_max_epoch_ms:
+      afterStore.dataWindowMaxEpochMs !== null &&
+      afterStore.dataWindowMaxEpochMs <= Date.parse(polledAt) + 60_000
+        ? afterStore.dataWindowMaxEpochMs
+        : null,
     deskDate,
     deskHour,
     watermark,
@@ -992,6 +1008,7 @@ export function buildF402TickerSnapshot(
     schemaVersion: F402_BET_TICKER_SCHEMA_VERSION,
     kind: F402_BET_TICKER_KIND,
     generatedAt: event.polledAt,
+    data_window_max_epoch_ms: event.data_window_max_epoch_ms ?? null,
     deskDate: event.deskDate,
     deskHour: event.deskHour,
     watermark: event.watermark,

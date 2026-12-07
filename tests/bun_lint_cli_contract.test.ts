@@ -28,8 +28,11 @@ import { countLines } from "../lib/text_count.ts";
 import {
   bunLintDoctorJson,
   candidateBunLintBins,
+  ensureNshDeskTypes,
   formatBunLintDoctor,
   hasNativeBunLint,
+  missingNshDeskTypes,
+  NSH_DESK_GENERATED_TYPES,
   probeBunLintBin,
   resolveNativeBunLintBin,
 } from "../scripts/lint_native.ts";
@@ -67,6 +70,10 @@ const runWithEnv = (
   });
 const output = (result: ReturnType<typeof run>) =>
   `${result.stdout.toString()}${result.stderr.toString()}`;
+const nativeTest = (name: string, fn: () => void | Promise<void>) => {
+  if (nativeBin === null) test.skip(name, fn);
+  else test(name, fn);
+};
 
 function writeCanaryStub(
   root: string,
@@ -91,10 +98,6 @@ exit 0
   chmodSync(bin, 0o755);
   return bin;
 }
-const nativeTest = (name: string, fn: () => void | Promise<void>) => {
-  if (nativeBin === null) test.skip(name, fn);
-  else test(name, fn);
-};
 
 const probeDir = makeTemp("bun-lint-probe-");
 const pinHasNativeLint = hasNativeBunLint(process.execPath, probeDir);
@@ -152,9 +155,17 @@ describe("native-lint resolver", () => {
     expect(candidates).toContain(process.execPath);
   });
 
-  test("a pinned 1.4.5 binary is not native-lint capable", () => {
+  test("the pinned stable 1.4.5 binary is not native-lint capable", () => {
     // The pin under test in CI is stable 1.4.5; canary runtimes are gated by nativeBin.
     expect(hasNativeBunLint(process.execPath, probeDir)).toBe(false);
+  });
+
+  test("resolved binary (when present) is executable and reports a version", () => {
+    if (nativeBin === null) return;
+    const version = run(nativeBin, ["--version"], probeDir)
+      .stdout.toString()
+      .trim();
+    expect(version.length).toBeGreaterThan(0);
   });
 
   test("includes isolated BUN_INSTALL and ~/.bun-canary paths", () => {
@@ -290,14 +301,6 @@ describe("native-lint resolver", () => {
       ]);
     },
   );
-
-  test("resolved binary (when present) is executable and reports a version", () => {
-    if (nativeBin === null) return;
-    const version = run(nativeBin, ["--version"], probeDir)
-      .stdout.toString()
-      .trim();
-    expect(version.length).toBeGreaterThan(0);
-  });
 });
 
 describe("native-lint diagnostics", () => {
@@ -363,6 +366,63 @@ describe("native-lint diagnostics", () => {
   );
 });
 
+describe("type-aware lint: generated nsh-desk declarations", () => {
+  const nshTsconfig = JSON.parse(
+    readFileSync(join(ROOT, "packages/nsh-desk/.nsh/tsconfig.json"), "utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("//"))
+      .join("\n"),
+  ) as { files?: string[] };
+
+  test("the guard covers every file the generated tsconfig requires", () => {
+    const required = (nshTsconfig.files ?? []).map((f) =>
+      join("packages/nsh-desk/.nsh", f),
+    );
+    expect(required.length).toBeGreaterThan(0);
+    for (const rel of required) expect(NSH_DESK_GENERATED_TYPES).toContain(rel);
+  });
+
+  test("a checkout without .nsh/types reports every declaration missing", () => {
+    const dir = makeTemp("nsh-desk-types-");
+    mkdirSync(join(dir, "packages/nsh-desk"), { recursive: true });
+    writeFileSync(join(dir, "packages/nsh-desk/tsconfig.json"), "{}");
+    expect(missingNshDeskTypes(dir)).toEqual([...NSH_DESK_GENERATED_TYPES]);
+    for (const rel of NSH_DESK_GENERATED_TYPES) {
+      mkdirSync(join(dir, rel, ".."), { recursive: true });
+      writeFileSync(join(dir, rel), "");
+    }
+    expect(missingNshDeskTypes(dir)).toEqual([]);
+  });
+
+  test("no nsh-desk package means nothing to generate", async () => {
+    const dir = makeTemp("nsh-desk-absent-");
+    expect(missingNshDeskTypes(dir)).toEqual([]);
+    expect(await ensureNshDeskTypes(dir)).toBeNull();
+  });
+
+  test("missing declarations without an nsh binary fail closed with the fix", async () => {
+    const dir = makeTemp("nsh-desk-nobin-");
+    mkdirSync(join(dir, "packages/nsh-desk"), { recursive: true });
+    writeFileSync(join(dir, "packages/nsh-desk/tsconfig.json"), "{}");
+    const saved = {
+      PATH: Bun.env.PATH,
+      NSH_BIN: Bun.env.NSH_BIN,
+      HOME: Bun.env.HOME,
+    };
+    Bun.env.PATH = "";
+    delete Bun.env.NSH_BIN;
+    Bun.env.HOME = dir;
+    try {
+      const problem = await ensureNshDeskTypes(dir);
+      expect(problem).toContain("install-nsh.sh");
+    } finally {
+      Bun.env.PATH = saved.PATH;
+      Bun.env.HOME = saved.HOME;
+      if (saved.NSH_BIN !== undefined) Bun.env.NSH_BIN = saved.NSH_BIN;
+    }
+  });
+});
+
 describe("repo lint wiring", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
     scripts: Record<string, string>;
@@ -373,17 +433,33 @@ describe("repo lint wiring", () => {
     expect(pkg.scripts["lint:native"]).toContain("--deny-warnings");
     expect(pkg.scripts["lint:native:type-aware"]).toContain("--type-aware");
     expect(pkg.scripts["lint:native:type-aware"]).toContain(
-      "-c .oxlintrc.type-aware.json",
+      "-c config/oxlintrc.type-aware.json",
     );
     expect(pkg.scripts["lint:check"]).toContain("lint_native.ts");
   });
 
-  test("bunfig [lint] and oxlint configs are present", () => {
+  test("bunfig [lint] delegates to config/oxlintrc.json and type-aware config is present", () => {
     const bunfig = readFileSync(join(ROOT, "bunfig.toml"), "utf8");
     expect(bunfig).toContain("[lint]");
+    expect(bunfig).toContain('config = "./config/oxlintrc.json"');
     expect(bunfig).toContain("ignorePatterns");
-    expect(existsSync(join(ROOT, ".oxlintrc.json"))).toBe(true);
-    expect(existsSync(join(ROOT, ".oxlintrc.type-aware.json"))).toBe(true);
+    expect(bunfig).not.toContain("[lint.rules]");
+    expect(existsSync(join(ROOT, "config/oxlintrc.json"))).toBe(true);
+    expect(existsSync(join(ROOT, "config/oxlintrc.type-aware.json"))).toBe(
+      true,
+    );
+    const oxlint = JSON.parse(
+      readFileSync(join(ROOT, "config/oxlintrc.json"), "utf8"),
+    ) as { rules?: Record<string, unknown> };
+    for (const rule of [
+      "unicorn/require-module-attributes",
+      "bun:test/prefer-snapshot-hint",
+      "bun:test/no-large-snapshots",
+      "bun:test/no-interpolation-in-snapshots",
+      "bun/no-literal-temp-dir",
+    ]) {
+      expect(oxlint.rules?.[rule]).toBe("error");
+    }
   });
 
   test("CI isolates native lint in a canary job", () => {
@@ -391,6 +467,7 @@ describe("repo lint wiring", () => {
     const job =
       /lint-native:[\s\S]{0,2000}?(?=\n  [a-z-]+:\n)/.exec(ci)?.[0] ?? "";
     expect(job).toContain("bun-version: canary");
+    expect(job).toContain("run: bun run verify:lint-surface");
     expect(job).toContain("run: bun run lint:native");
     expect(job).toContain("run: bun run lint:native:type-aware");
   });
@@ -744,10 +821,132 @@ describe("native lint (canary only)", () => {
       expect(output(typeAware)).not.toMatch(/unknown|unrecognized/i);
       const cfg = run(
         nativeBin!,
-        ["lint", "-c", join(ROOT, ".oxlintrc.json"), "-f", "unix", "warn.ts"],
+        [
+          "lint",
+          "-c",
+          join(ROOT, "config/oxlintrc.json"),
+          "-f",
+          "unix",
+          "warn.ts",
+        ],
         dir,
       );
       expect(output(cfg)).not.toMatch(/unknown|unrecognized/i);
+    },
+  );
+
+  nativeTest(
+    "enforces bun:test snapshot rules (prefer-snapshot-hint, no-large-snapshots, no-interpolation-in-snapshots)",
+    () => {
+      const dir = makeTemp("bun-lint-snapshots-");
+      const longLines = Array.from(
+        { length: 55 },
+        (_, i) => `    line ${i}`,
+      ).join("\n");
+      writeFileSync(
+        join(dir, "bad.test.ts"),
+        [
+          'import { expect, test } from "bun:test";',
+          'test("snaps", () => {',
+          "  expect(1).toMatchSnapshot();",
+          "  expect(2).toMatchSnapshot();",
+          "  const x = 1;",
+          '  expect("a").toMatchInlineSnapshot(`a ${x}`);',
+          '  expect("big").toMatchInlineSnapshot(`',
+          longLines,
+          "  `);",
+          "});",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "good.test.ts"),
+        [
+          'import { expect, test } from "bun:test";',
+          'test("snaps", () => {',
+          '  expect(1).toMatchSnapshot("first");',
+          '  expect(2).toMatchSnapshot("second");',
+          '  expect("ok").toMatchInlineSnapshot(`"ok"`);',
+          "});",
+        ].join("\n"),
+      );
+
+      const bad = run(
+        nativeBin!,
+        [
+          "lint",
+          "--no-script",
+          "-c",
+          join(ROOT, "config/oxlintrc.json"),
+          "bad.test.ts",
+        ],
+        dir,
+      );
+      expect(bad.exitCode).toBe(1);
+      const badOut = output(bad);
+      expect(badOut).toMatch(/bun:test[/(]prefer-snapshot-hint/);
+      expect(badOut).toMatch(/bun:test[/(]no-interpolation-in-snapshots/);
+      expect(badOut).toMatch(/bun:test[/(]no-large-snapshots/);
+
+      const good = run(
+        nativeBin!,
+        [
+          "lint",
+          "--no-script",
+          "-c",
+          join(ROOT, "config/oxlintrc.json"),
+          "good.test.ts",
+        ],
+        dir,
+      );
+      expect(good.exitCode, output(good)).toBe(0);
+    },
+  );
+
+  nativeTest(
+    "loads bunfig.toml [lint].config for both linting and --print-config",
+    () => {
+      const dir = makeTemp("bun-lint-config-ref-");
+      mkdirSync(join(dir, "config"), { recursive: true });
+      writeFileSync(
+        join(dir, "config/oxlintrc.json"),
+        JSON.stringify({
+          rules: {
+            eqeqeq: "error",
+            "unicorn/require-module-attributes": "error",
+          },
+        }),
+      );
+      writeFileSync(
+        join(dir, "bunfig.toml"),
+        '[lint]\nconfig = "./config/oxlintrc.json"\n',
+      );
+      // Assemble empty attribute syntax at runtime so tests/module_attributes.test.ts does not flag this file.
+      writeFileSync(
+        join(dir, "sample.ts"),
+        `import x from "./data.json" ${"with"} ${"{}"};\nexport const y = x == 1;\n`,
+      );
+
+      const lintRes = run(
+        nativeBin!,
+        ["lint", "--no-script", "sample.ts"],
+        dir,
+      );
+      expect(lintRes.exitCode).toBe(1);
+      const lintOut = output(lintRes);
+      expect(lintOut).toContain("eqeqeq");
+      expect(lintOut).toMatch(/unicorn[/(]require-module-attributes/);
+
+      const printRes = run(
+        nativeBin!,
+        ["lint", "--no-script", "--print-config", "sample.ts"],
+        dir,
+      );
+      expect(printRes.exitCode, output(printRes)).toBe(0);
+      const printed = JSON.parse(printRes.stdout.toString()) as {
+        rules?: Record<string, unknown>;
+      };
+      expect(printed.rules?.["eqeqeq"]).toBe("deny");
+      expect(printed.rules?.["unicorn/require-module-attributes"]).toBe("deny");
     },
   );
 });

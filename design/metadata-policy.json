@@ -1,0 +1,120 @@
+{
+  "css": {
+    "files": "**/*.css"
+  },
+  "exclude": [
+    "**/.wrangler/**",
+    "**/__pycache__/**",
+    "**/dist/**",
+    "**/fixtures/**",
+    "**/node_modules/**",
+    ".ci/**",
+    ".git/**",
+    ".worktrees/**",
+    "Scratch/**",
+    "audit/**",
+    "coverage/**",
+    "docs/evidence/**",
+    "lib/.tmp-artifacts/**",
+    "reports/**",
+    "scratch/**",
+    "tests/.tmp-*/**",
+    "verification/**"
+  ],
+  "headers": {
+    "files": ["**/_headers", "**/*.{js,mjs,ts,tsx}"],
+    "skip": ["**/*.test.*", "tests/**"]
+  },
+  "html": {
+    "canonicalMax": 1,
+    "files": "**/*.html",
+    "firstThree": ["charset", "viewport", "title"]
+  },
+  "json": {
+    "keyOrderFiles": [
+      "**/*.meta.json",
+      "**/*.webmanifest",
+      "**/.well-known/mcp.json",
+      "design/*.json"
+    ],
+    "sortedHard": [
+      "design/metadata-policy.json",
+      "design/stylesheets.manifest.json"
+    ]
+  },
+  "markdown": {
+    "files": "**/*.md",
+    "frontmatterFirst": ["name", "title", "description"]
+  },
+  "mcp": {
+    "files": "**/*.{js,json,mjs,ts,tsx}",
+    "skip": ["**/*.test.*", "tests/**"]
+  },
+  "package": {
+    "files": "**/package.json"
+  },
+  "phase": 0,
+  "ratchet": {
+    "html/head-order": 4,
+    "html/meta-order": 5,
+    "http/vary-order": 9,
+    "json/key-order": 124,
+    "markdown/frontmatter-order": 2,
+    "mcp/properties-order": 22,
+    "package/deps-order": 1,
+    "package/exports-order": 9,
+    "package/scripts-order": 1,
+    "wrangler/vars-order": 1
+  },
+  "rules": {
+    "css/lvha": "hard",
+    "html/canonical-count": "soft",
+    "html/head-order": "soft",
+    "html/ld-json-invalid": "hard",
+    "html/meta-order": "soft",
+    "html/og-image-width": "hard",
+    "http/cache-control-no-store-max-age": "hard",
+    "http/vary-order": "soft",
+    "json/key-order": "soft",
+    "jsonc/duplicate-key": "hard",
+    "jsonc/invalid": "hard",
+    "markdown/frontmatter-invalid": "hard",
+    "markdown/frontmatter-order": "soft",
+    "markdown/tags-order": "soft",
+    "mcp/properties-order": "soft",
+    "mcp/required-order": "soft",
+    "package/deps-order": "soft",
+    "package/exports-order": "soft",
+    "package/scripts-order": "soft",
+    "policy/key-order": "hard",
+    "stylesheets/brand-scope": "hard",
+    "stylesheets/drift": "hard",
+    "stylesheets/entry-order": "hard",
+    "stylesheets/key-order": "hard",
+    "stylesheets/layer-order": "hard",
+    "stylesheets/load-order": "hard",
+    "stylesheets/missing": "hard",
+    "stylesheets/pin-source": "hard",
+    "stylesheets/schema": "hard",
+    "stylesheets/surface-ids": "hard",
+    "stylesheets/unregistered": "hard",
+    "stylesheets/variants-order": "hard",
+    "wrangler/missing-name": "hard",
+    "wrangler/vars-order": "soft"
+  },
+  "runtime": {
+    "bun": "1.4.5",
+    "diff": "Bun.diff.arrays is feature-detected; absent on 1.4.5+a7733435c (stable) and 1.4.5-canary.1+ed4363334, so mismatch evidence uses the deterministic LCS fallback. Evidence only, never authority.",
+    "invocation": "bun --no-env-file scripts/check-metadata.ts --check"
+  },
+  "schema": "metadata-policy/v1",
+  "stylesheets": {
+    "files": "**/*.css",
+    "manifest": "design/stylesheets.manifest.json",
+    "schema": "design/stylesheets.manifest.schema.json"
+  },
+  "version": "0.1.0",
+  "wrangler": {
+    "files": "**/wrangler.{json,jsonc}"
+  }
+}

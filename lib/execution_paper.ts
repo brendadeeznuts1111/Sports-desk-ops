@@ -119,7 +119,7 @@ function ensureLedger(path: string): void {
     const mode = statSync(path).mode & 0o777;
     if (mode !== 0o600) chmodSync(path, 0o600);
   } catch {
-    // Permissions are best-effort on filesystems that do not model them; the write still happens.
+    // ignore: chmod 0700/0600 is best-effort on filesystems without POSIX modes
   }
 }
 
@@ -154,7 +154,17 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
   let text = "";
   try {
     text = readFileSync(path, "utf8");
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[execution_paper] ledger unreadable (${code ?? "unknown"}); returning empty state:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
   }
   const rows: ExecutionLedgerRow[] = [];
@@ -165,8 +175,11 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
     try {
       const row = parseLedgerRow(JSON.parse(line) as unknown);
       if (row !== null) rows.push(row);
-    } catch {
-      // A malformed line is skipped rather than failing the whole ledger.
+    } catch (err) {
+      console.warn(
+        "[execution_paper] skipping malformed paper execution ledger JSONL line:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   const tail = rows.slice(-LEDGER_TAIL_LIMIT);

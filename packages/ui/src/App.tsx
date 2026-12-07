@@ -10,6 +10,7 @@ import "./desk.css";
 // Bun's file loader: absolute path under `bun run`, copied-relative path under `bun build`.
 import logo from "./assets/logo.svg";
 import { ShadowPricingPanel } from "./ShadowPricingPanel.tsx";
+import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { styles } from "./dashboard_styles.ts";
 import { newTicketIds as diffNewTicketIds } from "./live_stream.ts";
 import {
@@ -47,6 +48,7 @@ import {
   ShiftHandoffModal,
   SurveillanceTabPanel,
   TerminalTabPanel,
+  ThemeToggle,
 } from "./panels/index.tsx";
 import {
   debugDashboardTrace,
@@ -58,10 +60,13 @@ import {
   TERMINAL_WELCOME_HELP_STDOUT,
 } from "./terminal_catalog.ts";
 import {
-  DASHBOARD_API,
-  DASHBOARD_META,
-  dashboardApiUrl,
-} from "./config/dashboard.ts";
+  DESK_API_EXTRA_ROUTES,
+  DESK_API_ROUTES,
+  deskApiUrl,
+} from "./api_routes.ts";
+import { startDashboardWsLifecycle } from "./ws_connection_machine.ts";
+import { browserDeskRequestHeaders } from "./api_request.ts";
+import { DASHBOARD_META } from "./config/dashboard.ts";
 import { TOKENS_TOML_VERSION } from "./tokens.registry.generated.ts";
 import {
   applyShadowSliceToLocation,
@@ -107,6 +112,8 @@ import {
   type CustomersApiResponse,
   type CustomerScopeCounts,
   type CustomerSortKey,
+  type Daemon4020Status,
+  DASHBOARD_TAB_SPECS,
   type DashboardAlertRecord,
   type DashboardData,
   type DashboardSourceProvenance,
@@ -129,8 +136,11 @@ import {
   type WagerSortField,
   type WagersWireContractSummary,
 } from "./types.ts";
+import { flexRow, textTone, tint } from "./style_primitives.ts";
+import { UI_COPY } from "./presentation_copy.ts";
 
 export * from "./types.ts";
+export { ErrorBoundary } from "./ErrorBoundary.tsx";
 
 /**
  * Why the profile cards are empty: no endpoint serves the per-customer card list, and two of the
@@ -145,23 +155,6 @@ export const PROFILES_UNAVAILABLE_REASON =
   `computed from nothing. The cohort is ${DEMO_CUSTOMER_COUNT} synthetic fixtures — a demo surface, not the book. ` +
   "Real-account profiles are a separate surface, blocked on the same exposure constraint as #242.";
 
-function getCsrfToken(): string {
-  if (typeof document === "undefined") return "";
-  const match = document.cookie.match(/(?:^|;\s*)sd_csrf=([^;]+)/);
-  return match ? decodeURIComponent(match[1] ?? "") : "";
-}
-
-function apiPostHeaders(): HeadersInit {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  const csrf = getCsrfToken();
-  if (csrf) {
-    headers["x-csrf-token"] = csrf;
-  }
-  return headers;
-}
-
 /** Primary header navigation: each item is a real view and an in-page anchor. */
 interface PrimaryNavItem {
   readonly hash: string;
@@ -173,9 +166,9 @@ interface PrimaryNavItem {
 const PRIMARY_NAV_ITEMS: readonly PrimaryNavItem[] = [
   {
     hash: "risk-overview",
-    label: "Risk Overview",
+    label: DASHBOARD_TAB_SPECS.surveillance.label,
     tab: "surveillance",
-    title: "Telemetry, Bun.dns cache health and the risk brief",
+    title: DASHBOARD_TAB_SPECS.surveillance.description,
   },
   {
     hash: "bettor-churn-simulation",
@@ -208,6 +201,82 @@ function resolveInitialUrlParam(name: string): string {
   if (typeof window === "undefined") return "";
   return new URLSearchParams(window.location.search).get(name)?.trim() ?? "";
 }
+
+export function resolveLocalSpaPort(): string {
+  if (typeof window === "undefined") return "4022";
+  const port = window.location.port?.trim();
+  return port && port.length > 0 ? port : "4022";
+}
+
+export function summarizeDaemonDegradedCause(
+  daemon: Daemon4020Status | null | undefined,
+): string | null {
+  if (!daemon) return null;
+  const state = resolveDaemon4020State(daemon);
+  if (state === "online") return null;
+  const authParts: string[] = [];
+  if (daemon.auth?.f402 && daemon.auth.f402.status !== "ok") {
+    authParts.push(`F402 ${daemon.auth.f402.status}`);
+  }
+  if (daemon.auth?.gslive && daemon.auth.gslive.status !== "ok") {
+    authParts.push(`GSLive ${daemon.auth.gslive.status}`);
+  }
+  if (authParts.length > 0) {
+    return authParts.join(" · ");
+  }
+  const rawReason = daemon.reason?.trim() ?? "";
+  if (!rawReason) return null;
+  const firstClause = (rawReason.split(";")[0] ?? rawReason).trim();
+  return firstClause.length > 42
+    ? `${firstClause.slice(0, 39).trimEnd()}...`
+    : firstClause;
+}
+
+export function formatFooterTimestamp(iso: string | undefined): {
+  readonly display: string;
+  readonly title: string;
+} {
+  const trimmed = iso?.trim() ?? "";
+  if (!trimmed) {
+    return {
+      display: "—",
+      title: "No snapshot timestamp yet",
+    };
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      display: trimmed,
+      title: trimmed,
+    };
+  }
+  const display = `${parsed.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+  return {
+    display,
+    title: trimmed,
+  };
+}
+
+const GHOST_PILL_BTN: React.CSSProperties = {
+  padding: "4px 9px",
+  borderRadius: "6px",
+  fontSize: "11px",
+  fontWeight: 600,
+  background: "var(--sd-palette-slate-800)",
+  color: "var(--sd-text-muted)",
+  border: "1px solid var(--sd-palette-slate-700)",
+  cursor: "pointer",
+};
+
+const COUNT_BADGE: React.CSSProperties = {
+  fontSize: "10px",
+  padding: "1px 5px",
+  borderRadius: "8px",
+  backgroundColor: "var(--sd-palette-red-500)",
+  color: "var(--sd-palette-white)",
+  fontWeight: 700,
+  marginLeft: "4px",
+};
 
 export function App(): React.ReactElement {
   const runtimeFlags = getDashboardRuntimeFlags();
@@ -649,7 +718,7 @@ export function App(): React.ReactElement {
 
   const fetchTiersConfig = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.tiers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.tiers));
       if (!res.ok) return;
       const cfg = (await res.json()) as { tiers?: TierStyleConfig } | null;
       if (cfg?.tiers) {
@@ -670,7 +739,7 @@ export function App(): React.ReactElement {
 
   const fetchLiveWagers = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.wagers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.wagers));
       if (!res.ok) {
         failLiveWagers(
           `GET /api/wagers returned HTTP ${res.status} (${res.statusText || "error"})`,
@@ -743,7 +812,7 @@ export function App(): React.ReactElement {
 
   const fetchCustomersCohorts = async () => {
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.customers));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.customers));
       if (!res.ok) {
         setCohortsStatus("unavailable");
         setCohortsError(
@@ -773,7 +842,9 @@ export function App(): React.ReactElement {
   const fetchLiveBetsSnapshot = async () => {
     try {
       const res = await trackedFetch(
-        dashboardApiUrl("/api/v2/live-bets?source=file&fallback=sample"),
+        deskApiUrl(DESK_API_EXTRA_ROUTES.liveBetsV2, {
+          params: { source: "file", fallback: "sample" },
+        }),
       );
       if (!res.ok) return;
       const parsed = normalizeLiveBetsV2Summary(await res.json());
@@ -781,7 +852,7 @@ export function App(): React.ReactElement {
         setLiveBetsSnapshot(parsed);
       }
     } catch {
-      // Optional enrichment strip: ignore when endpoint unavailable
+      // ignore: optional live-bets enrichment strip is skipped when endpoint unavailable
     }
   };
 
@@ -800,7 +871,7 @@ export function App(): React.ReactElement {
   const fetchBetTicker = async () => {
     setBetTickerLoading(true);
     try {
-      const res = await trackedFetch(dashboardApiUrl(DASHBOARD_API.bet_ticker));
+      const res = await trackedFetch(deskApiUrl(DESK_API_ROUTES.betTicker));
       if (!res.ok) {
         setBetTickerError(
           `GET /api/bet-ticker returned HTTP ${res.status} (${res.statusText || "error"})`,
@@ -868,7 +939,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch("/api/gslive/verify-tickets", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ dryRun }),
       });
       if (!res.ok) {
@@ -906,15 +977,18 @@ export function App(): React.ReactElement {
         };
       })
       .then((json) => {
-        if (json?.targets) {
-          debugDashboardTrace("loaded DCE build matrix", json);
-          setBuildMatrixRows(json.targets);
-          setBuildMatrixGeneratedAt(
-            typeof json.generatedAt === "string" ? json.generatedAt : null,
+        if (!Array.isArray(json?.targets)) {
+          throw new Error(
+            `GET /api/build-matrix${force ? "?refresh=1" : ""} returned malformed payload (missing targets array)`,
           );
-          setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
-          setBuildMatrixStaticDir(json.staticDir ?? null);
         }
+        debugDashboardTrace("loaded DCE build matrix", json);
+        setBuildMatrixRows(json.targets);
+        setBuildMatrixGeneratedAt(
+          typeof json.generatedAt === "string" ? json.generatedAt : null,
+        );
+        setBuildMatrixCompiledMs(Math.round(performance.now() - startedAt));
+        setBuildMatrixStaticDir(json.staticDir ?? null);
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -960,6 +1034,7 @@ export function App(): React.ReactElement {
     try {
       return localStorage.getItem("kpisCollapsed") === "1";
     } catch {
+      // ignore: localStorage may be unavailable in restricted contexts
       return false;
     }
   });
@@ -978,7 +1053,7 @@ export function App(): React.ReactElement {
   const [shiftLoading, setShiftLoading] = useState(false);
 
   const fetchHealth = () => {
-    trackedFetch("/health")
+    trackedFetch(deskApiUrl(DESK_API_ROUTES.health))
       .then(async (res) => {
         const contentType = res.headers.get("content-type") ?? "";
         if (contentType !== "" && !contentType.toLowerCase().includes("json")) {
@@ -1031,7 +1106,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/${deliveryId}/ack`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ operatorId: shiftOperator, notes }),
       });
       if (res.ok) {
@@ -1057,7 +1132,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/${deliveryId}/retry`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
         body: JSON.stringify({ operatorId: shiftOperator }),
       });
       if (res.ok) {
@@ -1084,7 +1159,7 @@ export function App(): React.ReactElement {
     try {
       const res = await trackedFetch(`/api/alerts/sweep`, {
         method: "POST",
-        headers: apiPostHeaders(),
+        headers: browserDeskRequestHeaders("POST"),
       });
       if (res.ok) {
         const payload = await res.json();
@@ -1324,10 +1399,17 @@ export function App(): React.ReactElement {
     setTerminalLoading(true);
 
     try {
+      const cols =
+        typeof window !== "undefined"
+          ? Math.max(
+              96,
+              Math.min(130, Math.floor((window.innerWidth - 110) / 7.5)),
+            )
+          : 120;
       const res = await trackedFetch("/api/terminal/exec", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command: trimmed, cols: 100, rows: 30 }),
+        headers: browserDeskRequestHeaders("POST"),
+        body: JSON.stringify({ command: trimmed, cols, rows: 30 }),
       });
 
       if (res.ok) {
@@ -1362,6 +1444,10 @@ export function App(): React.ReactElement {
                 typeof json.timestamp === "number"
                   ? json.timestamp
                   : Date.now(),
+              truncated: json.truncated === true,
+              ...(typeof json.outputBytes === "number"
+                ? { outputBytes: json.outputBytes }
+                : {}),
             },
           ]);
         }
@@ -1515,84 +1601,57 @@ export function App(): React.ReactElement {
   useEffect(() => {
     void fetchDashboard();
 
-    // Hot-reload WebSocket connection with React StrictMode-safe lifecycle
-    let isMounted = true;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
-
-    ws.onopen = () => {
-      if (isMounted) {
-        setConnected(true);
-        try {
-          ws.send(
-            JSON.stringify({
-              action: "subscribe",
-              topics: [
-                "dashboard",
-                "live-bets",
-                "syndicate-alerts",
-                "tiers-updated",
-              ],
-            }),
-          );
-        } catch {
-          // signal-honesty: intentional-ignore-ws-subscribe-on-closing
-        }
-      } else {
-        ws.close();
-      }
-    };
-    ws.onclose = () => {
-      if (isMounted) setConnected(false);
-    };
-    ws.onmessage = (event) => {
-      if (!isMounted || typeof event.data !== "string") return;
-      const action = parseDashboardWsSignal(event.data);
-      switch (action.kind) {
-        case "reload":
-          void fetchDashboard();
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          void fetchCustomersCohorts();
-          void fetchRankings();
-          void fetchTiersConfig();
-          break;
-        case "dashboard-updated":
-          void fetchDashboard();
-          break;
-        case "wagers-updated":
-          void fetchLiveWagers();
-          void fetchBetTicker();
-          break;
-        case "tiers-updated":
-          if (action.tiers) {
-            setTiersConfig(action.tiers as unknown as TierStyleConfig);
-          } else {
+    const lifecycle = startDashboardWsLifecycle({
+      url: `${protocol}//${window.location.host}/ws`,
+      subscribeTopics: [
+        "dashboard",
+        "live-bets",
+        "syndicate-alerts",
+        "tiers-updated",
+      ],
+      onConnectedChange: setConnected,
+      onTextMessage: (raw) => {
+        const action = parseDashboardWsSignal(raw);
+        switch (action.kind) {
+          case "reload":
+            void fetchDashboard();
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            void fetchCustomersCohorts();
+            void fetchRankings();
             void fetchTiersConfig();
-          }
-          break;
-        case "alerts-updated":
-          fetchAlerts();
-          fetchHealth();
-          break;
-        case "automations-updated":
-          void fetchR2Pipeline(true);
-          break;
-        case "ack":
-        case "ignore":
-          break;
-      }
-    };
+            break;
+          case "dashboard-updated":
+            void fetchDashboard();
+            break;
+          case "wagers-updated":
+            void fetchLiveWagers();
+            void fetchBetTicker();
+            break;
+          case "tiers-updated":
+            if (action.tiers) {
+              setTiersConfig(action.tiers as unknown as TierStyleConfig);
+            } else {
+              void fetchTiersConfig();
+            }
+            break;
+          case "alerts-updated":
+            fetchAlerts();
+            fetchHealth();
+            break;
+          case "automations-updated":
+            void fetchR2Pipeline(true);
+            break;
+          case "ack":
+          case "ignore":
+            break;
+        }
+      },
+    });
 
     return () => {
-      isMounted = false;
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      } else if (ws.readyState === WebSocket.CONNECTING) {
-        // Wait for handshake to finish before closing to avoid browser
-        // "WebSocket is closed before the connection is established" warning in React StrictMode
-        ws.onopen = () => ws.close();
-      }
+      lifecycle.dispose();
     };
   }, []);
 
@@ -1749,13 +1808,20 @@ export function App(): React.ReactElement {
       return;
     }
     let cancelled = false;
-    const q = encodeURIComponent(cid);
     setSelectedCustomerRatingLoading(true);
     void Promise.all([
-      trackedFetch(dashboardApiUrl(`/api/customer/profile?id=${q}`))
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerProfile, {
+          params: { id: cid },
+        }),
+      )
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null),
-      trackedFetch(dashboardApiUrl(`/api/customer/rating?id=${q}`))
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerRating, {
+          params: { id: cid },
+        }),
+      )
         .then(async (res) => {
           if (!res.ok) return null;
           return normalizeCustomerRatingResponse(await res.json());
@@ -1868,13 +1934,20 @@ export function App(): React.ReactElement {
 
   const fetchCustomerOnDemand = (upper: string) => {
     attemptedOnDemandRef.current.add(upper);
-    const q = encodeURIComponent(upper);
     setSelectedCustomerRatingLoading(true);
     void Promise.all([
-      trackedFetch(dashboardApiUrl(`/api/customer/profile?id=${q}`))
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerProfile, {
+          params: { id: upper },
+        }),
+      )
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
-      trackedFetch(dashboardApiUrl(`/api/customer/rating?id=${q}`))
+      trackedFetch(
+        deskApiUrl(DESK_API_EXTRA_ROUTES.customerRating, {
+          params: { id: upper },
+        }),
+      )
         .then(async (r) =>
           r.ok ? normalizeCustomerRatingResponse(await r.json()) : null,
         )
@@ -2082,33 +2155,69 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener("popstate", apply);
   }, [profileCustomers, liveWagers]);
 
+  const localPort = resolveLocalSpaPort();
   const daemon4020 = r2PipelineData?.daemon4020;
   const daemonState = resolveDaemon4020State(daemon4020);
   const daemonLatency = daemon4020?.latencyMs ?? 1;
+  const daemonCause = summarizeDaemonDegradedCause(daemon4020);
   const daemonPill =
     daemonState === "online"
       ? {
-          color: "#4ade80",
+          color: "var(--sd-state-ok)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
           label: `● API :4020 (${daemonLatency}ms)`,
-          title: `SportsDesk Daemon :4020 online (${daemonLatency}ms)`,
+          title: `SportsDesk Daemon :4020 online (${daemonLatency}ms) · Click to inspect Daemon & R2 diagnostics`,
         }
       : daemonState === "degraded"
         ? {
-            color: "#fbbf24",
-            label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"} (${daemonLatency}ms)`,
-            title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""}`,
+            color: "var(--sd-palette-amber-400)",
+            border: tint("--sd-state-warn", 45),
+            bg: tint("--sd-state-warn", 12),
+            label: `◐ API :4020 ${daemon4020?.operationalStatus === "down" ? "Auth Down" : "Degraded"}${daemonCause ? ` · ${daemonCause}` : ""} (${daemonLatency}ms)`,
+            title: `SportsDesk Daemon :4020 reachable (HTTP ${daemon4020?.status ?? 503}, ${daemonLatency}ms)${daemon4020?.reason ? ` — ${daemon4020.reason}` : ""} · Click to inspect Daemon & R2 diagnostics`,
           }
         : daemonState === "offline"
           ? {
-              color: "#fbbf24",
-              label: "○ API :4020 Offline",
-              title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"})`,
+              color: "var(--sd-palette-amber-400)",
+              border: tint("--sd-state-warn", 35),
+              bg: tint("--sd-state-warn", 8),
+              label: `○ API :4020 Offline${daemonCause ? ` · ${daemonCause}` : ""}`,
+              title: `SportsDesk Daemon :4020 offline (${daemon4020?.reason ?? "unreachable"}) · Click to inspect Daemon & R2 diagnostics`,
             }
           : {
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
               label: "◌ API :4020 Probing...",
-              title: "SportsDesk Daemon :4020 probing...",
+              title:
+                "SportsDesk Daemon :4020 probing... · Click to inspect Daemon & R2 diagnostics",
             };
+  const r2StatusUi =
+    r2PipelineData?.overallStatus === "fresh"
+      ? {
+          color: "var(--sd-state-ok)",
+          border: tint("--sd-state-ok", 35),
+          bg: tint("--sd-palette-green-500", 10),
+        }
+      : r2PipelineData?.overallStatus === "stale"
+        ? {
+            color: "var(--sd-palette-amber-400)",
+            border: tint("--sd-state-warn", 40),
+            bg: tint("--sd-state-warn", 10),
+          }
+        : r2PipelineData
+          ? {
+              color: "var(--sd-palette-red-400)",
+              border: tint("--sd-risk-exposure", 40),
+              bg: tint("--sd-palette-red-500", 10),
+            }
+          : {
+              color: "var(--sd-text-muted)",
+              border: tint("--sd-text-muted", 30),
+              bg: tint("--sd-surface-chip", 85),
+            };
+  const footerTs = formatFooterTimestamp(data?.updatedAt);
 
   const alertsStatus = healthData?.alerts?.status;
   const opStatus = healthData?.operationalStatus;
@@ -2127,22 +2236,22 @@ export function App(): React.ReactElement {
     .join("; ");
   const systemHealthUi = isHealthError
     ? {
-        border: "#ef4444",
-        bg: "rgba(239, 68, 68, 0.15)",
-        color: "#f87171",
+        border: "var(--sd-palette-red-500)",
+        bg: tint("--sd-palette-red-500", 15),
+        color: "var(--sd-palette-red-400)",
         label: alertsStatus === "degraded" ? "🚨 DEGRADED" : "🚨 AUTH DOWN",
       }
     : isHealthWarn
       ? {
-          border: "#f59e0b",
-          bg: "rgba(245, 158, 11, 0.15)",
-          color: "#fbbf24",
+          border: "var(--sd-state-warn)",
+          bg: tint("--sd-state-warn", 15),
+          color: "var(--sd-palette-amber-400)",
           label: alertsStatus === "warning" ? "⚠️ WARNING" : "⚠️ DEGRADED",
         }
       : {
-          border: "#22c55e",
-          bg: "rgba(34, 197, 94, 0.15)",
-          color: "#4ade80",
+          border: "var(--sd-palette-green-500)",
+          bg: tint("--sd-palette-green-500", 15),
+          color: "var(--sd-state-ok)",
           label: "● System OK",
         };
 
@@ -2155,7 +2264,7 @@ export function App(): React.ReactElement {
             href="#risk-overview"
             style={styles.brandLockup}
             data-brand-lockup="true"
-            aria-label="SportsDesk Ops Surveillance — Risk Overview"
+            aria-label={UI_COPY.brandLockupLabel}
             onClick={() => setActiveTab("surveillance")}
           >
             <img
@@ -2168,9 +2277,7 @@ export function App(): React.ReactElement {
               data-brand-logo="true"
             />
             <span style={styles.brandText}>
-              <h1 style={styles.title}>
-                ⚡ SportsDesk & Fantasy402 Operations
-              </h1>
+              <h1 style={styles.title}>{UI_COPY.headerTitle}</h1>
               <span style={styles.brandSubtitle}>
                 Surveillance · telemetry · bettor risk
               </span>
@@ -2197,6 +2304,7 @@ export function App(): React.ReactElement {
             ))}
           </nav>
           <div className="sd-header-status">
+            <ThemeToggle />
             <span
               style={styles.badge(connected)}
               title={connected ? "Live Hot-Reload Connected" : "Disconnected"}
@@ -2218,43 +2326,49 @@ export function App(): React.ReactElement {
               display: "flex",
               flexWrap: "wrap",
               alignItems: "center",
-              gap: "10px",
+              gap: "8px",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
-            <span style={{ color: "#38bdf8", fontWeight: 600 }}>
-              ● Local :4022 SPA
-            </span>
-            <span>·</span>
             <span
+              data-local-spa-pill="true"
+              style={styles.telemetryPill(
+                "var(--sd-state-accent)",
+                tint("--sd-state-accent", 35),
+                tint("--sd-state-accent", 10),
+              )}
+            >
+              ● Local :{localPort} SPA
+            </span>
+            <button
+              type="button"
+              data-daemon-status-btn="true"
+              className="sd-telemetry-btn"
+              onClick={() => setActiveTab("r2")}
               style={{
-                color: daemonPill.color,
-                fontWeight: 600,
+                ...styles.telemetryPill(
+                  daemonPill.color,
+                  daemonPill.border,
+                  daemonPill.bg,
+                ),
+                cursor: "pointer",
               }}
               title={daemonPill.title}
             >
               {daemonPill.label}
-            </span>
-            <span>·</span>
+            </button>
             <button
               type="button"
+              className="sd-telemetry-btn"
               onClick={() => setActiveTab("r2")}
               style={{
-                background: "none",
-                border: "none",
-                padding: 0,
+                ...styles.telemetryPill(
+                  r2StatusUi.color,
+                  r2StatusUi.border,
+                  r2StatusUi.bg,
+                ),
                 cursor: "pointer",
-                fontSize: "11px",
-                fontWeight: 600,
-                color:
-                  r2PipelineData?.overallStatus === "fresh"
-                    ? "#4ade80"
-                    : r2PipelineData?.overallStatus === "stale"
-                      ? "#fbbf24"
-                      : r2PipelineData
-                        ? "#f87171"
-                        : "#94a3b8",
               }}
               title="Open R2 Pipeline Monitor"
             >
@@ -2262,60 +2376,78 @@ export function App(): React.ReactElement {
                 ? `☁️ R2 ${r2PipelineData.freshCount}/${r2PipelineData.totalCount} Fresh`
                 : "☁️ R2 Probing..."}
             </button>
-            <span>·</span>
-            <a
-              href="/live-bets"
-              target="_blank"
-              rel="noreferrer"
-              style={{
-                color: "#38bdf8",
-                textDecoration: "none",
-                fontWeight: 600,
-              }}
+            <div
+              style={flexRow("6px", { wrap: true, center: true, inline: true })}
             >
-              📈 Live Bets ↗
-            </a>
-            <a
-              href="/graph"
-              target="_blank"
-              rel="noreferrer"
-              style={{
-                color: "#38bdf8",
-                textDecoration: "none",
-                fontWeight: 600,
-              }}
+              <a
+                href="/live-bets"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                📈 Live Bets ↗
+              </a>
+              <a
+                href="/graph"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                🕸️ Graph ↗
+              </a>
+              <a
+                href="/tracker"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                📋 Tracker ↗
+              </a>
+              <a
+                href="/governance"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                🛡️ Gov ↗
+              </a>
+              <a
+                href="/status"
+                target="_blank"
+                rel="noreferrer"
+                className="sd-telemetry-link"
+                style={styles.telemetryLink}
+              >
+                🩺 Status ↗
+              </a>
+            </div>
+            <span
+              style={styles.telemetryPill(
+                "var(--sd-palette-amber-400)",
+                tint("--sd-state-warn", 35),
+                tint("--sd-state-warn", 10),
+              )}
+              title="autoExecute: false invariant active — human operator confirmation required"
             >
-              🕸️ Graph ↗
-            </a>
-            <a
-              href="/status"
-              target="_blank"
-              rel="noreferrer"
-              style={{
-                color: "#38bdf8",
-                textDecoration: "none",
-                fontWeight: 600,
-              }}
-            >
-              🩺 Status ↗
-            </a>
-            <span>·</span>
-            <span style={{ color: "#f59e0b", fontWeight: 600 }}>
               🛡️ autoExecute: false
             </span>
             {clockTime && (
-              <>
-                <span>·</span>
-                <span
-                  style={{
-                    fontFamily:
-                      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                    color: "#f1f5f9",
-                  }}
-                >
-                  🕒 {clockTime}
-                </span>
-              </>
+              <span
+                style={{
+                  ...styles.telemetryPill(
+                    "var(--sd-text-primary)",
+                    tint("--sd-border-emphasis", 85),
+                    "var(--sd-palette-slate-900)",
+                  ),
+                  fontFamily: "var(--sd-font-mono)",
+                }}
+              >
+                🕒 {clockTime}
+              </span>
             )}
           </div>
           <div style={styles.headerLeft}>
@@ -2347,7 +2479,7 @@ export function App(): React.ReactElement {
             >
               <span>{systemHealthUi.label}</span>
               {healthData?.alerts && (
-                <span style={{ color: "#94a3b8", fontSize: "10px" }}>
+                <span style={textTone("--sd-text-muted", "10px")}>
                   (DLQ: {healthData.alerts.dead} · Backlog:{" "}
                   {healthData.alerts.backlog})
                 </span>
@@ -2359,16 +2491,7 @@ export function App(): React.ReactElement {
                 void fetchShiftSummary();
                 setIsShiftModalOpen(true);
               }}
-              style={{
-                padding: "4px 9px",
-                borderRadius: "6px",
-                fontSize: "11px",
-                fontWeight: 600,
-                background: "#1e293b",
-                color: "#94a3b8",
-                border: "1px solid #334155",
-                cursor: "pointer",
-              }}
+              style={GHOST_PILL_BTN}
               title="Operator Shift Summary Handoff"
             >
               📋 Shift Handoff
@@ -2382,9 +2505,12 @@ export function App(): React.ReactElement {
                 borderRadius: "6px",
                 fontSize: "11px",
                 fontWeight: 600,
-                background: "#1e293b",
-                color: quickLinkCopyState === "failed" ? "#fca5a5" : "#4ade80",
-                border: "1px solid #334155",
+                background: "var(--sd-palette-slate-800)",
+                color:
+                  quickLinkCopyState === "failed"
+                    ? "var(--sd-palette-red-300)"
+                    : "var(--sd-state-ok)",
+                border: "1px solid var(--sd-palette-slate-700)",
                 cursor: "pointer",
               }}
               title="Copy this exact view — tab, filters, sort and overlay — as a shareable link"
@@ -2400,16 +2526,7 @@ export function App(): React.ReactElement {
                 type="button"
                 data-reset-view="true"
                 onClick={handleResetView}
-                style={{
-                  padding: "4px 9px",
-                  borderRadius: "6px",
-                  fontSize: "11px",
-                  fontWeight: 600,
-                  background: "#1e293b",
-                  color: "#94a3b8",
-                  border: "1px solid #334155",
-                  cursor: "pointer",
-                }}
+                style={GHOST_PILL_BTN}
                 title="Reset tab, filters, sort and overlays to defaults"
               >
                 ↺ Reset view
@@ -2465,13 +2582,17 @@ export function App(): React.ReactElement {
           <button
             type="button"
             className="sd-tab-btn"
+            data-tab-id="surveillance"
             aria-pressed={activeTab === "surveillance"}
             style={styles.tabBtn(activeTab === "surveillance")}
             onClick={() => setActiveTab("surveillance")}
-            title="Bun.dns latency benchmarks and surveillance markdown (Ctrl+2)"
+            title={`${DASHBOARD_TAB_SPECS.surveillance.description} (${DASHBOARD_TAB_SPECS.surveillance.shortcut})`}
           >
-            📊 Telemetry
-            <span style={styles.keyShortcutBadge}>Ctrl+2</span>
+            {DASHBOARD_TAB_SPECS.surveillance.icon}{" "}
+            {DASHBOARD_TAB_SPECS.surveillance.label}
+            <span style={styles.keyShortcutBadge}>
+              {DASHBOARD_TAB_SPECS.surveillance.shortcut}
+            </span>
           </button>
           <button
             type="button"
@@ -2507,18 +2628,7 @@ export function App(): React.ReactElement {
             title="Real-time incoming wager tape with CLV alerts (Ctrl+5)"
           >
             ⚡ Live Wagers ({liveWagers.length})
-            <span
-              className="live-alert-pulse"
-              style={{
-                fontSize: "10px",
-                padding: "1px 5px",
-                borderRadius: "8px",
-                backgroundColor: "#ef4444",
-                color: "#ffffff",
-                fontWeight: 700,
-                marginLeft: "4px",
-              }}
-            >
+            <span className="live-alert-pulse" style={COUNT_BADGE}>
               🚨{" "}
               {
                 liveWagers.filter(
@@ -2544,19 +2654,7 @@ export function App(): React.ReactElement {
           >
             🚨 DLQ & Alerts ({alertRecords.length})
             {healthData?.alerts?.dead && healthData.alerts.dead > 0 ? (
-              <span
-                style={{
-                  fontSize: "10px",
-                  padding: "1px 5px",
-                  borderRadius: "8px",
-                  backgroundColor: "#ef4444",
-                  color: "#ffffff",
-                  fontWeight: 700,
-                  marginLeft: "4px",
-                }}
-              >
-                {healthData.alerts.dead} DEAD
-              </span>
+              <span style={COUNT_BADGE}>{healthData.alerts.dead} DEAD</span>
             ) : null}
             <span style={styles.keyShortcutBadge}>Ctrl+6</span>
           </button>
@@ -2586,8 +2684,8 @@ export function App(): React.ReactElement {
                   fontSize: "10px",
                   padding: "1px 5px",
                   borderRadius: "8px",
-                  backgroundColor: "#f59e0b",
-                  color: "#090d16",
+                  backgroundColor: "var(--sd-state-warn)",
+                  color: "var(--sd-palette-ink-365)",
                   fontWeight: 700,
                   marginLeft: "4px",
                 }}
@@ -2638,24 +2736,17 @@ export function App(): React.ReactElement {
           justifyContent: "space-between",
           gap: "6px 10px",
           padding: "6px 24px",
-          backgroundColor: "#0b1120",
-          borderBottom: "1px solid #1e293b",
+          backgroundColor: "var(--sd-surface-card)",
+          borderBottom: "1px solid var(--sd-palette-slate-800)",
           fontSize: "11px",
-          color: "#cbd5e1",
+          color: "var(--sd-text-secondary)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: "8px 12px",
-          }}
-        >
+        <div style={flexRow("8px 12px", { wrap: true, center: true })}>
           <span
             style={{
               fontWeight: 700,
-              color: "#38bdf8",
+              color: "var(--sd-state-accent)",
               textTransform: "uppercase",
               letterSpacing: "0.04em",
             }}
@@ -2670,14 +2761,14 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "1px solid rgba(251, 191, 36, 0.45)"
-                : "1px solid rgba(56, 189, 248, 0.35)",
+                ? `1px solid ${tint("--sd-risk-watch", 45)}`
+                : `1px solid ${tint("--sd-state-accent", 35)}`,
               backgroundColor: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "rgba(251, 191, 36, 0.14)"
-                : "rgba(56, 189, 248, 0.1)",
+                ? tint("--sd-risk-watch", 14)
+                : tint("--sd-state-accent", 10),
               color: shadowSliceHasTapeFocus(activeShadowSlice)
-                ? "#fde68a"
-                : "#7dd3fc",
+                ? "var(--sd-palette-amber-200)"
+                : "var(--sd-palette-sky-300)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2701,7 +2792,9 @@ export function App(): React.ReactElement {
               data-quickjump-feed-age="true"
               style={{
                 marginLeft: "4px",
-                color: quickJumpFeed.stale ? "#fbbf24" : "#64748b",
+                color: quickJumpFeed.stale
+                  ? "var(--sd-palette-amber-400)"
+                  : "var(--sd-palette-slate-500)",
                 fontWeight: 400,
               }}
               title={feedFreshnessTitle(quickJumpFeed, wagersProvenance.label)}
@@ -2723,9 +2816,9 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(234, 179, 8, 0.4)",
-              backgroundColor: "rgba(234, 179, 8, 0.12)",
-              color: "#facc15",
+              border: `1px solid ${tint("--sd-palette-yellow-500", 40)}`,
+              backgroundColor: tint("--sd-palette-yellow-500", 12),
+              color: "var(--sd-palette-yellow-400)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2746,16 +2839,16 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.1)",
-              color: "#e2e8f0",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 10),
+              color: "var(--sd-palette-slate-200)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",
             }}
-            title="BookDeskOps serve-local tokens desk (DCE compile-time anchor)"
+            title={UI_COPY.tokensDeskLinkTitle}
           >
-            📎 BookDeskOps tokens
+            {UI_COPY.tokensDeskLinkLabel}
           </a>
           <a
             href={buildBookdeskopsDirectoryRouteHref()}
@@ -2765,14 +2858,14 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(56, 189, 248, 0.35)",
-              backgroundColor: "rgba(56, 189, 248, 0.1)",
-              color: "#38bdf8",
+              border: `1px solid ${tint("--sd-state-accent", 35)}`,
+              backgroundColor: tint("--sd-state-accent", 10),
+              color: "var(--sd-state-accent)",
               fontSize: "11px",
               fontWeight: 600,
               textDecoration: "none",
             }}
-            title="BookDeskOps serve-local /static/* directory route inspector & HTTP probes"
+            title={UI_COPY.staticDirLinkTitle}
           >
             📁 /static/* Dir
           </a>
@@ -2791,17 +2884,17 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: quickJumpNcaabActive
-                ? "1px solid #fbbf24"
-                : "1px solid rgba(245, 158, 11, 0.35)",
+                ? "1px solid var(--sd-palette-amber-400)"
+                : `1px solid ${tint("--sd-state-warn", 35)}`,
               backgroundColor: quickJumpNcaabActive
-                ? "rgba(245, 158, 11, 0.26)"
-                : "rgba(245, 158, 11, 0.12)",
-              color: "#fbbf24",
+                ? tint("--sd-state-warn", 26)
+                : tint("--sd-state-warn", 12),
+              color: "var(--sd-palette-amber-400)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpNcaabActive
-                ? "0 0 0 1px rgba(251, 191, 36, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-risk-watch", 35)}`
                 : undefined,
             }}
             title="Filter Live Wagers to College Basketball (NCAAB 1H & Game)"
@@ -2849,17 +2942,17 @@ export function App(): React.ReactElement {
                   padding: "3px 9px",
                   borderRadius: "999px",
                   border: channelActive
-                    ? "1px solid #d8b4fe"
-                    : "1px solid rgba(192, 132, 252, 0.35)",
+                    ? "1px solid var(--sd-palette-purple-300)"
+                    : `1px solid ${tint("--sd-palette-purple-400", 35)}`,
                   backgroundColor: channelActive
-                    ? "rgba(192, 132, 252, 0.26)"
-                    : "rgba(192, 132, 252, 0.12)",
-                  color: "#d8b4fe",
+                    ? tint("--sd-palette-purple-400", 26)
+                    : tint("--sd-palette-purple-400", 12),
+                  color: "var(--sd-palette-purple-300)",
                   fontSize: "11px",
                   fontWeight: 600,
                   cursor: "pointer",
                   boxShadow: channelActive
-                    ? "0 0 0 1px rgba(216, 180, 254, 0.35)"
+                    ? `0 0 0 1px ${tint("--sd-palette-purple-300", 35)}`
                     : undefined,
                 }}
                 title={channel.title}
@@ -2880,17 +2973,17 @@ export function App(): React.ReactElement {
               padding: "3px 9px",
               borderRadius: "999px",
               border: quickJumpAuditActive
-                ? "1px solid #4ade80"
-                : "1px solid rgba(34, 197, 94, 0.38)",
+                ? "1px solid var(--sd-state-ok)"
+                : `1px solid ${tint("--sd-palette-green-500", 38)}`,
               backgroundColor: quickJumpAuditActive
-                ? "rgba(34, 197, 94, 0.26)"
-                : "rgba(34, 197, 94, 0.12)",
-              color: "#4ade80",
+                ? tint("--sd-palette-green-500", 26)
+                : tint("--sd-palette-green-500", 12),
+              color: "var(--sd-state-ok)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
               boxShadow: quickJumpAuditActive
-                ? "0 0 0 1px rgba(74, 222, 128, 0.35)"
+                ? `0 0 0 1px ${tint("--sd-state-ok", 35)}`
                 : undefined,
             }}
             title="Inspect BRT106 (BGMASTER / BILLY666) 3-endpoint portal & figureDate reconciliation"
@@ -2904,12 +2997,12 @@ export function App(): React.ReactElement {
             flexWrap: "wrap",
             alignItems: "center",
             gap: "8px 12px",
-            color: "#94a3b8",
+            color: "var(--sd-text-muted)",
           }}
         >
           <span>
             Bridge 3a Watermark:{" "}
-            <code style={{ color: "#e2e8f0" }}>
+            <code style={textTone("--sd-palette-slate-200")}>
               {betTickerData?.bridge3aR2.watermark ?? "pending"}
             </code>
           </span>
@@ -2926,7 +3019,7 @@ export function App(): React.ReactElement {
                   background: "none",
                   border: "none",
                   padding: 0,
-                  color: "#38bdf8",
+                  color: "var(--sd-state-accent)",
                   fontWeight: 600,
                   fontSize: "11px",
                   cursor: "pointer",
@@ -2936,7 +3029,10 @@ export function App(): React.ReactElement {
                 {rankings.conduits[0].concPct.toFixed(1)}%) ↗
               </button>
             ) : (
-              <code style={{ color: "#94a3b8" }} title={rankingsError ?? ""}>
+              <code
+                style={textTone("--sd-text-muted")}
+                title={rankingsError ?? ""}
+              >
                 {rankingsStatus === "pending"
                   ? "pending"
                   : rankingsStatus === "ready"
@@ -2950,7 +3046,7 @@ export function App(): React.ReactElement {
             data-quickjump-feed="true"
             style={
               quickJumpFeed.stale
-                ? { color: "#fbbf24", fontWeight: 600 }
+                ? { color: "var(--sd-palette-amber-400)", fontWeight: 600 }
                 : undefined
             }
             title={feedFreshnessTitle(quickJumpFeed, wagersProvenance.label)}
@@ -2965,9 +3061,9 @@ export function App(): React.ReactElement {
             style={{
               padding: "3px 9px",
               borderRadius: "999px",
-              border: "1px solid rgba(148, 163, 184, 0.35)",
-              backgroundColor: "rgba(148, 163, 184, 0.12)",
-              color: "#cbd5e1",
+              border: `1px solid ${tint("--sd-text-muted", 35)}`,
+              backgroundColor: tint("--sd-text-muted", 12),
+              color: "var(--sd-text-secondary)",
               fontSize: "11px",
               fontWeight: 600,
               cursor: "pointer",
@@ -2989,313 +3085,407 @@ export function App(): React.ReactElement {
         data-dashboard-section={activePrimaryNav?.hash ?? undefined}
         style={{ ...styles.main, scrollMarginTop: "96px" }}
       >
-        {activeTab === "customers" ? (
-          <CustomersTabPanel
-            bannerDismissed={bannerDismissed}
-            onDismissBanner={() => {
-              setBannerDismissed(true);
-              try {
-                sessionStorage.setItem("portalBannerDismissed", "1");
-              } catch {}
-            }}
-            kpisCollapsed={kpisCollapsed}
-            onToggleKpis={() => {
-              const next = !kpisCollapsed;
-              setKpisCollapsed(next);
-              try {
-                localStorage.setItem("kpisCollapsed", next ? "1" : "0");
-              } catch {}
-            }}
-            cohortsReport={cohortsReport}
-            cohortsStatus={cohortsStatus}
-            cohortsError={cohortsError}
-            searchQuery={searchQuery}
-            onSearchQueryChange={(value) => {
-              setSearchQuery(value);
-              setCustomerLookupNotice(null);
-            }}
-            customerLookupNotice={customerLookupNotice}
-            onClearCustomerLookupNotice={() => {
-              setCustomerLookupNotice(null);
-            }}
-            filterTier={filterTier}
-            onFilterTierChange={setFilterTier}
-            sortedCustomers={sortedCustomers}
-            customerSort={customerSort}
-            onCustomerSort={onCustomerSort}
-            selectedCustomer={selectedCustomer}
-            inspectedCustomer={selectedCustomerHydrated ?? selectedCustomer}
-            selectedCustomerRating={selectedCustomerRating}
-            selectedCustomerRatingLoading={selectedCustomerRatingLoading}
-            customerScope={customerScope}
-            onCustomerScopeChange={setCustomerScope}
-            scopeCounts={scopeCounts}
-            formulaKpiCards={formulaKpiCards}
-            masterBranchFilter={masterBranchFilter}
-            onMasterBranchFilterChange={setMasterBranchFilter}
-            masterBranchCounts={masterBranchCounts}
-            rankingsLoading={rankingsStatus === "pending"}
-            onSelectCustomer={(customer) => {
-              setSelectedCustomer(customer);
-              setCustomerLookupNotice(null);
-            }}
-            copiedCliId={copiedCliId}
-            onCopyCli={(customerId) => {
-              const cmd = `bun run cli -C ${customerId}`;
-              void copyText(cmd);
-              setCopiedCliId(customerId);
-              setTimeout(() => setCopiedCliId(null), 2000);
-            }}
-            customerReverseForensics={customerForensicResult}
-            onClearForensicResult={() => setCustomerReverseForensics(null)}
-            onRunReverseLookup={(ipAddress) => {
-              void runReverseLookup(ipAddress);
-            }}
-            onOpenTerminalProfile={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId}`);
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            profilesUnavailableReason={
-              profileCustomers.length === 0 ? PROFILES_UNAVAILABLE_REASON : null
-            }
-            profilesProvenance={profilesProvenance}
-            matrixMode={showBuildMatrix}
-            matrixProfileOverlay={matrixProfileOverlay}
-            onOpenTerminalRadar={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-            onViewCustomerWagers={(customerId) => {
-              setWagerSportFilter("ALL");
-              setWagerAlertFilter("ALL");
-              setWagerTypeFilter("ALL");
-              setWagerSearch(customerId);
-              const match = liveWagers.find(
-                (w) => w.customerId.toUpperCase() === customerId.toUpperCase(),
-              );
-              if (match) {
-                setSelectedWager(match);
+        <ErrorBoundary
+          resetKey={activeTab}
+          panelName={activeTab}
+          onNavigateSafe={
+            activeTab !== "surveillance"
+              ? () => setActiveTab("surveillance")
+              : undefined
+          }
+        >
+          {activeTab === "customers" ? (
+            <CustomersTabPanel
+              bannerDismissed={bannerDismissed}
+              onDismissBanner={() => {
+                setBannerDismissed(true);
+                try {
+                  sessionStorage.setItem("portalBannerDismissed", "1");
+                } catch {
+                  // ignore: sessionStorage may be unavailable in restricted contexts
+                }
+              }}
+              kpisCollapsed={kpisCollapsed}
+              onToggleKpis={() => {
+                const next = !kpisCollapsed;
+                setKpisCollapsed(next);
+                try {
+                  localStorage.setItem("kpisCollapsed", next ? "1" : "0");
+                } catch {
+                  // ignore: localStorage may be unavailable in restricted contexts
+                }
+              }}
+              cohortsReport={cohortsReport}
+              cohortsStatus={cohortsStatus}
+              cohortsError={cohortsError}
+              searchQuery={searchQuery}
+              onSearchQueryChange={(value) => {
+                setSearchQuery(value);
+                setCustomerLookupNotice(null);
+              }}
+              customerLookupNotice={customerLookupNotice}
+              onClearCustomerLookupNotice={() => {
+                setCustomerLookupNotice(null);
+              }}
+              filterTier={filterTier}
+              onFilterTierChange={setFilterTier}
+              sortedCustomers={sortedCustomers}
+              customerSort={customerSort}
+              onCustomerSort={onCustomerSort}
+              selectedCustomer={selectedCustomer}
+              inspectedCustomer={selectedCustomerHydrated ?? selectedCustomer}
+              selectedCustomerRating={selectedCustomerRating}
+              selectedCustomerRatingLoading={selectedCustomerRatingLoading}
+              customerScope={customerScope}
+              onCustomerScopeChange={setCustomerScope}
+              scopeCounts={scopeCounts}
+              formulaKpiCards={formulaKpiCards}
+              masterBranchFilter={masterBranchFilter}
+              onMasterBranchFilterChange={setMasterBranchFilter}
+              masterBranchCounts={masterBranchCounts}
+              rankingsLoading={rankingsStatus === "pending"}
+              onSelectCustomer={(customer) => {
+                setSelectedCustomer(customer);
+                setCustomerLookupNotice(null);
+              }}
+              copiedCliId={copiedCliId}
+              onCopyCli={(customerId) => {
+                const cmd = `bun run cli -C ${customerId}`;
+                void copyText(cmd);
+                setCopiedCliId(customerId);
+                setTimeout(() => setCopiedCliId(null), 2000);
+              }}
+              customerReverseForensics={customerForensicResult}
+              onClearForensicResult={() => setCustomerReverseForensics(null)}
+              onRunReverseLookup={(ipAddress) => {
+                void runReverseLookup(ipAddress);
+              }}
+              onOpenTerminalProfile={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId}`);
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              profilesUnavailableReason={
+                profileCustomers.length === 0
+                  ? PROFILES_UNAVAILABLE_REASON
+                  : null
               }
-              setActiveTab("wagers");
-            }}
-          />
-        ) : activeTab === "surveillance" ? (
-          <SurveillanceTabPanel
-            dnsData={dnsData}
-            dnsRefreshing={dnsRefreshing}
-            dnsError={dnsError}
-            onRefreshDns={() => {
-              void fetchDnsTelemetry();
-            }}
-            benchLoading={benchLoading}
-            benchResult={benchResult}
-            onRunBenchmark={() => {
-              void runBenchmark();
-            }}
-            reverseIp={reverseIp}
-            onReverseIpChange={setReverseIp}
-            reverseForensics={reverseForensics}
-            onRunReverseLookup={() => {
-              void runReverseLookup();
-            }}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            data={data}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-          />
-        ) : activeTab === "terminal" ? (
-          <TerminalTabPanel
-            terminalCategory={terminalCategory}
-            onTerminalCategoryChange={setTerminalCategory}
-            terminalHistory={terminalHistory}
-            onClearHistory={() => setTerminalHistory([])}
-            copiedTerminalIdx={copiedTerminalIdx}
-            onCopyOutput={(idx, stdout) => {
-              void copyText(stdout);
-              setCopiedTerminalIdx(idx);
-              setTimeout(() => setCopiedTerminalIdx(null), 1500);
-            }}
-            copiedCommandIdx={copiedCommandIdx}
-            onCopyCommand={(idx, command) => {
-              void copyText(command);
-              setCopiedCommandIdx(idx);
-              setTimeout(() => setCopiedCommandIdx(null), 1500);
-            }}
-            terminalLoading={terminalLoading}
-            terminalBottomRef={terminalBottomRef}
-            terminalCommand={terminalCommand}
-            onTerminalCommandChange={setTerminalCommand}
-            commandHistory={commandHistory}
-            historyIndex={historyIndex}
-            onHistoryIndexChange={setHistoryIndex}
-            onAutocomplete={handleAutocomplete}
-            onRunCommand={(cmd) => {
-              void runTerminalCommand(cmd);
-            }}
-          />
-        ) : activeTab === "rankings" ? (
-          <RankingsTabPanel
-            rankingsSearch={rankingsSearch}
-            onRankingsSearchChange={setRankingsSearch}
-            rankingsFilter={rankingsFilter}
-            onRankingsFilterChange={setRankingsFilter}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`p ${customerId} --radar`);
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onSelectCustomerById={handleSelectCustomerById}
-            rankings={rankings}
-            rankingsStatus={rankingsStatus}
-            rankingsError={rankingsError}
-          />
-        ) : activeTab === "alerts" ? (
-          <AlertsTabPanel
-            alertToast={alertToast}
-            onDismissToast={() => setAlertToast(null)}
-            onCopyDeliveryId={(deliveryId) => {
-              void copyText(deliveryId);
-              setAlertToast({
-                message: `Copied delivery UUID: ${deliveryId}`,
-                type: "info",
-              });
-            }}
-            healthData={healthData}
-            alertFilter={alertFilter}
-            onFilterChange={(filter) => {
-              setAlertFilter(filter);
-              fetchAlerts(filter);
-            }}
-            alertLoading={alertLoading}
-            onSweepAlerts={() => {
-              void handleSweepAlerts();
-            }}
-            onRefreshAlerts={() => fetchAlerts(alertFilter)}
-            onOpenShiftModal={() => {
-              void fetchShiftSummary();
-              setIsShiftModalOpen(true);
-            }}
-            alertRecords={alertRecords}
-            tiersConfig={tiersConfig}
-            onAckAlert={(deliveryId, notes) => {
-              void handleAckAlert(deliveryId, notes);
-            }}
-            onRetryAlert={(deliveryId) => {
-              void handleRetryAlert(deliveryId);
-            }}
-          />
-        ) : activeTab === "shadow" ? (
-          <ShadowPricingPanel
-            onInspectAccount={handleSelectCustomerById}
-            onRunPtyCommand={(cmd) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(cmd);
-            }}
-          />
-        ) : activeTab === "bet-ticker" ? (
-          <BetTickerTabPanel
-            data={betTickerData}
-            loading={betTickerLoading}
-            error={betTickerError}
-            onRefresh={() => {
-              void fetchBetTicker();
-            }}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onSelectCustomerById={handleSelectCustomerById}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-          />
-        ) : activeTab === "r2" ? (
-          <R2PipelineTabPanel
-            data={r2PipelineData}
-            history={r2PipelineHistory}
-            historyError={r2PipelineHistoryError}
-            loading={r2PipelineLoading}
-            error={r2PipelineError}
-            onRefresh={(force) => {
-              void (async () => {
-                await fetchR2Pipeline(Boolean(force));
-                await fetchR2PipelineHistory(false);
-              })();
-            }}
-            onVerifyTickets={(dryRun) => {
-              void runTicketVerification(dryRun ?? true);
-            }}
-            verifyingTickets={verifyingTickets}
-            verifyTicketsError={verifyTicketsError}
-          />
-        ) : activeTab === "assets" ? (
-          <BunAssetsTabPanel />
-        ) : (
-          <LiveWagersTabPanel
-            wagers={liveWagers}
-            clvSummary={wagersClvSummary}
-            liveBetsSnapshot={liveBetsSnapshot}
-            provenance={wagersProvenance}
-            wagersError={wagersError}
-            wagersLastUpdatedAt={wagersUpdatedAt}
-            newTicketIds={newTicketIds}
-            streamingConnected={connected}
-            wireContract={wireContract}
-            slabPolicy={slabPolicy}
-            onRefreshWagers={() => {
-              void fetchLiveWagers();
-            }}
-            wagerSearch={wagerSearch}
-            onWagerSearchChange={setWagerSearch}
-            wagerSportFilter={wagerSportFilter}
-            onWagerSportFilterChange={setWagerSportFilter}
-            wagerAlertFilter={wagerAlertFilter}
-            onWagerAlertFilterChange={setWagerAlertFilter}
-            wagerChannelFilter={wagerChannelFilter}
-            onWagerChannelFilterChange={setWagerChannelFilter}
-            wagerTypeFilter={wagerTypeFilter}
-            onWagerTypeFilterChange={setWagerTypeFilter}
-            wagerSortField={wagerSortField}
-            wagerSortDir={wagerSortDir}
-            onWagerSort={handleWagerSort}
-            selectedWager={selectedWager}
-            onSelectWager={(wager) => {
-              setSelectedWager(wager);
-              syncTicketInspectorToLocation(wager.ticketId);
-            }}
-            alertRecords={alertRecords}
-            copiedTicketId={copiedTicketId}
-            onCopyText={(ticketId, text) => {
-              void copyText(text);
-              setCopiedTicketId(ticketId);
-              setTimeout(() => setCopiedTicketId(null), 1500);
-            }}
-            tiersConfig={tiersConfig}
-            onSelectCustomerById={handleSelectCustomerById}
-            onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
-            onInspectPty={(customerId) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(`profile ${customerId} --radar`);
-            }}
-            onRunPtyCommand={(cmd) => {
-              setActiveTab("terminal");
-              void runTerminalCommand(cmd);
-            }}
-          />
-        )}
+              profilesProvenance={profilesProvenance}
+              matrixMode={showBuildMatrix}
+              matrixProfileOverlay={matrixProfileOverlay}
+              onOpenTerminalRadar={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+              onViewCustomerWagers={(customerId) => {
+                setWagerSportFilter("ALL");
+                setWagerAlertFilter("ALL");
+                setWagerTypeFilter("ALL");
+                setWagerSearch(customerId);
+                const match = liveWagers.find(
+                  (w) =>
+                    w.customerId.toUpperCase() === customerId.toUpperCase(),
+                );
+                if (match) {
+                  setSelectedWager(match);
+                }
+                setActiveTab("wagers");
+              }}
+            />
+          ) : activeTab === "surveillance" ? (
+            <SurveillanceTabPanel
+              dnsData={dnsData}
+              dnsRefreshing={dnsRefreshing}
+              dnsError={dnsError}
+              onRefreshDns={() => {
+                void fetchDnsTelemetry();
+              }}
+              benchLoading={benchLoading}
+              benchResult={benchResult}
+              onRunBenchmark={() => {
+                void runBenchmark();
+              }}
+              reverseIp={reverseIp}
+              onReverseIpChange={setReverseIp}
+              reverseForensics={reverseForensics}
+              onRunReverseLookup={() => {
+                void runReverseLookup();
+              }}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              data={data}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+            />
+          ) : activeTab === "terminal" ? (
+            <TerminalTabPanel
+              terminalCategory={terminalCategory}
+              onTerminalCategoryChange={setTerminalCategory}
+              terminalHistory={terminalHistory}
+              onClearHistory={() => setTerminalHistory([])}
+              copiedTerminalIdx={copiedTerminalIdx}
+              onCopyOutput={(idx, stdout) => {
+                void copyText(stdout);
+                setCopiedTerminalIdx(idx);
+                setTimeout(() => setCopiedTerminalIdx(null), 1500);
+              }}
+              copiedCommandIdx={copiedCommandIdx}
+              onCopyCommand={(idx, command) => {
+                void copyText(command);
+                setCopiedCommandIdx(idx);
+                setTimeout(() => setCopiedCommandIdx(null), 1500);
+              }}
+              terminalLoading={terminalLoading}
+              terminalBottomRef={terminalBottomRef}
+              terminalCommand={terminalCommand}
+              onTerminalCommandChange={setTerminalCommand}
+              commandHistory={commandHistory}
+              historyIndex={historyIndex}
+              onHistoryIndexChange={setHistoryIndex}
+              onAutocomplete={handleAutocomplete}
+              onRunCommand={(cmd) => {
+                void runTerminalCommand(cmd);
+              }}
+            />
+          ) : activeTab === "rankings" ? (
+            <RankingsTabPanel
+              rankingsSearch={rankingsSearch}
+              onRankingsSearchChange={setRankingsSearch}
+              rankingsFilter={rankingsFilter}
+              onRankingsFilterChange={setRankingsFilter}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`p ${customerId} --radar`);
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onSelectCustomerById={handleSelectCustomerById}
+              rankings={rankings}
+              rankingsStatus={rankingsStatus}
+              rankingsError={rankingsError}
+            />
+          ) : activeTab === "alerts" ? (
+            <AlertsTabPanel
+              alertToast={alertToast}
+              onDismissToast={() => setAlertToast(null)}
+              onCopyDeliveryId={(deliveryId) => {
+                void copyText(deliveryId);
+                setAlertToast({
+                  message: `Copied delivery UUID: ${deliveryId}`,
+                  type: "info",
+                });
+              }}
+              healthData={healthData}
+              alertFilter={alertFilter}
+              onFilterChange={(filter) => {
+                setAlertFilter(filter);
+                fetchAlerts(filter);
+              }}
+              alertLoading={alertLoading}
+              onSweepAlerts={() => {
+                void handleSweepAlerts();
+              }}
+              onRefreshAlerts={() => fetchAlerts(alertFilter)}
+              onOpenShiftModal={() => {
+                void fetchShiftSummary();
+                setIsShiftModalOpen(true);
+              }}
+              alertRecords={alertRecords}
+              tiersConfig={tiersConfig}
+              onAckAlert={(deliveryId, notes) => {
+                void handleAckAlert(deliveryId, notes);
+              }}
+              onRetryAlert={(deliveryId) => {
+                void handleRetryAlert(deliveryId);
+              }}
+            />
+          ) : activeTab === "shadow" ? (
+            <ShadowPricingPanel
+              onInspectAccount={handleSelectCustomerById}
+              onRunPtyCommand={(cmd) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(cmd);
+              }}
+            />
+          ) : activeTab === "bet-ticker" ? (
+            <BetTickerTabPanel
+              data={betTickerData}
+              loading={betTickerLoading}
+              error={betTickerError}
+              onRefresh={() => {
+                void fetchBetTicker();
+              }}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onSelectCustomerById={handleSelectCustomerById}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+            />
+          ) : activeTab === "r2" ? (
+            <R2PipelineTabPanel
+              data={r2PipelineData}
+              history={r2PipelineHistory}
+              historyError={r2PipelineHistoryError}
+              loading={r2PipelineLoading}
+              error={r2PipelineError}
+              onRefresh={(force) => {
+                void (async () => {
+                  await fetchR2Pipeline(Boolean(force));
+                  await fetchR2PipelineHistory(false);
+                })();
+              }}
+              onVerifyTickets={(dryRun) => {
+                void runTicketVerification(dryRun ?? true);
+              }}
+              verifyingTickets={verifyingTickets}
+              verifyTicketsError={verifyTicketsError}
+            />
+          ) : activeTab === "assets" ? (
+            <BunAssetsTabPanel />
+          ) : (
+            <LiveWagersTabPanel
+              wagers={liveWagers}
+              clvSummary={wagersClvSummary}
+              liveBetsSnapshot={liveBetsSnapshot}
+              provenance={wagersProvenance}
+              wagersError={wagersError}
+              wagersLastUpdatedAt={wagersUpdatedAt}
+              newTicketIds={newTicketIds}
+              streamingConnected={connected}
+              wireContract={wireContract}
+              slabPolicy={slabPolicy}
+              onRefreshWagers={() => {
+                void fetchLiveWagers();
+              }}
+              wagerSearch={wagerSearch}
+              onWagerSearchChange={setWagerSearch}
+              wagerSportFilter={wagerSportFilter}
+              onWagerSportFilterChange={setWagerSportFilter}
+              wagerAlertFilter={wagerAlertFilter}
+              onWagerAlertFilterChange={setWagerAlertFilter}
+              wagerChannelFilter={wagerChannelFilter}
+              onWagerChannelFilterChange={setWagerChannelFilter}
+              wagerTypeFilter={wagerTypeFilter}
+              onWagerTypeFilterChange={setWagerTypeFilter}
+              wagerSortField={wagerSortField}
+              wagerSortDir={wagerSortDir}
+              onWagerSort={handleWagerSort}
+              selectedWager={selectedWager}
+              onSelectWager={(wager) => {
+                setSelectedWager(wager);
+                syncTicketInspectorToLocation(wager.ticketId);
+              }}
+              alertRecords={alertRecords}
+              copiedTicketId={copiedTicketId}
+              onCopyText={(ticketId, text) => {
+                void copyText(text);
+                setCopiedTicketId(ticketId);
+                setTimeout(() => setCopiedTicketId(null), 1500);
+              }}
+              tiersConfig={tiersConfig}
+              onSelectCustomerById={handleSelectCustomerById}
+              onSelectAgent={(agentId) => setSelectedAgentId(agentId)}
+              onInspectPty={(customerId) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(`profile ${customerId} --radar`);
+              }}
+              onRunPtyCommand={(cmd) => {
+                setActiveTab("terminal");
+                void runTerminalCommand(cmd);
+              }}
+            />
+          )}
+        </ErrorBoundary>
       </main>
 
       {/* Global Footer */}
-      <footer style={styles.footer}>
-        <span>Updated: {data?.updatedAt ?? "—"}</span>
-        <span>
-          Native Bun HTML Bundler + Bun.serve Routes + bun:bundle (
-          {runtimeFlags.target}) + tokens.toml v{TOKENS_TOML_VERSION} ·
-          dashboard.toml v{DASHBOARD_META.version}
-          {buildInfo
-            ? ` · build ${buildInfo.target}@${buildInfo.commit} · ${buildInfo.builtAt} · bun ${buildInfo.bunVersion}+${buildInfo.bunRevision.slice(0, 9)} on ${buildInfo.builtOn}`
-            : ""}{" "}
-          · autoExecute: false invariant active
-        </span>
+      <footer data-dashboard-footer="true" style={styles.footer}>
+        <div style={styles.footerGroup}>
+          <span style={styles.footerMetaPill} title={footerTs.title}>
+            Updated: {footerTs.display}
+          </span>
+          <span
+            style={styles.footerSafetyPill}
+            title="autoExecute: false invariant active — human operator confirmation required"
+          >
+            🛡️ autoExecute: false
+          </span>
+        </div>
+        <div style={styles.footerGroup}>
+          <span style={styles.footerMetaPill}>
+            bun:bundle ({runtimeFlags.target})
+          </span>
+          <span style={styles.footerMetaPill}>
+            tokens.toml v{TOKENS_TOML_VERSION}
+          </span>
+          <span style={styles.footerMetaPill}>
+            dashboard.toml v{DASHBOARD_META.version}
+          </span>
+          {buildInfo && (
+            <span
+              style={styles.footerMetaPill}
+              title={`Built ${buildInfo.builtAt} · bun ${buildInfo.bunVersion}+${buildInfo.bunRevision.slice(0, 9)} on ${buildInfo.builtOn}`}
+            >
+              build {buildInfo.target}@{buildInfo.commit} · bun{" "}
+              {buildInfo.bunVersion}
+            </span>
+          )}
+        </div>
+        <nav aria-label="Footer Quick Links" style={styles.footerGroup}>
+          <a
+            href="/health"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Health
+          </a>
+          <a
+            href="/status"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Status
+          </a>
+          <a
+            href="/tracker"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Tracker
+          </a>
+          <a
+            href="/governance"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Governance
+          </a>
+          <a
+            href="/graph"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Graph
+          </a>
+          <a
+            href="/live-bets"
+            target="_blank"
+            rel="noreferrer"
+            className="sd-footer-link"
+            style={styles.footerLink}
+          >
+            Live Bets
+          </a>
+        </nav>
       </footer>
 
       {selectedAgentId !== null && (

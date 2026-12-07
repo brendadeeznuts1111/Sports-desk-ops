@@ -344,7 +344,7 @@ function parseJson(text) {
   try {
     return { ok: true, value: JSON.parse(trimmed) };
   } catch {
-    // fall through to the single-line fallback
+    // ignore: whole-output JSON parse failed; fall through to single-line scan
   }
   const lines = trimmed
     .split("\n")
@@ -354,7 +354,7 @@ function parseJson(text) {
     try {
       return { ok: true, value: JSON.parse(lines[index]) };
     } catch {
-      // try an earlier line
+      // ignore: non-JSON output line; continue scanning earlier lines
     }
   }
   return { ok: false, value: null };

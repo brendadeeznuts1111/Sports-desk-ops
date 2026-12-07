@@ -30,7 +30,6 @@
 import { Glob } from "bun";
 import { parseArgs } from "node:util";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   buildSqliteSchemaReport,
   buildSqliteSchemaReportForTable,
@@ -154,7 +153,7 @@ Tables: ${listRegisteredTableNames().join(", ")}
 }
 
 async function listMigrationSqlFiles(): Promise<string[]> {
-  const cwd = join(import.meta.dir, "../schema/migrations");
+  const cwd = join(import.meta.dir, "../migrations");
   const glob = new Glob("**/*.sql");
   const files: string[] = [];
   for await (const file of glob.scan({ cwd, onlyFiles: true })) {
@@ -257,7 +256,7 @@ async function main(): Promise<number> {
     }
   }
 
-  const defaultManifestUrl = pathToFileURL(
+  const defaultManifestUrl = Bun.pathToFileURL(
     resolve(import.meta.dir, "../schema/manifest.bin"),
   );
   const manifestOutUrl = manifestPathEarly

@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { z } from "zod";
+import { DateFilterByError } from "../lib/plive_date_filter.ts";
 
 import {
   ALL_STATES,
+  BET_REPORT_DATE_FILTERS,
   bootstrapGanchrowSession,
   buildBetReportPayload,
+  DEFAULT_CLI_DATE_FILTER,
   cookieHeaderFromEnv,
   extractBetRows,
   fetchBetReportRowsFromPayload,
@@ -18,7 +21,9 @@ import {
   resolveManagerSession,
   resolveManagerSessionGate,
   GSLIVE_NUMERIC_STATE_MAP,
+  isDateFilterBy,
   parseBetReportRequest,
+  parseDateFilterBy,
   runBetTally,
   selectStateField,
   sessionGateFromEnv,
@@ -101,10 +106,97 @@ describe("buildBetReportPayload", () => {
     const payload = buildBetReportPayload({
       ...WINDOW,
       state: "cancel",
-      dateFilterBy: "betTime",
+      dateFilterBy: "logTime",
     });
     expect(payload.state).toBe("cancel");
-    expect(payload.dateFilterBy).toBe("betTime");
+    expect(payload.dateFilterBy).toBe("logTime");
+  });
+});
+
+describe("dateFilterBy: calcTime = grade time, logTime = bet time", () => {
+  test("only the two proven body values are accepted", () => {
+    expect([...BET_REPORT_DATE_FILTERS]).toEqual(["calcTime", "logTime"]);
+    expect(isDateFilterBy("calcTime")).toBe(true);
+    expect(isDateFilterBy("logTime")).toBe(true);
+    for (const bad of ["betTime", "", "calctime", "LOGTIME", null, 1]) {
+      expect(isDateFilterBy(bad)).toBe(false);
+    }
+  });
+
+  test("parseDateFilterBy returns each proven value unchanged", () => {
+    expect(parseDateFilterBy("calcTime")).toBe("calcTime");
+    expect(parseDateFilterBy("logTime")).toBe("logTime");
+  });
+
+  test("parseDateFilterBy defaults to logTime (bet time), never betTime", () => {
+    expect(DEFAULT_CLI_DATE_FILTER).toBe("logTime");
+    expect(parseDateFilterBy(undefined)).toBe("logTime");
+    expect(parseDateFilterBy("")).toBe("logTime");
+  });
+
+  test("parseDateFilterBy throws on betTime and any unknown token", () => {
+    for (const bad of ["betTime", "nope", "calctime", " logTime"]) {
+      expect(() => parseDateFilterBy(bad)).toThrow(/--date-filter-by/);
+    }
+    expect(() => parseDateFilterBy("betTime")).toThrow(/calcTime \| logTime/);
+  });
+
+  test("buildBetReportPayload sends the chosen proven value; default stays calcTime", () => {
+    expect(buildBetReportPayload(WINDOW).dateFilterBy).toBe("calcTime");
+    expect(
+      buildBetReportPayload({ ...WINDOW, dateFilterBy: "calcTime" })
+        .dateFilterBy,
+    ).toBe("calcTime");
+    expect(
+      buildBetReportPayload({ ...WINDOW, dateFilterBy: "logTime" })
+        .dateFilterBy,
+    ).toBe("logTime");
+  });
+
+  test("the type rejects betTime at compile time, and the builder at run time", () => {
+    expect(() =>
+      // @ts-expect-error betTime is a hash-route value, not a getBetReport body value
+      buildBetReportPayload({ ...WINDOW, dateFilterBy: "betTime" }),
+    ).toThrow(DateFilterByError);
+  });
+
+  test("runBetTally POSTs logTime in the body and reports it back", async () => {
+    const { calls, fetchImpl } = queuedFetch([
+      jsonResponse({ bets: [{ state: "win" }, { state: "lose" }] }),
+    ]);
+    const result = await runBetTally({
+      ...WINDOW,
+      cookieHeader: "GSID=fixture-session",
+      fetchImpl,
+      probe: "never",
+      dateFilterBy: "logTime",
+    });
+    expect(result.dateFilterBy).toBe("logTime");
+    const sent = z
+      .object({ dateFilterBy: z.string() })
+      .parse(JSON.parse(String(calls[0]?.init.body)));
+    expect(sent.dateFilterBy).toBe("logTime");
+  });
+
+  test("a supplied body with betTime is rejected before any network call", () => {
+    expect(() =>
+      parseBetReportRequest({
+        action: "getBetReport",
+        from: 1,
+        to: 2,
+        dateFilterBy: "betTime",
+      }),
+    ).toThrow(/dateFilterBy/);
+    for (const ok of ["calcTime", "logTime"] as const) {
+      expect(
+        parseBetReportRequest({
+          action: "getBetReport",
+          from: 1,
+          to: 2,
+          dateFilterBy: ok,
+        }).dateFilterBy,
+      ).toBe(ok);
+    }
   });
 });
 

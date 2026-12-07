@@ -198,7 +198,7 @@ Implemented in `lib/f402_bet_ticker_delta.ts`:
   - `PropertyTable` delta is **0** (baseline 140 → after 141, Δ = +1 warm-up, flat across steady-state iterations), proving objects never degrade into dictionary mode.
   - Steady-state net heap delta between iteration 200 and 300 after GC is **0.0 KB**.
   - Verified native memory arena stability via `Bun.unsafe.mimallocDump()`.
-- **Nanosecond benchmark precision:** Upgraded `scripts/bench_bridge3a_workload.ts` to `Bun.nanoseconds()`, eliminating timer quantization for sub-100µs measurements:
+- **Nanosecond benchmark precision:** Upgraded the Bridge 3A benchmark workload script (since removed as dead; see git history) to `Bun.nanoseconds()`, eliminating timer quantization for sub-100µs measurements:
   - **100 rows/iter:** 12,288 ops/sec, median = 0.0730 ms (73.04 µs), p90 = 0.0839 ms (83.88 µs), min = 0.0662 ms (66.17 µs).
   - **1,000 rows/iter:** 1,309 ops/sec, median = 0.7106 ms, p95 = 1.0535 ms (~1.4M tickets/sec).
   - **10,000 rows/iter:** 105 ops/sec, median = 9.2035 ms, p95 = 11.8072 ms (~1.05M tickets/sec).
@@ -277,3 +277,18 @@ Total Buffer Length: 304 bytes
   drain”); `--once` runs a single poll, and the watermark makes same-page duplicates idempotent.
 - Whether `alertTwinCount` should also expose a per-channel breakdown; the money rule is already
   locked to zero.
+
+### Covered-event clock (2026-11-19)
+
+JSON delta/snapshot artifacts include `data_window_max_epoch_ms`: the maximum valid
+`InsertDateTime` among accepted current-input rows, or null when unmeasured. Overflow-rejected
+rows cannot advance it. Source timestamps with an explicit zone retain it; naive provider values
+are interpreted as UTC, consistent with the existing activity reader. That interpretation is not
+independent confirmation of the provider's wall-clock timezone. A timestamp more than one minute
+ahead of the poll is unmeasured. Replaying or republishing old input keeps the old data clock;
+`polledAt`/`generatedAt` remain separate generation clocks.
+
+This is additive JSON lineage metadata, outside the legacy canonical aggregate digest. The
+304-byte binary v2 layout and its aggregate SHA-256 compatibility are unchanged; binary-only
+readers cannot recover this new data clock and must keep it unmeasured. No row timestamps or
+other private row attributes are exposed.

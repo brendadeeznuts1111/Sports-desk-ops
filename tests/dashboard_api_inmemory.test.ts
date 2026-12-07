@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   createDashboardApi,
   type DashboardApiDeps,
@@ -831,22 +831,30 @@ describe("conditional GET (ETag / If-None-Match)", () => {
   });
 
   test("a weak validator matches and an unrelated one does not", async () => {
-    const api = createDashboardApi(buildMockDeps());
-    const etag = (await call(api, "/api/ws/status")).headers.get("etag")!;
-    expect(
-      (
-        await call(api, "/api/ws/status", {
-          "if-none-match": `W/${etag}`,
-        })
-      ).status,
-    ).toBe(304);
-    expect(
-      (
-        await call(api, "/api/ws/status", {
-          "if-none-match": '"stale-validator"',
-        })
-      ).status,
-    ).toBe(200);
+    // `/api/ws/status` stamps `new Date().toISOString()` on every response;
+    // freeze wall time so two consecutive requests cannot straddle a millisecond
+    // boundary and hash to different ETags.
+    setSystemTime(new Date("2026-12-07T00:00:00.000Z"));
+    try {
+      const api = createDashboardApi(buildMockDeps());
+      const etag = (await call(api, "/api/ws/status")).headers.get("etag")!;
+      expect(
+        (
+          await call(api, "/api/ws/status", {
+            "if-none-match": `W/${etag}`,
+          })
+        ).status,
+      ).toBe(304);
+      expect(
+        (
+          await call(api, "/api/ws/status", {
+            "if-none-match": '"stale-validator"',
+          })
+        ).status,
+      ).toBe(200);
+    } finally {
+      setSystemTime();
+    }
   });
 });
 
@@ -1048,5 +1056,20 @@ describe("server telemetry (Bun.serve counters)", () => {
     ).json()) as Record<string, unknown>;
     expect(status.pendingRequests).toBeUndefined();
     expect(status.serverSubscriberCounts).toBeUndefined();
+  });
+
+  test("/api/agents/search returns 404 instead of colliding with /api/agents/:id", async () => {
+    const api = createDashboardApi(buildMockDeps());
+    const searchRes = await api.fetch(
+      new Request("http://dashboard.local/api/agents/search?q=BI"),
+    );
+    expect(searchRes.status).toBe(404);
+
+    const agentRes = await api.fetch(
+      new Request("http://dashboard.local/api/agents/42"),
+    );
+    expect(agentRes.status).toBe(200);
+    const agentBody = (await agentRes.json()) as { readonly agentId: string };
+    expect(agentBody.agentId).toBe("42");
   });
 });

@@ -127,6 +127,7 @@ function redactCell(value: unknown): RedactedCell {
   try {
     return `sha256:${usersReportStringHash(JSON.stringify(value))}`;
   } catch {
+    // ignore: unserializable value returns deterministic sentinel hash
     return "sha256:unserializable";
   }
 }
@@ -498,6 +499,7 @@ export async function sha256FileHex(path: string): Promise<string | null> {
     for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
     return hasher.digest("hex");
   } catch {
+    // ignore: missing file returns null SHA-256
     return null;
   }
 }

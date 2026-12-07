@@ -20,6 +20,8 @@
  * retried, because a bad token or chat id does not become correct on the second attempt.
  */
 
+import { appendFile } from "node:fs/promises";
+
 export const TELEGRAM_TEXT_LIMIT = 4096;
 export const MAX_LISTED_JOBS = 6;
 const MAX_ATTEMPTS = 3;
@@ -43,7 +45,7 @@ export type CredentialDecision =
 
 export type DeliveryResult =
   | { readonly ok: true; readonly messageId: number | null }
-  | { readonly ok: false; readonly detail: string };
+  | { readonly ok: false; readonly detail: string; readonly status?: number };
 
 /* ------------------------------- parsing -------------------------------- */
 
@@ -66,7 +68,11 @@ export function parseNeeds(raw: string): readonly string[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[notify_failure] failed to parse failed-jobs JSON payload:",
+      err instanceof Error ? err.message : String(err),
+    );
     return [];
   }
   if (typeof parsed !== "object" || parsed === null) return [];
@@ -170,6 +176,7 @@ async function retryAfterMs(res: Response): Promise<number | null> {
       return null;
     return Math.min(60_000, Math.max(0, retryAfter * 1000));
   } catch {
+    // ignore: non-JSON Telegram retry response has no retry_after field
     return null;
   }
 }
@@ -226,6 +233,7 @@ export async function postMessage(
         }
         return { ok: true, messageId: null };
       } catch {
+        // ignore: HTTP 2xx Telegram response with non-JSON body still succeeded without message_id
         return { ok: true, messageId: null };
       }
     }
@@ -241,10 +249,72 @@ export async function postMessage(
       continue;
     }
     // 4xx other than 429 cannot be fixed by retrying.
-    return { ok: false, detail };
+    return { ok: false, detail, status: res.status };
   }
 
   return { ok: false, detail: `${detail} after ${MAX_ATTEMPTS} attempts` };
+}
+
+function isUnauthorized401(detail: string, status?: number): boolean {
+  return status === 401 || /\b401\b/.test(detail);
+}
+
+export function formatFailureAnnotation(
+  detail: string,
+  status?: number,
+): string {
+  if (isUnauthorized401(detail, status)) {
+    return `::error::TELEGRAM_BOT_TOKEN rejected (401) (${detail}) — rotate or verify repository secret TELEGRAM_BOT_TOKEN (value not printed). Refs #672`;
+  }
+  return `::error::notify_failure Telegram send failed (${detail}) — verify repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (values not printed).`;
+}
+
+export function formatFailureSummary(
+  ctx: RunContext,
+  detail: string,
+  status?: number,
+): string {
+  const ref =
+    ctx.prNumber === null
+      ? ctx.refName
+      : `${ctx.refName} (PR #${ctx.prNumber})`;
+  const jobs =
+    ctx.failedJobs.length === 0 ? "unknown" : ctx.failedJobs.join(", ");
+  const headline = isUnauthorized401(detail, status)
+    ? `TELEGRAM_BOT_TOKEN rejected (401) (\`${detail}\`). Rotate or verify repository secret \`TELEGRAM_BOT_TOKEN\` (values are never logged; Refs #672).`
+    : `Telegram delivery failed (\`${detail}\`). Verify repository secrets \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` (values are never logged).`;
+  return [
+    "## Telegram notification fallback",
+    "",
+    headline,
+    "",
+    "| Field | Value |",
+    "| --- | --- |",
+    `| Repository | \`${ctx.repo}\` |`,
+    `| Workflow | \`${ctx.workflow}\` |`,
+    `| Ref | \`${ref}\` (${ctx.event}) |`,
+    `| Failed jobs | \`${jobs}\` |`,
+    `| Actor | \`${ctx.actor}\` |`,
+    `| Run | ${ctx.runUrl} |`,
+    "",
+  ].join("\n");
+}
+
+export async function writeStepSummary(
+  markdown: string,
+  summaryPath: string | undefined = Bun.env.GITHUB_STEP_SUMMARY,
+): Promise<boolean> {
+  if (!summaryPath) return false;
+  try {
+    await appendFile(summaryPath, markdown);
+    return true;
+  } catch (err) {
+    console.warn(
+      "[notify_failure] failed to write GITHUB_STEP_SUMMARY:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return false;
+  }
 }
 
 /* --------------------------------- main ---------------------------------- */
@@ -309,6 +379,7 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (decision.kind === "misconfigured") {
+    await writeStepSummary(formatFailureSummary(ctx, decision.reason));
     console.log(`::error::notify_failure cannot run — ${decision.reason}`);
     return 1;
   }
@@ -317,7 +388,10 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const result = await postMessage(text, { botToken: token, chatId });
   if (!result.ok) {
-    console.log(`::error::notify_failure delivery failed — ${result.detail}`);
+    await writeStepSummary(
+      formatFailureSummary(ctx, result.detail, result.status),
+    );
+    console.log(formatFailureAnnotation(result.detail, result.status));
     return 1;
   }
   console.log(

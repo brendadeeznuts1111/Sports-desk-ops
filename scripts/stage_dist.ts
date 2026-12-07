@@ -12,10 +12,12 @@ import { Glob } from "bun";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
 
-const ROOT_DOCS_FILES = [
+/** Root files the docs portal ships; `docs/assets/*` files are staged alongside them. */
+export const ROOT_DOCS_FILES = [
   "index.html",
   "graph.html",
   "graph.js",
@@ -41,10 +43,6 @@ export interface StageDistManifest {
   readonly totalFiles: number;
   readonly totalBytes: number;
   readonly files: readonly StagedFileEntry[];
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
 export async function stageDist(

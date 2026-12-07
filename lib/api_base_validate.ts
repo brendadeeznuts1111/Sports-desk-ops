@@ -152,11 +152,11 @@ export interface ApiBaseValidatorOptions {
 }
 
 /** C0 controls, DEL and backslash: `URL` strips the first two and rewrites `\` to `/`. */
-// eslint-disable-next-line no-control-regex -- the class deliberately matches C0/DEL.
+// oxlint-disable-next-line no-control-regex -- rejecting control bytes is the point.
 const UNSAFE_INPUT = /[\u0000-\u001f\u007f\\]/u;
 
 /** Path characters that would change request semantics if passed through. */
-// eslint-disable-next-line no-control-regex -- the class deliberately matches C0/DEL.
+// oxlint-disable-next-line no-control-regex -- rejecting control bytes is the point.
 const UNSAFE_PATH = /[\u0000-\u001f\u007f\\#]/u;
 
 /**
@@ -314,9 +314,7 @@ function buildPatterns(
       }),
     };
   } catch {
-    // Older runtime without URLPattern, or an engine-specific pattern failure.
-    // One failed pattern disables all of them: a half-initialised pair is how a
-    // validator starts accepting things it cannot check.
+    // ignore: older runtime without URLPattern disables pattern set atomically and falls back
     return { production: undefined, development: undefined };
   }
 }

@@ -17,6 +17,7 @@
  */
 
 import fs from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
 
@@ -85,7 +86,7 @@ function parseArgs(argv: readonly string[]): {
 
 function mainCheckoutRoot(): string | null {
   try {
-    const result = Bun.spawnSync(["git", "rev-parse", "--git-common-dir"], {
+    const result = spawnSyncBounded(["git", "rev-parse", "--git-common-dir"], {
       stdout: "pipe",
       stderr: "ignore",
     });
@@ -94,6 +95,7 @@ function mainCheckoutRoot(): string | null {
     if (path.basename(dir) !== ".git") return null;
     return path.dirname(dir);
   } catch {
+    // ignore: git common-dir lookup falls back when run outside a git repo
     return null;
   }
 }
@@ -116,7 +118,7 @@ function readJsonLines(text: string): unknown[] {
     try {
       events.push(JSON.parse(line));
     } catch {
-      // A partially written final line is normal while a session is live.
+      // ignore: partially written final JSONL line is normal while a session is live
     }
   }
   return events;
@@ -128,7 +130,11 @@ async function decompress(file: string): Promise<string | null> {
       .stream()
       .pipeThrough(new DecompressionStream("zstd"));
     return await new Response(stream).text();
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[audit_tool_calls] failed to decompress zstd transcript file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -212,6 +218,7 @@ function parseArgsAsRecord(args: string): Record<string, unknown> {
   try {
     return record(JSON.parse(args)) ?? {};
   } catch {
+    // ignore: malformed JSON tool arguments fall back to empty record
     return {};
   }
 }
@@ -375,6 +382,7 @@ async function main(): Promise<number> {
         try {
           return { file, mtimeMs: fs.statSync(file).mtimeMs };
         } catch {
+          // ignore: skip vanished file when collecting transcript mtimes
           return null;
         }
       })

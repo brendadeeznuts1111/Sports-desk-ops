@@ -1,6 +1,6 @@
 /**
  * @file src/dashboard/tokens.generated.css
- * @description Generated from design/tokens.toml (v1.5.0) via `bun run gen:tokens`.
+ * @description Generated from design/tokens.toml (v1.9.0) via `bun run gen:tokens`.
  * DO NOT EDIT BY HAND — enforced by `bun run gen:tokens:gate`.
  */
 
@@ -315,12 +315,528 @@
   initial-value: #ff7878;
 }
 
+@property --sd-palette-slate-50 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f8fafc;
+}
+
+@property --sd-palette-slate-200 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e2e8f0;
+}
+
+@property --sd-palette-slate-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #64748b;
+}
+
+@property --sd-palette-slate-600 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #475569;
+}
+
+@property --sd-palette-slate-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #334155;
+}
+
+@property --sd-palette-slate-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1e293b;
+}
+
+@property --sd-palette-slate-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0f172a;
+}
+
+@property --sd-palette-ink-254 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #060913;
+}
+
+@property --sd-palette-ink-338 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #070c18;
+}
+
+@property --sd-palette-ink-365 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #090d16;
+}
+
+@property --sd-palette-ink-374 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #080d1a;
+}
+
+@property --sd-palette-ink-412 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #090e1c;
+}
+
+@property --sd-palette-ink-481 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #091020;
+}
+
+@property --sd-palette-ink-487 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0a1020;
+}
+
+@property --sd-palette-ink-549 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0b1220;
+}
+
+@property --sd-palette-ink-559 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0b1222;
+}
+
+@property --sd-palette-ink-631 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0b1424;
+}
+
+@property --sd-palette-ink-694 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0d1527;
+}
+
+@property --sd-palette-ink-944 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #111a2e;
+}
+
+@property --sd-palette-ink-1109 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #131d35;
+}
+
+@property --sd-palette-red-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fca5a5;
+}
+
+@property --sd-palette-red-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f87171;
+}
+
+@property --sd-palette-red-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ef4444;
+}
+
+@property --sd-palette-orange-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fb923c;
+}
+
+@property --sd-palette-amber-200 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fde68a;
+}
+
+@property --sd-palette-amber-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fcd34d;
+}
+
+@property --sd-palette-amber-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fbbf24;
+}
+
+@property --sd-palette-yellow-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #facc15;
+}
+
+@property --sd-palette-green-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #86efac;
+}
+
+@property --sd-palette-green-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #22c55e;
+}
+
+@property --sd-palette-emerald-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6ee7b7;
+}
+
+@property --sd-palette-emerald-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #34d399;
+}
+
+@property --sd-palette-emerald-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #10b981;
+}
+
+@property --sd-palette-sky-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e0f2fe;
+}
+
+@property --sd-palette-sky-200 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #bae6fd;
+}
+
+@property --sd-palette-sky-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7dd3fc;
+}
+
+@property --sd-palette-sky-600 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0284c7;
+}
+
+@property --sd-palette-cyan-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #06b6d4;
+}
+
+@property --sd-palette-blue-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #60a5fa;
+}
+
+@property --sd-palette-blue-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #3b82f6;
+}
+
+@property --sd-palette-blue-600 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #2563eb;
+}
+
+@property --sd-palette-violet-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c4b5fd;
+}
+
+@property --sd-palette-violet-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a78bfa;
+}
+
+@property --sd-palette-purple-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c084fc;
+}
+
+@property --sd-palette-purple-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a855f7;
+}
+
+@property --sd-palette-white {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --sd-palette-black {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #000000;
+}
+
+@property --sd-palette-ink-436 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0b0f19;
+}
+
+@property --sd-palette-cyan-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #00f0ff;
+}
+
+@property --sd-palette-yellow-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #eab308;
+}
+
+@property --sd-palette-purple-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d8b4fe;
+}
+
+@property --sd-palette-indigo-400 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #818cf8;
+}
+
+@property --sd-palette-indigo-500 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #6366f1;
+}
+
+@property --sd-palette-emerald-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #064e3b;
+}
+
+@property --sd-palette-red-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7f1d1d;
+}
+
+@property --sd-palette-amber-950 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #451a03;
+}
+
+@property --sd-palette-gray-950 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #030712;
+}
+
+@property --sd-palette-slate-950 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #020617;
+}
+
+@property --sd-palette-gray-50 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f9fafb;
+}
+
+@property --sd-palette-gray-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f3f4f6;
+}
+
+@property --sd-palette-gray-200 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e5e7eb;
+}
+
+@property --sd-palette-gray-300 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d1d5db;
+}
+
+@property --sd-palette-gray-600 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4b5563;
+}
+
+@property --sd-palette-sky-50 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f0f9ff;
+}
+
+@property --sd-palette-sky-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0369a1;
+}
+
+@property --sd-palette-sky-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #075985;
+}
+
+@property --sd-palette-blue-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #dbeafe;
+}
+
+@property --sd-palette-blue-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #1d4ed8;
+}
+
+@property --sd-palette-cyan-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #155e75;
+}
+
+@property --sd-palette-cyan-900 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #164e63;
+}
+
+@property --sd-palette-teal-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #115e59;
+}
+
+@property --sd-palette-emerald-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #d1fae5;
+}
+
+@property --sd-palette-emerald-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #047857;
+}
+
+@property --sd-palette-emerald-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #065f46;
+}
+
+@property --sd-palette-green-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #166534;
+}
+
+@property --sd-palette-amber-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fef3c7;
+}
+
+@property --sd-palette-amber-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b45309;
+}
+
+@property --sd-palette-amber-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #92400e;
+}
+
+@property --sd-palette-orange-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #9a3412;
+}
+
+@property --sd-palette-red-100 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fee2e2;
+}
+
+@property --sd-palette-red-600 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #dc2626;
+}
+
+@property --sd-palette-red-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #b91c1c;
+}
+
+@property --sd-palette-red-800 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #991b1b;
+}
+
+@property --sd-palette-rose-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #be123c;
+}
+
+@property --sd-palette-indigo-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4338ca;
+}
+
+@property --sd-palette-purple-700 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #7e22ce;
+}
+
 /* ==========================================================================
    2. Canonical :root Custom Properties & Semantic Surface Aliases
    ========================================================================== */
 :root {
   color-scheme: dark;
-  /* Generated from tokens.toml (v1.5.0) */
+  /* Generated from tokens.toml (v1.9.0) */
   --sd-surface-bg: #070b14;
   --sd-surface-cli: #04070e;
   --sd-surface-card: #0b1120;
@@ -362,6 +878,92 @@
   --sd-route-sharp: #c892ff;
   --sd-route-pending: #fb923c;
   --sd-route-manager: #ff758f;
+  --sd-palette-slate-50: #f8fafc;
+  --sd-palette-slate-200: #e2e8f0;
+  --sd-palette-slate-500: #64748b;
+  --sd-palette-slate-600: #475569;
+  --sd-palette-slate-700: #334155;
+  --sd-palette-slate-800: #1e293b;
+  --sd-palette-slate-900: #0f172a;
+  --sd-palette-ink-254: #060913;
+  --sd-palette-ink-338: #070c18;
+  --sd-palette-ink-365: #090d16;
+  --sd-palette-ink-374: #080d1a;
+  --sd-palette-ink-412: #090e1c;
+  --sd-palette-ink-481: #091020;
+  --sd-palette-ink-487: #0a1020;
+  --sd-palette-ink-549: #0b1220;
+  --sd-palette-ink-559: #0b1222;
+  --sd-palette-ink-631: #0b1424;
+  --sd-palette-ink-694: #0d1527;
+  --sd-palette-ink-944: #111a2e;
+  --sd-palette-ink-1109: #131d35;
+  --sd-palette-red-300: #fca5a5;
+  --sd-palette-red-400: #f87171;
+  --sd-palette-red-500: #ef4444;
+  --sd-palette-orange-400: #fb923c;
+  --sd-palette-amber-200: #fde68a;
+  --sd-palette-amber-300: #fcd34d;
+  --sd-palette-amber-400: #fbbf24;
+  --sd-palette-yellow-400: #facc15;
+  --sd-palette-green-300: #86efac;
+  --sd-palette-green-500: #22c55e;
+  --sd-palette-emerald-300: #6ee7b7;
+  --sd-palette-emerald-400: #34d399;
+  --sd-palette-emerald-500: #10b981;
+  --sd-palette-sky-100: #e0f2fe;
+  --sd-palette-sky-200: #bae6fd;
+  --sd-palette-sky-300: #7dd3fc;
+  --sd-palette-sky-600: #0284c7;
+  --sd-palette-cyan-500: #06b6d4;
+  --sd-palette-blue-400: #60a5fa;
+  --sd-palette-blue-500: #3b82f6;
+  --sd-palette-blue-600: #2563eb;
+  --sd-palette-violet-300: #c4b5fd;
+  --sd-palette-violet-400: #a78bfa;
+  --sd-palette-purple-400: #c084fc;
+  --sd-palette-purple-500: #a855f7;
+  --sd-palette-white: #ffffff;
+  --sd-palette-black: #000000;
+  --sd-palette-ink-436: #0b0f19;
+  --sd-palette-cyan-glow: #00f0ff;
+  --sd-palette-yellow-500: #eab308;
+  --sd-palette-purple-300: #d8b4fe;
+  --sd-palette-indigo-400: #818cf8;
+  --sd-palette-indigo-500: #6366f1;
+  --sd-palette-emerald-900: #064e3b;
+  --sd-palette-red-900: #7f1d1d;
+  --sd-palette-amber-950: #451a03;
+  --sd-palette-gray-950: #030712;
+  --sd-palette-slate-950: #020617;
+  --sd-palette-gray-50: #f9fafb;
+  --sd-palette-gray-100: #f3f4f6;
+  --sd-palette-gray-200: #e5e7eb;
+  --sd-palette-gray-300: #d1d5db;
+  --sd-palette-gray-600: #4b5563;
+  --sd-palette-sky-50: #f0f9ff;
+  --sd-palette-sky-700: #0369a1;
+  --sd-palette-sky-800: #075985;
+  --sd-palette-blue-100: #dbeafe;
+  --sd-palette-blue-700: #1d4ed8;
+  --sd-palette-cyan-800: #155e75;
+  --sd-palette-cyan-900: #164e63;
+  --sd-palette-teal-800: #115e59;
+  --sd-palette-emerald-100: #d1fae5;
+  --sd-palette-emerald-700: #047857;
+  --sd-palette-emerald-800: #065f46;
+  --sd-palette-green-800: #166534;
+  --sd-palette-amber-100: #fef3c7;
+  --sd-palette-amber-700: #b45309;
+  --sd-palette-amber-800: #92400e;
+  --sd-palette-orange-800: #9a3412;
+  --sd-palette-red-100: #fee2e2;
+  --sd-palette-red-600: #dc2626;
+  --sd-palette-red-700: #b91c1c;
+  --sd-palette-red-800: #991b1b;
+  --sd-palette-rose-700: #be123c;
+  --sd-palette-indigo-700: #4338ca;
+  --sd-palette-purple-700: #7e22ce;
   --sd-theme-emerald: var(--sd-tier-gateway);
 
   /* Semantic dashboard aliases mapped to canonical tokens.toml variables */
@@ -389,6 +991,27 @@
   --sd-state-danger: var(--sd-tier-alert);
   --sd-state-info: var(--sd-tier-phone);
   --sd-state-accent: var(--sd-focus-ring);
+  --sd-surface-backdrop: var(--sd-palette-ink-694);
+  --sd-surface-row-hover: var(--sd-palette-ink-1109);
+  --sd-surface-table-header: var(--sd-palette-slate-900);
+  --sd-surface-inset: var(--sd-palette-slate-900);
+  --sd-border-subtle: var(--sd-palette-slate-800);
+  --sd-border-emphasis: var(--sd-palette-slate-700);
+  --sd-text-hover: var(--sd-palette-slate-50);
+  --sd-accent-link-hover: var(--sd-palette-sky-300);
+  --sd-accent-soft: var(--sd-palette-sky-200);
+  --sd-scrollbar-thumb: var(--sd-palette-slate-700);
+  --sd-scrollbar-thumb-hover: var(--sd-palette-slate-600);
+  --sd-scrollbar-track: var(--sd-palette-ink-365);
+  --sd-scrollbar-track-terminal: var(--sd-palette-ink-254);
+  --sd-risk-exposure: var(--sd-palette-red-400);
+  --sd-risk-retained: var(--sd-tier-whale);
+  --sd-risk-watch: var(--sd-palette-amber-400);
+  --sd-risk-elevated: var(--sd-palette-orange-400);
+  --sd-surface-chip: var(--sd-palette-slate-900);
+  --sd-text-on-accent: var(--sd-palette-slate-900);
+  --sd-text-subtle: var(--sd-palette-slate-500);
+  --sd-accent-link: var(--sd-palette-sky-300);
   --sd-layout-grid-unit: 4px;
   --sd-layout-card-padding: 12px;
   --sd-layout-row-height-compact: 28px;
@@ -420,6 +1043,18 @@
   --sd-cas-quarantined-bg: #2d161d;
   --sd-cas-quarantined-border: #ff7878;
   --sd-cas-quarantined-glyph: "⛔";
+  --sd-font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Ubuntu,
+    Cantarell, "Helvetica Neue", sans-serif;
+  --sd-font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
+  --sd-z-sticky-header: 10;
+  --sd-z-frozen-col: 11;
+  --sd-z-inspector: 20;
+  --sd-z-pty: 30;
+  --sd-z-banner: 40;
+  --sd-z-modal: 50;
 }
 
 /* Accessibility: prefers-contrast alias overrides (aliases.accessibility) */
@@ -428,4 +1063,82 @@
     --border: var(--sd-border-strong);
     --muted: var(--sd-text-secondary);
   }
+}
+
+/* Theme: light (themes.light). Opt-in via <html data-theme="light">; dark :root stays the default. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --sd-surface-bg: var(--sd-palette-slate-50);
+  --sd-surface-cli: var(--sd-palette-gray-100);
+  --sd-surface-card: var(--sd-palette-white);
+  --sd-surface-elevated: var(--sd-palette-gray-50);
+  --sd-surface-hover: var(--sd-palette-blue-100);
+  --sd-surface-raised: var(--sd-palette-slate-200);
+  --sd-surface-selected: var(--sd-palette-sky-200);
+  --sd-surface-border: var(--sd-palette-gray-300);
+  --sd-border-strong: var(--sd-palette-slate-500);
+  --sd-focus-ring: var(--sd-palette-sky-800);
+  --sd-focus-ring-offset: var(--sd-palette-slate-50);
+  --sd-text-primary: var(--sd-palette-slate-900);
+  --sd-text-secondary: var(--sd-palette-slate-700);
+  --sd-text-muted: var(--sd-palette-slate-600);
+  --sd-sla-fresh: var(--sd-palette-emerald-800);
+  --sd-sla-fresh-bg: var(--sd-palette-emerald-100);
+  --sd-sla-fresh-border: var(--sd-palette-emerald-700);
+  --sd-sla-warn: var(--sd-palette-sky-800);
+  --sd-sla-warn-bg: var(--sd-palette-sky-100);
+  --sd-sla-warn-border: var(--sd-palette-sky-600);
+  --sd-sla-stale: var(--sd-palette-amber-800);
+  --sd-sla-stale-bg: var(--sd-palette-amber-100);
+  --sd-sla-stale-border: var(--sd-palette-amber-700);
+  --sd-sla-poison: var(--sd-palette-red-800);
+  --sd-sla-poison-bg: var(--sd-palette-red-100);
+  --sd-sla-poison-border: var(--sd-palette-red-600);
+  --sd-cas-committed: var(--sd-palette-emerald-800);
+  --sd-cas-committed-bg: var(--sd-palette-emerald-100);
+  --sd-cas-committed-border: var(--sd-palette-emerald-700);
+  --sd-cas-retry: var(--sd-palette-sky-800);
+  --sd-cas-retry-bg: var(--sd-palette-sky-100);
+  --sd-cas-retry-border: var(--sd-palette-sky-600);
+  --sd-cas-conflict: var(--sd-palette-amber-800);
+  --sd-cas-conflict-bg: var(--sd-palette-amber-100);
+  --sd-cas-conflict-border: var(--sd-palette-amber-700);
+  --sd-cas-quarantined: var(--sd-palette-red-800);
+  --sd-cas-quarantined-bg: var(--sd-palette-red-100);
+  --sd-cas-quarantined-border: var(--sd-palette-red-600);
+  --sd-tier-drop: var(--sd-palette-gray-600);
+  --sd-tier-retail: var(--sd-palette-sky-800);
+  --sd-tier-blocked: var(--sd-palette-slate-600);
+  --sd-tier-gateway: var(--sd-palette-teal-800);
+  --sd-tier-alert: var(--sd-palette-red-700);
+  --sd-tier-steam: var(--sd-palette-amber-800);
+  --sd-tier-whale: var(--sd-palette-green-800);
+  --sd-tier-rec-bias: var(--sd-palette-blue-700);
+  --sd-tier-live-cws: var(--sd-palette-cyan-800);
+  --sd-tier-phone: var(--sd-palette-indigo-700);
+  --sd-tier-house: var(--sd-palette-slate-800);
+  --sd-route-devig: var(--sd-palette-cyan-900);
+  --sd-route-sharp: var(--sd-palette-purple-700);
+  --sd-route-pending: var(--sd-palette-orange-800);
+  --sd-route-manager: var(--sd-palette-rose-700);
+  --sd-risk-exposure: var(--sd-palette-red-700);
+  --sd-risk-watch: var(--sd-palette-amber-800);
+  --sd-risk-elevated: var(--sd-palette-orange-800);
+  --sd-surface-backdrop: var(--sd-palette-gray-100);
+  --sd-surface-row-hover: var(--sd-palette-sky-50);
+  --sd-surface-table-header: var(--sd-palette-gray-100);
+  --sd-surface-inset: var(--sd-palette-gray-200);
+  --sd-border-subtle: var(--sd-palette-slate-200);
+  --sd-border-emphasis: var(--sd-palette-gray-300);
+  --sd-text-hover: var(--sd-palette-slate-950);
+  --sd-accent-link-hover: var(--sd-palette-sky-800);
+  --sd-accent-soft: var(--sd-palette-sky-700);
+  --sd-scrollbar-thumb: var(--sd-palette-gray-300);
+  --sd-scrollbar-thumb-hover: var(--sd-palette-slate-500);
+  --sd-scrollbar-track: var(--sd-palette-gray-100);
+  --sd-scrollbar-track-terminal: var(--sd-palette-gray-200);
+  --sd-surface-chip: var(--sd-palette-gray-100);
+  --sd-text-on-accent: var(--sd-palette-white);
+  --sd-text-subtle: var(--sd-palette-gray-600);
+  --sd-accent-link: var(--sd-palette-sky-800);
 }

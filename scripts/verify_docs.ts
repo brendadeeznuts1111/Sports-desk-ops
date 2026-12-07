@@ -17,10 +17,6 @@
  * Stdlib only (bun + node builtins); no third-party dependencies.
  */
 
-import { spawnSync } from "node:child_process";
-
-import { countLines } from "../lib/text_count.ts";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -31,7 +27,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { resolveCitation } from "../lib/ledger_consistency.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { countLines } from "../lib/text_count.ts";
 import { loadManifestIndex } from "./apply_captures.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 /* -------------------------------------------------------------------------- */
 /* Shared types                                                               */
@@ -148,14 +148,6 @@ export interface CheckOutcome {
   readonly notes: readonly string[];
 }
 
-/* -------------------------------------------------------------------------- */
-/* Small helpers                                                              */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function problem(code: IssueCode, message: string): Issue {
   return { code, message };
 }
@@ -186,9 +178,7 @@ function truncate(text: string, limit = 160): string {
 }
 
 export function sha256(bytes: Buffer | string): string {
-  const hash = createHash("sha256");
-  hash.update(bytes);
-  return hash.digest("hex");
+  return Bun.SHA256.hash(bytes, "hex");
 }
 
 function isHttpMethod(value: string): value is HttpMethod {
@@ -1005,7 +995,7 @@ export function checkIndexHtml(html: string): CheckOutcome {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Check: functions/_headers                                                  */
+/* Check: infra/pages/_headers                                                */
 /* -------------------------------------------------------------------------- */
 
 const REQUIRED_HEADERS = [
@@ -1037,7 +1027,7 @@ export function checkHeaders(headers: string): CheckOutcome {
       issues.push(
         problem(
           CODES.HEADER_REQUIRED,
-          `functions/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
+          `infra/pages/_headers: missing "${headerName}" directive (Cloudflare Pages serves headers only when _headers is at the deploy root)`,
         ),
       );
     }
@@ -1047,7 +1037,7 @@ export function checkHeaders(headers: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADER_CSP_CDN,
-        `functions/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
+        `infra/pages/_headers: Content-Security-Policy must allow cdn.jsdelivr.net (where the pinned Scalar bundle loads from), otherwise the portal renders blank`,
       ),
     );
   }
@@ -1641,26 +1631,29 @@ function renderGeneratedFile(
   const tempDir = mkdtempSync(join(tmpdir(), "sportsdesk-docs-gen-"));
   try {
     const renderedPath = join(tempDir, "generated");
-    const withOut = spawnSync(
-      bun,
-      ["run", scriptRelativePath, "--out", renderedPath],
-      { cwd: root, encoding: "utf8", timeout },
+    const withOut = spawnSyncBounded(
+      [bun, "run", scriptRelativePath, "--out", renderedPath],
+      { cwd: root, stdout: "pipe", stderr: "pipe", timeout },
     );
-    if (withOut.status === 0 && existsSync(renderedPath)) {
+    if (withOut.exitCode === 0 && existsSync(renderedPath)) {
       return { bytes: readFileSync(renderedPath), failure: undefined };
     }
-    const inPlace = spawnSync(bun, ["run", scriptRelativePath], {
+    const inPlace = spawnSyncBounded([bun, "run", scriptRelativePath], {
       cwd: root,
-      encoding: "utf8",
+      stdout: "pipe",
+      stderr: "pipe",
       timeout,
     });
     try {
-      if (inPlace.status !== 0) {
-        const stderr = typeof inPlace.stderr === "string" ? inPlace.stderr : "";
-        const stdout = typeof inPlace.stdout === "string" ? inPlace.stdout : "";
+      if (inPlace.exitCode !== 0) {
+        const stderr = inPlace.stderr.toString();
+        const stdout = inPlace.stdout.toString();
+        const exit = inPlace.exitedDueToTimeout
+          ? "timeout"
+          : String(inPlace.exitCode);
         return {
           bytes: undefined,
-          failure: `${scriptRelativePath} exited ${String(inPlace.status)}: ${truncate((stderr || stdout).trim() || "no output")}`,
+          failure: `${scriptRelativePath} exited ${exit}: ${truncate((stderr || stdout).trim() || "no output")}`,
         };
       }
       if (!existsSync(committedPath)) {
@@ -1865,7 +1858,7 @@ export function checkDistParity(root: string): CheckOutcome {
     issues.push(
       problem(
         CODES.HEADERS_MISSING,
-        `functions/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
+        `infra/pages/_headers is missing; the deploy root must contain _headers (docs:stage copies it to dist/_headers)`,
       ),
     );
   }
@@ -2102,7 +2095,7 @@ async function checkLedgerFile(
   // every captureHash from the record, so a stale manifest cannot vouch for itself.
   const capturesDir = join(root, "docs", "evidence", "captures");
   const captureFiles = existsSync(capturesDir)
-    ? new Set((await loadManifestIndex(capturesDir)).hashes.keys())
+    ? new Set(loadManifestIndex(capturesDir).hashes.keys())
     : undefined;
   return checkLedger(
     parsed.value,

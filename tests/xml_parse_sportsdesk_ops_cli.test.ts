@@ -5,7 +5,7 @@ import {
   serializeSoAToCanonicalXml,
   UnmappedTaxonomyQuarantineRing,
   type PortalTaxonomyEntry,
-} from "../packages/sportsdesk-ops/src/bin/xml-parse.ts";
+} from "../packages/sportsdesk-ops/src/bin/xml-ingest.ts";
 import {
   createXmlOddsFeedColumnStore,
   hydrateXmlOddsFeedIntoSoA,
@@ -51,7 +51,7 @@ const INGEST_MANIFEST = {
 };
 
 function joinBin(): string {
-  return `${import.meta.dir}/../packages/sportsdesk-ops/src/bin/xml-parse.ts`;
+  return `${import.meta.dir}/../packages/sportsdesk-ops/src/bin/xml-ingest.ts`;
 }
 
 const servers: Array<{ stop: (force?: boolean) => void }> = [];
@@ -204,7 +204,7 @@ async function runCli(
 
 // @bun-behavior: xml-parse
 
-describe("xml-parse · DenseSubSportLookupTable", () => {
+describe("xml-ingest · DenseSubSportLookupTable", () => {
   const entries: PortalTaxonomyEntry[] = [
     { sport: "FOOTBALL", subSport: "NFL", denseCode6: 1 },
     { sport: "Basketball", subSport: " nba ", denseCode6: 3 },
@@ -241,7 +241,7 @@ describe("xml-parse · DenseSubSportLookupTable", () => {
   });
 });
 
-describe("xml-parse · live runtime preflight", () => {
+describe("xml-ingest · live runtime preflight", () => {
   const ok = {
     R2_ACCESS_KEY_ID: "a",
     R2_SECRET_ACCESS_KEY: "b",
@@ -272,8 +272,8 @@ describe("xml-parse · live runtime preflight", () => {
 
   test("rejects local JSON surfaces and non-HTTP feeds", () => {
     for (const feed of [
-      "/var/tmp/feed.xml",
-      "file:///tmp/feed.xml",
+      "/fixtures/feed.xml",
+      "file:///fixtures/feed.xml",
       "https://x/feed.json",
       "https://x/feed.jsonl?x=1",
       "https://x/feed.sqlite",
@@ -297,7 +297,7 @@ describe("xml-parse · live runtime preflight", () => {
   });
 });
 
-describe("xml-parse · canonical SoA serialization", () => {
+describe("xml-ingest · canonical SoA serialization", () => {
   test("writes row attributes, the tri-state line, and watermark lineage", () => {
     const store = createXmlOddsFeedColumnStore(4);
     hydrateXmlOddsFeedIntoSoA(
@@ -338,7 +338,7 @@ describe("xml-parse · canonical SoA serialization", () => {
   });
 });
 
-describe("xml-parse · unmapped quarantine ring", () => {
+describe("xml-ingest · unmapped quarantine ring", () => {
   test("dedupes, caps, and flushes a hashed key", async () => {
     const ring = new UnmappedTaxonomyQuarantineRing(2);
     ring.record("FOOTBALL", "XYZ");
@@ -384,18 +384,21 @@ describe("xml-parse · unmapped quarantine ring", () => {
   });
 });
 
-describe("xml-parse · help contract", () => {
+describe("xml-ingest · help contract", () => {
   test("--help documents the publisher and the line-unknown snapshot fields", async () => {
     const result = await runCli(["--help"], baseEnv(null));
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("xml-parse — canonical XML ingest");
+    expect(result.stdout).toContain("xml-ingest — canonical XML ingest");
+    // The publisher is not the `bun x xml-parse` bin (that is bin/xml-parse.ts, the generic parser).
+    expect(result.stdout).not.toContain("bun x xml-parse");
+    expect(result.stdout).toContain("bun run xml:ingest");
     expect(result.stdout).toContain("--dry-run");
     expect(result.stdout).toContain("line_unknown_count");
     expect(result.stdout).toContain('lineUnknown="1"');
   });
 });
 
-describe("xml-parse · end-to-end against a mock R2 + live feed", () => {
+describe("xml-ingest · end-to-end against a mock R2 + live feed", () => {
   test("dry-run hydrates and plans without snapshot writes", async () => {
     const s3 = startMockS3();
     const feed = startFeed();

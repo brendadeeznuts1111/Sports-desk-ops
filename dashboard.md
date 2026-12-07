@@ -143,9 +143,9 @@ curl -sS http://127.0.0.1:4022/api/customers | jq '{cohorts, provenance}'
 - **Timing Fingerprints**: Classification into Early Originators (>24h), Steam Chasers, Closing Line Snipers (<15m), and Halftime Specialists.
 - **Operator Desk Directives**: Automated stake limit caps ($250 - $25,000), in-play delays (3s), line shading (10-20¢), and shadow copy multipliers.
 
-### 🧪 Bun 1.4.4 test harness — runtime beats stale `@types/bun`
+### 🧪 Bun test harness — runtime beats stale `@types/bun`
 
-Pinned binary: `Bun 1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --types`:
+Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --strict`:
 
 | Surface                                 | Declarations said                    | Runtime / tests use                                                     |
 | :-------------------------------------- | :----------------------------------- | :---------------------------------------------------------------------- |
@@ -156,7 +156,7 @@ Pinned binary: `Bun 1.4.4` (`38afee6c84…`). When TypeScript and `bun test` dis
 | `subprocess.resourceUsage().cpuTime`    | `number`                             | **`bigint`** microsecond fields                                         |
 | `FileSystemRouter.origin`               | `string`                             | **`string \| null`** when unresolved                                    |
 
-Contract probes: `bun test tests/bun_capabilities.test.ts`, `bun x bun-surface --filter which --json`, `bun run check:spec-citations` (pinned `packages/bun-types/*` blob URLs).
+Contract probes: `bun test tests/bun_capabilities.test.ts`, `bun x bun-dts-snapshot --filter which --json`, `bun run check:spec-citations` (pinned `packages/bun-types/*` blob URLs).
 
 ---
 

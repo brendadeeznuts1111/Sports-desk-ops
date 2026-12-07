@@ -277,7 +277,8 @@ describe("the committed tree", () => {
     );
     // A ratchet: the count moves only with a reviewed route change, and the comparison above
     // is what proves each served path is declared and (unless it is a page) specified.
-    // 76 since /api/diagnostics/image-assets (#416) and /api/xml-odds/soa landed.
-    expect(inputs.served.size).toBe(76);
+    // 76 since /api/diagnostics/image-assets (#416) and /api/xml-odds/soa landed; 82 since
+    // /.well-known/mcp.json (MCP discovery) landed in the handler.
+    expect(inputs.served.size).toBe(82);
   });
 });

@@ -91,7 +91,7 @@ done
 export PATH="${HOME}/.bun/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 
 if ! command -v bun >/dev/null 2>&1; then
-  echo "wrangler: bun not found on PATH; install Bun 1.4.4 to run wrangler" >&2
+  echo "wrangler: bun not found on PATH; install Bun 1.4.5 to run wrangler" >&2
   exit 1
 fi
 

@@ -7,15 +7,32 @@ The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first meas
 builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
 so. Re-check any version-scoped claim against the pin before relying on it.
 
+Landed engineering standards (runtime pin, `Bun.semver`, `int32`, `ClvSlab`, MCP discovery,
+WebP metadata, Keychain signing, F402 / PLIVE read-only pipelines, core-vs-brand
+separation, code style, and the gate script map) are in [docs/engineering-standards.md](docs/engineering-standards.md).
+
 ## Verification loop
 
 ### Inner loop — during development
 
-Pull requests run **`verify-changed`** (`bun fmt --check --changed`, `typecheck`,
-`check:derived-contracts`, `verify:docs`, `test:changed`, `test:pm-contracts`,
-`test-changed-plugins`, `test-changed-nsh`, and `check:profile-code-mode-host-seal`) plus the
-required **`lint-native`** job (canary), not the full `main`-branch ratchet. Never run the whole suite (`bun test` / `bun test tests/`) on iterative
-edits; use **`bun run verify:fast`**:
+Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
+(canary: `verify:lint-surface`, `lint:native`, `lint:native:type-aware`,
+`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and
+(on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
+PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
+`check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
+`audit:deps`, `typecheck`, `check:agent-guards`, `check:agent-text`, `check:closing-keywords`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
+`check:hygiene-baselines`, `check:bet-path-guard`, `check:pr-duplicate-commits`, `check:hotspot-ssot`, `check:changed-test-coverage`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
+`bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
+(`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
+`bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
+`gen:tokens:gate`, `test:docs`, `f402_har_redaction_proof_verify.test.ts`),
+`check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
+gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:repo-policies`, `test:changed`,
+`check:dead-code`, `test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
+`test-changed-nsh` — not the full `main`-branch test suite. `tests/ci_agents_parity.test.ts` pins
+this list against `.github/workflows/ci.yml`. Never run the whole suite (`bun test` /
+`bun test tests/`) on iterative edits; use **`bun run verify:fast`**:
 
 ```sh
 bun run verify:fast          # auto-format (bun fmt) changed files + typecheck (.ts+.tsx) + scoped
@@ -55,12 +72,18 @@ chain in order on `main` pushes and scheduled cadences and stops at the first fa
 assembling the steps by hand. This block is the canonical order:
 
 ```sh
+bun run pm:prune:check
 bun run --filter '@sportsdesk-ops/contracts' build
+bun run verify:licenses
 bun run verify:manager-oracle-slices
+bun run check:hygiene-baselines
 bash scripts/ci/run-manager-oracle-gates.sh
 bun test lib/f402_har_redaction_proof_verify.test.ts
 bun run format:check
+bun run format:debug-check
 bun run typecheck
+bun run check:agent-guards
+bun run check:agent-text
 # lint-native is a separate required CI job on canary, not a step in this chain; on a machine
 # with a native bun lint binary, `bun run lint:check` is the equivalent read-only gate
 bun run check:derived-contracts
@@ -80,10 +103,11 @@ bun bin/check-signal-honesty.ts --verbose
 bash scripts/ci/install-nsh.sh && bun run nsh:doctor && bun run nsh:verify
 CI=true bun run schema:gate
 bun run test:market-index                       # CI: Validate market index (REQUIRE_MARKET_INDEX=1)
-bun test tests/ --path-ignore-patterns='**/market_index.test.ts' --timings=config/test-timings.json
+bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
+bun run check:dead-code
 bun run test:db
-bun test scripts/capture/webview.test.ts scripts/capture/cookies.test.ts
-bun test --timings=config/test-timings.json      # not in CI: also runs all colocated tests
+bun run test:colocated
+bun test --timings=config/test-timings.json      # local convenience: full suite + all colocated tests
 ```
 
 `config/test-timings.json` is a committed scheduling hint: with `--timings`, `--parallel` starts the
@@ -157,9 +181,13 @@ with `bun run audit:tool-calls`.
   binary (`BUN_LINT_BIN`, `bun-canary` on PATH, `$BUN_INSTALL/bin/bun`,
   `~/.bun-canary/bin/bun`, or `~/.bun/bin/bun-canary*`) and **exit 2** when none is present.
   `bun run lint:native:doctor` lists every candidate and probe result; `--print-resolved` prints
-  only the selected binary. Native lint auto-discovers `.oxlintrc.json`; the type-aware config is
-  passed explicitly by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
-  pin; use `bun run lint:check` on a machine with a native binary.
+  only the selected binary. `bunfig.toml` `[lint].config` points native lint at
+  `config/oxlintrc.json` (preserving oxlint defaults while keeping `ignorePatterns` root-relative
+  in `bunfig.toml`); the type-aware split (`config/oxlintrc.type-aware.json`) is passed explicitly
+  via `-c` by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
+  pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware` pass first
+  generates the gitignored `packages/nsh-desk/.nsh/types` with `bun run nsh:check` (exit 2 with the
+  install command when no `nsh` is found: `bash scripts/ci/install-nsh.sh`).
 - **CI's lint gate is the required `lint-native` job** on `bun-version: canary`; it runs
   `bun run lint:native` / `bun run lint:native:type-aware`. The pin stays exact — one X.Y.Z
   across `.bun-version`, `engines.bun`, `packageManager` and `@types/bun`; `@types/bun` has no
@@ -169,13 +197,12 @@ with `bun run audit:tool-calls`.
   an `if` condition or ternary (`feature("FLAG") ? true : false`). Passing it to functions like
   `expect()` or `expectTypeOf()` fails at parse time. Testing `--feature=FLAG` requires subprocess spawning
   (`Bun.spawnSync`); flags cannot be toggled mid-process.
-- **`Bun.semver` vs npm `semver`:** `Bun.semver.satisfies` takes only `(version, range)` and does
-  NOT support `{ includePrerelease: true }` (the third argument is ignored). A range is also
-  **tuple-bound for prereleases**: `satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false` even
-  though that build is newer than the floor. Gate a floor with
-  `Bun.semver.order(v, "1.4.4-0") >= 0` — see `lib/manager_fetch.ts`. The npm `semver` package in
-  `devDependencies` is required by `tests/market_index.test.ts` to match upstream Harness install
-  behaviour. Do not swap it out.
+- **`Bun.semver` is enforced** by `no-restricted-imports` (`config/oxlintrc.json` via `bunfig.toml`) and
+  `tests/bun_semver_policy.test.ts` (allowlisting only `tests/market_index.test.ts` for npm `semver`).
+  Runtime nuance: `Bun.semver.satisfies(version, range)` ignores a third options argument and is
+  tuple-bound for prereleases (`satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false`); gate floors
+  with `Bun.semver.order(v, "1.4.4-0") >= 0` (see `lib/manager_fetch.ts` and
+  `docs/engineering-standards.md`).
 - **Never `bun x <name>` for a bin this repo declares.** `bun x` only prefers the local link; when
   `node_modules/.bin/<name>` is missing — a fresh worktree, or a bin added in the same commit — it
   resolves the **name on the npm registry** and runs that package instead. Measured 2026-11-18:
@@ -187,7 +214,7 @@ with `bun run audit:tool-calls`.
 - **`bun run` flag position & profiling flags:**
   - **Runtime & runner flags** (`--watch`, `--hot`, `--smol`, `--check`, `--bun`, `--console-depth=<val>`,
     `--inspect`, `--cpu-prof`, `--heap-prof`, `--no-env-file`) must appear **before** the target script or
-    entrypoint (e.g. `bun --check run script.ts`, `bun run --bun vite`, or `bun --console-depth=5 dev`).
+    entrypoint (e.g. `bun --check run script.ts`, `bun run --bun dev`, or `bun --console-depth=5 dev`).
     Value flags must use `--flag=<val>` to avoid argument ambiguity.
   - **Always forwarded to `process.argv`:** Any flag placed **after** the target script or entrypoint
     (e.g. `bun run dev --watch` or `bun run clean --bun`) is passed verbatim to the script as arguments,
@@ -225,6 +252,35 @@ with `bun run audit:tool-calls`.
   `source`/`cat` reads the pipe.
 - **Feed-only refresh:** `graph_feed_poller_daemon.ts --once --live --no-backtest-artifact` (under
   `scripts/`) so a live refresh does not rewrite the committed 4-week backtest artifact.
+
+**F402 session and weblog (verified 2026-12-04)**
+
+- **`op` cannot run under launchd on this Mac.** The Developer ID `op` stalls in `_dyld_start`;
+  an ad-hoc re-signed copy runs `op --version` but `op read` blocks in `open`. Do not wire
+  `op run` into a LaunchAgent here. Install the materialized-env target instead:
+  `scripts/install_session_refresh_agent.sh install --target session-refresh-env`. The installer
+  resolves `.env.op` once in the interactive shell, writes only
+  `F402_ALLOW_ENV_CREDENTIALS`, `F402_AGENT_ID` and `F402_PASSWORD` to
+  `~/.local/state/sportsdesk/f402-session.env` (0600), and the plist runs Bun with `--env-file`.
+  Nothing calls `op` at runtime and no Keychain ACL is involved. Re-run after a password rotation.
+  Procedure: `docs/runbooks/f402_session_refresh.md`.
+- **The F402 Keychain items are ACL-locked here** (`security` / `Bun.secrets` exit 128,
+  `ERR_SECRETS_USER_CANCELED`). Do not re-manage per-binary ACLs or re-sign binaries to chase it;
+  use the env-file path above.
+- **The 1Password service accounts used here are read-only.** They can read `DEV` (the
+  `Fantasy402 Worker` item) but item create returns `(101) You do not have permission`; do not
+  promise to save credentials into 1Password. Resolve them into the 0600 file instead.
+- **`Manager/getWebLog` is scoped by two fields.** `agentOwner` must be the session agent
+  (e.g. `BILLY666`) and `customerID` a specific bettor; if either is empty the endpoint returns
+  `{"LIST":"","INFO":""}` with HTTP 200. `ip` does not filter (empty, account and lowercase
+  account returned identical counts). Whole-book (`customerID=""`) is always empty.
+  `buildWebLogFormFields` now defaults `agentOwner` to `agentID`; the hourly job uses
+  `--capture-pending`. Observation:
+  `docs/runbooks/operational_guardrails_runbook.md` §10.
+- **A fresh `session:login` must exit explicitly.** The persistent Chrome helper keeps Bun's event
+  loop alive, so the CLI and the refresher child hang after a successful mint. `session_login.ts`
+  calls `process.exit(0)`; `f402_session_refresh.ts` bounds the child
+  (`F402_MINT_TIMEOUT_MS`, default 180 s) and stops reading stderr once the child exits.
 
 **Git**
 
@@ -264,8 +320,10 @@ Do not delete these as redundant without reading the ADR:
 7. **#90 / #92** — Weblog cron `--from` + three-tier corpus; publish data-window log line.
 8. **#84 / GSID** — Multi-sink R2 recovery; canonical `GSLIVE_SESSION_ID`; wagers two-step
    (`--live` + `wagers:publish-snapshot`).
-9. **#91** — Weblog corpus: manual portal export + `weblog:sentinel` (08:00 Telegram if today's
-   JSONL is missing); not headless Mode A fetch.
+9. **#91** — Weblog corpus: the hourly bridge now captures account-scoped Mode A activity
+   from a recent live pending snapshot (`--capture-pending`); never call it whole-book coverage.
+   Manual `--from` remains available; `weblog:sentinel` only reminds when a corpus is absent.
+   Contract: [capture weblog](docs/runbooks/capture_weblog.md).
 10. **#93** — Wire wagers capture + `publish-snapshot` into cron (`sched_bridge_rollup_15m` in
     `services/reporting_scheduler_service.ts`).
 11. **#94** — `bridge3c` `--timeout` for large `getBetReport`
@@ -371,6 +429,10 @@ the code being merged (observed 2026-11-15 on a PR recreated against `main`).
   not be read whole in a request path; stream them or crop a test slice.
 - Run `bun run audit:data-handling` before adding a collection or a >1 MB artifact to a hot path.
   The audit is advisory; the tests above are the contracts.
+- **New core logic stays generic.** Do not add new brand or tenant identifiers to core
+  modules, schemas, or fault codes. Brand copy belongs in the brand layer. Prefer classes
+  with static methods over a pile of module-level helpers, and fail closed (named error
+  codes, no skipped checks). See [docs/engineering-standards.md](docs/engineering-standards.md).
 
 ## Doc ownership
 

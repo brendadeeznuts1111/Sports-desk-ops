@@ -18,6 +18,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { Glob } from "bun";
 import { join } from "node:path";
+import { isRecord } from "./shared_primitives.ts";
 
 export type Issue = {
   readonly code:
@@ -37,10 +38,6 @@ export type Issue = {
 type Json = Record<string, unknown>;
 
 const TIERS = ["A", "B", "C", "D", "E"] as const;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** Strip a leading `METHOD ` and a trailing `/*`, so a surface member reduces to a spec path. */
 export function memberPath(member: unknown): string | undefined {
@@ -435,6 +432,7 @@ export function countFileLines(path: string): number {
     }
     return count;
   } catch {
+    // ignore: missing file returns 0 line count
     return 0;
   }
 }

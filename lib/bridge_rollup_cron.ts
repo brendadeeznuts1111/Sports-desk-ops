@@ -36,6 +36,7 @@
  * @see scripts/f402_weblog_bridge.ts
  */
 
+import type { ReadableSubprocess } from "bun";
 import {
   appendFileSync,
   mkdirSync,
@@ -49,10 +50,8 @@ import {
   GSLIVE_MANUAL_DUAL_AUTH_ACTION,
   isGsliveCloudflareBlockedError,
 } from "./gslive_auto_session.ts";
-import {
-  bridgeWeblogCorpusPresent,
-  resolveBridgeWeblogCorpusFrom,
-} from "./f402_weblog_bridge_inputs.ts";
+import { resolveBridgeWeblogCorpusFrom } from "./f402_weblog_bridge_inputs.ts";
+import { SpawnOutput } from "./spawn_output.ts";
 import {
   ensureF402Session,
   readF402Session,
@@ -206,15 +205,14 @@ export const BRIDGE_ROLLUP_JOBS: readonly BridgeRollupJobSpec[] = [
   {
     id: "weblog",
     label: "WebLog overlap bridge",
-    // Staged activity JSONL (`--from`); default desk-date path or `F402_WEBLOG_FROM`.
+    // Capture fresh Mode A activity for the recent pending snapshot before publishing.
     args: [
       "bun",
       "--no-orphans",
       "--no-env-file",
       "run",
       "scripts/f402_weblog_bridge.ts",
-      "--from",
-      "{weblogFrom}",
+      "--capture-pending",
       "--out",
       "{root}/scratch/bridge-rollup/weblog.json",
     ],
@@ -481,7 +479,7 @@ function lastLogLine(stderr: string): string | null {
 const BUN_VERSION_LINE = /^Bun v\d+\.\d+/;
 
 const FAILURE_LINE =
-  /^(error:|fatal:|\[[^\]]+\] fatal:)|HTTP \d{3}|ENOENT:|cannot read /i;
+  /^(?:[\w.]*Error:|error:|fatal:|\[[^\]]+\] (?:fatal:|R2 publish failed\b))|HTTP \d{3}|ENOENT:|cannot read /i;
 
 function meaningfulLogLines(text: string): readonly string[] {
   return text
@@ -645,27 +643,9 @@ export function keychainCredentialProbe(
   void options.tokenFilePresent;
   const gsidName = options.gsidName ?? GSID_KEYCHAIN_NAME;
   const agentIdName = options.agentIdName ?? F402_KEYCHAIN_NAMES.agentId;
-  const probeRoot = options.root ?? defaultRoot();
 
   return {
     async check(job) {
-      if (job.id === "weblog") {
-        let from: string;
-        try {
-          from = resolveBridgeWeblogCorpusFrom(probeRoot, {
-            env,
-            now: () => new Date(),
-          });
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          return { ok: false, error: message };
-        }
-        const present = bridgeWeblogCorpusPresent(from);
-        return present.ok
-          ? { ok: true, source: "corpus" }
-          : { ok: false, error: present.message };
-      }
       if (job.id === "bridge3c" || job.id === "wagers-by-state") {
         const envNames = [
           "GSLIVE_SESSION_ID",
@@ -766,6 +746,7 @@ function lastJsonObject(text: string): unknown | null {
   try {
     return JSON.parse(last) as unknown;
   } catch {
+    // ignore: non-JSON final stdout line returns null for structured summary parse
     return null;
   }
 }
@@ -774,13 +755,6 @@ function lastJsonObject(text: string): unknown | null {
  * The slice of a spawned child this module uses. Declared structurally so the Bun shape catalog
  * still sees exactly one shape here (`Bun.spawn`); the child-process type is not a surface.
  */
-type BridgeChildProcess = {
-  readonly exited: Promise<number>;
-  readonly stdout: ReadableStream<Uint8Array> | null;
-  readonly stderr: ReadableStream<Uint8Array> | null;
-  kill: (signal?: number | NodeJS.Signals) => void;
-};
-
 function defaultSpawnJob(
   root: string,
 ): NonNullable<BridgeRollupCycleOptions["spawnJob"]> {
@@ -789,7 +763,7 @@ function defaultSpawnJob(
     for (const [name, value] of Object.entries(job.childEnv)) {
       if (typeof value === "string") childEnv[name] = value;
     }
-    let proc: BridgeChildProcess;
+    let proc: ReadableSubprocess;
     try {
       proc = Bun.spawn([...argv], {
         cwd: root,
@@ -812,16 +786,12 @@ function defaultSpawnJob(
       try {
         proc.kill(9);
       } catch {
-        // The process may have exited between the timeout and the kill.
+        // ignore: child process may have exited between timeout and SIGKILL
       }
     }, job.timeoutMs);
     try {
-      const [stdout, stderr, exitCode] = await Promise.all([
-        proc.stdout!.text(),
-        proc.stderr!.text(),
-        proc.exited,
-      ]);
-      return { exitCode: exitCode ?? -1, stdout, stderr, timedOut };
+      const { exitCode, stdout, stderr } = await SpawnOutput.collect(proc);
+      return { exitCode, stdout, stderr, timedOut };
     } finally {
       clearTimeout(timer);
     }
@@ -835,7 +805,11 @@ function defaultReadArtifact(): NonNullable<
     if (job.artifactPath === undefined) return lastJsonObject(job.stdout);
     try {
       return JSON.parse(readFileSync(job.artifactPath, "utf8")) as unknown;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[bridge_rollup_cron] failed to read or parse bridge job artifact JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       return null;
     }
   };
@@ -1030,7 +1004,11 @@ export function parseBridgeRollupState(raw: unknown): BridgeCycleState | null {
 function readState(path: string): BridgeCycleState | null {
   try {
     return parseState(JSON.parse(readFileSync(path, "utf8")) as unknown);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bridge_rollup_cron] failed to read or parse bridge rollup state file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1221,9 +1199,24 @@ export async function runBridgeRollupCycle(
   let gsliveSessionReady: boolean | null = null;
   let gsliveSessionError: string | null = null;
 
+  const warnSkippedBridgeJob = (job: BridgeRollupJobSpec): void => {
+    const credentialNames =
+      job.requiredEnv.length > 0
+        ? job.requiredEnv
+        : GSLIVE_SESSION_JOB_IDS.has(job.id)
+          ? ["GSLIVE_SESSION_ID"]
+          : F402_SESSION_JOB_IDS.has(job.id)
+            ? ["F402_AGENT_ID", "F402_BEARER_TOKEN"]
+            : ["session"];
+    console.warn(
+      `[bridge_rollup_cron] skipping job ${job.id} (${job.label}): missing credentials (${credentialNames.join(", ")})`,
+    );
+  };
+
   for (const job of selected) {
     if (F402_SESSION_JOB_IDS.has(job.id)) {
       if (f402SessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1241,6 +1234,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           f402SessionReady = false;
           f402SessionError = `F402 auth failed: ${describeError(error)}`;
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1256,6 +1250,7 @@ export async function runBridgeRollupCycle(
 
     if (GSLIVE_SESSION_JOB_IDS.has(job.id)) {
       if (gsliveSessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1273,6 +1268,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           gsliveSessionReady = false;
           gsliveSessionError = gsliveSessionFailureMessage(error);
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1288,6 +1284,7 @@ export async function runBridgeRollupCycle(
 
     const decision = await credentials.check(job);
     if (!decision.ok) {
+      warnSkippedBridgeJob(job);
       jobs.push({
         id: job.id,
         label: job.label,

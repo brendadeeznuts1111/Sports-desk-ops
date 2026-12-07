@@ -5,26 +5,31 @@ desk's operator surfaces as native tools the agent calls directly, instead of
 shelling out and scraping stdout.
 
 ```
-sportsdesk({ view, ... })   one read-only tool; `view` selects one of thirteen surfaces:
-  status     the local desk stack: checkout state, webview service health AND build age
-  data       what the desk has on disk: dataset inventory, record counts, ages
-  downline   questions over the downline snapshot: summary, one agent, top agents
-  customer   customer-book questions with every count DERIVED at call time
-  links      canonical GSLive Manager deep links per customer, incl. canceled + Filters values
-  markets    staged combo/CLV reports: identity gates, wallet attribution, 4-week counterfactual
-  ticker     the bet ticker and pending report, derived from the capture files
-  wagers     the snapshot wager-state table: legs vs wagers, deduped wagerRisk, spanning, quality, automation health, capture trends
-  endpoints  endpoint evidence scan: tiers, captures, probe catalog, spec gaps, route surface
-  security   security scan: secrets, capture redaction, classified F402 identifiers, calibration
-  sharp      sharp-money scan: p90 cutoff, sensitivity, collinearity, agents, leagues
-  weblogs    getWebLog evidence: captures, modes, redaction, whether IP rows exist
-  dev        the repo's verification gates, reported not_run until executed
+sportsdesk({ view, ... })   one read-only tool; `view` selects one of fifteen surfaces:
+  status            the local desk stack: checkout state, webview service health AND build age
+  console_depth     the console-depth chain: profile env, resolved option, bunfig, effective winner
+  terminal_profile  persisted terminal profiles: console depth, token/theme counts, settings
+  data              what the desk has on disk: dataset inventory, record counts, ages
+  downline          questions over the downline snapshot: summary, one agent, top agents
+  customer          customer-book questions with every count DERIVED at call time
+  links             canonical GSLive Manager deep links per customer, incl. canceled + Filters values
+  markets           staged combo/CLV reports: identity gates, wallet attribution, 4-week counterfactual
+  ticker            the bet ticker and pending report, derived from the capture files
+  wagers            the snapshot wager-state table: legs vs wagers, deduped wagerRisk, spanning, quality, automation health, capture trends
+  endpoints         endpoint evidence scan: tiers, captures, probe catalog, spec gaps, route surface
+  security          security scan: secrets, capture redaction, classified F402 identifiers, calibration
+  sharp             sharp-money scan: p90 cutoff, sensitivity, collinearity, agents, leagues
+  weblogs           getWebLog evidence: captures, modes, redaction, whether IP rows exist
+  dev               the repo's verification gates, reported not_run until executed
 ```
 
-Thirteen tool schemas cost ~21.9 KB of tool definitions in every model request for a surface
-that is called a handful of times a day; one `sportsdesk` tool with a `view` enum costs 7.0 KB
-(measured 2026-11-27). Each view keeps its own definition, argument checks and closed sets:
-`register(...)` collects them and the dispatcher forwards `{ view, ...args }` to one of them.
+The individual tool schemas cost ~21.9 KB of tool definitions in every model request — measured
+2026-11-27, when there were thirteen — for a surface that is called a handful of times a day; one
+`sportsdesk` tool with a `view` enum costs about 7.0 KB. The console-depth and terminal-profile
+surfaces ride the same wrapper, so they add view lines to that one schema instead of two more
+definitions.
+Each view keeps its own definition, argument checks and closed sets: `register(...)` collects them
+and the dispatcher forwards `{ view, ...args }` to one of them.
 
 The four scan tools answer a different question than the rest: not "what is the
 number" but "what does the evidence actually prove". They read
@@ -295,7 +300,7 @@ between the plugin and the desk's own tooling.
 
 |                  | Runtime             | `typeof Bun` | Does                       |
 | ---------------- | ------------------- | ------------ | -------------------------- |
-| Repo commands    | **Bun 1.4.4**       | `object`     | the CLI, gates and tests   |
+| Repo commands    | **Bun 1.4.5**       | `object`     | the CLI, gates and tests   |
 | Host plugin shim | **Electron's Node** | `undefined`  | runs `apply()`, spawns Bun |
 
 `Bun` is a global injected by the Bun runtime, not a library you can import. DSH is an
@@ -376,7 +381,7 @@ bun dsh-plugin/verify-load.mjs
 ```
 
 Imports the module with a fake `ctx`, asserts the zero-dependency contract, the one `sportsdesk` tool
-declaration and its thirteen views, and exercises every closed set with unknown names — including
+declaration and its fifteen views, and exercises every closed set with unknown names — including
 `toString`, `__proto__` and `constructor` — plus the report form (`sportsdesk_dev` with no
 `run`) leaving every gate `not_run` and `ok:null`.
 
@@ -440,15 +445,15 @@ Both stay shell commands where a human is in the loop.
 
 ## Layout
 
-| File                 | Role                                                                  |
-| -------------------- | --------------------------------------------------------------------- |
-| `index.js`           | The Host plugin: one `sportsdesk` tool over thirteen read-only views. |
-| `cordis.patch.yml`   | Bundle layer that inserts the plugin row and its config.              |
-| `package.json`       | Manifest: `dsh.bundle.patch`, exports (entry, patch, locale, icon).   |
-| `locale/en.json`     | Plugin Manager title and description.                                 |
-| `icon.svg`           | Original icon for the plugin row.                                     |
-| `verify-load.mjs`    | Stage 1: Bun load + refusal test.                                     |
-| `verify-runtime.mjs` | Stage 2: host-runtime execution test.                                 |
+| File                 | Role                                                                 |
+| -------------------- | -------------------------------------------------------------------- |
+| `index.js`           | The Host plugin: one `sportsdesk` tool over fifteen read-only views. |
+| `cordis.patch.yml`   | Bundle layer that inserts the plugin row and its config.             |
+| `package.json`       | Manifest: `dsh.bundle.patch`, exports (entry, patch, locale, icon).  |
+| `locale/en.json`     | Plugin Manager title and description.                                |
+| `icon.svg`           | Original icon for the plugin row.                                    |
+| `verify-load.mjs`    | Stage 1: Bun load + refusal test.                                    |
+| `verify-runtime.mjs` | Stage 2: host-runtime execution test.                                |
 
 ## Release sequence
 

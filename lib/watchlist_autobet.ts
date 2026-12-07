@@ -1737,7 +1737,7 @@ export async function appendLedgerEvent(
     const info = await stat(path);
     if ((info.mode & 0o077) !== 0) await chmod(path, 0o600);
   } catch {
-    // Best effort: a refused chmod must not lose the appended event.
+    // ignore: best-effort chmod 0600 must not lose appended autobet event
   }
 }
 

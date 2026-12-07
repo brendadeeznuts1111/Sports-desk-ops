@@ -336,7 +336,11 @@ export async function runNormalizer(options: CliOptions): Promise<{
       let raw: RawWagerInput;
       try {
         raw = JSON.parse(trimmed);
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[normalize] skipping malformed JSONL line during normalization:",
+          err instanceof Error ? err.message : String(err),
+        );
         continue;
       }
 

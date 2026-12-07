@@ -21,6 +21,8 @@
  */
 
 import { parseArgs } from "node:util";
+import type { ReadableSyncSubprocess } from "bun";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -86,7 +88,7 @@ function cleanupActiveTempDir() {
     try {
       rmSync(activeTmpDir, { recursive: true, force: true });
     } catch {
-      // ignore during signal termination
+      // ignore: best-effort temp directory cleanup during signal termination
     }
     activeTmpDir = null;
   }
@@ -311,21 +313,21 @@ async function main() {
   console.log(
     `[gdocs] Cloning template ${templateId} with secure generic placeholder...`,
   );
-  let cpProc = Bun.spawnSync(["gdrive", ...cpArgs], {
+  let cpProc: ReadableSyncSubprocess = spawnSyncBounded(["gdrive", ...cpArgs], {
     env: minimalSubprocessEnv,
   });
 
   // R4: Fallback if --json is unrecognized by older gdrive build
   if (
     cpProc.exitCode !== 0 &&
-    cpProc.stderr?.toString().includes("unknown flag")
+    cpProc.stderr.toString().includes("unknown flag")
   ) {
     console.warn(
       "[gdocs] Older gdrive CLI detected (no --json); retrying with standard output...",
     );
     const fallbackCpArgs = ["mutate", "cp", templateId, genericCloneTitle];
     if (values.parent) fallbackCpArgs.push("--parent", values.parent);
-    cpProc = Bun.spawnSync(["gdrive", ...fallbackCpArgs], {
+    cpProc = spawnSyncBounded(["gdrive", ...fallbackCpArgs], {
       env: minimalSubprocessEnv,
     });
   }
@@ -333,14 +335,14 @@ async function main() {
   if (cpProc.exitCode !== 0) {
     console.error(
       "[gdocs] Error copying template via gdrive cp:",
-      cpProc.stderr?.toString() || cpProc.stdout?.toString(),
+      cpProc.stderr.toString() || cpProc.stdout.toString(),
     );
     process.exit(1);
   }
 
   // Parse new file ID from gdrive JSON or anchored fallback
   let newDocId: string | null = null;
-  const cpStdout = cpProc.stdout ? cpProc.stdout.toString() : "";
+  const cpStdout = cpProc.stdout.toString();
   try {
     const parsed = JSON.parse(cpStdout);
     if (parsed && typeof parsed.id === "string") {
@@ -371,7 +373,7 @@ async function main() {
   // 3. R5/P5: Reset ACL Permissions to owner-only before writing any substitutions (FAIL-CLOSED)
   if (!values["skip-acl-reset"]) {
     console.log(`[gdocs] Resetting document ACL permissions to owner-only...`);
-    const permProc = Bun.spawnSync(
+    const permProc = spawnSyncBounded(
       ["gdrive", "readonly", "permissions", newDocId, "--json"],
       {
         env: minimalSubprocessEnv,
@@ -381,21 +383,19 @@ async function main() {
     if (permProc.exitCode !== 0) {
       console.error(
         "[gdocs] Error querying permissions for ACL reset:",
-        permProc.stderr?.toString() || permProc.stdout?.toString(),
+        permProc.stderr.toString() || permProc.stdout.toString(),
       );
       hydrationFailed = true;
     } else {
       try {
-        const perms = JSON.parse(
-          permProc.stdout ? permProc.stdout.toString() : "[]",
-        );
+        const perms = JSON.parse(permProc.stdout.toString());
         if (Array.isArray(perms)) {
           for (const perm of perms) {
             if (perm && perm.role !== "owner" && perm.id) {
               console.log(
                 `[gdocs] Removing inherited non-owner permission: ${perm.id} (${perm.role})`,
               );
-              const rmPermProc = Bun.spawnSync(
+              const rmPermProc = spawnSyncBounded(
                 ["gdrive", "mutate", "remove-permission", newDocId, perm.id],
                 {
                   env: minimalSubprocessEnv,
@@ -403,7 +403,7 @@ async function main() {
               );
               if (rmPermProc.exitCode !== 0) {
                 console.error(
-                  `[ERROR] Failed to remove permission ${perm.id}: ${rmPermProc.stderr?.toString()}. Aborting for confidentiality.`,
+                  `[ERROR] Failed to remove permission ${perm.id}: ${rmPermProc.stderr.toString()}. Aborting for confidentiality.`,
                 );
                 hydrationFailed = true;
                 break; // Stop immediately
@@ -433,7 +433,7 @@ async function main() {
       console.log(
         `[gdocs] Applying final document title securely via batch operation...`,
       );
-      const renameProc = Bun.spawnSync(
+      const renameProc = spawnSyncBounded(
         ["gdrive", "mutate", "batch", "-f", renameBatchPath],
         {
           env: minimalSubprocessEnv,
@@ -442,7 +442,7 @@ async function main() {
       if (renameProc.exitCode !== 0) {
         console.error(
           "[gdocs] Error renaming document via gdrive batch:",
-          renameProc.stderr?.toString() || renameProc.stdout?.toString(),
+          renameProc.stderr.toString() || renameProc.stdout.toString(),
         );
         hydrationFailed = true;
       }
@@ -455,7 +455,7 @@ async function main() {
           `[gdocs] Applying ${Object.keys(substitutions).length} substitutions securely via sed...`,
         );
         // Do NOT pass --regex; find and replacement must be literal strings (V1)
-        const sedProc = Bun.spawnSync(
+        const sedProc = spawnSyncBounded(
           ["gdocs", "mutate", "sed", newDocId, "-f", tmpSedPath],
           {
             env: minimalSubprocessEnv,
@@ -464,7 +464,7 @@ async function main() {
         if (sedProc.exitCode !== 0) {
           console.error(
             "[gdocs] Error executing gdocs mutate sed:",
-            sedProc.stderr?.toString() || sedProc.stdout?.toString(),
+            sedProc.stderr.toString() || sedProc.stdout.toString(),
           );
           hydrationFailed = true;
         } else {
@@ -483,7 +483,7 @@ async function main() {
     console.log(
       `[gdocs] Verifying hydrated document for unreplaced sentinels and secrets...`,
     );
-    const readProc = Bun.spawnSync(
+    const readProc = spawnSyncBounded(
       ["gdocs", "readonly", "read", newDocId, "--comments=false"],
       {
         env: minimalSubprocessEnv,
@@ -493,16 +493,13 @@ async function main() {
     if (readProc.exitCode !== 0) {
       console.error(
         "[gdocs] Error reading back document for sentinel verification:",
-        readProc.stderr?.toString() || readProc.stdout?.toString(),
+        readProc.stderr.toString() || readProc.stdout.toString(),
       );
       hydrationFailed = true;
     } else {
-      const check = checkUnresolvedSentinels(
-        readProc.stdout ? readProc.stdout.toString() : "",
-        {
-          sensitivePatterns: DEFAULT_SENSITIVE_PATTERNS,
-        },
-      );
+      const check = checkUnresolvedSentinels(readProc.stdout.toString(), {
+        sensitivePatterns: DEFAULT_SENSITIVE_PATTERNS,
+      });
 
       if (!check.valid) {
         console.error(
@@ -528,9 +525,12 @@ async function main() {
 
     if (!values["keep-on-failure"]) {
       console.log(`[gdocs] Auto-trashing incomplete document ${newDocId}...`);
-      const trashProc = Bun.spawnSync(["gdrive", "mutate", "trash", newDocId], {
-        env: minimalSubprocessEnv,
-      });
+      const trashProc = spawnSyncBounded(
+        ["gdrive", "mutate", "trash", newDocId],
+        {
+          env: minimalSubprocessEnv,
+        },
+      );
       if (trashProc.exitCode === 0) {
         console.error(
           `[gdocs] Incomplete document moved to Drive trash (recoverable via 'gdrive mutate untrash ${newDocId}').`,

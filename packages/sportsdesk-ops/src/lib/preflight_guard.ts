@@ -261,6 +261,7 @@ export function assertSafeExecArgv(
     try {
       return realpathSync(root);
     } catch {
+      // ignore: missing root directory keeps nominal path for prefix check
       return root;
     }
   });

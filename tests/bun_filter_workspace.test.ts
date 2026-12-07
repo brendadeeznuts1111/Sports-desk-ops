@@ -15,6 +15,10 @@ import { join } from "node:path";
  * Re-measured 2026-11-19: a directory path *does* match, but only with a leading `./` —
  * `--filter './packages/ba*'` and `--filter './packages/ba-example'` both run the workspace,
  * while the bare form above stays unmatched. The prefix is the rule, not whether paths work.
+ *
+ * The fixture's `schema` script deliberately does nothing but print a line: these cases pin the
+ * filter's matching rules, and running the repo's real schema pipeline here (as it did until
+ * 2026-11-28) made the exact-path assertion race the schema suites under `bun test --parallel`.
  */
 
 const ROOT = join(import.meta.dir, "..");
@@ -72,5 +76,19 @@ describe("bun run --filter on the ba-example reference workspace", () => {
     const exact = runFilter(["--filter", "./packages/ba-example", "schema"]);
     expect(exact.code).toBe(0);
     expect(exact.out.split("\n")[0]).toStartWith("ba-example schema:");
+  }, 30_000);
+
+  test("extglob patterns work in --filter for name and ./path filters", () => {
+    const byName = runFilter(["--filter", "@(ba-example)", "schema"]);
+    expect(byName.code).toBe(0);
+    expect(byName.out.split("\n")[0]).toStartWith("ba-example schema:");
+
+    const byPath = runFilter([
+      "--filter",
+      "./packages/@(ba-example)",
+      "schema",
+    ]);
+    expect(byPath.code).toBe(0);
+    expect(byPath.out.split("\n")[0]).toStartWith("ba-example schema:");
   }, 30_000);
 });

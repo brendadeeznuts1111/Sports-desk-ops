@@ -41,7 +41,7 @@ UNKNOWN instead of being guessed, zeroed or scaled. A captured feed response set
 - **No captured feed exists.** `docs/evidence/captures/` holds Manager JSON/HAR captures only;
   [`docs/evidence/ledger.json`](../evidence/ledger.json) carries the `GET /api/xml-odds/soa` producer
   surface but no feed payload; the only live-feed reference is the `SPORTSDESK_XML_FEED_URL` env var
-  in [`packages/sportsdesk-ops/src/bin/xml-parse.ts`](../../packages/sportsdesk-ops/src/bin/xml-parse.ts),
+  in [`packages/sportsdesk-ops/src/bin/xml-ingest.ts`](../../packages/sportsdesk-ops/src/bin/xml-ingest.ts),
   and no sample URL or response body is committed.
 
 ## The constraint

@@ -1,11 +1,13 @@
 /** Direct 4C `Manager/getPending` fetch, validation and capture persistence. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { firstF402AgentId, normalizeF402AgentId } from "./f402_agent_id.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import {
   F402_KEYCHAIN_NAMES,
   readSecretCanonicalThenLegacy,
 } from "./secrets.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** Desk-server path: the keychain holds the agent id when the cron env does not. */
 const defaultResolveAgentId = (): Promise<string | null> =>
@@ -76,6 +78,7 @@ export function readF402TokenFile(
   try {
     return validateF402Token(readFile(path));
   } catch {
+    // ignore: missing or invalid token file returns null
     return null;
   }
 }
@@ -156,6 +159,7 @@ export function f402BearerResolvable(
     resolveF402BearerTokenDetailed(options);
     return true;
   } catch {
+    // ignore: bearer token availability probe converts missing token throw to false
     return false;
   }
 }
@@ -219,9 +223,6 @@ export interface PendingFetchResult {
   readonly body: Readonly<Record<string, string | number>>;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 /** Class A guard: reject auth traps and require a bare array or `{ LIST: [...] }`. */
 export function extractPendingLegs(
   payload: unknown,
@@ -251,16 +252,12 @@ export async function fetchF402Pending(
     "https://fantasy402.com"
   ).replace(/\/+$/, "");
   const url = `${base}/cloud/api/Manager/getPending`;
-  const explicitAgentId = (options.agentId ?? "").trim();
-  const envAgentId = (Bun.env.F402_AGENT_ID ?? "").trim();
   const agentId =
-    explicitAgentId !== ""
-      ? explicitAgentId
-      : envAgentId !== ""
-        ? envAgentId
-        : (
-            (await (options.resolveAgentId ?? defaultResolveAgentId)()) ?? ""
-          ).trim();
+    firstF402AgentId(options.agentId) ??
+    firstF402AgentId(Bun.env.F402_AGENT_ID) ??
+    normalizeF402AgentId(
+      await (options.resolveAgentId ?? defaultResolveAgentId)(),
+    );
   const explicitOwner = (options.agentOwner ?? "").trim();
   const envOwner = (Bun.env.F402_AGENT_OWNER ?? "").trim();
   const agentOwner =

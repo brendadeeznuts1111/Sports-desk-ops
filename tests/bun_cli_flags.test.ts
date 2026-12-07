@@ -24,7 +24,7 @@ import {
 const SURFACE = readBunCliSurface();
 const RUN_SURFACE = readBunRunCliSurface();
 
-describe("pinned Bun CLI surface (1.4.4)", () => {
+describe("pinned Bun CLI surface (1.4.5)", () => {
   test("every flag our tooling depends on is declared by the runtime", () => {
     expect(missingRequiredFlags(SURFACE)).toEqual([]);
     for (const flag of REQUIRED_BUN_CLI_FLAGS) {

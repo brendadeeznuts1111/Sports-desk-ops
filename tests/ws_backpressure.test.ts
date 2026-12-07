@@ -81,6 +81,9 @@ describe("bridge hub handler", () => {
         subscriptions: [],
         subscribe: () => {},
         unsubscribe: () => {},
+        send: () => -1,
+        pause: () => {},
+        resume: () => {},
       },
       JSON.stringify({ type: "PING" }),
     );
@@ -146,7 +149,9 @@ describe("stalled subscriber on a real Bun.serve", () => {
         message() {},
       },
     });
-    stops.push(() => server.stop(true));
+    stops.push(() => {
+      void server.stop(true);
+    });
     const peer = await stalledPeer(server.port as number, "/");
     stops.push(peer.end);
     expect(await until(() => server.subscriberCount("t") === 1, 2000)).toBe(
@@ -206,6 +211,8 @@ describe("bridgeWebsocket.error", () => {
       subscribe: () => {},
       unsubscribe: () => {},
       send: () => 0,
+      pause: () => {},
+      resume: () => {},
       close: (code, reason) => {
         closes.push({ code, reason });
       },

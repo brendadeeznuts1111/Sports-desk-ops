@@ -22,7 +22,6 @@ import {
   type BridgeRollupJobId,
   type BridgeSpawnResult,
 } from "../lib/bridge_rollup_cron.ts";
-import { resolveBridgeWeblogCorpusFrom } from "../lib/f402_weblog_bridge_inputs.ts";
 
 type Artifacts = Partial<Record<BridgeRollupJobId, unknown>>;
 
@@ -561,8 +560,7 @@ describe("bridge rollup cycle", () => {
       "--no-env-file",
       "run",
       "scripts/f402_weblog_bridge.ts",
-      "--from",
-      resolveBridgeWeblogCorpusFrom(root, { now: () => new Date(NOW) }),
+      "--capture-pending",
       "--out",
       join(root, "scratch", "bridge-rollup", "weblog.json"),
     ]);
@@ -648,12 +646,16 @@ describe("bridge rollup cycle", () => {
       "--no-env-file",
       "run",
       "scripts/f402_weblog_bridge.ts",
-      "--from",
-      "{weblogFrom}",
+      "--capture-pending",
       "--out",
       "{root}/scratch/bridge-rollup/weblog.json",
     ]);
     expect(byId("weblog").requiredEnv).toEqual([]);
+    expect(
+      BRIDGE_ROLLUP_JOBS.filter((job) => job.requiredEnv.length === 0)
+        .map((job) => job.id)
+        .sort(),
+    ).toEqual(["wagers-publish", "weblog"]);
   });
 
   test("keeps the other schedule's alerts in state across subset cycles", async () => {
@@ -879,6 +881,20 @@ describe("bridge digest HTML", () => {
 });
 
 describe("lastBridgeJobFailureHint", () => {
+  test("preserves weblog publication causes instead of Bun stack frames", () => {
+    expect(
+      lastBridgeJobFailureHint(
+        "[weblog] R2 publish failed at manifest: R2 PUT manifests/f402-weblog/latest precondition failed (412)\n    at async main (/repo/scripts/f402_weblog_bridge.ts:446:27)\nBun v1.4.4\n",
+        "",
+      ),
+    ).toContain("precondition failed (412)");
+    expect(
+      lastBridgeJobFailureHint(
+        "TypeError: fetch failed\n    at async main (/repo/script.ts:1:1)\n",
+        "",
+      ),
+    ).toBe("TypeError: fetch failed");
+  });
   test("surfaces HTTP error on stdout when stderr is only the Bun banner", () => {
     const hint = lastBridgeJobFailureHint(
       "\nBun v1.4.4 (macOS arm64)\n",
@@ -981,5 +997,47 @@ describe("bridge job failure surfacing", () => {
     });
     expect(result.jobs[0]?.ok).toBe(false);
     expect(result.jobs[0]?.error).toContain("HTTP 401");
+  });
+
+  test("warns on skipped bridge jobs using credential names only (Refs #673)", async () => {
+    const root = makeRoot();
+    const secretSentinel = "SUPER_SECRET_DO_NOT_LOG_VALUE_98765";
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((a) => String(a)).join(" "));
+    };
+    try {
+      await runBridgeRollupCycle({
+        root,
+        env: { UNRELATED_SECRET: secretSentinel },
+        jobs: ["bridge3a", "bridge3c"],
+        ensureGsliveSession: async () => {},
+        ensureF402Session: async () => {},
+        spawnJob: async () => ({
+          exitCode: 0,
+          stdout: "",
+          stderr: "",
+          timedOut: false,
+        }),
+        readArtifact: async () => null,
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3a") && w.includes("F402_AGENT_ID"),
+      ),
+    ).toBe(true);
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3c") && w.includes("GSLIVE_SESSION_ID"),
+      ),
+    ).toBe(true);
+    for (const line of warnings) {
+      expect(line).not.toContain(secretSentinel);
+    }
   });
 });

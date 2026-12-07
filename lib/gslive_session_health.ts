@@ -166,6 +166,7 @@ export function gsliveCookieNames(cookieHeader: string): readonly string[] {
   try {
     return [...new CookieMap(cookieHeader).keys()];
   } catch {
+    // ignore: malformed cookie header returns empty key list
     return [];
   }
 }

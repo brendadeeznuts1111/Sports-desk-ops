@@ -70,6 +70,7 @@ function isSymlink(filePath: string): boolean {
   try {
     return lstatSync(filePath).isSymbolicLink();
   } catch {
+    // ignore: missing path returns false for symlink probe
     return false;
   }
 }

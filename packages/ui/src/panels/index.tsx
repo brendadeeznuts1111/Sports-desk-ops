@@ -35,6 +35,7 @@ export {
   CustomersTabPanel,
   type CustomersTabPanelProps,
 } from "./CustomersTabPanel.tsx";
+export { ThemeToggle, type ThemeToggleProps } from "./ThemeToggle.tsx";
 export {
   WireContractChip,
   type WireContractChipProps,
@@ -50,6 +51,8 @@ export {
 export {
   RankingsTabPanel,
   type RankingsTabPanelProps,
+  type SeparatedTierClassification,
+  splitTierAndClassification,
 } from "./RankingsTabPanel.tsx";
 export {
   ShiftHandoffModal,

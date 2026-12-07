@@ -1418,7 +1418,11 @@ export function createDeskStore() {
       await Clipboard.writeText(snapshot);
       copiedDiagnosticsBytes.set(snapshot.length);
       return true;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[nsh-desk] failed to write diagnostics to clipboard:",
+        err instanceof Error ? err.message : String(err),
+      );
       return false;
     }
   };

@@ -1,0 +1,121 @@
+{
+  "$id": "design-stylesheets/v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Stylesheet inventory for design/stylesheets.manifest.json (Option B, referenced from design/registry.json source_of_truth.stylesheets_manifest). Object keys are UTF-16 sorted; cascade.layers, loadOrder, hrefs, surfaces.*.ids and variants.* keep semantic order and are never sorted. Validated by scripts/check-metadata.ts and scripts/check_design_registry.ts with the schema subset in lib/design_registry.ts.",
+  "properties": {
+    "$schema": { "type": "string" },
+    "brandScope": { "enum": ["unified", "pph-ops-separate"] },
+    "schema": { "const": "design-stylesheets/v1" },
+    "sourceCommit": { "pattern": "^[a-f0-9]{40}$", "type": "string" },
+    "stylesheets": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "brandScope": { "enum": ["unified", "pph-ops-separate"] },
+          "bytes": { "minimum": 0, "type": "integer" },
+          "generated": { "type": "boolean" },
+          "lvhaStatus": { "enum": ["pass", "fail", "n/a"] },
+          "path": { "type": "string" },
+          "role": {
+            "enum": [
+              "generated-tokens",
+              "hand-written-tokens",
+              "base",
+              "components",
+              "variants",
+              "css-module",
+              "embedded-inline"
+            ]
+          },
+          "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+          "source": { "type": "string" },
+          "tokenPrefixes": {
+            "items": { "pattern": "^--[a-z0-9]+-\\*$", "type": "string" },
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "path",
+          "role",
+          "bytes",
+          "sha256",
+          "generated",
+          "brandScope",
+          "lvhaStatus",
+          "source",
+          "tokenPrefixes"
+        ],
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "surfaces": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "cascade": {
+            "additionalProperties": false,
+            "properties": {
+              "layers": { "items": { "type": "string" }, "type": "array" },
+              "loadOrder": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "entry": { "type": "string" },
+                    "hrefs": {
+                      "items": { "type": "string" },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "kind": {
+                      "enum": [
+                        "html-link",
+                        "html-render",
+                        "js-import",
+                        "css-import"
+                      ]
+                    }
+                  },
+                  "required": ["entry", "kind", "hrefs"],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": ["layers", "loadOrder"],
+            "type": "object"
+          },
+          "ids": {
+            "items": { "type": "string" },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "pins": {
+            "additionalProperties": { "type": "string" },
+            "type": "object"
+          }
+        },
+        "required": ["cascade", "ids"],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "variants": {
+      "additionalProperties": {
+        "items": { "type": "string" },
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+      },
+      "type": "object"
+    },
+    "version": { "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "type": "string" }
+  },
+  "required": ["schema", "version", "brandScope", "stylesheets", "surfaces"],
+  "type": "object"
+}

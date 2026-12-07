@@ -22,9 +22,7 @@ import {
 const report = buildSqliteSchemaReport();
 
 declare global {
-  // eslint-disable-next-line no-var
   var __schemaReport: typeof report;
-  // eslint-disable-next-line no-var
   var __schemaInspect: {
     summary: typeof inspectSummary;
     columns: typeof inspectColumns;

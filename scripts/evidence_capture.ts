@@ -21,6 +21,7 @@
  */
 
 import { readFile } from "node:fs/promises";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { join } from "node:path";
 import {
   AllowlistError,
@@ -494,7 +495,7 @@ async function extractPortalAuthorization(
       return fromStorage;
     }
   } catch {
-    // Storage access can be denied by the page; fall through to XHR capture.
+    // ignore: page storage access may be denied; fall through to XHR capture
   }
   try {
     await view.evaluate(`(() => {
@@ -528,6 +529,7 @@ async function extractPortalAuthorization(
       await Bun.sleep(250);
     }
   } catch {
+    // ignore: XHR hook injection is best-effort during page navigation
     return undefined;
   }
 }
@@ -689,7 +691,7 @@ async function persistRecords(
   const manifest = await store.finalize();
   // Keep committed capture records formatter-clean (repo CI runs
   // `format:check` over docs/evidence/captures when the store is committed).
-  Bun.spawnSync([process.execPath, "fmt", outDir], { cwd: outDir });
+  spawnSyncBounded([process.execPath, "fmt", outDir], { cwd: outDir });
   return {
     outDir,
     manifestPath: join(outDir, "manifest.json"),

@@ -77,6 +77,7 @@ if (process.versions.bun) {
 
 const plugin = await import(new URL("./index.js", import.meta.url).href);
 const VIEW_TOOL_NAMES = [
+  "sportsdesk_console_depth",
   "sportsdesk_customer",
   "sportsdesk_data",
   "sportsdesk_dev",
@@ -87,6 +88,7 @@ const VIEW_TOOL_NAMES = [
   "sportsdesk_security",
   "sportsdesk_sharp",
   "sportsdesk_status",
+  "sportsdesk_terminal_profile",
   "sportsdesk_ticker",
   "sportsdesk_wagers",
   "sportsdesk_weblogs",
@@ -105,7 +107,7 @@ plugin.apply(
 );
 
 /**
- * The thirteen views share one registered tool. These checks were written against the
+ * The fifteen views share one registered tool. These checks were written against the
  * per-view tools, so this map keeps that shape: `byName.get("sportsdesk_links")` returns
  * `{ execute }`, which forwards to `sportsdesk.execute({ view: "links", ...args })`.
  */
@@ -318,6 +320,43 @@ await check("sportsdesk_downline executes (snapshot parse)", async () => {
   assert(result.available === true, "downline was unavailable");
   JSON.stringify(result);
 });
+
+await check(
+  "sportsdesk_terminal_profile executes (read-only store inspection)",
+  async () => {
+    const result = await byName.get("sportsdesk_terminal_profile").execute({});
+    assert(
+      result.available === true,
+      `tool unavailable: ${result.reason ?? "?"}`,
+    );
+    assert(
+      typeof result.db === "object" && result.db !== null,
+      "db report missing",
+    );
+    assert(Array.isArray(result.profiles), "profiles is not an array");
+  },
+);
+
+await check(
+  "sportsdesk_console_depth executes (shared resolution chain)",
+  async () => {
+    const result = await byName.get("sportsdesk_console_depth").execute({});
+    assert(
+      result.available === true,
+      `tool unavailable: ${result.reason ?? "?"}`,
+    );
+    assert(
+      typeof result.effective === "number",
+      `effective ${result.effective}`,
+    );
+    assert(
+      result.bunfig === null
+        ? result.winner !== "bunfig [console].depth"
+        : result.winner === "bunfig [console].depth",
+      `winner ${result.winner} with bunfig ${result.bunfig}`,
+    );
+  },
+);
 
 await check(
   "sportsdesk_links executes (CLI spawn, canceled 7-day window)",

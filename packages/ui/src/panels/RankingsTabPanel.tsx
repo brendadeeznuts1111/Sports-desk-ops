@@ -7,8 +7,68 @@ import {
 import { getLocalAgentHref, getLocalCustomerHref } from "../links.ts";
 import type { RankingsFilter } from "../types.ts";
 import { PopulationStrip } from "./PopulationStrip.tsx";
+import {
+  flexColumn,
+  flexRow,
+  plainLink,
+  textTone,
+  textWeight,
+  tint,
+} from "../style_primitives.ts";
+import { UI_COPY } from "../presentation_copy.ts";
 
 export type RankingsSourceStatus = "pending" | "ready" | "unavailable";
+
+export interface SeparatedTierClassification {
+  readonly tierLabelShort: string;
+  readonly classification: string;
+}
+
+/**
+ * Split combined rankings metadata (`tier` / `tierLabel`) into separate
+ * Classification text and Tier label values for distinct table columns.
+ */
+export function splitTierAndClassification(
+  tier: string,
+  tierLabel: string,
+): SeparatedTierClassification {
+  const rawTier = tier.trim();
+  const rawLabel = tierLabel.trim();
+
+  // Standard format: "Tier 3: Disciplined Sharp" or "Tier 2 - Steam Syndicate"
+  const prefixed = /^(Tier\s+\d+)\s*[:\-–—]\s*(.+)$/i.exec(rawLabel);
+  if (prefixed) {
+    const num = /\d+/.exec(prefixed[1] ?? "")?.[0];
+    return {
+      tierLabelShort: num ? `Tier ${num}` : prefixed[1]!.trim(),
+      classification: prefixed[2]!.trim(),
+    };
+  }
+
+  // Parse tier code such as "TIER_3" or "TIER_3_SHARP_DISCIPLINED"
+  const codeMatch = /^TIER_(\d+)(?:_(.+))?$/i.exec(rawTier);
+  const tierLabelShort = codeMatch ? `Tier ${codeMatch[1]}` : rawTier || "—";
+
+  if (
+    rawLabel &&
+    rawLabel.toUpperCase() !== rawTier.toUpperCase() &&
+    !/^Tier\s+\d+$/i.test(rawLabel)
+  ) {
+    return { tierLabelShort, classification: rawLabel };
+  }
+
+  if (codeMatch?.[2]) {
+    const humanized = codeMatch[2]
+      .split("_")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(" ");
+    return { tierLabelShort, classification: humanized };
+  }
+
+  // Signal Honesty: if the source carried only a tier code with no classification text, show "—"
+  return { tierLabelShort, classification: "—" };
+}
 
 export interface RankingsTabPanelProps {
   readonly rankingsSearch: string;
@@ -68,12 +128,14 @@ function RankingsSourceNotice({
         padding: "10px 14px",
         borderRadius: "8px",
         backgroundColor: unavailable
-          ? "rgba(239, 68, 68, 0.14)"
-          : "rgba(56, 189, 248, 0.12)",
+          ? tint("--sd-palette-red-500", 14)
+          : tint("--sd-state-accent", 12),
         border: unavailable
-          ? "1px solid rgba(239, 68, 68, 0.4)"
-          : "1px solid rgba(56, 189, 248, 0.35)",
-        color: unavailable ? "#fca5a5" : "#7dd3fc",
+          ? `1px solid ${tint("--sd-palette-red-500", 40)}`
+          : `1px solid ${tint("--sd-state-accent", 35)}`,
+        color: unavailable
+          ? "var(--sd-palette-red-300)"
+          : "var(--sd-palette-sky-300)",
         fontSize: "12px",
       }}
     >
@@ -81,6 +143,12 @@ function RankingsSourceNotice({
     </div>
   );
 }
+
+const EMPTY_TD: React.CSSProperties = {
+  ...styles.td,
+  textAlign: "center",
+  color: "var(--sd-text-muted)",
+};
 
 export function RankingsTabPanel({
   rankingsSearch,
@@ -128,7 +196,7 @@ export function RankingsTabPanel({
     (safePage + 1) * pageSize,
   );
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+    <div style={flexColumn("20px")}>
       <RankingsSourceNotice
         status={rankingsStatus}
         error={rankingsError}
@@ -163,7 +231,7 @@ export function RankingsTabPanel({
         </div>
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Proxy Conduits Detected</div>
-          <div style={{ ...styles.kpiVal, color: "#f87171" }}>
+          <div style={{ ...styles.kpiVal, color: "var(--sd-palette-red-400)" }}>
             {summary
               ? `${summary.conduitSubAgentCount.toLocaleString()} Agencies`
               : unmeasured}
@@ -218,7 +286,7 @@ export function RankingsTabPanel({
             🏆 30-Day Sharp Bettor Rankings & Downline Profiling (
             {filteredPlayers.length.toLocaleString()})
           </h3>
-          <span style={{ fontSize: "11px", color: "#64748b" }}>
+          <span style={textTone("--sd-palette-slate-500", "11px")}>
             Streaming batched evaluation (50k lines/chunk) · autoExecute: false
           </span>
         </div>
@@ -233,9 +301,9 @@ export function RankingsTabPanel({
               justifyContent: "space-between",
               gap: "8px",
               padding: "6px 12px",
-              borderBottom: "1px solid #1e293b",
+              borderBottom: "1px solid var(--sd-palette-slate-800)",
               fontSize: "11px",
-              color: "#94a3b8",
+              color: "var(--sd-text-muted)",
             }}
           >
             <span>
@@ -246,16 +314,16 @@ export function RankingsTabPanel({
               ).toLocaleString()}{" "}
               of {filteredPlayers.length.toLocaleString()}
             </span>
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <label style={{ color: "#64748b" }}>
+            <div style={flexRow("6px", { center: true })}>
+              <label style={textTone("--sd-palette-slate-500")}>
                 Rows:{" "}
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value) || 100)}
                   style={{
-                    backgroundColor: "#0f172a",
-                    color: "#e2e8f0",
-                    border: "1px solid #334155",
+                    backgroundColor: "var(--sd-palette-slate-900)",
+                    color: "var(--sd-palette-slate-200)",
+                    border: "1px solid var(--sd-palette-slate-700)",
                     borderRadius: "4px",
                     padding: "2px 6px",
                     fontSize: "11px",
@@ -273,9 +341,12 @@ export function RankingsTabPanel({
                 style={{
                   padding: "2px 8px",
                   borderRadius: "4px",
-                  border: "1px solid #334155",
-                  backgroundColor: "#1e293b",
-                  color: safePage === 0 ? "#475569" : "#e2e8f0",
+                  border: "1px solid var(--sd-palette-slate-700)",
+                  backgroundColor: "var(--sd-palette-slate-800)",
+                  color:
+                    safePage === 0
+                      ? "var(--sd-palette-slate-600)"
+                      : "var(--sd-palette-slate-200)",
                   cursor: safePage === 0 ? "default" : "pointer",
                 }}
               >
@@ -291,9 +362,12 @@ export function RankingsTabPanel({
                 style={{
                   padding: "2px 8px",
                   borderRadius: "4px",
-                  border: "1px solid #334155",
-                  backgroundColor: "#1e293b",
-                  color: safePage >= totalPages - 1 ? "#475569" : "#e2e8f0",
+                  border: "1px solid var(--sd-palette-slate-700)",
+                  backgroundColor: "var(--sd-palette-slate-800)",
+                  color:
+                    safePage >= totalPages - 1
+                      ? "var(--sd-palette-slate-600)"
+                      : "var(--sd-palette-slate-200)",
                   cursor: safePage >= totalPages - 1 ? "default" : "pointer",
                 }}
               >
@@ -315,7 +389,8 @@ export function RankingsTabPanel({
                 <th style={styles.th}>Stake Gini</th>
                 <th style={styles.th}>Alert Rate</th>
                 <th style={styles.th}>Composite Score</th>
-                <th style={styles.th}>Classification & Tier</th>
+                <th style={styles.th}>Classification</th>
+                <th style={styles.th}>Tier</th>
                 <th style={styles.th}>Risk Directives</th>
                 <th style={styles.th}>Actions</th>
               </tr>
@@ -324,13 +399,9 @@ export function RankingsTabPanel({
               {players.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     data-rankings-empty="players"
-                    style={{
-                      ...styles.td,
-                      textAlign: "center",
-                      color: "#94a3b8",
-                    }}
+                    style={EMPTY_TD}
                   >
                     {rankingsStatus === "ready"
                       ? `GET ${RANKINGS_ENDPOINT} returned no ranked players for this window.`
@@ -340,188 +411,210 @@ export function RankingsTabPanel({
                   </td>
                 </tr>
               ) : null}
-              {pagedPlayers.map((p) => (
-                <tr key={p.id}>
-                  <td style={styles.td}>
-                    <span style={{ fontWeight: 700, color: "#38bdf8" }}>
-                      #{p.rank}
-                    </span>
-                  </td>
-                  <td style={styles.td}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                      }}
-                    >
-                      <a
-                        href={getLocalCustomerHref(p.id)}
-                        onClick={(e) => {
-                          if (
-                            onSelectCustomerById &&
-                            !e.metaKey &&
-                            !e.ctrlKey &&
-                            e.button === 0
-                          ) {
-                            e.preventDefault();
-                            onSelectCustomerById(p.id);
-                          }
-                        }}
-                        style={{
-                          ...styles.custLogin,
-                          textDecoration: "none",
-                        }}
-                        title="Inspect Customer in SportsDesk Profiles"
+              {pagedPlayers.map((p) => {
+                const { tierLabelShort, classification } =
+                  splitTierAndClassification(p.tier, p.tierLabel);
+                return (
+                  <tr key={p.id}>
+                    <td style={styles.td}>
+                      <span
+                        style={textTone("--sd-state-accent", undefined, 700)}
                       >
-                        {p.id}
-                      </a>
-                      <a
-                        href={`https://fantasy402.com/manager.html?customer=${p.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        style={{
-                          color: "#64748b",
-                          textDecoration: "none",
-                          fontSize: "11px",
-                        }}
-                        title="Open in external Fantasy402 Manager Portal (requires active F402 session)"
-                      >
-                        ↗
-                      </a>
-                      {p.isProxy && (
-                        <span
+                        #{p.rank}
+                      </span>
+                    </td>
+                    <td style={styles.td}>
+                      <div style={flexRow("6px", { center: true })}>
+                        <a
+                          href={getLocalCustomerHref(p.id)}
+                          onClick={(e) => {
+                            if (
+                              onSelectCustomerById &&
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              e.button === 0
+                            ) {
+                              e.preventDefault();
+                              onSelectCustomerById(p.id);
+                            }
+                          }}
                           style={{
-                            fontSize: "9px",
-                            padding: "1px 5px",
-                            borderRadius: "3px",
-                            backgroundColor: "rgba(239, 68, 68, 0.2)",
-                            border: "1px solid #ef4444",
-                            color: "#ef4444",
-                            fontWeight: 700,
+                            ...styles.custLogin,
+                            textDecoration: "none",
+                          }}
+                          title={UI_COPY.customerProfileLinkTitle}
+                        >
+                          {p.id}
+                        </a>
+                        <a
+                          href={`https://fantasy402.com/manager.html?customer=${p.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={plainLink("--sd-palette-slate-500", "11px")}
+                          title="Open in external Fantasy402 Manager Portal (requires active F402 session)"
+                        >
+                          ↗
+                        </a>
+                        {p.isProxy && (
+                          <span
+                            style={{
+                              fontSize: "9px",
+                              padding: "1px 5px",
+                              borderRadius: "3px",
+                              backgroundColor: tint("--sd-palette-red-500", 20),
+                              border: "1px solid var(--sd-palette-red-500)",
+                              color: "var(--sd-palette-red-500)",
+                              fontWeight: 700,
+                            }}
+                          >
+                            PROXY
+                          </span>
+                        )}
+                      </div>
+                      <div style={styles.custSub}>{p.dominantSport}</div>
+                    </td>
+                    <td style={styles.td}>
+                      <div style={textWeight(600)}>
+                        <a
+                          href={getLocalAgentHref(p.agentId)}
+                          onClick={(e) => {
+                            if (
+                              onSelectAgent &&
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              e.button === 0
+                            ) {
+                              e.preventDefault();
+                              onSelectAgent(p.agentId);
+                            }
+                          }}
+                          style={plainLink("--sd-state-accent")}
+                          title={UI_COPY.agentInspectorLinkTitle}
+                        >
+                          {p.agentId} ↗
+                        </a>
+                      </div>
+                      <div style={styles.custSub}>Master: {p.masterAgent}</div>
+                    </td>
+                    <td style={styles.td}>
+                      <div style={textWeight(600)}>
+                        ${p.handleUsd.toLocaleString()}
+                      </div>
+                      <div style={styles.custSub}>
+                        Avg:{" "}
+                        {p.wagers > 0
+                          ? `$${(p.handleUsd / p.wagers).toFixed(0)}`
+                          : "—"}
+                      </div>
+                    </td>
+                    <td style={styles.td}>
+                      <div>{p.wagers}</div>
+                    </td>
+                    <td style={styles.td}>
+                      <span
+                        style={{
+                          color:
+                            p.gini <= 0.15
+                              ? "var(--sd-state-ok)"
+                              : "var(--sd-state-warn)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {p.gini.toFixed(3)}
+                      </span>
+                      <div style={styles.custSub}>
+                        {p.gini <= 0.15 ? "Flat-Unit" : "Variable"}
+                      </div>
+                    </td>
+                    <td style={styles.td}>
+                      <span
+                        style={{
+                          color:
+                            p.alertRate >= 50
+                              ? "var(--sd-palette-red-500)"
+                              : "var(--sd-text-muted)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {p.alertRate}%
+                      </span>
+                    </td>
+                    <td style={styles.td}>
+                      <span
+                        style={{
+                          fontSize: "14px",
+                          fontWeight: 700,
+                          color:
+                            p.score >= 7.0
+                              ? "var(--sd-state-warn)"
+                              : "var(--sd-state-accent)",
+                        }}
+                      >
+                        {p.score.toFixed(2)}
+                      </span>
+                      {typeof p.clvBps === "number" &&
+                      Number.isFinite(p.clvBps) ? (
+                        <div
+                          style={{
+                            ...styles.custSub,
+                            color:
+                              p.clvBps > 0
+                                ? "var(--sd-state-ok)"
+                                : p.clvBps < 0
+                                  ? "var(--sd-palette-red-400)"
+                                  : "var(--sd-text-muted)",
                           }}
                         >
-                          PROXY
-                        </span>
-                      )}
-                    </div>
-                    <div style={styles.custSub}>{p.dominantSport}</div>
-                  </td>
-                  <td style={styles.td}>
-                    <div style={{ fontWeight: 600 }}>
-                      <a
-                        href={getLocalAgentHref(p.agentId)}
-                        onClick={(e) => {
-                          if (
-                            onSelectAgent &&
-                            !e.metaKey &&
-                            !e.ctrlKey &&
-                            e.button === 0
-                          ) {
-                            e.preventDefault();
-                            onSelectAgent(p.agentId);
-                          }
-                        }}
+                          CLV: {p.clvBps > 0 ? `+${p.clvBps}` : `${p.clvBps}`}{" "}
+                          bps
+                        </div>
+                      ) : null}
+                    </td>
+                    <td style={styles.td} data-ranking-classification="true">
+                      <span
                         style={{
-                          color: "#38bdf8",
-                          textDecoration: "none",
-                        }}
-                        title="Open SportsDesk Agent Inspector"
-                      >
-                        {p.agentId} ↗
-                      </a>
-                    </div>
-                    <div style={styles.custSub}>Master: {p.masterAgent}</div>
-                  </td>
-                  <td style={styles.td}>
-                    <div style={{ fontWeight: 600 }}>
-                      ${p.handleUsd.toLocaleString()}
-                    </div>
-                    <div style={styles.custSub}>
-                      Avg:{" "}
-                      {p.wagers > 0
-                        ? `$${(p.handleUsd / p.wagers).toFixed(0)}`
-                        : "—"}
-                    </div>
-                  </td>
-                  <td style={styles.td}>
-                    <div>{p.wagers}</div>
-                  </td>
-                  <td style={styles.td}>
-                    <span
-                      style={{
-                        color: p.gini <= 0.15 ? "#4ade80" : "#f59e0b",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {p.gini.toFixed(3)}
-                    </span>
-                    <div style={styles.custSub}>
-                      {p.gini <= 0.15 ? "Flat-Unit" : "Variable"}
-                    </div>
-                  </td>
-                  <td style={styles.td}>
-                    <span
-                      style={{
-                        color: p.alertRate >= 50 ? "#ef4444" : "#94a3b8",
-                        fontWeight: 600,
-                      }}
-                    >
-                      {p.alertRate}%
-                    </span>
-                  </td>
-                  <td style={styles.td}>
-                    <span
-                      style={{
-                        fontSize: "14px",
-                        fontWeight: 700,
-                        color: p.score >= 7.0 ? "#f59e0b" : "#38bdf8",
-                      }}
-                    >
-                      {p.score.toFixed(2)}
-                    </span>
-                    {typeof p.clvBps === "number" &&
-                    Number.isFinite(p.clvBps) ? (
-                      <div
-                        style={{
-                          ...styles.custSub,
-                          color:
-                            p.clvBps > 0
-                              ? "#4ade80"
-                              : p.clvBps < 0
-                                ? "#f87171"
-                                : "#94a3b8",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          color: "var(--sd-palette-slate-200)",
+                          whiteSpace: "nowrap",
                         }}
                       >
-                        CLV: {p.clvBps > 0 ? `+${p.clvBps}` : `${p.clvBps}`} bps
+                        {classification}
+                      </span>
+                    </td>
+                    <td style={styles.td} data-ranking-tier="true">
+                      <span
+                        style={{
+                          ...styles.tierBadge(p.tier),
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {tierLabelShort}
+                      </span>
+                    </td>
+                    <td style={styles.td}>
+                      <div style={textTone("--sd-palette-red-400", "11px")}>
+                        Limit: ${p.limitUsd.toLocaleString()}
                       </div>
-                    ) : null}
-                  </td>
-                  <td style={styles.td}>
-                    <span style={styles.tierBadge(p.tier)}>{p.tierLabel}</span>
-                  </td>
-                  <td style={styles.td}>
-                    <div style={{ fontSize: "11px", color: "#f87171" }}>
-                      Limit: ${p.limitUsd.toLocaleString()}
-                    </div>
-                    <div style={styles.custSub}>Live Delay: 2-3s</div>
-                  </td>
-                  <td style={styles.td}>
-                    <button
-                      type="button"
-                      style={{
-                        ...styles.actionBtn,
-                        padding: "4px 8px",
-                        fontSize: "11px",
-                        cursor: "pointer",
-                      }}
-                      onClick={() => onInspectPty(p.id)}
-                    >
-                      Inspect PTY
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                      <div style={styles.custSub}>Live Delay: 2-3s</div>
+                    </td>
+                    <td style={styles.td}>
+                      <button
+                        type="button"
+                        style={{
+                          ...styles.actionBtn,
+                          padding: "4px 8px",
+                          fontSize: "11px",
+                          cursor: "pointer",
+                        }}
+                        onClick={() => onInspectPty(p.id)}
+                      >
+                        Inspect PTY
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -530,11 +623,13 @@ export function RankingsTabPanel({
       {/* Sub-Agent Proxy Conduits Section */}
       <div style={styles.tableCard}>
         <div style={styles.tableHeader}>
-          <h3 style={{ ...styles.tableTitle, color: "#f87171" }}>
+          <h3
+            style={{ ...styles.tableTitle, color: "var(--sd-palette-red-400)" }}
+          >
             🚨 Identified Agency Proxy Conduits (Top Customer Concentration ≥
             80%)
           </h3>
-          <span style={{ fontSize: "11px", color: "#64748b" }}>
+          <span style={textTone("--sd-palette-slate-500", "11px")}>
             Bypassing individual bettor limits via dedicated sub-agent conduits
           </span>
         </div>
@@ -558,11 +653,7 @@ export function RankingsTabPanel({
                   <td
                     colSpan={7}
                     data-rankings-empty="conduits"
-                    style={{
-                      ...styles.td,
-                      textAlign: "center",
-                      color: "#94a3b8",
-                    }}
+                    style={EMPTY_TD}
                   >
                     {rankingsStatus === "ready"
                       ? `GET ${RANKINGS_ENDPOINT} flagged no proxy conduits for this window.`
@@ -575,7 +666,7 @@ export function RankingsTabPanel({
               {conduits.map((c) => (
                 <tr key={c.agentId}>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 700, color: "#f59e0b" }}>
+                    <span style={textTone("--sd-state-warn", undefined, 700)}>
                       <a
                         href={getLocalAgentHref(c.agentId)}
                         onClick={(e) => {
@@ -589,11 +680,8 @@ export function RankingsTabPanel({
                             onSelectAgent(c.agentId);
                           }
                         }}
-                        style={{
-                          color: "#f59e0b",
-                          textDecoration: "none",
-                        }}
-                        title="Open SportsDesk Agent Inspector"
+                        style={plainLink("--sd-state-warn")}
+                        title={UI_COPY.agentInspectorLinkTitle}
                       >
                         {c.agentId} ↗
                       </a>
@@ -603,7 +691,7 @@ export function RankingsTabPanel({
                     <span>{c.masterAgent}</span>
                   </td>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 600 }}>
+                    <span style={textWeight(600)}>
                       ${c.handleUsd.toLocaleString()}
                     </span>
                   </td>
@@ -611,7 +699,7 @@ export function RankingsTabPanel({
                     <span>{c.wagers}</span>
                   </td>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 700, color: "#38bdf8" }}>
+                    <span style={textTone("--sd-state-accent", undefined, 700)}>
                       <a
                         href={getLocalCustomerHref(c.topCust)}
                         onClick={(e) => {
@@ -625,11 +713,8 @@ export function RankingsTabPanel({
                             onSelectCustomerById(c.topCust);
                           }
                         }}
-                        style={{
-                          color: "#38bdf8",
-                          textDecoration: "none",
-                        }}
-                        title="Inspect Customer in SportsDesk Profiles"
+                        style={plainLink("--sd-state-accent")}
+                        title={UI_COPY.customerProfileLinkTitle}
                       >
                         {c.topCust}
                       </a>{" "}
@@ -637,11 +722,7 @@ export function RankingsTabPanel({
                         href={`https://fantasy402.com/manager.html?customer=${c.topCust}`}
                         target="_blank"
                         rel="noreferrer"
-                        style={{
-                          color: "#64748b",
-                          textDecoration: "none",
-                          fontSize: "11px",
-                        }}
+                        style={plainLink("--sd-palette-slate-500", "11px")}
                         title="Open in external Fantasy402 Manager Portal (requires active F402 session)"
                       >
                         ↗
@@ -652,20 +733,17 @@ export function RankingsTabPanel({
                     <span
                       style={{
                         fontWeight: 700,
-                        color: c.concPct >= 95 ? "#ef4444" : "#f59e0b",
+                        color:
+                          c.concPct >= 95
+                            ? "var(--sd-palette-red-500)"
+                            : "var(--sd-state-warn)",
                       }}
                     >
                       {c.concPct.toFixed(1)}%
                     </span>
                   </td>
                   <td style={styles.td}>
-                    <div
-                      style={{
-                        color: "#ef4444",
-                        fontWeight: 600,
-                        fontSize: "12px",
-                      }}
-                    >
+                    <div style={textTone("--sd-palette-red-500", "12px", 600)}>
                       SINGLE BETTOR PROXY CONDUIT
                     </div>
                     <div style={styles.custSub}>

@@ -23,6 +23,14 @@ import type { F402Session } from "./f402_session.ts";
 export const DEFAULT_REFRESH_GRACE_MS = 5 * 60 * 1000;
 
 /**
+ * Upper bound on one `session:login` child. A credential login drives a real browser and normally
+ * finishes in tens of seconds; the cap only exists so a wedged browser cannot pin the agent
+ * forever. A chrome helper can also inherit the child's stderr pipe and outlive it, so the runner
+ * must not wait for pipe EOF either way.
+ */
+export const DEFAULT_MINT_TIMEOUT_MS = 180_000;
+
+/**
  * Client-side TTL cap passed to the mint. For a bearer session the file expiry is derived from
  * the JWT `exp` (see `sessionFromAuth`), so this value only bounds cookie-only sessions and a
  * deliberately shorter caller TTL. The 21-minute window is observational, not an input.
@@ -97,10 +105,73 @@ export interface RefreshOutcome {
    * opaque. Never contains the token itself.
    */
   readonly tokenWindow?: TokenWindow;
+  /**
+   * Which mechanism moved the window: `renew-token` (browser-free `renewToken`) or `login`
+   * (the `session:login --from-keychain` child). Absent on no-op ticks.
+   */
+  readonly method?: "renew-token" | "login";
+  /**
+   * Classifier for a failed `renewToken` attempt before falling back to a login, e.g.
+   * `http-error`, `expired`, `invalid-token`. Never includes the response body or token.
+   */
+  readonly renewError?: string;
+  /**
+   * Why the login child failed, when it did: a {@link MintFailureKind} derived from its stderr.
+   * The stderr text itself is never kept.
+   */
+  readonly mintFailure?: MintFailureKind;
 }
 
 export type RefreshErrorKind =
-  "exit-nonzero" | "post-read-missing" | "post-read-stale" | "spawn-error";
+  | "exit-nonzero"
+  | "mint-timeout"
+  | "post-read-missing"
+  | "post-read-stale"
+  | "spawn-error";
+
+/**
+ * Why the `session:login` child failed, reduced to a fixed vocabulary. The child's stderr is
+ * read for classification only: no text is logged, journalled, or returned, and the classifier
+ * cannot echo input. This exists because `error: "exit-nonzero"` alone could not tell a missing
+ * browser from a rejected credential (observed 2026-11-28: every 5-minute tick failed for 40+
+ * minutes with no diagnosis).
+ */
+export type MintFailureKind =
+  | "credentials-unavailable"
+  | "chrome-unavailable"
+  | "navigation-failed"
+  | "auth-rejected"
+  | "redirected-to-login"
+  | "timeout"
+  | "unknown";
+
+const MINT_FAILURE_PATTERNS: ReadonlyArray<readonly [MintFailureKind, RegExp]> =
+  [
+    ["timeout", /\btime(?:d)?\s*out\b|ETIMEDOUT/i],
+    [
+      "auth-rejected",
+      /cloudflare|cf_clearance|just a moment|attention required|\b40[13]\b|unauthori[sz]ed|forbidden/i,
+    ],
+    ["redirected-to-login", /redirectlogin|session (?:has )?expired/i],
+    [
+      "credentials-unavailable",
+      /keychain|not found in keychain|1password|parseToken|DecodeSACredentials|OP_SERVICE_ACCOUNT_TOKEN/i,
+    ],
+    [
+      "chrome-unavailable",
+      /chrome(?: process)? closed the pipe|chrome.*not (?:found|available)|no such file.*chrome|webview|headless chrome/i,
+    ],
+    ["navigation-failed", /navigation to .* failed|net::ERR|ERR_[A-Z]{2,}/],
+  ];
+
+/** Classify a failed login child's stderr into {@link MintFailureKind}; never echoes the text. */
+export function classifyMintStderr(stderr: string): MintFailureKind {
+  if (stderr.trim() === "") return "unknown";
+  for (const [kind, pattern] of MINT_FAILURE_PATTERNS) {
+    if (pattern.test(stderr)) return kind;
+  }
+  return "unknown";
+}
 
 /**
  * Observed F402 bearer window (`exp - nbf`), measured 2026-11-17: 21 minutes. This is an
@@ -127,6 +198,77 @@ export function tokenWindowFromSession(
 }
 
 /** Build a stable JSONL line for the runner's journal. No cookie, password, or stderr leaks. */
+/** Cooldown after N consecutive failed refresh attempts; index = streak length - 1. */
+export const REFRESH_BACKOFF_SCHEDULE_MS: readonly number[] = [
+  0, // 1st failure: the next 5-minute tick retries normally
+  30 * 60_000, // 2nd
+  60 * 60_000, // 3rd
+  2 * 60 * 60_000, // 4th
+  6 * 60 * 60_000, // 5th and beyond: cap
+];
+
+export interface RefreshFailureTick {
+  readonly ok: boolean | null;
+  readonly attempted?: boolean | null;
+  readonly observedAtMs: number | null;
+  readonly mintFailure?: string | null;
+}
+
+export interface RefreshBackoffState {
+  /** Trailing failed attempts (successful attempts reset the streak; no-op ticks are skipped). */
+  readonly failures: number;
+  readonly skip: boolean;
+  readonly lastFailureAtMs: number | null;
+  readonly nextAttemptAtMs: number | null;
+}
+
+/**
+ * Trailing failed attempts → cooldown. A failed attempt at the portal is a write attempt; after
+ * 2026-11-28's IP rate-limit (a session expiry retried a browser login every 5 minutes for ~50
+ * minutes) the runner must not treat 5 minutes as a safe retry interval forever.
+ *
+ * A successful attempt ends the streak. `backoff` ticks (`attempted:false`) neither extend nor
+ * reset it. An `auth-rejected` failure (401/403 or a Cloudflare challenge) jumps to the
+ * 30-minute rung immediately: the portal said no, so retrying promptly is the behaviour that
+ * earned the ban.
+ */
+export function computeRefreshBackoff(
+  ticks: readonly RefreshFailureTick[],
+  nowMs: number,
+): RefreshBackoffState {
+  let consecutive = 0;
+  let lastFailureAtMs: number | null = null;
+  let rejected = false;
+  for (let i = ticks.length - 1; i >= 0; i--) {
+    const tick = ticks[i];
+    if (tick === undefined || tick.attempted === false) continue;
+    if (tick.ok !== false) break;
+    consecutive++;
+    lastFailureAtMs ??= tick.observedAtMs;
+    if (tick.mintFailure === "auth-rejected") rejected = true;
+  }
+  if (consecutive === 0) {
+    return {
+      failures: 0,
+      skip: false,
+      lastFailureAtMs: null,
+      nextAttemptAtMs: null,
+    };
+  }
+  const rung = Math.min(consecutive, REFRESH_BACKOFF_SCHEDULE_MS.length);
+  let cooldown = REFRESH_BACKOFF_SCHEDULE_MS[rung - 1] ?? 0;
+  if (rejected)
+    cooldown = Math.max(cooldown, REFRESH_BACKOFF_SCHEDULE_MS[1] ?? 0);
+  const nextAttemptAtMs =
+    lastFailureAtMs === null ? null : lastFailureAtMs + cooldown;
+  return {
+    failures: consecutive,
+    skip: nextAttemptAtMs !== null && nowMs < nextAttemptAtMs,
+    lastFailureAtMs,
+    nextAttemptAtMs,
+  };
+}
+
 export function journalLine(outcome: RefreshOutcome): string {
   const payload = {
     kind: "f402-session-refresh",
@@ -137,6 +279,13 @@ export function journalLine(outcome: RefreshOutcome): string {
     ok: outcome.ok,
     mintDurationMs: outcome.mintDurationMs,
     ...(outcome.error === undefined ? {} : { error: outcome.error }),
+    ...(outcome.method === undefined ? {} : { method: outcome.method }),
+    ...(outcome.renewError === undefined
+      ? {}
+      : { renewError: outcome.renewError }),
+    ...(outcome.mintFailure === undefined
+      ? {}
+      : { mintFailure: outcome.mintFailure }),
     ...(outcome.tokenWindow === undefined
       ? {}
       : {

@@ -178,7 +178,8 @@ export function extractContests(html: string): ContestEntry[] {
     try {
       param = JSON.parse(decodeEntities(escaped)) as RawParam;
     } catch {
-      continue; // A malformed anchor must not abort the whole extraction.
+      // ignore: skip malformed embedded JSON anchor so remaining anchors still extract
+      continue;
     }
 
     const contestNum = Number(param.contestNum);

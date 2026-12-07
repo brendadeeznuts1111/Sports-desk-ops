@@ -134,7 +134,8 @@ export function assertValidRotationNumber(
 
 export function safeClvAbsLineHundredths(clv: LineHundredths): LineHundredths {
   if (clv === NULL_CLV_SENTINEL) return asLineHundredths(0);
-  return asLineHundredths(clv < 0 ? -clv : clv);
+  const numeric = Number(clv);
+  return asLineHundredths(numeric < 0 ? -numeric : numeric);
 }
 
 // ============================================================================

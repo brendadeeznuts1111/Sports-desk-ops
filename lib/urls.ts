@@ -1,13 +1,14 @@
-declare const __urlScheme: unique symbol;
-declare const __urlPath: unique symbol;
+import type { Brand } from "./brand.ts";
 
-export type TypedURL<S extends string, P extends string = string> = URL & {
-  readonly [__urlScheme]: S;
-  readonly [__urlPath]: P;
-};
+export type TypedURL<S extends string, P extends string = string> = Brand<
+  URL,
+  `url:${S}:${P}`
+>;
 
-export type ProtocolOf<U extends TypedURL<string>> = U[typeof __urlScheme];
-export type PathOf<U extends TypedURL<string>> = U[typeof __urlPath];
+export type ProtocolOf<U extends TypedURL<string>> =
+  U extends TypedURL<infer S, string> ? S : never;
+export type PathOf<U extends TypedURL<string>> =
+  U extends TypedURL<string, infer P> ? P : never;
 
 export type FileURL = TypedURL<"file">;
 export type SqliteURL = TypedURL<"sqlite">;

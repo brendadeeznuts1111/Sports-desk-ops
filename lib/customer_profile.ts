@@ -183,36 +183,8 @@ export const fmtCents = (v: number | null | undefined): string => {
   return (n >= 0 ? "+" : "") + n.toFixed(1) + "¢";
 };
 
-/** Parse a customer-profile XML document with Bun's native parser (compact shape). */
-export function parseCustomerProfileXml(
-  input: string | Uint8Array,
-): Bun.XML.Document {
-  return Bun.XML.parse(input);
-}
-
-/** Parse a customer-performance XML document with Bun's native parser (compact shape). */
-export function parseCustomerPerformanceXml(
-  input: string | Uint8Array,
-): Bun.XML.Document {
-  return Bun.XML.parse(input);
-}
-
-/** Parse a transactions XML document with Bun's native parser (compact shape). */
-export function parseTransactionsXml(
-  input: string | Uint8Array,
-): Bun.XML.Document {
-  return Bun.XML.parse(input);
-}
-
-/** Parse an AJAX-delivered XML response with Bun's native parser (compact shape). */
-export function parseAjaxXml(input: string | Uint8Array): Bun.XML.Document {
-  return Bun.XML.parse(input);
-}
-
-/** Parse a Fantasy402 AJAX XML response with Bun's native parser (compact shape). */
-export function parseFantasy402AjaxXml(
-  input: string | Uint8Array,
-): Bun.XML.Document {
+/** Parse an XML document with Bun's native parser (compact shape). */
+export function parseXmlDocument(input: string | Uint8Array): Bun.XML.Document {
   return Bun.XML.parse(input);
 }
 
@@ -238,7 +210,7 @@ function xmlText(v: unknown): string | null {
  * trimmed by `xmlText`, so whitespace-only values become absent rather than `" "`.
  */
 export function customerRowFromXml(input: string | Uint8Array): CustomerRow {
-  const doc = parseCustomerProfileXml(input) as Record<string, unknown>;
+  const doc = parseXmlDocument(input) as Record<string, unknown>;
   // Accept <profile>, <customer>, or a bare root.
   const root = (doc.profile ??
     doc.customer ??
@@ -1144,7 +1116,7 @@ function normalizeGsliveBetReportRow(
         marketKind = "moneyline";
       }
     } catch {
-      /* ignore malformed betDetails */
+      // ignore: non-JSON or malformed betDetails skips market-kind enrichment
     }
   }
 
@@ -1498,6 +1470,7 @@ export function normalizeObservationCorpus(
         sk = String(bd["sk"] ?? "");
         kRaw = String(bd["k"] ?? "");
       } catch {
+        // ignore: skip wager row with malformed betDetails JSON
         continue;
       }
       const fVal = Number(raw["fVal"]);

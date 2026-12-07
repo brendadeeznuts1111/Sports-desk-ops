@@ -334,26 +334,46 @@ export type TestsCheck =
     }
   | NotMeasured;
 
+/** Malformed junit XML: the report exists but `Bun.XML.parse` refuses it (e.g. a torn write). */
+export class JunitXmlParseError extends Error {
+  override readonly name = "JunitXmlParseError";
+  readonly code = "ERR_JUNIT_XML_MALFORMED" as const;
+  constructor(message: string, options?: ErrorOptions) {
+    super(`ERR_JUNIT_XML_MALFORMED: ${message}`, options);
+  }
+}
+
 /**
- * The first `<testsuites …>` tag's counters, or `null` when there is no such root tag.
+ * The `<testsuites …>` root element's counters, or `null` when the document root is not
+ * `<testsuites>`.
  *
- * Only the root is read: a `<testsuite>` child carries its file's counts, and summing them is a
- * different (and slower) measurement the report already did for us. `tests` is required — a tag
- * without it is not a measurement of tests — while the others default to zero, which is what the
- * bun junit reporter omits when the count is zero.
+ * Parsed with `Bun.XML.parse` (compact mode: attributes arrive as `@name` keys). Only the root
+ * is read: a `<testsuite>` child carries its file's counts, and summing them is a different (and
+ * slower) measurement the report already did for us. `tests` is required — a root without it is
+ * not a measurement of tests — while the others default to zero, which is what the bun junit
+ * reporter omits when the count is zero. Malformed XML throws {@link JunitXmlParseError}
+ * instead of being mistaken for "no root tag".
  */
 export function parseJunitSummary(xml: string): JunitSummary | null {
-  const root = /<testsuites\b([^>]*)>/.exec(xml);
-  if (root === null) return null;
-  const attributes = new Map<string, string>();
-  for (const match of (root[1] ?? "").matchAll(
-    /([A-Za-z_][\w.-]*)="([^"]*)"/g,
-  )) {
-    attributes.set(match[1] ?? "", match[2] ?? "");
+  let doc: unknown;
+  try {
+    doc = Bun.XML.parse(xml);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new JunitXmlParseError(message, { cause: err });
   }
+  if (doc === null || typeof doc !== "object" || Array.isArray(doc)) {
+    return null;
+  }
+  const root = (doc as Record<string, unknown>)["testsuites"];
+  if (root === undefined) return null;
+  const attributes =
+    root !== null && typeof root === "object" && !Array.isArray(root)
+      ? (root as Record<string, unknown>)
+      : {};
   const counter = (name: string): number | null => {
-    const raw = attributes.get(name);
-    if (raw === undefined) return null;
+    const raw = attributes[`@${name}`];
+    if (typeof raw !== "string" || raw.trim() === "") return null;
     const value = Number(raw);
     return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null;
   };
@@ -380,7 +400,17 @@ export function deriveTestsCheck(
       command: TESTS_COMMAND,
     };
   }
-  const summary = parseJunitSummary(xml);
+  let summary: JunitSummary | null;
+  try {
+    summary = parseJunitSummary(xml);
+  } catch (err) {
+    if (!(err instanceof JunitXmlParseError)) throw err;
+    return {
+      status: "not_measured",
+      reason: `junit-report.xml is malformed XML (${err.message})`,
+      command: TESTS_COMMAND,
+    };
+  }
   if (summary === null) {
     return {
       status: "not_measured",
@@ -750,6 +780,7 @@ async function readTextFile(path: string): Promise<string | null> {
   try {
     return await Bun.file(path).text();
   } catch {
+    // ignore: optional metrics file returns null when absent
     return null;
   }
 }
@@ -973,8 +1004,11 @@ async function readJsonArtifact(
 ): Promise<{ version: string; value: unknown } | null> {
   try {
     return await jsonReader(path).read();
-  } catch {
-    // Exists but is not JSON: the caller reports it as unreadable, never as zero.
+  } catch (err) {
+    console.warn(
+      "[dashboard_metrics] metrics JSON file exists but could not be parsed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1024,6 +1058,7 @@ function latestCensusPath(root: string): string | null {
     const newest = names[0];
     return newest === undefined ? null : join(dir, newest);
   } catch {
+    // ignore: missing census directory returns null
     return null;
   }
 }

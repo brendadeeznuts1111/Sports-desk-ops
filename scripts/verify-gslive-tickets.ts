@@ -18,6 +18,7 @@ import type {
 } from "@sportsdesk-ops/contracts";
 import { S3Client } from "bun";
 import { getDnsTelemetry, type DnsCacheTelemetry } from "../lib/bun_dns.ts";
+import { SecretsService } from "../lib/secrets.ts";
 import {
   BUN_CI_GOVERNOR_LANE,
   BUN_CI_GOVERNOR_R2_KEY,
@@ -188,11 +189,8 @@ export class Fantasy402ApiClient {
   static async fromEnvAndSecrets(): Promise<Fantasy402ApiClient> {
     let jwt = Bun.env.F402_AUTH_JWT ?? Bun.env.F402_BEARER_TOKEN ?? "";
     if (!jwt && typeof Bun.secrets?.get === "function") {
-      jwt =
-        (await Bun.secrets.get({
-          service: "sportsdesk-ops",
-          name: "F402_AUTH_JWT",
-        })) ?? "";
+      // Canonical-first with the read-only legacy fallback (lib/secrets.ts).
+      jwt = (await SecretsService.get(Bun.secrets, "F402_AUTH_JWT")) ?? "";
     }
     if (!jwt) {
       throw new Error(
@@ -250,9 +248,8 @@ export class Fantasy402ApiClient {
   async #evictStaleToken(): Promise<void> {
     this.#jwt = "";
     if (typeof Bun.secrets?.delete === "function") {
-      await Bun.secrets
-        .delete({ service: "sportsdesk-ops", name: "F402_AUTH_JWT" })
-        .catch(() => {});
+      // Clears canonical and legacy so the read fallback cannot resurrect the stale token.
+      await SecretsService.delete(Bun.secrets, "F402_AUTH_JWT").catch(() => {});
     }
   }
 
@@ -385,7 +382,10 @@ export function createR2Client(): { client: S3Client; config: R2ClientConfig } {
   Bun.dns.prefetch(new URL(endpoint).hostname, 443);
 
   const config = createRedactedR2Config({
-    bucket: Bun.env.R2_BUCKET ?? "sportsdesk-ops-reports",
+    bucket:
+      Bun.env.R2_BUCKET_NAME?.trim() ||
+      Bun.env.R2_BUCKET?.trim() ||
+      "sportsdesk-ops-reports",
     endpoint,
     region: Bun.env.R2_REGION ?? "enam",
     accessKeyId,
@@ -634,7 +634,11 @@ export function readGsliveTicketVerifyArtifact(
       return null;
     }
     return parsed as unknown as TicketVerificationSummary;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[verify-gslive-tickets] failed to read ticket verification cache:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -651,7 +655,7 @@ function writeAtomicJson(targetPath: string, payload: unknown): void {
     try {
       unlinkSync(tmpPath);
     } catch {
-      // Ignore cleanup failure for non-existent tmp file
+      // ignore: best-effort cleanup of optional temporary file
     }
     throw err;
   }

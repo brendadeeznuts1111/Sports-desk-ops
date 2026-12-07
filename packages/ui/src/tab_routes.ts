@@ -1,14 +1,17 @@
 /**
  * Tab ↔ URL mapping for the React dashboard.
  *
- * The app is mounted at both `/` (dev:api host) and `/app` (the daemon route), so tab links are
- * relative (`?tab=…`) and the path resolver only looks at the last segment. That makes
- * `/app/live-bets` and `/live-bets` both open the wagers tab, while an explicit `?tab=` still wins.
+ * The dev:api host (`scripts/dev_dashboard.ts` `uiRoutes`) mounts the app at `/`, `/app`,
+ * `/app/*`, and one top-level path per tab, so tab links are relative (`?tab=…`) and the path
+ * resolver only looks at the last segment. That makes `/app/live-bets` and `/wagers` both open the
+ * wagers tab, while an explicit `?tab=` still wins. (`/live-bets` itself is the daemon's static
+ * page, not this app; tests/site_manifest_dead_paths.test.ts pins each tab's mount.)
  */
 import { DASHBOARD_DEFAULT_TAB } from "./config/dashboard.ts";
 import type { DashboardTabId } from "./types.ts";
 
-const TAB_IDS: readonly DashboardTabId[] = [
+/** Every tab id, in nav order. */
+export const TAB_IDS: readonly DashboardTabId[] = [
   "surveillance",
   "customers",
   "terminal",
@@ -25,6 +28,8 @@ const PATH_TABS: Readonly<Record<string, DashboardTabId>> = {
   wagers: "wagers",
   "bet-ticker": "bet-ticker",
   customers: "customers",
+  "risk-overview": "surveillance",
+  telemetry: "surveillance",
   surveillance: "surveillance",
   shadow: "shadow",
   terminal: "terminal",

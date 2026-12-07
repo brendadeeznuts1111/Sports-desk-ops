@@ -42,7 +42,7 @@
  *                                                        # temp-dir / test roots
  */
 
-import { createHash } from "node:crypto";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   existsSync,
   readFileSync,
@@ -61,6 +61,7 @@ import {
   GSLIVE_OPENAPI_EXTENSION,
   renderGSLiveDocsMarkdown,
 } from "../lib/gslive_api_docs.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 /* -------------------------------------------------------------------------- */
 /* Paths and run options                                                      */
@@ -270,10 +271,6 @@ const SUMMARIES: Readonly<Record<string, string>> = {
 /* -------------------------------------------------------------------------- */
 
 type JsonObject = { [key: string]: unknown };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function fail(message: string): never {
   throw new Error(`generate_openapi: ${message}`);
@@ -4167,6 +4164,7 @@ function listCaptureFiles(dir: string): string[] {
     try {
       entries = readdirSync(current).sort();
     } catch {
+      // ignore: unreadable directory stops recursive file walk cleanly
       return;
     }
     for (const entry of entries) {
@@ -4175,6 +4173,7 @@ function listCaptureFiles(dir: string): string[] {
       try {
         directory = statSync(full).isDirectory();
       } catch {
+        // ignore: skip broken symlink or vanished entry during walk
         continue;
       }
       if (directory) {
@@ -5062,7 +5061,7 @@ function selfGate(
  * `--out` temp path as it does for docs/openapi.json.
  */
 function formatWithRepoFormatter(outputPath: string): void {
-  const result = Bun.spawnSync({
+  const result = spawnSyncBounded({
     cmd: [process.execPath, "fmt", outputPath],
     cwd: SCRIPT_ROOT,
     stdout: "pipe",
@@ -5176,7 +5175,7 @@ function main(argv: readonly string[]): void {
   formatWithRepoFormatter(options.outputPath);
   const formattedText = readText(options.outputPath);
   JSON.parse(formattedText);
-  const digest = createHash("sha256").update(formattedText).digest("hex");
+  const digest = Bun.SHA256.hash(formattedText, "hex");
   const display = options.outputPath.startsWith(`${SCRIPT_ROOT}/`)
     ? options.outputPath.slice(SCRIPT_ROOT.length + 1)
     : options.outputPath;

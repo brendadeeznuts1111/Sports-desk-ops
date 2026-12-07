@@ -511,7 +511,11 @@ async function readDaemon4020HealthSummary(
       ...(reasonSummary !== undefined ? { reasonSummary } : {}),
       ...(auth !== undefined ? { auth } : {}),
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[backend:r2_pipeline] failed to parse health response JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return {};
   }
 }
@@ -872,8 +876,12 @@ export function createR2PipelineService(
         if (r2.ok) {
           rollupBody = (await r2.json()) as unknown;
         }
-      } catch {
+      } catch (err) {
         // signal-honesty: intentional-r2-rollup-deref-optional-fallback
+        console.warn(
+          "[backend:r2_pipeline] optional R2 rollup dereference failed:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
 
@@ -1074,6 +1082,35 @@ export function createR2PipelineService(
     probeAll,
     getHistory,
     getLatestBetTickerBridge3a,
+    /** Zero-I/O summary of the most recent cached R2 pipeline probe, if any. */
+    getCachedSummary: () => {
+      if (cachedResponse === null) return null;
+      let minAgeSec: number | null = null;
+      let hasErrorOrMissing = false;
+      for (const sink of cachedResponse.sinks) {
+        if (sink.state === "error" || sink.state === "missing") {
+          hasErrorOrMissing = true;
+        }
+        if (
+          typeof sink.ageSeconds === "number" &&
+          Number.isFinite(sink.ageSeconds)
+        ) {
+          minAgeSec =
+            minAgeSec === null
+              ? sink.ageSeconds
+              : Math.min(minAgeSec, sink.ageSeconds);
+        }
+      }
+      return {
+        observedAt: cachedResponse.observedAt,
+        overallStatus: cachedResponse.overallStatus,
+        freshCount: cachedResponse.freshCount,
+        totalCount: cachedResponse.totalCount,
+        hasErrorOrMissing,
+        lastSnapshotAgeMs:
+          minAgeSec === null ? null : Math.round(minAgeSec * 1000),
+      };
+    },
     probeDaemon: () =>
       probeDaemon4020Status({
         origin: options.daemon4020Origin,

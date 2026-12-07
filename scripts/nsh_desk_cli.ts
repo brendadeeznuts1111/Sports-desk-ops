@@ -542,6 +542,7 @@ export async function collectNshBuildArtifacts(
       });
     }
   } catch {
+    // ignore: missing or unreadable output directory reports exists: false
     return {
       outDir,
       exists: false,
@@ -786,6 +787,7 @@ export async function tryResolveNshBinary(
   try {
     return await resolveNshBinary(repoRoot, env);
   } catch {
+    // ignore: optional nsh binary lookup returns null when not installed
     return null;
   }
 }
@@ -978,13 +980,7 @@ async function runCapturedNsh(
   nshArgs: readonly string[],
   cwd: string,
   defaultCache: string,
-): Promise<{
-  readonly exitCode: number;
-  readonly durationMs: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly parsed: ParsedNshCliOutput;
-}> {
+): Promise<NshCapturedRun> {
   const startNs = Bun.nanoseconds();
   const child = Bun.spawn([bin, ...nshArgs], {
     cwd,
@@ -1281,30 +1277,161 @@ export async function runNshDoctor(
   };
 }
 
+/** One captured `nsh` invocation (exit code, timing, raw streams, parsed output). */
+export interface NshCapturedRun {
+  readonly exitCode: number;
+  readonly durationMs: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly parsed: ParsedNshCliOutput;
+}
+
+/** Runs `nsh <args>`; injectable so the sign/verify pipeline is testable without an `nsh` binary. */
+export type NshCommandRunner = (
+  nshArgs: readonly string[],
+) => Promise<NshCapturedRun>;
+
+/** Scratch-relative paths of the ephemeral signing pipeline (all inside one temp directory). */
+export interface NshSignVerifyPaths {
+  readonly rootBase: string;
+  readonly releaseBase: string;
+  readonly certPath: string;
+  readonly pkgPath: string;
+  readonly revocationsPath: string;
+}
+
+export function nshSignVerifyPaths(
+  scratchDir: string,
+  appId: string,
+): NshSignVerifyPaths {
+  return {
+    rootBase: path.join(scratchDir, "root"),
+    releaseBase: path.join(scratchDir, "release"),
+    certPath: path.join(scratchDir, "release.cert"),
+    pkgPath: path.join(scratchDir, `${appId}.nshpkg`),
+    revocationsPath: path.join(scratchDir, "revocations.bin"),
+  };
+}
+
+/** Certificates issued by the ephemeral root expire after this many days. */
+export const NSH_SIGN_VERIFY_CERT_DAYS = 7;
+
+/**
+ * The exact, ordered `nsh` argv of every sign/verify step. `revoke` needs the package digest
+ * `verify` reports, so it takes it as an argument instead of being precomputed.
+ */
+export function nshSignVerifyArgv(
+  appDir: string,
+  appId: string,
+  paths: NshSignVerifyPaths,
+): {
+  readonly keygenRoot: readonly string[];
+  readonly keygenRelease: readonly string[];
+  readonly certify: readonly string[];
+  readonly publish: readonly string[];
+  readonly verify: readonly string[];
+  readonly revoke: (packageSha256: string) => readonly string[];
+  readonly verifyRevoked: readonly string[];
+} {
+  return {
+    keygenRoot: ["keygen", paths.rootBase],
+    keygenRelease: ["keygen", paths.releaseBase],
+    certify: [
+      "certify",
+      "--root",
+      `${paths.rootBase}.secret`,
+      "--key",
+      `${paths.releaseBase}.pub`,
+      "--apps",
+      appId,
+      "--days",
+      String(NSH_SIGN_VERIFY_CERT_DAYS),
+      "-o",
+      paths.certPath,
+    ],
+    publish: [
+      "publish",
+      appDir,
+      "--key",
+      `${paths.releaseBase}.secret`,
+      "--cert",
+      paths.certPath,
+      "-o",
+      paths.pkgPath,
+    ],
+    verify: ["verify", "--root", `${paths.rootBase}.pub`, paths.pkgPath],
+    revoke: (packageSha256) => {
+      if (!/^[0-9a-f]{64}$/.test(packageSha256)) {
+        throw new Error(
+          `[nsh-desk] revoke needs a 64-hex package sha256, got ${JSON.stringify(packageSha256)}`,
+        );
+      }
+      return [
+        "revoke",
+        "--root",
+        `${paths.rootBase}.secret`,
+        "--sequence",
+        "1",
+        "--package",
+        packageSha256,
+        "-o",
+        paths.revocationsPath,
+      ];
+    },
+    verifyRevoked: [
+      "verify",
+      "--root",
+      `${paths.rootBase}.pub`,
+      "--revocations",
+      paths.revocationsPath,
+      paths.pkgPath,
+    ],
+  };
+}
+
+export interface NshSignVerifyOptions {
+  readonly quiet?: boolean;
+  /** Replaces the real `nsh` binary (tests); the default resolves and spawns `nsh`. */
+  readonly run?: NshCommandRunner;
+  /** Reads the published package's size; defaults to `Bun.file(path)`. */
+  readonly packageSize?: (pkgPath: string) => Promise<number | null>;
+}
+
+async function defaultPackageSize(pkgPath: string): Promise<number | null> {
+  const file = Bun.file(pkgPath);
+  return (await file.exists()) ? file.size : null;
+}
+
 /**
  * Ephemerally runs the full NSH 0.5.0 signed runtime delivery & revocation pipeline
  * (`keygen` root & release -> `certify` -> `publish` `.nshpkg` -> `verify --root` -> `revoke` -> `verify --revocations` must reject)
  * inside an OS temporary scratch directory that is cleaned up unconditionally on exit.
+ *
+ * Fail-closed: every step's failure is recorded and stops the pipeline; `ok` is true only when
+ * the package verified for the manifest's own app id, its digest was reported and the revoked
+ * package was rejected. A manifest without an `id` is an error, never a default id.
  */
 export async function runNshSignVerify(
   repoRoot: string,
   appDir: string,
-  options: { readonly quiet?: boolean } = {},
+  options: NshSignVerifyOptions = {},
 ): Promise<NshSignVerifyReportData> {
   const startNs = Bun.nanoseconds();
-  const resolved = await resolveNshBinary(repoRoot);
-  const commonRoot = await resolveGitCommonRoot(repoRoot);
-  const defaultCache = path.join(commonRoot, ".agents", "tools", "nsh-cache");
+  let run = options.run;
+  if (run === undefined) {
+    const resolved = await resolveNshBinary(repoRoot);
+    const commonRoot = await resolveGitCommonRoot(repoRoot);
+    const defaultCache = path.join(commonRoot, ".agents", "tools", "nsh-cache");
+    run = (nshArgs) =>
+      runCapturedNsh(resolved.bin, nshArgs, repoRoot, defaultCache);
+  }
+  const packageSize = options.packageSize ?? defaultPackageSize;
 
   const manifestRaw: unknown = await Bun.file(
     path.join(appDir, "nsh.json"),
   ).json();
   const manifest = summarizeNshManifest(manifestRaw);
-  const expectedAppId = manifest.id ?? "ops.sportsdesk.desk";
-
-  const scratchToken = `nsh-desk-sign-${process.pid}-${Bun.nanoseconds().toString(36)}`;
-  const scratchDir = path.join(tmpdir(), scratchToken);
-  await Bun.write(path.join(scratchDir, ".keep"), "");
+  const expectedAppId = manifest.id;
 
   const errors: string[] = [];
   let rootKeyId: string | null = null;
@@ -1314,177 +1441,110 @@ export async function runNshSignVerify(
   let verifiedValid = false;
   let revocationRejected = false;
 
-  try {
-    const rootBase = path.join(scratchDir, "root");
-    const releaseBase = path.join(scratchDir, "release");
-    const certPath = path.join(scratchDir, "release.cert");
-    const pkgPath = path.join(scratchDir, `${expectedAppId}.nshpkg`);
-    const revocationsPath = path.join(scratchDir, "revocations.bin");
+  const failed = (step: string, res: NshCapturedRun): string =>
+    `${step} failed (${res.exitCode}): ${res.stderr || res.stdout}`;
 
-    const rootKeygen = await runCapturedNsh(
-      resolved.bin,
-      ["keygen", rootBase],
-      repoRoot,
-      defaultCache,
-    );
-    if (rootKeygen.exitCode !== 0) {
-      errors.push(
-        `keygen root failed (${rootKeygen.exitCode}): ${rootKeygen.stderr || rootKeygen.stdout}`,
-      );
-    } else {
-      rootKeyId = parseNshKeygenId(
-        `${rootKeygen.stdout}\n${rootKeygen.stderr}`,
-      );
-    }
+  if (expectedAppId === null || expectedAppId.trim() === "") {
+    errors.push(`nsh.json in ${appDir} has no string "id" to sign and verify`);
+  } else {
+    const scratchToken = `nsh-desk-sign-${process.pid}-${Bun.nanoseconds().toString(36)}`;
+    const scratchDir = path.join(tmpdir(), scratchToken);
+    await Bun.write(path.join(scratchDir, ".keep"), "");
+    const paths = nshSignVerifyPaths(scratchDir, expectedAppId);
+    const argv = nshSignVerifyArgv(appDir, expectedAppId, paths);
 
-    const releaseKeygen = await runCapturedNsh(
-      resolved.bin,
-      ["keygen", releaseBase],
-      repoRoot,
-      defaultCache,
-    );
-    if (releaseKeygen.exitCode !== 0) {
-      errors.push(
-        `keygen release failed (${releaseKeygen.exitCode}): ${releaseKeygen.stderr || releaseKeygen.stdout}`,
-      );
-    } else {
-      releaseKeyId = parseNshKeygenId(
-        `${releaseKeygen.stdout}\n${releaseKeygen.stderr}`,
-      );
-    }
-
-    if (errors.length === 0) {
-      const certifyRes = await runCapturedNsh(
-        resolved.bin,
-        [
-          "certify",
-          "--root",
-          `${rootBase}.secret`,
-          "--key",
-          `${releaseBase}.pub`,
-          "--apps",
-          expectedAppId,
-          "--days",
-          "7",
-          "-o",
-          certPath,
-        ],
-        repoRoot,
-        defaultCache,
-      );
-      if (certifyRes.exitCode !== 0) {
-        errors.push(
-          `certify failed (${certifyRes.exitCode}): ${certifyRes.stderr || certifyRes.stdout}`,
+    try {
+      const rootKeygen = await run(argv.keygenRoot);
+      if (rootKeygen.exitCode !== 0) {
+        errors.push(failed("keygen root", rootKeygen));
+      } else {
+        rootKeyId = parseNshKeygenId(
+          `${rootKeygen.stdout}\n${rootKeygen.stderr}`,
         );
       }
-    }
 
-    if (errors.length === 0) {
-      const publishRes = await runCapturedNsh(
-        resolved.bin,
-        [
-          "publish",
-          appDir,
-          "--key",
-          `${releaseBase}.secret`,
-          "--cert",
-          certPath,
-          "-o",
-          pkgPath,
-        ],
-        repoRoot,
-        defaultCache,
-      );
-      if (publishRes.exitCode !== 0) {
-        errors.push(
-          `publish failed (${publishRes.exitCode}): ${publishRes.stderr || publishRes.stdout}`,
-        );
+      const releaseKeygen = await run(argv.keygenRelease);
+      if (releaseKeygen.exitCode !== 0) {
+        errors.push(failed("keygen release", releaseKeygen));
       } else {
-        const pkgFile = Bun.file(pkgPath);
-        if (await pkgFile.exists()) {
-          packageBytes = (await pkgFile.bytes()).byteLength;
-        } else {
-          errors.push(`publish exited 0 but missing output ${pkgPath}`);
+        releaseKeyId = parseNshKeygenId(
+          `${releaseKeygen.stdout}\n${releaseKeygen.stderr}`,
+        );
+      }
+
+      if (errors.length === 0) {
+        const certifyRes = await run(argv.certify);
+        if (certifyRes.exitCode !== 0) {
+          errors.push(failed("certify", certifyRes));
         }
       }
-    }
 
-    if (errors.length === 0) {
-      const verifyRes = await runCapturedNsh(
-        resolved.bin,
-        ["verify", "--root", `${rootBase}.pub`, pkgPath],
-        repoRoot,
-        defaultCache,
-      );
-      parsedVerify = parseNshVerifyOutput(
-        `${verifyRes.stdout}\n${verifyRes.stderr}`,
-      );
-      if (verifyRes.exitCode !== 0 || !parsedVerify.valid) {
-        errors.push(
-          `verify failed (${verifyRes.exitCode}): ${parsedVerify.raw}`,
-        );
-      } else if (parsedVerify.appId !== expectedAppId) {
-        errors.push(
-          `verify appId mismatch: expected '${expectedAppId}', got '${parsedVerify.appId}'`,
-        );
-      } else {
-        verifiedValid = true;
-      }
-    }
-
-    if (errors.length === 0 && parsedVerify?.sha256) {
-      const revokeRes = await runCapturedNsh(
-        resolved.bin,
-        [
-          "revoke",
-          "--root",
-          `${rootBase}.secret`,
-          "--sequence",
-          "1",
-          "--package",
-          parsedVerify.sha256,
-          "-o",
-          revocationsPath,
-        ],
-        repoRoot,
-        defaultCache,
-      );
-      if (revokeRes.exitCode !== 0) {
-        errors.push(
-          `revoke failed (${revokeRes.exitCode}): ${revokeRes.stderr || revokeRes.stdout}`,
-        );
-      } else {
-        const verifyRevoked = await runCapturedNsh(
-          resolved.bin,
-          [
-            "verify",
-            "--root",
-            `${rootBase}.pub`,
-            "--revocations",
-            revocationsPath,
-            pkgPath,
-          ],
-          repoRoot,
-          defaultCache,
-        );
-        const combinedRevoked = stripAnsi(
-          `${verifyRevoked.stdout}\n${verifyRevoked.stderr}`,
-        );
-        if (verifyRevoked.exitCode !== 0 && /revoked/i.test(combinedRevoked)) {
-          revocationRejected = true;
+      if (errors.length === 0) {
+        const publishRes = await run(argv.publish);
+        if (publishRes.exitCode !== 0) {
+          errors.push(failed("publish", publishRes));
         } else {
+          const size = await packageSize(paths.pkgPath);
+          if (size === null) {
+            errors.push(`publish exited 0 but missing output ${paths.pkgPath}`);
+          } else if (size === 0) {
+            errors.push(`publish exited 0 but ${paths.pkgPath} is empty`);
+          } else {
+            packageBytes = size;
+          }
+        }
+      }
+
+      if (errors.length === 0) {
+        const verifyRes = await run(argv.verify);
+        parsedVerify = parseNshVerifyOutput(
+          `${verifyRes.stdout}\n${verifyRes.stderr}`,
+        );
+        if (verifyRes.exitCode !== 0 || !parsedVerify.valid) {
           errors.push(
-            `expected revoked package to be rejected, got exit=${verifyRevoked.exitCode}: ${combinedRevoked.trim()}`,
+            `verify failed (${verifyRes.exitCode}): ${parsedVerify.raw}`,
           );
+        } else if (parsedVerify.appId !== expectedAppId) {
+          errors.push(
+            `verify appId mismatch: expected '${expectedAppId}', got '${parsedVerify.appId}'`,
+          );
+        } else if (parsedVerify.sha256 === null) {
+          errors.push(
+            "verify reported valid but no package sha256; cannot run the revocation check",
+          );
+        } else {
+          verifiedValid = true;
         }
       }
+
+      if (errors.length === 0 && parsedVerify?.sha256) {
+        const revokeRes = await run(argv.revoke(parsedVerify.sha256));
+        if (revokeRes.exitCode !== 0) {
+          errors.push(failed("revoke", revokeRes));
+        } else {
+          const verifyRevoked = await run(argv.verifyRevoked);
+          const combinedRevoked = stripAnsi(
+            `${verifyRevoked.stdout}\n${verifyRevoked.stderr}`,
+          );
+          if (
+            verifyRevoked.exitCode !== 0 &&
+            /revoked/i.test(combinedRevoked)
+          ) {
+            revocationRejected = true;
+          } else {
+            errors.push(
+              `expected revoked package to be rejected, got exit=${verifyRevoked.exitCode}: ${combinedRevoked.trim()}`,
+            );
+          }
+        }
+      }
+    } finally {
+      const cleanupProc = Bun.spawn(["rm", "-rf", scratchDir], {
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      await cleanupProc.exited;
     }
-  } finally {
-    const cleanupProc = Bun.spawn(["rm", "-rf", scratchDir], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    await cleanupProc.exited;
   }
 
   const durationMs = (Bun.nanoseconds() - startNs) / 1_000_000;
@@ -1496,7 +1556,7 @@ export async function runNshSignVerify(
 
   if (!options.quiet) {
     console.error(
-      `[nsh-desk] sign-verify -> ${ok ? "✓" : "✗"} ${expectedAppId} (${packageBytes.toLocaleString("en-US")} B, sha256=${parsedVerify?.sha256?.slice(0, 12) ?? "n/a"}, revocation=${revocationRejected ? "rejected" : "failed"}, ${durationMs.toFixed(1)}ms)`,
+      `[nsh-desk] sign-verify -> ${ok ? "✓" : "✗"} ${expectedAppId ?? "(no id)"} (${packageBytes.toLocaleString("en-US")} B, sha256=${parsedVerify?.sha256?.slice(0, 12) ?? "n/a"}, revocation=${revocationRejected ? "rejected" : "failed"}, ${durationMs.toFixed(1)}ms)`,
     );
   }
 

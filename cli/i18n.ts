@@ -114,6 +114,7 @@ export function tryLoadUiTable(path?: string): UiTable | null {
   try {
     return loadUiTable(path);
   } catch {
+    // ignore: optional locale table file falls back to default strings
     return null;
   }
 }

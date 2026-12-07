@@ -258,6 +258,7 @@ function gsidFromCookieHeader(cookieHeader: string): string | null {
   try {
     return decodeURIComponent(value);
   } catch {
+    // ignore: malformed percent-encoding falls back to raw cookie value
     return value;
   }
 }

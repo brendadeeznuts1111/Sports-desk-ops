@@ -1,7 +1,7 @@
 /**
- * Compression boundary: `Bun.deflateSync` emits raw DEFLATE, while PNG IDAT is an RFC 1950
- * zlib stream. `Bun.inflateSync` rejects the wrapper, which is why the PNG inspector in
- * `scripts/generate_pipeline_reference_images.ts` keeps `node:zlib.inflateSync`.
+ * Compression boundary: `Bun.deflateSync` and default `Bun.inflateSync` are raw DEFLATE.
+ * PNG IDAT and PDF FlateDecode are RFC 1950 zlib streams, so those call sites pass
+ * `{ windowBits: 15 }`. The default still rejects a zlib wrapper.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -21,6 +21,9 @@ describe("Bun compression contract", () => {
     expect(new Uint8Array(Bun.inflateSync(raw))).toEqual(BYTES);
     expect(wrapped[0]).toBe(0x78);
     expect(() => Bun.inflateSync(wrapped)).toThrow();
+    expect(
+      new Uint8Array(Bun.inflateSync(wrapped, { windowBits: 15 })),
+    ).toEqual(BYTES);
     expect(new Uint8Array(inflateSync(wrapped))).toEqual(BYTES);
   });
 

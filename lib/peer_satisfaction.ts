@@ -48,6 +48,7 @@ function readManifest(file: string): Manifest | null {
   try {
     return JSON.parse(readFileSync(file, "utf8")) as Manifest;
   } catch {
+    // ignore: missing or unreadable package manifest returns null
     return null;
   }
 }
@@ -64,6 +65,7 @@ function resolveInstance(name: string, from: string): string | null {
   try {
     entry = Bun.resolveSync(name, from);
   } catch {
+    // ignore: unresolvable peer dependency returns null
     return null;
   }
   let dir = dirname(entry);

@@ -23,7 +23,9 @@ import { readdir, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
+import { ipv6GroupStrings, ipv6Prefix64 } from "./ipv6.ts";
 import { classifyIp, parseAccessMs } from "./f402_weblog.ts";
+import { isF402VipFlag } from "./f402_vip_flag.ts";
 import { parseGsliveTimestampMs } from "./gslive_bet_event_log.ts";
 import {
   GSLIVE_WEBLOG_ARTIFACT_KIND,
@@ -1252,7 +1254,7 @@ function validIpv4Parts(ip: string): readonly number[] | null {
   return numbers;
 }
 
-/** `47.223.36.100` → `47.223.***.***`; IPv6 keeps its first two groups and masks the rest. */
+/** `47.223.36.100` → `47.223.***.***`; IPv6 keeps its first two /64 groups and masks the rest. */
 export function maskIp(rawIp: string): string | null {
   const ip = rawIp.trim();
   if (ip === "") return null;
@@ -1261,6 +1263,8 @@ export function maskIp(rawIp: string): string | null {
     return `${v4[0]}.${v4[1]}.***.***`;
   }
   if (!ip.includes(":")) return null;
+  const expanded = ipv6GroupStrings(ip);
+  if (expanded !== null) return `${expanded[0]}:${expanded[1]}:***:***`;
   const groups = ip
     .replace(/^\[|\]$/g, "")
     .split(":")
@@ -1276,17 +1280,15 @@ export function ipTagOf(rawIp: string): string | null {
   return sha256Hex(ip).slice(0, 8);
 }
 
-/** `/24` key for IPv4 (`47.223.36`) or a `v6:<first 4 groups>` prefix key for IPv6. */
+/** `/24` key for IPv4 (`47.223.36`) or a `v6:<first 4 expanded groups>` `/64` key for IPv6. */
 export function ipPrefixKeyOf(rawIp: string): string | null {
   const ip = rawIp.trim();
   if (ip === "") return null;
   const v4 = validIpv4Parts(ip);
   if (v4 !== null) return `${v4[0]}.${v4[1]}.${v4[2]}`;
-  const groups = ip
-    .replace(/^\[|\]$/g, "")
-    .split(":")
-    .filter((group) => group !== "");
-  return groups.length >= 2 ? `v6:${groups.slice(0, 4).join(":")}` : null;
+  const prefix64 = ipv6Prefix64(ip);
+  if (prefix64 !== null) return `v6:${prefix64}`;
+  return null;
 }
 
 export function isBotRingIp(rawIp: string): boolean {
@@ -1472,6 +1474,7 @@ async function statFile(
     const info = await stat(path);
     return { mtime: info.mtime, bytes: info.size };
   } catch {
+    // ignore: missing artifact file returns null metadata
     return null;
   }
 }
@@ -1485,6 +1488,7 @@ async function hashFile(
     if (info.size > maxBytes) return null;
     return sha256Hex(await Bun.file(path).text());
   } catch {
+    // ignore: missing or unreadable file returns null SHA-256
     return null;
   }
 }
@@ -1519,6 +1523,7 @@ async function readSha256Sidecar(
           namesTarget: chosen.path === targetRelPath,
         };
   } catch {
+    // ignore: optional SHA-256 sidecar file returns null when absent
     return null;
   }
 }
@@ -1974,7 +1979,6 @@ function normalizeLiveWagers(raw: unknown): {
       nonEmptyText(row["CustomerID"]) ??
       nonEmptyText(row["CustomerId"]);
     if (accountId === null) continue;
-    const vipRaw = nonEmptyText(row["VIP"]);
     tickets.push({
       source: "f402_live_wagers",
       ticketId: finiteNumber(row["WagerNumber"])?.toString() ?? null,
@@ -1986,7 +1990,7 @@ function normalizeLiveWagers(raw: unknown): {
       toWinCents: finiteNumber(row["ToWinAmount"]),
       placedAtMs: ticketTimestamp(row["InsertDateTime"]),
       writer: nonEmptyText(row["TicketWriter"]),
-      vip: vipRaw !== null && vipRaw !== "0",
+      vip: isF402VipFlag(row["VIP"]),
       sport: null,
       subSport: nonEmptyText(row["SubSport"]) ?? nonEmptyText(row["subSport"]),
       period: nonEmptyText(row["Period"]) ?? nonEmptyText(row["period"]),
@@ -2439,8 +2443,12 @@ async function readGsliveWeblogRefreshJournal(
     );
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await Bun.file(journalPath).text());
-    } catch {
+      parsed = await Bun.file(journalPath).json();
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable or corrupt fraud journal JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
     if (!isRefreshJournal(parsed)) continue;
@@ -2949,6 +2957,7 @@ async function sha256FileStreaming(path: string): Promise<string | null> {
     for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
     return hasher.digest("hex");
   } catch {
+    // ignore: missing or unreadable file returns null streaming SHA-256
     return null;
   }
 }
@@ -2989,8 +2998,11 @@ export async function loadGroupIntegrityCohort(
         ),
         ...(sha256 === null ? {} : { sha256 }),
       });
-    } catch {
-      // An unreadable capture contributes no rows; if none can be read the cohort is unavailable.
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable fraud cohort capture file:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
   }

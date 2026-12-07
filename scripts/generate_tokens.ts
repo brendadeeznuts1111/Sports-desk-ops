@@ -8,6 +8,7 @@
  */
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { resolve } from "node:path";
 import {
   DASHBOARD_TEMPLATES,
@@ -27,10 +28,15 @@ import { DOMAIN_BRANDED_PREAMBLE } from "../lib/gen_tokens/domain_branded_preamb
 import { DOMAIN_BRANDED_TRANSPORT } from "../lib/gen_tokens/domain_branded_transport.ts";
 import { renderDomainBrandedSection7 } from "../lib/gen_tokens/domain_branded_section7.ts";
 import {
+  LIGHT_THEME_SELECTOR,
   renderAccessibilityMedia,
   renderCasHoudiniProperties,
   renderCasVars,
+  renderDesignScaleVars,
   renderLayoutMotionVars,
+  renderLightTheme,
+  renderPaletteHoudiniProperties,
+  paletteTokens,
 } from "../lib/gen_tokens/css_option_sections.ts";
 import { emitGeneratedAnsiTokensModule } from "../lib/gen_tokens/ansi_tokens_module.ts";
 import { renderTokenRegistryModule } from "../lib/gen_tokens/token_registry_module.ts";
@@ -90,6 +96,12 @@ try {
 }
 const { surfaces, ingestion, routes, ui, sla } = ssot;
 const { layout, motion, cas_states: casStates } = ssot;
+const designScaleCss = renderDesignScaleVars(ssot.typography, ssot.z_index);
+/** Dashboard-only canonical primitives; appended after the shared canonical tokens. */
+const dashboardPaletteTokens = paletteTokens(ssot.palette).map((token) => ({
+  ...token,
+  group: "palette" as const,
+}));
 const accessibilityAliases = ssot.aliases.accessibility;
 
 const UI_ROLES = new Set<UiRole>([
@@ -227,6 +239,7 @@ function generateStandaloneDashboardTokensCss(): string {
   }
   css += renderCasHoudiniProperties(casStates);
   if (casStates !== undefined) css += "\n";
+  css += renderPaletteHoudiniProperties(ssot.palette);
 
   css += `/* ==========================================================================
    2. Canonical :root Custom Properties & Semantic Surface Aliases
@@ -235,7 +248,7 @@ function generateStandaloneDashboardTokensCss(): string {
   color-scheme: dark;
   /* Generated from tokens.toml (v${ssot.meta.version}) */
 `;
-  for (const t of allTokens) {
+  for (const t of [...allTokens, ...dashboardPaletteTokens]) {
     css += `  ${t.token_name}: ${t.hex};\n`;
   }
   for (const entry of legacyAliases) {
@@ -247,9 +260,12 @@ function generateStandaloneDashboardTokensCss(): string {
   }
   css += renderLayoutMotionVars(layout, motion);
   css += renderCasVars(casStates);
+  css += designScaleCss;
   css += `}\n`;
   const accessibilityCss = renderAccessibilityMedia(accessibilityAliases);
   if (accessibilityCss.length > 0) css += `\n${accessibilityCss}`;
+  const lightThemeCss = renderLightTheme(ssot.themes?.light);
+  if (lightThemeCss.length > 0) css += `\n${lightThemeCss}`;
   return css;
 }
 
@@ -272,11 +288,13 @@ emitRepoFile(
   registryAbsPath,
   renderTokenRegistryModule({
     version: ssot.meta.version,
-    tokens: allTokens.map(({ token_name, hex, group }) => ({
-      token_name,
-      hex,
-      group,
-    })),
+    tokens: [...allTokens, ...dashboardPaletteTokens].map(
+      ({ token_name, hex, group }) => ({
+        token_name,
+        hex,
+        group,
+      }),
+    ),
     aliases: [
       ...legacyAliases.map((alias) => ({ ...alias, scope: "legacy" as const })),
       ...dashboardAliases.map((alias) => ({
@@ -287,10 +305,17 @@ emitRepoFile(
     rootOptionDeclarations: [
       renderLayoutMotionVars(layout, motion),
       renderCasVars(casStates),
+      designScaleCss,
     ]
       .join("")
       .split("\n")
       .filter((line) => line.length > 0),
+    lightTheme: {
+      selector: LIGHT_THEME_SELECTOR,
+      overrides: Object.entries(ssot.themes?.light ?? {}).map(
+        ([token, target]) => ({ token, target }),
+      ),
+    },
   }),
 );
 console.log(`[gen:tokens] Emitted updated ${registryRelPath}`);
@@ -325,7 +350,7 @@ for (const template of DASHBOARD_TEMPLATES) {
 
 const bunBin = process.execPath || "bun";
 const fmtPaths = emittedThisRun.map((p) => resolve(rootDir, p));
-Bun.spawnSync([bunBin, "fmt", ...fmtPaths], {
+spawnSyncBounded([bunBin, "fmt", ...fmtPaths], {
   cwd: rootDir,
 });
 console.log(

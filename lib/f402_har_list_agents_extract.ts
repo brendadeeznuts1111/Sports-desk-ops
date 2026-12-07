@@ -45,6 +45,7 @@ function hasStrictEnvelopeKeys(bodyText: string): boolean {
   try {
     parsed = JSON.parse(trimmed);
   } catch {
+    // ignore: non-JSON HAR entry body returns false
     return false;
   }
   if (typeof parsed !== "object" || parsed === null) return false;

@@ -18,7 +18,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
@@ -307,7 +307,7 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     );
     await expect(
       new Bun.Archive(localHandle as never).extract(
-        `${Bun.env.TMPDIR ?? "/tmp"}/unused-archive-extract`,
+        join(tmpdir(), "unused-archive-extract"),
       ),
     ).rejects.toThrow();
   });
@@ -394,10 +394,14 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     // bare `"1.4.6"` in `Bun.version` / `bun --version` and expose `-canary.N`
     // only in `bun --revision` (`"1.4.6-canary.1+e13b16bc7"`). Because `Bun.version`
     // is build-stamp-dependent, snapshot keys must read `bun --revision`.
+    // Floors are compared with `Bun.semver.order`: `satisfies(v, ">=X-0")` is
+    // tuple-bound for prereleases, so a later tuple's canary would fail it.
     expect(
-      Bun.semver.satisfies("1.2.14-canary.20250515T140618", ">=1.2.14-0"),
-    ).toBe(true);
-    expect(Bun.semver.satisfies("1.4.6-canary.1", ">=1.4.6-0")).toBe(true);
+      Bun.semver.order("1.2.14-canary.20250515T140618", "1.2.14-0"),
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      Bun.semver.order("1.4.6-canary.1", "1.4.6-0"),
+    ).toBeGreaterThanOrEqual(0);
     expect(Bun.semver.order("1.2.14-canary.20250515T140618", "1.4.5")).toBe(-1);
 
     const probeBinary = (bin: string) => {
@@ -437,9 +441,10 @@ describe("Bun runtime fail-closed contracts (measured on 1.4.4)", () => {
     };
 
     const stableProbe = probeBinary(process.execPath);
-    expect(Bun.semver.satisfies(stableProbe.jsInfo.version, ">=1.4.4-0")).toBe(
-      true,
-    );
+    expect(stableProbe.jsInfo.version).toMatch(/^\d+\.\d+\.\d+/);
+    expect(
+      Bun.semver.order(stableProbe.jsInfo.version, "1.4.4-0"),
+    ).toBeGreaterThanOrEqual(0);
 
     const canaryBin = join(homedir(), ".local/bin/bun-canary");
     if (existsSync(canaryBin)) {

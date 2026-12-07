@@ -10,11 +10,13 @@
  *   bun run ci:local --event schedule replay the scheduled workflow (live CDN pin included)
  */
 import path from "node:path";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { parseArgs } from "node:util";
 
 import workflowYaml from "../.github/workflows/ci.yml" with { type: "yaml" };
 import { stepMatchesEvent } from "../lib/ci_event_filter.ts";
 import { isInstallStep } from "../lib/ci_install_step.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 type Step = {
   job: string;
@@ -45,10 +47,6 @@ function parseCli() {
     console.error(`${(error as Error).message}\n${USAGE}`);
     process.exit(2);
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function loadSteps(): Step[] {
@@ -109,13 +107,16 @@ for (const [index, step] of steps.entries()) {
   );
   const t0 = Bun.nanoseconds();
   // GitHub's default `shell: bash` is `bash --noprofile --norc -eo pipefail`.
-  const proc = Bun.spawnSync(
+  const proc = spawnSyncBounded(
     ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step.run],
     {
       cwd: ROOT,
       env: { ...Bun.env, CI: "true" },
       stdout: "inherit",
       stderr: "inherit",
+      // Full CI steps are the one known long runner; keep a real bound, not 10 min.
+      timeout: 3_600_000,
+      maxBuffer: 64 * 1024 * 1024,
     },
   );
   const seconds = ((Bun.nanoseconds() - t0) / 1e9).toFixed(1);
