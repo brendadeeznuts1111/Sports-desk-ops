@@ -69,6 +69,7 @@ const EXACT_FILES: Readonly<Record<string, string>> = {
   "packages/sportsdesk-ops/bin/dx": "bash -n",
   "packages/sportsdesk-ops/bin/wrangler": "bash -n",
   ".githooks/pre-commit": "bash -n",
+  ".githooks/commit-msg": "bash -n",
 };
 
 function trackedFiles(): string[] {
