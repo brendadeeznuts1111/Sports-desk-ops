@@ -195,6 +195,19 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
+      - name: Agent-facing text (references and skill frontmatter)
+        timeout-minutes: 1
+        run: bun run check:agent-text
+      - name: Closing keywords (PR body and branch commits)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 1
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
+        run: bun run check:closing-keywords --env PR_BODY --range "origin/${CI_BASE_BRANCH}..HEAD"
       # Native `bun lint` runs in the `lint-native` job (canary) rather than on pinned 1.4.5.
       - name: Derived contract pins
         timeout-minutes: 2
@@ -493,6 +506,12 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
+      - name: Agent-facing text (references and skill frontmatter)
+        timeout-minutes: 1
+        run: bun run check:agent-text
       # Native `bun lint` runs in the `lint-native` job (canary) rather than on pinned 1.4.5.
       - name: Derived contract pins
         timeout-minutes: 2

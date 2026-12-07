@@ -10,7 +10,7 @@ surface rules in [`docs/report-surfaces.md`](../../../../docs/report-surfaces.md
 ## Preconditions
 
 - Bun 1.4.5 (`.bun-version`), repo root, `bun install --frozen-lockfile`.
-- `./bin/dx doctor` equivalents: run `../../bin/doctor.sh` before the first drive.
+- `./bin/dx status` / preflight checks: run `../../bin/doctor.sh` before the first drive.
 - Live drives are opt-in: `SPORTSDESK_LIVE_INGEST=1`, `SPORTSDESK_LIVE_F402=1`, `F402_LIVE_LOGIN=1`.
   Fixture drives never touch the network.
 

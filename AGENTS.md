@@ -20,7 +20,7 @@ Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`
 `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
-`audit:deps`, `typecheck`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
+`audit:deps`, `typecheck`, `check:agent-guards`, `check:agent-text`, `check:closing-keywords`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
 `check:hygiene-baselines`, `check:bet-path-guard`, `check:pr-duplicate-commits`, `check:hotspot-ssot`, `check:changed-test-coverage`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
 `bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
 (`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
@@ -81,6 +81,8 @@ bun test lib/f402_har_redaction_proof_verify.test.ts
 bun run format:check
 bun run format:debug-check
 bun run typecheck
+bun run check:agent-guards
+bun run check:agent-text
 # lint-native is a separate required CI job on canary, not a step in this chain; on a machine
 # with a native bun lint binary, `bun run lint:check` is the equivalent read-only gate
 bun run check:derived-contracts
@@ -209,7 +211,7 @@ with `bun run audit:tool-calls`.
 - **`bun run` flag position & profiling flags:**
   - **Runtime & runner flags** (`--watch`, `--hot`, `--smol`, `--check`, `--bun`, `--console-depth=<val>`,
     `--inspect`, `--cpu-prof`, `--heap-prof`, `--no-env-file`) must appear **before** the target script or
-    entrypoint (e.g. `bun --check run script.ts`, `bun run --bun vite`, or `bun --console-depth=5 dev`).
+    entrypoint (e.g. `bun --check run script.ts`, `bun run --bun dev`, or `bun --console-depth=5 dev`).
     Value flags must use `--flag=<val>` to avoid argument ambiguity.
   - **Always forwarded to `process.argv`:** Any flag placed **after** the target script or entrypoint
     (e.g. `bun run dev --watch` or `bun run clean --bun`) is passed verbatim to the script as arguments,

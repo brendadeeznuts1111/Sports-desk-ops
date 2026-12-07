@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse an accidental GitHub closing keyword (`fixes #12` mid-sentence closes the issue).
+# Install with: sh scripts/install-git-hooks.sh
+exec bun run scripts/check_closing_keywords.ts --message-file "$1"
