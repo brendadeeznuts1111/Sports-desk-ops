@@ -301,7 +301,7 @@ Nine operator-supplied screenshots of the Manager Tools console (Manage Players 
 profile grids, Find Player, Events → Last Bets, and the five Reports pages) are filed as **UI
 observation only**, with sha256 and dimensions per image, in
 [evidence/manager-ui-observations-2026-11-03.md](./evidence/manager-ui-observations-2026-11-03.md)
-(images under `docs/evidence/screenshots/manager-ui-2026-11-03/`). They record the console's control
+(images under `docs/evidence/manager-ui-2026-11-03/`). They record the console's control
 vocabulary — including `State: All` on Last Bets and the `Grade time / Bet time` date-filter choice —
 and the profile totals shown at that moment (190 agent profiles, 2,964 player profiles). They do not
 carry a method, request, headers, auth or response, so they do **not** change the `ajax.php`

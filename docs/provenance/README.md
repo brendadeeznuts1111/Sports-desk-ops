@@ -1,7 +1,7 @@
 # Archive provenance
 
 Every archive that is committed to this repository (`*.zip`, `*.tar.gz`, `*.tgz`) needs a sidecar
-here, named after the file:
+under `provenance/` at the repository root (created on first `--record`), named after the file:
 
 ```
 provenance/example.zip.json

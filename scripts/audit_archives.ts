@@ -9,6 +9,8 @@
  * Untracked archives are reported but do not fail the gate: the common case is a local download that
  * was never meant to be committed. The gate exists so that committing one requires a checksum and a
  * statement of where it came from, not a guess made months later.
+ *
+ * Policy and sidecar format docs: `docs/provenance/README.md` (sidecars live under `provenance/`).
  */
 
 import { basename } from "node:path";

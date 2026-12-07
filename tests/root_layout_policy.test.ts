@@ -6,7 +6,11 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import bunfig from "../bunfig.toml" with { type: "toml" };
+import oxlintConfig from "../.oxlintrc.json" with { type: "json" };
+import oxlintTypeAwareConfig from "../.oxlintrc.type-aware.json" with { type: "json" };
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -52,8 +56,6 @@ export const ROOT_ENTRY_ALLOWLIST: Readonly<Record<string, string>> = {
   "README.md": "GitHub-discovered repository orientation and runbook index.",
   "ROOT_LAYOUT.md":
     "Human-readable root layout map and Bun CLI flag semantics reference linked from README.md.",
-  bench:
-    "Standalone UDP telemetry microbenchmark (bench/udp/telemetry_bench.ts); kept pending owner decision.",
   bin: "Operator entrypoints (bin/dx, bin/wrangler), seed/image/XML CLIs, and CI AST gates.",
   "bun.lock": "Bun text lockfile read implicitly by bun install and bun ci.",
   "bunfig.toml":
@@ -116,7 +118,7 @@ export const ROOT_ENTRY_ALLOWLIST: Readonly<Record<string, string>> = {
     "Cloudflare Workers (fantasy402-bet-ingest, ppm-live-ticks) and edge cron watchers.",
 };
 
-function trackedRootEntries(): string[] {
+function trackedFiles(): string[] {
   const res = spawnSyncBounded(["git", "ls-files"], {
     cwd: REPO_ROOT,
     stdout: "pipe",
@@ -127,15 +129,49 @@ function trackedRootEntries(): string[] {
       `git ls-files failed (exit ${res.exitCode}): ${new TextDecoder().decode(res.stderr)}`,
     );
   }
-  const stdout = new TextDecoder().decode(res.stdout);
+  return new TextDecoder()
+    .decode(res.stdout)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+}
+
+function trackedRootEntries(): string[] {
   const topLevel = new Set<string>();
-  for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.trim();
-    if (line === "") continue;
+  for (const line of trackedFiles()) {
     const slash = line.indexOf("/");
     topLevel.add(slash === -1 ? line : line.slice(0, slash));
   }
   return [...topLevel].sort();
+}
+
+/**
+ * Gitignored runtime/build output directories that may be absent on a clean checkout
+ * yet are legitimately ignored by tsconfig, bunfig, or oxlint.
+ */
+const GITIGNORED_RUNTIME_IGNORE_PREFIXES = new Set<string>([
+  "node_modules",
+  "dist",
+  "scratch",
+  "verification/gen-tokens-zero-drift-gate/out",
+]);
+
+function staticIgnorePrefix(rawPattern: string): string {
+  const trimmed = rawPattern
+    .trim()
+    .replace(/^\.\//, "")
+    .replace(/^(\*\*\/)+/, "");
+  const wildcardIdx = trimmed.search(/[*?[\]{}]/);
+  const beforeGlob =
+    wildcardIdx === -1 ? trimmed : trimmed.slice(0, wildcardIdx);
+  if (wildcardIdx === -1) {
+    return beforeGlob.replace(/\/+$/, "");
+  }
+  const lastSlash = beforeGlob.lastIndexOf("/");
+  return (lastSlash === -1 ? "" : beforeGlob.slice(0, lastSlash)).replace(
+    /\/+$/,
+    "",
+  );
 }
 
 describe("root layout policy", () => {
@@ -166,5 +202,123 @@ describe("root layout policy", () => {
     const actualSet = new Set(trackedRootEntries());
     expect(actualSet.has("skills-lock.json")).toBe(false);
     expect(actualSet.has("seed-profiles.sql")).toBe(false);
+    expect(actualSet.has("bench")).toBe(false);
+  });
+
+  test("no empty .gitkeep-only directories or redundant .gitkeep placeholders", () => {
+    const files = trackedFiles();
+    const byDir = new Map<string, string[]>();
+    for (const file of files) {
+      const dir = dirname(file);
+      const list = byDir.get(dir) ?? [];
+      list.push(file);
+      byDir.set(dir, list);
+    }
+    const offending: string[] = [];
+    for (const [dir, members] of byDir) {
+      const gitkeeps = members.filter(
+        (m) => m === ".gitkeep" || m.endsWith("/.gitkeep"),
+      );
+      if (gitkeeps.length > 0) {
+        const reason =
+          members.length === gitkeeps.length
+            ? "empty .gitkeep-only dir"
+            : "redundant .gitkeep in non-empty dir";
+        offending.push(`${dir} (${reason}: ${gitkeeps.join(", ")})`);
+      }
+    }
+    expect(offending).toEqual([]);
+  });
+
+  test("tsconfig, bunfig, and oxlint ignores reference existing paths or known runtime outputs", () => {
+    const files = trackedFiles();
+    const trackedFileSet = new Set(files);
+    const trackedDirSet = new Set<string>();
+    for (const file of files) {
+      let cur = dirname(file);
+      while (cur !== "." && cur !== "" && !trackedDirSet.has(cur)) {
+        trackedDirSet.add(cur);
+        cur = dirname(cur);
+      }
+    }
+
+    const tsconfig = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, "tsconfig.json"), "utf8"),
+    ) as { exclude?: readonly string[] };
+    const parsedBunfig = bunfig as {
+      fmt?: { ignorePatterns?: readonly string[] };
+      lint?: { ignorePatterns?: readonly string[] };
+      test?: {
+        pathIgnorePatterns?: readonly string[];
+        coveragePathIgnorePatterns?: string | readonly string[];
+      };
+    };
+
+    const coverageIgnores = parsedBunfig.test?.coveragePathIgnorePatterns;
+    const sources: readonly {
+      readonly source: string;
+      readonly patterns: readonly string[];
+    }[] = [
+      { source: "tsconfig.json#exclude", patterns: tsconfig.exclude ?? [] },
+      {
+        source: "bunfig.toml#fmt.ignorePatterns",
+        patterns: parsedBunfig.fmt?.ignorePatterns ?? [],
+      },
+      {
+        source: "bunfig.toml#lint.ignorePatterns",
+        patterns: parsedBunfig.lint?.ignorePatterns ?? [],
+      },
+      {
+        source: "bunfig.toml#test.pathIgnorePatterns",
+        patterns: parsedBunfig.test?.pathIgnorePatterns ?? [],
+      },
+      {
+        source: "bunfig.toml#test.coveragePathIgnorePatterns",
+        patterns:
+          coverageIgnores === undefined
+            ? []
+            : Array.isArray(coverageIgnores)
+              ? coverageIgnores
+              : [coverageIgnores],
+      },
+      {
+        source: ".oxlintrc.json#ignorePatterns",
+        patterns: oxlintConfig.ignorePatterns ?? [],
+      },
+      {
+        source: ".oxlintrc.type-aware.json#ignorePatterns",
+        patterns: oxlintTypeAwareConfig.ignorePatterns ?? [],
+      },
+    ];
+
+    const stale: string[] = [];
+    for (const { source, patterns } of sources) {
+      for (const pattern of patterns) {
+        const prefix = staticIgnorePrefix(pattern);
+        if (prefix === "") continue;
+        const known =
+          trackedFileSet.has(prefix) ||
+          trackedDirSet.has(prefix) ||
+          GITIGNORED_RUNTIME_IGNORE_PREFIXES.has(prefix);
+        if (!known) {
+          stale.push(`${source}: ${JSON.stringify(pattern)} -> ${prefix}`);
+        }
+      }
+    }
+    expect(stale).toEqual([]);
+
+    for (const [name, cfg] of [
+      [".oxlintrc.json", oxlintConfig as { $schema?: string }],
+      [
+        ".oxlintrc.type-aware.json",
+        oxlintTypeAwareConfig as { $schema?: string },
+      ],
+    ] as const) {
+      if (typeof cfg.$schema === "string" && cfg.$schema.startsWith(".")) {
+        expect(existsSync(resolve(REPO_ROOT, cfg.$schema))).toBe(true);
+      }
+      expect(cfg.$schema).toBeUndefined();
+      expect(name.length).toBeGreaterThan(0);
+    }
   });
 });

@@ -7,7 +7,6 @@ The root holds **workspace metadata and tool-discovered dotfiles** (`package.jso
 | Path            | Purpose                                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `bin/`          | Operator wrappers (`bin/dx`, `bin/wrangler`), image/XML/blob/seed CLIs, and CI AST gates                         |
-| `bench/`        | Standalone UDP telemetry microbenchmark (`bench/udp/telemetry_bench.ts`)                                         |
 | `catalog/`      | Fantasy402 sport navigation catalog ([catalog/README.md](catalog/README.md))                                     |
 | `cli/`          | All `sportsdesk_*_cli.ts` entrypoints ([cli/README.md](cli/README.md))                                           |
 | `client/`       | Browser-side overlay seam preload (`security-seams.preload.js`) and auth client                                  |
