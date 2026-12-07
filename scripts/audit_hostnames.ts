@@ -74,8 +74,11 @@ const DEFAULT_SCAN_ROOTS = [
 const TEST_OR_FIXTURE_PATH_RE =
   /(?:\.test\.[jt]sx?$|\.spec\.[jt]sx?$|\/__tests__\/|^config\/fraud-research\.json$)/i;
 
+// Wrangler-generated ambient type declarations carry upstream JSDoc `@see` URLs, not runtime endpoints.
+const GENERATED_DECLARATION_PATH_RE = /(?:^|\/)worker-configuration\.d\.ts$/i;
+
 const PLACEHOLDER_HOST_RE =
-  /^(?:example\.(?:com|org|net|test)|.*\.example|.*\.invalid|.*\.test|host|mcp\.test|.*\.local|local|sportsdesk\.internal|schemas\.xmlsoap\.org|schema\.org|www\.w3\.org|ns\.adobe\.com|purl\.org|no-color\.org|https)$/i;
+  /^(?:(?:.+\.)?example\.(?:com|org|net|test)|.*\.example|.*\.invalid|.*\.test|host|mcp\.test|.*\.local|local|sportsdesk\.internal|schemas\.xmlsoap\.org|schemas\.microsoft\.com|schema\.org|www\.w3\.org|ns\.adobe\.com|purl\.org|no-color\.org|https)$/i;
 
 const HELP = `
 audit_hostnames — extract, normalize, and classify external hostnames in the repo
@@ -236,7 +239,9 @@ export function classifyHostname(host: string): HostClassification {
     h === "bun.sh" ||
     h === "bun.com" ||
     h === "github.com" ||
+    h === "raw.githubusercontent.com" ||
     h === "wicg.github.io" ||
+    h === "tr.designtokens.org" ||
     h === "nsh.dev" ||
     h === "docs.google.com" ||
     h === "code.claude.com" ||
@@ -272,7 +277,11 @@ export async function auditRepositoryHostnames(options: {
     const dirAbs = resolve(options.root, dir);
     for await (const relFile of glob.scan({ cwd: dirAbs, onlyFiles: true })) {
       const repoRel = `${dir}/${relFile}`;
-      if (repoRel.includes("/node_modules/") || repoRel.includes("/dist/")) {
+      if (
+        repoRel.includes("/node_modules/") ||
+        repoRel.includes("/dist/") ||
+        GENERATED_DECLARATION_PATH_RE.test(repoRel)
+      ) {
         continue;
       }
       if (!includeTests && TEST_OR_FIXTURE_PATH_RE.test(repoRel)) {
