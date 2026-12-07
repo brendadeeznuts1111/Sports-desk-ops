@@ -11,6 +11,7 @@
 import { Database } from "bun:sqlite";
 import { rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { Brand } from "./brand.ts";
 import { parseColorInput } from "./bun_profiled_terminal.ts";
 import { openSportsdeskSqlite } from "./sportsdesk_sqlite.ts";
 import {
@@ -716,7 +717,7 @@ export async function runCodegenSubcommand(
 }
 
 /** Branded profile id; only `assertProfileId` may mint one. */
-export type ProfileId = string & { readonly __brand: "ProfileId" };
+export type ProfileId = Brand<string, "ProfileId">;
 
 export interface RegistryColorRow {
   readonly profile_id: ProfileId;
