@@ -651,6 +651,11 @@ describe("bridge rollup cycle", () => {
       "{root}/scratch/bridge-rollup/weblog.json",
     ]);
     expect(byId("weblog").requiredEnv).toEqual([]);
+    expect(
+      BRIDGE_ROLLUP_JOBS.filter((job) => job.requiredEnv.length === 0)
+        .map((job) => job.id)
+        .sort(),
+    ).toEqual(["wagers-publish", "weblog"]);
   });
 
   test("keeps the other schedule's alerts in state across subset cycles", async () => {
