@@ -58,10 +58,21 @@ function isApproval(value: unknown): value is ExecutionApproval {
 export async function readExecutionApprovals(
   root: string,
 ): Promise<ExecutionApprovalsState> {
+  const filePath = resolveExecutionApprovalsPath(root);
   let text: string;
   try {
-    text = await readFile(resolveExecutionApprovalsPath(root), "utf8");
-  } catch {
+    text = await readFile(filePath, "utf8");
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[execution_approvals] failed to read approvals ledger (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return { rows: [], latest: new Map() };
   }
   const rows: ExecutionApproval[] = [];

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   AUTOBET_LAYOFF_OPPORTUNITIES,
   AUTOBET_LAYOFF_STAGES,
@@ -557,23 +557,73 @@ describe("dashboard section, standalone HTML & CLI", () => {
     ).toBe(4025);
   });
 
-  test("runGovernanceCli returns 0 on valid repo and 2 on invalid --role", () => {
+  test("runGovernanceCli returns 0 on valid fixture with injected nowMs and 2 on invalid --role", () => {
+    const fixtureTasksMd = [
+      "| Ref | Task | Basis record | Closes against |",
+      "| :--- | :--- | :--- | :--- |",
+      "| `RT-DEFENSE-MEASURE` | P0.6 | `[CODE]` | test |",
+      "",
+      "- [ ] **P0.6 Measure defenses**",
+      "  - **Ref:** `RT-DEFENSE-MEASURE`",
+      "  - **Owner:** security/operator",
+      "  - **Goal:** Verify server-side Bearer claim enforcement and sink escaping.",
+      "  - **Direction:** Run `bun run governance:check` and update `docs/REMAINING_TASKS.md`.",
+      "  - **Expiry:** if item 2 is not funded by **2026-12-03** (30 days)",
+      "  - **Basis:** `[CODE]`",
+      "  - **Done when:** verified in `lib/rbac_governance.ts`",
+      "  - **Blocked by:** test account",
+    ].join("\n");
+
     expect(runGovernanceCli(["--help"])).toBe(0);
     expect(
-      runGovernanceCli([
-        "--audit",
-        "--channels",
-        "--wagers",
-        "--autobet",
-        "--flowchart",
-        "--decisions-log",
-        "--edge-cases",
-        "--tooling",
-        "--weakest-links",
-        "--issues-prs",
-        "--red-team",
-      ]),
+      runGovernanceCli(
+        [
+          "--audit",
+          "--channels",
+          "--wagers",
+          "--autobet",
+          "--flowchart",
+          "--decisions-log",
+          "--edge-cases",
+          "--tooling",
+          "--weakest-links",
+          "--issues-prs",
+          "--red-team",
+        ],
+        {
+          nowMs: Date.parse("2026-11-09T12:00:00Z"),
+          tasksMarkdown: fixtureTasksMd,
+        },
+      ),
     ).toBe(0);
+    // Same fixture fails deterministically once injected nowMs passes the fixture expiry date.
+    expect(
+      runGovernanceCli([], {
+        nowMs: Date.parse("2026-12-07T12:00:00Z"),
+        tasksMarkdown: fixtureTasksMd,
+      }),
+    ).toBe(1);
     expect(runGovernanceCli(["--role", "invalid-role"])).toBe(2);
+  });
+
+  test("report-only expiry check emits ::warning annotation on real docs/REMAINING_TASKS.md without failing (Refs #17)", () => {
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const exitCode = runGovernanceCli(["--report-only-expiry"], {
+        nowMs: Date.parse("2026-12-07T12:00:00Z"),
+      });
+      expect(exitCode).toBe(0);
+      const annotations = warnSpy.mock.calls.map((c) => String(c[0] ?? ""));
+      expect(
+        annotations.some(
+          (line) =>
+            line.startsWith("::warning ") &&
+            line.includes("P0.6") &&
+            line.includes("2026-12-03"),
+        ),
+      ).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });

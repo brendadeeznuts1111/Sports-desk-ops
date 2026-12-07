@@ -110,7 +110,17 @@ export class PortalRequestGuard {
         observedAtIso:
           typeof record.observedAtIso === "string" ? record.observedAtIso : "",
       };
-    } catch {
+    } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code)
+          : undefined;
+      if (code !== "ENOENT") {
+        console.warn(
+          `[f402_portal_guard] cooldown marker unreadable or corrupt (${code ?? "unknown"}); treating as not blocked:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
       return null;
     }
   }

@@ -154,7 +154,17 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
   let text = "";
   try {
     text = readFileSync(path, "utf8");
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[execution_paper] ledger unreadable (${code ?? "unknown"}); returning empty state:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
   }
   const rows: ExecutionLedgerRow[] = [];
