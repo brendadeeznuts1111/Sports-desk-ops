@@ -22,9 +22,10 @@ import { checkServerIdentity as nodeCheckServerIdentity } from "node:tls";
 import type { PeerCertificate } from "node:tls";
 
 import { env, sql as defaultBunSql, SQL } from "bun";
+import { LoopbackAddress } from "./loopback.ts";
 
 export const isLocalDbHost = (host: string): boolean =>
-  host === "localhost" || host === "127.0.0.1" || host === "::1";
+  LoopbackAddress.isHostname(host);
 
 export const DEFAULT_DB_CONNECT_TIMEOUT_SECONDS = 10;
 
