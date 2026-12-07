@@ -410,7 +410,7 @@ bun test tests/fraud_logs.test.ts tests/fraud_patterns.test.ts tests/fraud_model
   tests/fraud_cli.test.ts
 bun fmt --check lib/fraud_logs.ts lib/fraud_patterns.ts lib/fraud_model.ts \
   cli/sportsdesk_fraud_cli.ts config/fraud-model.json
-bun --bun run oxlint --deny-warnings lib/fraud_logs.ts lib/fraud_patterns.ts \
+bun run lint:check -- lib/fraud_logs.ts lib/fraud_patterns.ts \
   lib/fraud_model.ts cli/sportsdesk_fraud_cli.ts
 bun run cli/sportsdesk_fraud_cli.ts status --json
 bun run cli/sportsdesk_fraud_cli.ts patterns --json
@@ -422,7 +422,7 @@ fraud-ui:
 ```sh
 node --check dsh-plugin-security/client.js
 bun fmt --check dsh-plugin-security/client.js dsh-plugin-security/locale/*.json
-bun --bun run oxlint --deny-warnings dsh-plugin-security/client.js
+bun run lint:check -- dsh-plugin-security/client.js
 ```
 
 Acceptance: all commands exit 0 (or documented refusal), every answer carries source states and

@@ -2,7 +2,7 @@
  * @file tests/lint_suppressions.test.ts
  * @description Repo-wide policy for `eslint-disable*` / `oxlint-disable*` comments.
  *
- * Native `unicorn/no-abusive-eslint-disable` (enabled in `.oxlintrc.json` and `bunfig.toml`)
+ * Native `unicorn/no-abusive-eslint-disable` (enabled in `config/oxlintrc.json` via `bunfig.toml`)
  * blocks bare suppressions without rule names. This test complements it on the pinned stable
  * Bun runtime by enforcing three stricter invariants across all tracked JS/TS sources:
  *   1. No `no-explicit-any` suppressions (`typescript/no-explicit-any` / `@typescript-eslint/no-explicit-any`).

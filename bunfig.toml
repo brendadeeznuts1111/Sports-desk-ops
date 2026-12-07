@@ -84,16 +84,12 @@ options = { sortImports = true }
 [install]
 exact = true
 
-# Native Bun lint config. Only the native linter reads it. That linter exists on the 1.4.5
-# canary (`bun lint --no-script`), which the CI `lint-native` job runs, and is expected in
-# Bun 1.5+; it is not on the pinned stable 1.4.5, which parses this section without error but has
-# no command that uses it. The local gate is `bun run lint:check`, which resolves a native
-# binary and exits 2 without one; CI's required lint-native job supplies the canary runtime.
-# Keep this block aligned with .oxlintrc.json (auto-discovered by the native linter).
-#
-# `typeAware` stays off deliberately: the full type-aware pass currently reports 605
-# warnings (166 no-floating-promises), and `bun check` has 11 unrelated errors.
+# Native Bun lint config (canary / 1.5+; ignored by stable 1.4.5). Pointing `config` at an
+# oxlint JSON file uses oxlint defaults (123 rules) whereas omitting it falls back to Bun's broader
+# defaults (225 rules / 466 problems). `ignorePatterns` stays here because patterns inside
+# `config/oxlintrc*.json` resolve relative to `config/` rather than the repo root.
 [lint]
+config = "./config/oxlintrc.json"
 ignorePatterns = [
   "**/node_modules/**",
   "verification/manager-boot-oracle/pinned/**",
@@ -101,90 +97,6 @@ ignorePatterns = [
   "scratch/**",
   "dist/**",
 ]
-
-[lint.categories]
-correctness = "warn"
-
-# [[lint.overrides]] — measured 2026-11-11 on a canary build (1.4.4-canary.1); not observable on
-# the pinned stable 1.4.5, which has no native linter. Measured before any override exists here.
-# Add the first one only after re-checking these rows; the dialect differs from minimatch.
-#   files         union of independent matchers, Bun.Glob syntax (braces, [ab], @(a|b) all work),
-#                 anchored to this file's directory rather than the invocation cwd.
-#   `!p` in files matches paths that do NOT match p, and the list is a union — so a negation can
-#                 only broaden: ["src/**", "!src/a.ts"] still applies to src/a.ts. It is not
-#                 subtraction; with a single entry ["!src/a.ts"] it means "every other file".
-#   excludeFiles  the only subtractive operator; same syntax, applied after files.
-#   dot           no gate: lint matches an already-enumerated list, so `**/*` reaches .config/.
-# Re-probe when bumping Bun: a dialect change is invisible to config hashing.
-
-[lint.rules]
-# Off by default upstream: bare `eslint-disable` / `oxlint-disable` without a rule name turns
-# off every rule at once. Mirrored in `.oxlintrc.json`.
-"unicorn/no-abusive-eslint-disable" = "error" # https://bun.com/docs/lint/rules/unicorn/no-abusive-eslint-disable
-# Off by default upstream: `with {}` is a leftover shell or a placeholder for a
-# missing `type`. Mirrored in `.oxlintrc.json` for canary native `bun lint --no-script`
-# (CI's `lint-native` job); `tests/module_attributes.test.ts` enforces the same intent on
-# the pinned 1.4.5 runtime where native `bun lint` is absent.
-"unicorn/require-module-attributes" = "error" # https://bun.com/docs/lint/rules/unicorn/require-module-attributes
-# Mirrored in `.oxlintrc.json`. Measured with a probe: `.map(fn).flat()` and `.flat(1)`
-# are reported and fixed to `.flatMap(fn)`; `.flat(2)`/`.flat(Infinity)` are not (different
-# semantics), and this repo has zero hits.
-"unicorn/prefer-array-flat-map" = "error" # https://bun.com/docs/lint/rules/unicorn/prefer-array-flat-map
-"eqeqeq" = ["error", "smart"] # same policy as .oxlintrc.json; "smart" keeps the `x == null` guards
-# Standing Bun.semver standard (mirrored in `.oxlintrc.json` and `tests/bun_semver_policy.test.ts`).
-"no-restricted-imports" = ["error", {
-  paths = [
-    { name = "semver", message = "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md." },
-    { name = "compare-versions", message = "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md." },
-    { name = "semver-compare", message = "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md." },
-    { name = "node-semver", message = "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md." },
-  ],
-  patterns = [
-    { group = ["semver/*", "semver/**"], message = "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md." },
-  ],
-}]
-"@typescript-eslint/no-explicit-any" = "error"
-"@typescript-eslint/no-require-imports" = "error"
-"preserve-caught-error" = "warn"
-"bun:test/prefer-snapshot-hint" = "error" # https://bun.com/docs/lint/rules/bun-test/prefer-snapshot-hint
-"bun:test/no-large-snapshots" = "error" # https://bun.com/docs/lint/rules/bun-test/no-large-snapshots
-"bun:test/no-interpolation-in-snapshots" = "error" # https://bun.com/docs/lint/rules/bun-test/no-interpolation-in-snapshots
-"bun/no-literal-temp-dir" = "error" # https://bun.com/docs/lint/rules/bun/no-literal-temp-dir
-
-# Type-aware gate: mirror .oxlintrc.type-aware.json, whose correctness category is off and
-# whose rules are the active type-aware errors. `bun lint --type-aware` turns on Bun's
-# recommended type-aware set, so the rules this repo has not triaged are named explicitly.
-"typescript/await-thenable" = "error"
-"typescript/no-array-delete" = "error"
-"typescript/no-duplicate-type-constituents" = "error"
-"typescript/no-for-in-array" = "error"
-"typescript/no-meaningless-void-operator" = "error"
-"typescript/no-misused-promises" = "error"
-"typescript/no-unsafe-enum-assignment" = "error"
-"typescript/no-unsafe-enum-comparison" = "error"
-"typescript/no-unsafe-unary-minus" = "error"
-"typescript/no-useless-default-assignment" = "error"
-"typescript/return-await" = ["error", "error-handling-correctness-only"]
-
-# Untriaged recommended type-aware rules (canary `bun lint --type-aware`, 2026-11-04):
-# 215 no-base-to-string, 166 no-floating-promises (baseline-ratcheted by
-# scripts/check_no_floating_promises_baseline.ts), 74 restrict-template-expressions,
-# 40 no-redundant-type-constituents, 10 require-array-sort-compare,
-# 6 no-misused-spread, 6 no-implied-eval, 4 unbound-method.
-# Turning one on here (or fixing it) is the ratchet; the counts are the cleanup size.
-"@typescript-eslint/no-base-to-string" = "off"
-"@typescript-eslint/no-floating-promises" = "off"
-"@typescript-eslint/restrict-template-expressions" = "off"
-"@typescript-eslint/no-redundant-type-constituents" = "off"
-"@typescript-eslint/require-array-sort-compare" = "off"
-"@typescript-eslint/no-misused-spread" = "off"
-"@typescript-eslint/no-implied-eval" = "off"
-"@typescript-eslint/unbound-method" = "off"
-
-[[lint.overrides]]
-files = ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
-[lint.overrides.rules]
-"typescript/await-thenable" = "off"
 
 [run]
 # Exit automatically when the parent process dies (macOS kqueue EVFILT_PROC/NOTE_EXIT)

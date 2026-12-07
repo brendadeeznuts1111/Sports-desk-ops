@@ -9,8 +9,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import bunfig from "../bunfig.toml" with { type: "toml" };
-import oxlintConfig from "../.oxlintrc.json" with { type: "json" };
-import oxlintTypeAwareConfig from "../.oxlintrc.type-aware.json" with { type: "json" };
+import oxlintConfig from "../config/oxlintrc.json" with { type: "json" };
+import oxlintTypeAwareConfig from "../config/oxlintrc.type-aware.json" with { type: "json" };
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -45,10 +45,6 @@ export const ROOT_ENTRY_ALLOWLIST: Readonly<Record<string, string>> = {
   ".gitignore": "Git ignore rules read implicitly by git and Bun tooling.",
   ".mailmap":
     "Author identity canonicalization read implicitly by git shortlog/log and GitHub.",
-  ".oxlintrc.json":
-    "Base native bun lint config auto-discovered by lint-native and required by --print-config.",
-  ".oxlintrc.type-aware.json":
-    "Type-aware native bun lint config passed via -c in lint:native:type-aware (ignores nsh-desk).",
   "AGENTS.md":
     "Standing repository engineering and verification instructions read implicitly by coding agents.",
   "CONTRIBUTING.md":
@@ -203,6 +199,8 @@ describe("root layout policy", () => {
     expect(actualSet.has("skills-lock.json")).toBe(false);
     expect(actualSet.has("seed-profiles.sql")).toBe(false);
     expect(actualSet.has("bench")).toBe(false);
+    expect(actualSet.has(".oxlintrc.json")).toBe(false);
+    expect(actualSet.has(".oxlintrc.type-aware.json")).toBe(false);
   });
 
   test("no empty .gitkeep-only directories or redundant .gitkeep placeholders", () => {
@@ -282,12 +280,16 @@ describe("root layout policy", () => {
               : [coverageIgnores],
       },
       {
-        source: ".oxlintrc.json#ignorePatterns",
-        patterns: oxlintConfig.ignorePatterns ?? [],
+        source: "config/oxlintrc.json#ignorePatterns",
+        patterns:
+          (oxlintConfig as { ignorePatterns?: readonly string[] })
+            .ignorePatterns ?? [],
       },
       {
-        source: ".oxlintrc.type-aware.json#ignorePatterns",
-        patterns: oxlintTypeAwareConfig.ignorePatterns ?? [],
+        source: "config/oxlintrc.type-aware.json#ignorePatterns",
+        patterns:
+          (oxlintTypeAwareConfig as { ignorePatterns?: readonly string[] })
+            .ignorePatterns ?? [],
       },
     ];
 
@@ -308,16 +310,27 @@ describe("root layout policy", () => {
     expect(stale).toEqual([]);
 
     for (const [name, cfg] of [
-      [".oxlintrc.json", oxlintConfig as { $schema?: string }],
       [
-        ".oxlintrc.type-aware.json",
-        oxlintTypeAwareConfig as { $schema?: string },
+        "config/oxlintrc.json",
+        oxlintConfig as {
+          $schema?: string;
+          ignorePatterns?: readonly string[];
+        },
+      ],
+      [
+        "config/oxlintrc.type-aware.json",
+        oxlintTypeAwareConfig as {
+          $schema?: string;
+          ignorePatterns?: readonly string[];
+        },
       ],
     ] as const) {
       if (typeof cfg.$schema === "string" && cfg.$schema.startsWith(".")) {
         expect(existsSync(resolve(REPO_ROOT, cfg.$schema))).toBe(true);
       }
       expect(cfg.$schema).toBeUndefined();
+      // Patterns inside config/oxlintrc*.json resolve relative to config/, so ignores stay in bunfig.toml.
+      expect(cfg.ignorePatterns).toBeUndefined();
       expect(name.length).toBeGreaterThan(0);
     }
   });

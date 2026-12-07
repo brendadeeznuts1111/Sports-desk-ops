@@ -563,7 +563,7 @@ node_modules/
 
 `pm:doctor` **`installed tree`** checks for `node_modules/.bun`. **`bun pm cache rm`** wipes cache **and** `links/` — every project using `globalStore` needs reinstall ([global cache](https://bun.com/docs/pm/global-cache)).
 
-**Oxlint on this repo:** devDependency `oxlint` pulls one native `@oxlint/binding-*` matching the host OS/CPU/libc; other bindings stay in `bun.lock` but are not installed ([optionalDependencies](https://bun.com/docs/pm/cli/install#platform-specific-dependencies)). macOS dev and Linux CI both validate the same lockfile.
+**Native linting on this repo:** linting uses Bun canary's native `bun lint` (reading `config/oxlintrc*.json` via `bunfig.toml` `[lint].config`), so there is no npm `oxlint` devDependency in `package.json` or `bun.lock`. macOS dev and Linux CI validate the same lockfile for all remaining optional native dependencies ([optionalDependencies](https://bun.com/docs/pm/cli/install#platform-specific-dependencies)).
 
 ## Hand-editing manifests
 

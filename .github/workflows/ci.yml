@@ -286,7 +286,7 @@ jobs:
   lint-native:
     # Native `bun lint` ships in the canary channel, not in the pinned 1.4.5 runtime (and the
     # migrated `"lint": "bun lint"` script recurses there). This job is the parity check against
-    # .oxlintrc.json; the repo pin and every other job stay on .bun-version.
+    # config/oxlintrc.json; the repo pin and every other job stay on .bun-version.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

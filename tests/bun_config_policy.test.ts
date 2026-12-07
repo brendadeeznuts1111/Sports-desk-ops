@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import bunfig from "../bunfig.toml" with { type: "toml" };
-import oxlintConfig from "../.oxlintrc.json" with { type: "json" };
-import oxlintTypeAwareConfig from "../.oxlintrc.type-aware.json" with { type: "json" };
+import oxlintConfig from "../config/oxlintrc.json" with { type: "json" };
+import oxlintTypeAwareConfig from "../config/oxlintrc.type-aware.json" with { type: "json" };
 import pkg from "../package.json";
 import {
   analyzeWorkspaceGraph,
@@ -248,9 +248,11 @@ interface RootBunfigShape {
     readonly ignoreScripts?: boolean;
   };
   readonly lint: {
+    readonly config: string;
     readonly ignorePatterns: readonly string[];
-    readonly categories: Readonly<Record<string, string>>;
-    readonly rules: Readonly<Record<string, unknown>>;
+    readonly categories?: Readonly<Record<string, string>>;
+    readonly rules?: Readonly<Record<string, unknown>>;
+    readonly overrides?: readonly unknown[];
   };
   readonly run: {
     readonly noOrphans: boolean;
@@ -318,11 +320,8 @@ describe("root bunfig.toml contract", () => {
         exact: expect.any(Boolean),
       },
       lint: {
+        config: "./config/oxlintrc.json",
         ignorePatterns: expect.arrayContaining([expect.any(String)]),
-        categories: {
-          correctness: expect.stringMatching(LINT_SEVERITY_PATTERN),
-        },
-        rules: expect.any(Object),
       },
       run: {
         noOrphans: expect.any(Boolean),
@@ -395,13 +394,23 @@ describe("root bunfig.toml contract", () => {
     }
   });
 
-  test("[lint] parsed TOML stays in parity with .oxlintrc.json and .oxlintrc.type-aware.json", () => {
-    expect(parsedBunfig.lint.ignorePatterns).toEqual(
-      oxlintConfig.ignorePatterns,
-    );
-    expect(parsedBunfig.lint.categories).toEqual(oxlintConfig.categories);
+  test("[lint] delegates rules to config/oxlintrc.json without duplicating [lint.rules] in bunfig.toml", () => {
+    expect(parsedBunfig.lint.config).toBe("./config/oxlintrc.json");
+    expect(parsedBunfig.lint.rules).toBeUndefined();
+    expect(parsedBunfig.lint.categories).toBeUndefined();
+    expect(parsedBunfig.lint.overrides).toBeUndefined();
+    expect(oxlintConfig.categories.correctness).toMatch(LINT_SEVERITY_PATTERN);
+    expect(oxlintTypeAwareConfig.categories.correctness).toBe("off");
 
-    for (const value of Object.values(parsedBunfig.lint.rules)) {
+    const baseRules = normalizedRuleMap(oxlintConfig.rules);
+    const typeAwareRules = normalizedRuleMap(oxlintTypeAwareConfig.rules);
+    expect(baseRules.size).toBeGreaterThanOrEqual(12);
+    expect(typeAwareRules.size).toBeGreaterThanOrEqual(11);
+
+    for (const value of [
+      ...Object.values(oxlintConfig.rules),
+      ...Object.values(oxlintTypeAwareConfig.rules),
+    ]) {
       if (typeof value === "string") {
         expect(value).toMatch(LINT_SEVERITY_PATTERN);
       } else {
@@ -409,20 +418,6 @@ describe("root bunfig.toml contract", () => {
         const tuple = value as readonly unknown[];
         expect(tuple).toHaveLength(2);
         expect(String(tuple[0])).toMatch(LINT_SEVERITY_PATTERN);
-      }
-    }
-
-    const bunfigRules = normalizedRuleMap(parsedBunfig.lint.rules);
-    const baseRules = normalizedRuleMap(oxlintConfig.rules);
-    const typeAwareRules = normalizedRuleMap(oxlintTypeAwareConfig.rules);
-
-    for (const [name, expected] of [...baseRules, ...typeAwareRules]) {
-      expect(bunfigRules.get(name)).toEqual(expected);
-    }
-
-    for (const [name, value] of bunfigRules) {
-      if (!baseRules.has(name) && !typeAwareRules.has(name)) {
-        expect(value).toBe("off");
       }
     }
   });

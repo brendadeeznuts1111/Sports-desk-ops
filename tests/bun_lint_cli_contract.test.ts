@@ -190,19 +190,23 @@ describe("repo lint wiring", () => {
     expect(pkg.scripts["lint:native"]).toContain("--deny-warnings");
     expect(pkg.scripts["lint:native:type-aware"]).toContain("--type-aware");
     expect(pkg.scripts["lint:native:type-aware"]).toContain(
-      "-c .oxlintrc.type-aware.json",
+      "-c config/oxlintrc.type-aware.json",
     );
     expect(pkg.scripts["lint:check"]).toContain("lint_native.ts");
   });
 
-  test("bunfig [lint] and oxlint configs are present", () => {
+  test("bunfig [lint] delegates to config/oxlintrc.json and type-aware config is present", () => {
     const bunfig = readFileSync(join(ROOT, "bunfig.toml"), "utf8");
     expect(bunfig).toContain("[lint]");
+    expect(bunfig).toContain('config = "./config/oxlintrc.json"');
     expect(bunfig).toContain("ignorePatterns");
-    expect(existsSync(join(ROOT, ".oxlintrc.json"))).toBe(true);
-    expect(existsSync(join(ROOT, ".oxlintrc.type-aware.json"))).toBe(true);
+    expect(bunfig).not.toContain("[lint.rules]");
+    expect(existsSync(join(ROOT, "config/oxlintrc.json"))).toBe(true);
+    expect(existsSync(join(ROOT, "config/oxlintrc.type-aware.json"))).toBe(
+      true,
+    );
     const oxlint = JSON.parse(
-      readFileSync(join(ROOT, ".oxlintrc.json"), "utf8"),
+      readFileSync(join(ROOT, "config/oxlintrc.json"), "utf8"),
     ) as { rules?: Record<string, unknown> };
     for (const rule of [
       "unicorn/require-module-attributes",
@@ -211,7 +215,6 @@ describe("repo lint wiring", () => {
       "bun:test/no-interpolation-in-snapshots",
       "bun/no-literal-temp-dir",
     ]) {
-      expect(bunfig).toContain(`"${rule}" = "error"`);
       expect(oxlint.rules?.[rule]).toBe("error");
     }
   });
@@ -574,7 +577,14 @@ describe("native lint (canary only)", () => {
       expect(output(typeAware)).not.toMatch(/unknown|unrecognized/i);
       const cfg = run(
         nativeBin!,
-        ["lint", "-c", join(ROOT, ".oxlintrc.json"), "-f", "unix", "warn.ts"],
+        [
+          "lint",
+          "-c",
+          join(ROOT, "config/oxlintrc.json"),
+          "-f",
+          "unix",
+          "warn.ts",
+        ],
         dir,
       );
       expect(output(cfg)).not.toMatch(/unknown|unrecognized/i);
@@ -622,16 +632,16 @@ describe("native lint (canary only)", () => {
           "lint",
           "--no-script",
           "-c",
-          join(ROOT, ".oxlintrc.json"),
+          join(ROOT, "config/oxlintrc.json"),
           "bad.test.ts",
         ],
         dir,
       );
       expect(bad.exitCode).toBe(1);
       const badOut = output(bad);
-      expect(badOut).toContain("bun:test/prefer-snapshot-hint");
-      expect(badOut).toContain("bun:test/no-interpolation-in-snapshots");
-      expect(badOut).toContain("bun:test/no-large-snapshots");
+      expect(badOut).toMatch(/bun:test[/(]prefer-snapshot-hint/);
+      expect(badOut).toMatch(/bun:test[/(]no-interpolation-in-snapshots/);
+      expect(badOut).toMatch(/bun:test[/(]no-large-snapshots/);
 
       const good = run(
         nativeBin!,
@@ -639,7 +649,7 @@ describe("native lint (canary only)", () => {
           "lint",
           "--no-script",
           "-c",
-          join(ROOT, ".oxlintrc.json"),
+          join(ROOT, "config/oxlintrc.json"),
           "good.test.ts",
         ],
         dir,
@@ -649,16 +659,22 @@ describe("native lint (canary only)", () => {
   );
 
   nativeTest(
-    "merges bunfig.toml [lint.rules] on top of .oxlintrc.json during linting while --print-config omits bunfig-only rules",
+    "loads bunfig.toml [lint].config for both linting and --print-config",
     () => {
-      const dir = makeTemp("bun-lint-merge-");
+      const dir = makeTemp("bun-lint-config-ref-");
+      mkdirSync(join(dir, "config"), { recursive: true });
       writeFileSync(
-        join(dir, ".oxlintrc.json"),
-        JSON.stringify({ rules: { eqeqeq: "error" } }),
+        join(dir, "config/oxlintrc.json"),
+        JSON.stringify({
+          rules: {
+            eqeqeq: "error",
+            "unicorn/require-module-attributes": "error",
+          },
+        }),
       );
       writeFileSync(
         join(dir, "bunfig.toml"),
-        '[lint.rules]\n"unicorn/require-module-attributes" = "error"\n',
+        '[lint]\nconfig = "./config/oxlintrc.json"\n',
       );
       // Assemble empty attribute syntax at runtime so tests/module_attributes.test.ts does not flag this file.
       writeFileSync(
@@ -674,7 +690,7 @@ describe("native lint (canary only)", () => {
       expect(lintRes.exitCode).toBe(1);
       const lintOut = output(lintRes);
       expect(lintOut).toContain("eqeqeq");
-      expect(lintOut).toContain("unicorn/require-module-attributes");
+      expect(lintOut).toMatch(/unicorn[/(]require-module-attributes/);
 
       const printRes = run(
         nativeBin!,
@@ -686,9 +702,7 @@ describe("native lint (canary only)", () => {
         rules?: Record<string, unknown>;
       };
       expect(printed.rules?.["eqeqeq"]).toBe("deny");
-      expect(
-        printed.rules?.["unicorn/require-module-attributes"],
-      ).toBeUndefined();
+      expect(printed.rules?.["unicorn/require-module-attributes"]).toBe("deny");
     },
   );
 });
