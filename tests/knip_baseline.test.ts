@@ -12,7 +12,7 @@ import {
 const ROOT = join(import.meta.dir, "..");
 
 describe("knip dead-code baseline ratchet", () => {
-  test("summarizes unused files, scripts, exports, types, and duplicates", () => {
+  test("summarizes unused files, scripts, exports, types, duplicates, and dependency issues while filtering allowlisted false positives", () => {
     const summary = summarizeKnipReport({
       issues: [
         {
@@ -28,6 +28,12 @@ describe("knip dead-code baseline ratchet", () => {
           exports: [{ name: "unusedA" }, { name: "unusedB" }],
           types: [{ name: "UnusedType" }],
           duplicates: [[{ name: "dup" }]],
+          unlisted: [{ name: "nsh" }, { name: "left-pad" }],
+        },
+        {
+          file: "package.json",
+          dependencies: [{ name: "cytoscape-elk" }, { name: "unused-pkg" }],
+          devDependencies: [{ name: "semver" }, { name: "unused-dev" }],
         },
       ],
     });
@@ -37,9 +43,21 @@ describe("knip dead-code baseline ratchet", () => {
       types: 1,
       duplicates: 1,
       unusedScripts: 1,
+      unusedDependencies: 1,
+      unusedDevDependencies: 1,
+      unlistedDependencies: 1,
     });
     expect(summary.files).toEqual(["scripts/orphan.ts"]);
     expect(summary.exportsByFile).toEqual({ "lib/util.ts": 2 });
+    expect(summary.unusedDependenciesByFile).toEqual({
+      "package.json": ["unused-pkg"],
+    });
+    expect(summary.unusedDevDependenciesByFile).toEqual({
+      "package.json": ["unused-dev"],
+    });
+    expect(summary.unlistedByFile).toEqual({
+      "lib/util.ts": ["left-pad"],
+    });
   });
 
   test("passes when counts match or shrink and fails when any metric grows", () => {
@@ -63,6 +81,9 @@ describe("knip dead-code baseline ratchet", () => {
       totals: { ...baseline.totals },
       files: [...baseline.files],
       exportsByFile: { ...baseline.exportsByFile },
+      unusedDependenciesByFile: { ...baseline.unusedDependenciesByFile },
+      unusedDevDependenciesByFile: { ...baseline.unusedDevDependenciesByFile },
+      unlistedByFile: { ...baseline.unlistedByFile },
     });
     expect(equal.ok).toBe(true);
 
@@ -70,6 +91,9 @@ describe("knip dead-code baseline ratchet", () => {
       totals: { ...baseline.totals, exports: 1 },
       files: [...baseline.files],
       exportsByFile: { "lib/util.ts": 1 },
+      unusedDependenciesByFile: {},
+      unusedDevDependenciesByFile: {},
+      unlistedByFile: {},
     });
     expect(shrunk.ok).toBe(true);
     expect(shrunk.shrinks).toEqual([
@@ -77,18 +101,33 @@ describe("knip dead-code baseline ratchet", () => {
     ]);
 
     const grown = compareKnipBaseline(baseline, {
-      totals: { ...baseline.totals, files: 2, exports: 3 },
+      totals: {
+        ...baseline.totals,
+        files: 2,
+        exports: 3,
+        unusedDependencies: 1,
+        unlistedDependencies: 1,
+      },
       files: ["lib/new_orphan.ts", "scripts/orphan.ts"],
       exportsByFile: { "lib/util.ts": 3 },
+      unusedDependenciesByFile: { "package.json": ["stray-dep"] },
+      unusedDevDependenciesByFile: {},
+      unlistedByFile: { "lib/util.ts": ["missing-pkg"] },
     });
     expect(grown.ok).toBe(false);
     expect(grown.growths).toEqual([
       { metric: "files", baseline: 1, actual: 2 },
       { metric: "exports", baseline: 2, actual: 3 },
+      { metric: "unusedDependencies", baseline: 0, actual: 1 },
+      { metric: "unlistedDependencies", baseline: 0, actual: 1 },
     ]);
     expect(grown.addedUnusedFiles).toEqual(["lib/new_orphan.ts"]);
     expect(grown.filesWithExportGrowth).toEqual([
       { file: "lib/util.ts", baseline: 2, actual: 3 },
+    ]);
+    expect(grown.addedUnusedDependencies).toEqual(["package.json: stray-dep"]);
+    expect(grown.addedUnlistedDependencies).toEqual([
+      "lib/util.ts: missing-pkg",
     ]);
   });
 
@@ -109,5 +148,23 @@ describe("knip dead-code baseline ratchet", () => {
       0,
     );
     expect(parsed.totals.exports).toBe(expSum);
+    expect(parsed.totals.unusedDependencies).toBe(
+      Object.values(parsed.unusedDependenciesByFile).reduce(
+        (acc, arr) => acc + arr.length,
+        0,
+      ),
+    );
+    expect(parsed.totals.unusedDevDependencies).toBe(
+      Object.values(parsed.unusedDevDependenciesByFile).reduce(
+        (acc, arr) => acc + arr.length,
+        0,
+      ),
+    );
+    expect(parsed.totals.unlistedDependencies).toBe(
+      Object.values(parsed.unlistedByFile).reduce(
+        (acc, arr) => acc + arr.length,
+        0,
+      ),
+    );
   });
 });
