@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { ReportPlayerAnalysisRowRaw as RawPlayerAnalysisRow } from "./f402_report_player_analysis.ts";
 import { restrictGradedRowsToSummaryBook } from "./f402_population.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
@@ -6,6 +5,7 @@ import {
   analyzeWeblogPatterns,
   parsePastedWeblogTable,
 } from "./f402_weblog_pattern_tracker.ts";
+import { sha256Hex } from "./shared_primitives.ts";
 
 export type EvidenceTag = "PRE_REGISTERED" | "EXPLORATORY";
 export type PowerStatus = "POWERED" | "INSUFFICIENT_EVIDENCE";
@@ -824,10 +824,6 @@ export interface BuildCcc88412InstrumentInput {
   fatsnobotHierarchyPath?: string;
   aymanHierarchyPath?: string;
   moosemHierarchyPath?: string;
-}
-
-function sha256Hex(content: string): string {
-  return createHash("sha256").update(content).digest("hex");
 }
 
 function roundTo(val: number, digits = 4): number {

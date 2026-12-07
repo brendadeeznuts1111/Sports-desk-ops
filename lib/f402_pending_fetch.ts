@@ -7,6 +7,7 @@ import {
   F402_KEYCHAIN_NAMES,
   readSecretCanonicalThenLegacy,
 } from "./secrets.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** Desk-server path: the keychain holds the agent id when the cron env does not. */
 const defaultResolveAgentId = (): Promise<string | null> =>
@@ -221,9 +222,6 @@ export interface PendingFetchResult {
   readonly url: string;
   readonly body: Readonly<Record<string, string | number>>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Class A guard: reject auth traps and require a bare array or `{ LIST: [...] }`. */
 export function extractPendingLegs(

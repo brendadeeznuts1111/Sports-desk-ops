@@ -20,6 +20,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { loadDeskTools } from "../dsh-plugin/index.js";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
@@ -123,10 +124,6 @@ export function deskToolInputShape(
     shape[key] = zodForProperty(spec, required.has(key));
   }
   return shape;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function runDeskTool(
