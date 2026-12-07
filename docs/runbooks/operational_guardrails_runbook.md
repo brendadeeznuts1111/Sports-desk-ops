@@ -279,10 +279,10 @@ When an account or sub-agent triggers risk thresholds:
 [ALERT TRIGGERED: Sharp Exposure / Downline Leakage]
    │
    ├── Step 1: Run Downline Census & Tree Walk
-   │     bun sportsdesk_cli.ts -k [AGENT_ID]
+   │     bun cli/sportsdesk_cli.ts -k [AGENT_ID]
    │
    ├── Step 2: Extract Customer Dossier & Ticket Ledger
-   │     bun sportsdesk_cli.ts -C [CUSTOMER_ID]
+   │     bun cli/sportsdesk_cli.ts -C [CUSTOMER_ID]
    │
    ├── Step 3: Audit Multi-Factor Network Corroboration (MFCS)
    │     - Verify /24 subnet, timing burst (<500ms), canvas hash
@@ -296,7 +296,7 @@ When an account or sub-agent triggers risk thresholds:
    │     - If Agent Grade = CCC or D_TOXIC: Freeze 50% holdback, audit downline
    │
    └── Step 6: Dispatch Telegram Risk Alert
-         bun sportsdesk_cli.ts -A [CUSTOMER_ID]
+         bun cli/sportsdesk_cli.ts -A [CUSTOMER_ID]
 ```
 
 ---

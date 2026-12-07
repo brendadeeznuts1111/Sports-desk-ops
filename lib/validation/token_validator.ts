@@ -1,5 +1,5 @@
 /**
- * @file validation/token_validator.ts
+ * @file lib/validation/token_validator.ts
  * @description Specification-Grade CI Validation Harness for Qwen3.5-4B Tokens, Color Science & Invariants.
  *
  * Implements:
