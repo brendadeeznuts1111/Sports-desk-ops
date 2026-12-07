@@ -205,6 +205,12 @@ jobs:
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
+      - name: PR duplicate-commit guard
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 2
+        env:
+          CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
+        run: bun run check:pr-duplicate-commits -- --base "origin/${CI_BASE_BRANCH}" --head HEAD
       - name: Bun docs & shape manifest baselines
         timeout-minutes: 3
         run: bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json && bun scripts/bun_shape_contracts.ts --check && bun test tests/bun_shapes_manifest.test.ts tests/bun_shapes_coverage.test.ts tests/language_coverage.test.ts
