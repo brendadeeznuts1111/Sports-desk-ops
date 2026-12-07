@@ -142,7 +142,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/main)
 - **Shape:** value: `undefined` · writable undefined · enumerable true
-- **Here:** `scripts/graph_feed_poller_daemon.ts`, `services/sportsdesk_webview_server.ts`
+- **Here:** `lib/keychain_guard.ts`, `scripts/graph_feed_poller_daemon.ts`
 - **Evidence:** `test:tests/bun_capabilities.test.ts`, `probe:proc.shell`
 
 #### Bun.mmap

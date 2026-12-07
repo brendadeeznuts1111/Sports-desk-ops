@@ -131,6 +131,10 @@ pathIgnorePatterns = [
   "scripts/author_openapi_spec.mjs",
 ]
 
+# Tests never read the real keychain: Bun.secrets and the keychain CLIs throw in every test
+# process and its children (lib/keychain_guard.ts, proven by tests/keychain_guard.test.ts).
+preload = ["./tests/support/keychain_guard_preload.ts"]
+
 # Only applies with `--coverage` (no CI job passes it today): console text table plus
 # coverage/lcov.info.
 coverageReporter = ["text", "lcov"]
