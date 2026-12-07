@@ -140,10 +140,15 @@ async function sendTelegram(
         }),
       },
     );
-    const body = (await response.json()) as {
-      ok?: boolean;
-      description?: string;
-    };
+    let body: { ok?: boolean; description?: string } = {};
+    try {
+      body = (await response.json()) as {
+        ok?: boolean;
+        description?: string;
+      };
+    } catch {
+      // ignore: non-JSON Telegram error bodies still surface HTTP status below
+    }
     if (response.ok && body.ok === true) {
       return { ok: true, detail: "sent" };
     }
@@ -237,7 +242,10 @@ async function main(): Promise<AlerterExit> {
     const detail =
       "missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID; cannot send alert";
     logRunLine({ kind: "alerter-error", detail });
-    await appendSummary(formatDeliveryLine({ state: "not-attempted", detail }));
+    console.log(`::error::r2_staleness_alerter cannot send — ${detail}`);
+    await appendSummary(
+      `\n${formatDeliveryLine({ state: "not-attempted", detail })}\n\n> Check repository secrets \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` (values not printed).\n`,
+    );
     return ALERTER_EXIT.alerterError;
   }
 
@@ -259,7 +267,15 @@ async function main(): Promise<AlerterExit> {
       send.ok ? { state: "sent" } : { state: "failed", detail: send.detail },
     )}`,
   );
-  if (!send.ok) return ALERTER_EXIT.alerterError;
+  if (!send.ok) {
+    console.log(
+      `::error::r2_staleness_alerter Telegram send failed (${send.detail}) — verify repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (values not printed).`,
+    );
+    await appendSummary(
+      `\n### Telegram delivery fallback\n\nTelegram send failed (\`${send.detail}\`). Verify repository secrets \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` (values are never logged).\n`,
+    );
+    return ALERTER_EXIT.alerterError;
+  }
   return ALERTER_EXIT.degraded;
 }
 
