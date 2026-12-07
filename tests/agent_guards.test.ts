@@ -1,10 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   AGENT_GUARD_ALLOWLIST,
   AgentGuards,
   type AgentGuardFile,
   type AgentGuardRule,
 } from "../lib/agent_guards.ts";
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+const CLI_SCRIPT = path.join(REPO_ROOT, "scripts", "check_agent_guards.ts");
+const SCRATCH = mkdtempSync(path.join(tmpdir(), "agent-guards-cli-"));
+afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 
 const BINS = new Set(["dx", "sportsdesk-fraud", "wrangler"]);
 
@@ -240,5 +248,114 @@ describe("test-real-keychain static rule", () => {
     expect(
       scan('await Bun.secrets.get({ service: "s", name: "n" });', "lib/x.ts"),
     ).toEqual([]);
+  });
+});
+
+describe("scripts/check_agent_guards.ts CLI", () => {
+  function createScratchRepo(
+    name: string,
+    files: Record<string, string>,
+  ): string {
+    const dir = path.join(SCRATCH, name);
+    mkdirSync(dir, { recursive: true });
+    Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
+    for (const [rel, body] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, body);
+    }
+    return dir;
+  }
+
+  function runCli(args: readonly string[]) {
+    const proc = Bun.spawnSync([process.execPath, CLI_SCRIPT, ...args], {
+      cwd: REPO_ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      code: proc.exitCode,
+      stdout: proc.stdout.toString(),
+      stderr: proc.stderr.toString(),
+    };
+  }
+
+  test("exits 0 with JSON report on a clean repository", () => {
+    const dir = createScratchRepo("clean-repo", {
+      "package.json": JSON.stringify({
+        name: "scratch",
+        bin: { dx: "./bin/dx" },
+        scripts: { check: "bun check lib/ok.ts" },
+      }),
+      "lib/ok.ts":
+        'export const ok = Bun.semver.order("1.4.5", "1.4.4-0") >= 0;\n',
+    });
+    const res = runCli(["--root", dir, "--json"]);
+    expect(res.code).toBe(0);
+    const parsed = JSON.parse(res.stdout) as {
+      ok: boolean;
+      scannedFiles: number;
+      violations: unknown[];
+      staleAllowances: unknown[];
+    };
+    expect(parsed.ok).toBe(true);
+    expect(parsed.scannedFiles).toBe(2);
+    expect(parsed.violations).toEqual([]);
+    expect(parsed.staleAllowances).toEqual([]);
+  });
+
+  test("exits 1 and reports multiple rule violations in JSON and human output", () => {
+    const dir = createScratchRepo("dirty-repo", {
+      "package.json": JSON.stringify({
+        name: "scratch",
+        bin: { dx: "./bin/dx" },
+        scripts: {
+          badBin: "bun x dx status",
+          badProfile: "bun --profile-cpu run lib/bad.ts",
+          badCheck: "bun --check lib/a.ts lib/b.ts",
+        },
+      }),
+      "lib/bad.ts": [
+        'import semver from "semver";',
+        'export const floor = Bun.semver.satisfies(Bun.version, ">=1.4.5");',
+        'export const g = new Bun.Glob("{skills,.agents/skills}/*.md");',
+        "export { semver };",
+      ].join("\n"),
+      "scripts/bad.sh":
+        "source .env\nBUN_CONFIG_VERBOSE_FETCH=1 bun run x.ts\n",
+      "tests/bad.test.ts":
+        'await Bun.secrets.get({ service: "com.bookdeskops.sportsdesk", name: "X" });\n',
+    });
+
+    const jsonRes = runCli(["--root", dir, "--json"]);
+    expect(jsonRes.code).toBe(1);
+    const parsed = JSON.parse(jsonRes.stdout) as {
+      ok: boolean;
+      violations: Array<{ rule: AgentGuardRule; path: string; line: number }>;
+    };
+    expect(parsed.ok).toBe(false);
+    const hitRules = new Set(parsed.violations.map((v) => v.rule));
+    expect(hitRules.has("bun-x-declared-bin")).toBe(true);
+    expect(hitRules.has("bun-profile-cpu-flag")).toBe(true);
+    expect(hitRules.has("bun-check-multi-entry")).toBe(true);
+    expect(hitRules.has("npm-semver-import")).toBe(true);
+    expect(hitRules.has("semver-range-floor")).toBe(true);
+    expect(hitRules.has("bun-glob-brace-slash")).toBe(true);
+    expect(hitRules.has("dotenv-shell-read")).toBe(true);
+    expect(hitRules.has("verbose-fetch-assignment")).toBe(true);
+    expect(hitRules.has("test-real-keychain")).toBe(true);
+
+    const humanRes = runCli(["--root", dir]);
+    expect(humanRes.code).toBe(1);
+    expect(humanRes.stderr).toContain("check:agent-guards:");
+    expect(humanRes.stderr).toContain("[semver-range-floor]");
+  });
+
+  test("exits 2 when invoked outside a git repository", () => {
+    const nonGit = path.join(SCRATCH, "not-a-repo");
+    mkdirSync(nonGit, { recursive: true });
+    const res = runCli(["--root", nonGit]);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toContain("git ls-files failed");
   });
 });
