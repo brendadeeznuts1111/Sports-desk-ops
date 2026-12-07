@@ -2,8 +2,8 @@
 /**
  * @file scripts/verify_lint_surface.ts
  * @description Hardened 4-stage preflight verifier for Bun's native linter surface:
- *   Stage 1: Validate bunfig.toml ([lint.rules] + [[lint.overrides]][].rules) and
- *            .oxlintrc*.json against `bun lint --no-script --rules -f json`.
+ *   Stage 1: Validate bunfig.toml ([lint]) and
+ *            config/oxlintrc*.json against `bun lint --no-script --rules -f json`.
  *   Stage 2: Verify `bun lint --no-script --explain <rule>` for every required active rule.
  *   Stage 3: Verify `bun lint --no-script --print-config <target>` resolves active severities
  *            (`"deny"` / `"warn"` / `"error"` / `1` / `2`) across domain-isolated entrypoints.
@@ -49,7 +49,7 @@ export const DEFAULT_DOMAIN_TARGETS = [
   "scripts/lint_native.ts",
 ] as const;
 
-/** Active base rules mirrored across `.oxlintrc.json` and `bunfig.toml` `[lint.rules]`. */
+/** Active base rules configured in `config/oxlintrc.json` (loaded via `bunfig.toml` `[lint].config`). */
 export const REQUIRED_ACTIVE_RULES = [
   "eqeqeq",
   "no-restricted-imports",
@@ -340,16 +340,16 @@ export async function verifyLintSurface(
   const exec =
     options.runCmd ?? ((bin, args) => runLintCmd(bin, args, { cwd }));
 
-  // Stage 1: Validate bunfig.toml ([lint.rules] + [[lint.overrides]][].rules) and .oxlintrc*.json
+  // Stage 1: Validate bunfig.toml ([lint]) and config/oxlintrc*.json
   const [rulesRes, bunfigText, oxlintText, typeAwareText] = await Promise.all([
     exec(resolvedBin, ["lint", "--no-script", "--rules", "-f", "json"]),
     Bun.file(resolve(cwd, "bunfig.toml"))
       .text()
       .catch(() => ""),
-    Bun.file(resolve(cwd, ".oxlintrc.json"))
+    Bun.file(resolve(cwd, "config/oxlintrc.json"))
       .text()
       .catch(() => ""),
-    Bun.file(resolve(cwd, ".oxlintrc.type-aware.json"))
+    Bun.file(resolve(cwd, "config/oxlintrc.type-aware.json"))
       .text()
       .catch(() => ""),
   ]);

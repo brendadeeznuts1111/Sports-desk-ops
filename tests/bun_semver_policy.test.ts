@@ -2,7 +2,7 @@
  * @file tests/bun_semver_policy.test.ts
  * @description Enforces the standing `Bun.semver` policy (docs/engineering-standards.md)
  * on the pinned stable Bun runtime, complementing native `no-restricted-imports` in
- * `.oxlintrc.json` and `bunfig.toml`:
+ * `config/oxlintrc.json` (loaded via `bunfig.toml` `[lint].config`):
  *   1. No tracked source file outside `ALLOWED_SEMVER_FILES` (`tests/market_index.test.ts`)
  *      may import, re-export, dynamic-import, or `require()` third-party semver packages
  *      (`semver`, `semver/*`, `compare-versions`, `semver-compare`, `node-semver`).
