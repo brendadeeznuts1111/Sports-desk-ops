@@ -11,17 +11,15 @@
  * where `C` is contracts filled at price `P = priceCents / 100`.
  *
  * Documented rounding schedules:
- *  - `kalshi_centicent`: Kalshi Fee Schedule (effective 2026-07-07,
- *    https://kalshi.com/docs/kalshi-fee-schedule.pdf) — direct member accounts round
- *    `fee + positionCost` up to a centicent ($0.0001). For integer-cent prices and
- *    integer contracts, `positionCost` is already whole cents, so this equals ceiling
- *    the fee up to $0.0001.
- *  - `kalshi_cent`: Kalshi Fee Schedule (effective 2026-07-07,
- *    https://kalshi.com/docs/kalshi-fee-schedule.pdf, General Trading Fees Table /
- *    FCM-cleared accounts) — rounds up to the next whole cent ($0.01).
- *  - `polymarket_us_half_even`: Polymarket US Fee Schedule (QCX LLC, effective
- *    2026-11-25, https://docs.polymarket.us/fees; CFTC filing PMX-2026-63) — rounds
- *    to the nearest cent ($0.01) using half-to-even (banker's rounding).
+ *  - `kalshi_centicent`: Kalshi Fee Schedule PDF (effective 2026-07-07, Trading Fees) —
+ *    direct member accounts round `fee + positionCost` up to a centicent ($0.0001).
+ *    For integer-cent prices and integer contracts, `positionCost` is already whole cents,
+ *    so this equals ceiling the fee up to $0.0001.
+ *  - `kalshi_cent`: Kalshi Fee Schedule PDF (effective 2026-07-07, General Trading Fees
+ *    Table / FCM-cleared accounts) — rounds up to the next whole cent ($0.01).
+ *  - `polymarket_us_half_even`: Polymarket US Fee Schedule (QCX LLC, effective 2026-11-25;
+ *    CFTC filing PMX-2026-63) — rounds to the nearest cent ($0.01) using half-to-even
+ *    (banker's rounding).
  *  - `ceil_cent`: Approximation for venues without a verified rounding specification —
  *    conservatively rounds up to the next whole cent ($0.01).
  */
@@ -41,11 +39,11 @@ export const FEE_ROUNDING_SOURCES: Readonly<
   Record<ParabolicFeeRoundingMode, string>
 > = Object.freeze({
   kalshi_centicent:
-    "Kalshi Fee Schedule (effective 2026-07-07, https://kalshi.com/docs/kalshi-fee-schedule.pdf): direct-member accounts round fee + positionCost up to $0.0001 (centicent).",
+    "Kalshi Fee Schedule PDF (effective 2026-07-07, Trading Fees): direct-member accounts round fee + positionCost up to $0.0001 (centicent).",
   kalshi_cent:
-    "Kalshi Fee Schedule (effective 2026-07-07, https://kalshi.com/docs/kalshi-fee-schedule.pdf, General Trading Fees Table / FCM accounts): rounds up to $0.01 (whole cent).",
+    "Kalshi Fee Schedule PDF (effective 2026-07-07, General Trading Fees Table / FCM accounts): rounds up to $0.01 (whole cent).",
   polymarket_us_half_even:
-    "Polymarket US Fee Schedule (QCX LLC, effective 2026-11-25, https://docs.polymarket.us/fees; CFTC PMX-2026-63): rounds to nearest $0.01 using half-to-even (banker's rounding).",
+    "Polymarket US Fee Schedule (QCX LLC, effective 2026-11-25; CFTC filing PMX-2026-63): rounds to nearest $0.01 using half-to-even (banker's rounding).",
   ceil_cent:
     "Approximation (no documented venue rounding schedule): conservative ceiling to next whole cent ($0.01).",
 });

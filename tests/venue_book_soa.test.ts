@@ -616,10 +616,10 @@ describe("walkBookWithFees (extracted to lib/book_walk_fees.ts)", () => {
     // Approximation fallback explicitly labeled
     expect(FEE_ROUNDING_SOURCES.ceil_cent).toContain("Approximation");
     expect(FEE_ROUNDING_SOURCES.kalshi_centicent).toContain(
-      "kalshi.com/docs/kalshi-fee-schedule.pdf",
+      "Kalshi Fee Schedule PDF (effective 2026-07-07",
     );
     expect(FEE_ROUNDING_SOURCES.polymarket_us_half_even).toContain(
-      "docs.polymarket.us/fees",
+      "CFTC filing PMX-2026-63",
     );
   });
 
