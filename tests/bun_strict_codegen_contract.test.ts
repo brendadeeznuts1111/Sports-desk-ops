@@ -191,7 +191,6 @@ describe("strict code-generation policy", () => {
     expect(compiled.map(([name]) => name).sort()).toEqual([
       "points:shadow-price:analyze",
       "points:shadow-price:build",
-      "xml:build",
     ]);
     for (const [name, command] of compiled) {
       expect(command, name).toContain(

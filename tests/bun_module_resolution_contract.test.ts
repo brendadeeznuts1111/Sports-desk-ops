@@ -44,7 +44,7 @@ function run(
 ): { code: number | null; out: string; err: string } {
   const result = Bun.spawnSync([process.execPath, ...args], {
     cwd: dir,
-    env: { ...process.env, ...env },
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", ...env },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -368,7 +368,7 @@ describe("Bun module resolution", () => {
     expect(run(dir, ["run", "array.ts"]).out.trim()).toBe("first");
   });
 
-  test("subpath exports are case-sensitive; file paths follow the filesystem", () => {
+  test("subpath exports are case-sensitive; relative files resolve case-insensitively", () => {
     const dir = project();
     write(
       dir,
@@ -390,12 +390,10 @@ describe("Bun module resolution", () => {
       'import { x } from "./case.js";\nconsole.log(x);\n',
     );
     const fileCase = run(dir, ["run", "filecase.ts"]);
-    if (process.platform === "linux") {
-      expect(fileCase.code).not.toBe(0);
-    } else {
-      expect(fileCase.code, fileCase.err).toBe(0);
-      expect(fileCase.out.trim()).toBe("case");
-    }
+    // Measured on 1.4.5: Bun resolves the relative path case-insensitively on Linux too;
+    // the package-exports half above stays case-sensitive.
+    expect(fileCase.code, fileCase.err).toBe(0);
+    expect(fileCase.out.trim()).toBe("case");
   });
 
   test("node-addons condition is disabled by --no-addons", () => {

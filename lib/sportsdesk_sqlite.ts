@@ -16,6 +16,8 @@ export const SPORTSDESK_BUN_SQLITE_OPTIONS = {
 
 export type SportsdeskSqliteOptions = {
   readonly?: boolean;
+  /** External-schema readers (e.g. Chrome's Cookies DB) may need number integers. */
+  readonly safeIntegers?: boolean;
 };
 
 export function openSportsdeskSqlite(
@@ -24,6 +26,7 @@ export function openSportsdeskSqlite(
 ): Database {
   return new Database(path, {
     ...SPORTSDESK_BUN_SQLITE_OPTIONS,
+    ...(options.safeIntegers === false ? { safeIntegers: false } : {}),
     ...(options.readonly ? { readonly: true } : {}),
   });
 }
