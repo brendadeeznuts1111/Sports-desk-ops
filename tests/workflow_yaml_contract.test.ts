@@ -59,6 +59,16 @@ describe("GitHub Actions YAML under YAML 1.2", () => {
     const runs = (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
     expect(runs).toContain("bin/check-innerhtml.ts");
     expect(runs).toContain("tests/dashboard_credentials.test.ts");
+    expect(runs).toContain("bun run artifacts:lock");
+    expect(runs).toContain("bun run check:route-surface");
+    expect(runs).toContain("bun run check:secrets");
+    expect(runs).toContain("bun run audit:secrets");
+    expect(runs).toContain("bun run audit:ops");
+    expect(runs).toContain("bun bin/check-fetch-init.ts");
+    expect(runs).toContain("bun bin/check-signal-honesty.ts");
+    expect(runs).toContain("bun run verify:manager-oracle-slices");
+    expect(runs).toContain("bun run gen:tokens:gate");
+    expect(runs).toContain("bun run test:docs");
     expect(runs).toContain("bun run test:colocated");
 
     const verifyRuns = (doc.jobs?.["verify"]?.steps ?? [])
