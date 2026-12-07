@@ -166,90 +166,94 @@ async function readStdInValue(): Promise<string> {
   return chunks.join("").split("\n")[0]?.trim() ?? "";
 }
 
-const parsed = parseCliArgs(process.argv.slice(2), { valueFlags: [] });
-if (wantsHelp(parsed)) {
-  printHelp(HELP);
-  process.exit(0);
-}
+if (import.meta.main) {
+  const parsed = parseCliArgs(process.argv.slice(2), { valueFlags: [] });
+  if (wantsHelp(parsed)) {
+    printHelp(HELP);
+    process.exit(0);
+  }
 
-const command = parsed.positionals[0] ?? "status";
+  const command = parsed.positionals[0] ?? "status";
 
-switch (command) {
-  case "status": {
-    const status = await gsliveDualSecretStatus();
-    console.log(`service: ${status.gsid.service}`);
-    console.log(
-      `gsid: ${status.gsid.name} ${status.gsid.present ? "stored" : "absent"}`,
-    );
-    console.log(
-      `ganchrow gate: ${status.ganchrowGate.name} ${status.ganchrowGate.present ? "stored" : "absent"}`,
-    );
-    if (!status.gsid.present) {
-      console.error("  printf '%s' \"$GSID\" | bun run secrets:gslive set");
-    }
-    if (!status.ganchrowGate.present) {
-      console.error(
-        "  printf '%s' \"$GANCHROW_SESSION\" | bun run secrets:gslive set-gate",
+  switch (command) {
+    case "status": {
+      const status = await gsliveDualSecretStatus();
+      console.log(`service: ${status.gsid.service}`);
+      console.log(
+        `gsid: ${status.gsid.name} ${status.gsid.present ? "stored" : "absent"}`,
       );
-    }
-    break;
-  }
-  case "set": {
-    if (process.stdin.isTTY) {
-      console.error(
-        "secrets:gslive: pipe the session on stdin; it is not accepted on argv.",
+      console.log(
+        `ganchrow gate: ${status.ganchrowGate.name} ${status.ganchrowGate.present ? "stored" : "absent"}`,
       );
-      console.error("  printf '%s' \"$GSID\" | bun run secrets:gslive set");
+      if (!status.gsid.present) {
+        console.error("  printf '%s' \"$GSID\" | bun run secrets:gslive set");
+      }
+      if (!status.ganchrowGate.present) {
+        console.error(
+          "  printf '%s' \"$GANCHROW_SESSION\" | bun run secrets:gslive set-gate",
+        );
+      }
+      break;
+    }
+    case "set": {
+      if (process.stdin.isTTY) {
+        console.error(
+          "secrets:gslive: pipe the session on stdin; it is not accepted on argv.",
+        );
+        console.error("  printf '%s' \"$GSID\" | bun run secrets:gslive set");
+        process.exit(2);
+      }
+      const result = await setGsliveSecret(await readStdInValue());
+      if (result === "empty") {
+        console.error("secrets:gslive: stdin was empty; nothing stored.");
+        process.exit(2);
+      }
+      console.error(
+        `secrets:gslive: stored the session under service ${GSID_SECRET.service}, name ${GSID_SECRET.name}`,
+      );
+      break;
+    }
+    case "set-gate": {
+      if (process.stdin.isTTY) {
+        console.error(
+          "secrets:gslive: pipe ganchrowSessionId on stdin; it is not accepted on argv.",
+        );
+        console.error(
+          "  printf '%s' \"$GANCHROW_SESSION\" | bun run secrets:gslive set-gate",
+        );
+        process.exit(2);
+      }
+      const result = await setGsliveGanchrowGate(await readStdInValue());
+      if (result === "empty") {
+        console.error("secrets:gslive: stdin was empty; nothing stored.");
+        process.exit(2);
+      }
+      console.error(
+        `secrets:gslive: stored x-gs-session under service ${GANCHROW_SESSION_SECRET.service}, name ${GANCHROW_SESSION_SECRET.name}`,
+      );
+      break;
+    }
+    case "login": {
+      const { ensureGsid } = await import("../lib/gslive_auto_session.ts");
+      const gsid = await ensureGsid();
+      console.error(
+        `secrets:gslive: GSLive session ready (GSLIVE_SESSION_ID ${gsid === "" ? "missing" : "verified"}, value not printed)`,
+      );
+      break;
+    }
+    case "delete": {
+      await deleteGsliveSecret();
+      console.error(
+        `secrets:gslive: removed the ${GSID_SECRET.service} session`,
+      );
+      break;
+    }
+    default: {
+      console.error(
+        `secrets:gslive: unknown command "${command}" (status|set|set-gate|login|delete).`,
+      );
+      console.error("  bun run secrets:gslive status");
       process.exit(2);
     }
-    const result = await setGsliveSecret(await readStdInValue());
-    if (result === "empty") {
-      console.error("secrets:gslive: stdin was empty; nothing stored.");
-      process.exit(2);
-    }
-    console.error(
-      `secrets:gslive: stored the session under service ${GSID_SECRET.service}, name ${GSID_SECRET.name}`,
-    );
-    break;
-  }
-  case "set-gate": {
-    if (process.stdin.isTTY) {
-      console.error(
-        "secrets:gslive: pipe ganchrowSessionId on stdin; it is not accepted on argv.",
-      );
-      console.error(
-        "  printf '%s' \"$GANCHROW_SESSION\" | bun run secrets:gslive set-gate",
-      );
-      process.exit(2);
-    }
-    const result = await setGsliveGanchrowGate(await readStdInValue());
-    if (result === "empty") {
-      console.error("secrets:gslive: stdin was empty; nothing stored.");
-      process.exit(2);
-    }
-    console.error(
-      `secrets:gslive: stored x-gs-session under service ${GANCHROW_SESSION_SECRET.service}, name ${GANCHROW_SESSION_SECRET.name}`,
-    );
-    break;
-  }
-  case "login": {
-    const { ensureGsid } = await import("../lib/gslive_auto_session.ts");
-    const gsid = await ensureGsid();
-    console.error(
-      `secrets:gslive: GSLive session ready (GSLIVE_SESSION_ID ${gsid === "" ? "missing" : "verified"}, value not printed)`,
-    );
-    break;
-  }
-  case "delete": {
-    await deleteGsliveSecret();
-    console.error(`secrets:gslive: removed the ${GSID_SECRET.service} session`);
-    break;
-  }
-  default: {
-    console.error(
-      `secrets:gslive: unknown command "${command}" (status|set|set-gate|login|delete).`,
-    );
-    console.error("  bun run secrets:gslive status");
-    process.exit(2);
   }
 }

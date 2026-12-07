@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
@@ -5,6 +6,7 @@ import {
   HEADER_PROBE_BYTES,
   MemoryBlobStore,
   readResponsePrefix,
+  wsTicketMacBytes,
   type BlobLiveBetsOptions,
 } from "../services/blob_and_live_bets_server.ts";
 import { png1x1 } from "./support/image_fixtures.ts";
@@ -93,6 +95,22 @@ async function nextMessage(ws: WebSocket): Promise<string> {
     };
   });
 }
+
+describe("ws ticket MAC", () => {
+  test("matches node HMAC-SHA256 for a fixed payload", () => {
+    const secret = "test-ticket-secret";
+    const payload = Buffer.from(
+      JSON.stringify({ exp: 1_700_000_000, nonce: "nonce-1" }),
+    ).toString("base64url");
+    const mac = wsTicketMacBytes(secret, payload);
+    const node = createHmac("sha256", secret).update(payload).digest();
+    expect(payload).toBe("eyJleHAiOjE3MDAwMDAwMDAsIm5vbmNlIjoibm9uY2UtMSJ9");
+    expect(Buffer.from(mac).equals(node)).toBe(true);
+    expect(Buffer.from(mac).toString("base64url")).toBe(
+      "oz6TmbTvvwZJmmMmx7CtQe2N_W1ikrf-amebUW-Nvas",
+    );
+  });
+});
 
 describe("blob + live-bets gateway", () => {
   test("health is public and reports runtime provenance", async () => {

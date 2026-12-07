@@ -142,7 +142,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/main)
 - **Shape:** value: `undefined` · writable undefined · enumerable true
-- **Here:** `scripts/graph_feed_poller_daemon.ts`, `services/sportsdesk_webview_server.ts`
+- **Here:** `lib/keychain_guard.ts`, `scripts/graph_feed_poller_daemon.ts`
 - **Evidence:** `test:tests/bun_capabilities.test.ts`, `probe:proc.shell`
 
 #### Bun.mmap
@@ -271,7 +271,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
-- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/agent_text.test.ts`, `test:tests/ansi_color.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`
+- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/agent_guards.test.ts`, `test:tests/agent_text.test.ts`, `test:tests/ansi_color.test.ts`
 
 #### Bun.stderr
 
@@ -473,7 +473,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (3):** `match`, `scan`, `scanSync`
 - **Here:** `lib/pm_policy.ts`, `scripts/dx_workspaces.ts`
-- **Evidence:** `test:tests/agent_text.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_capabilities.test.ts`
+- **Evidence:** `test:tests/agent_guards.test.ts`, `test:tests/agent_text.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_builtin_replacements.test.ts`
 
 #### Bun.Import (type)
 
@@ -526,7 +526,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable false · enumerable true
 - **Members (2):** `order`, `satisfies`
 - **Here:** `scripts/nsh_desk_cli.ts`, `bin/bun_surface.ts`
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_cli_flags.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_config_policy.test.ts`
+- **Evidence:** `test:tests/agent_guards.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_cli_flags.test.ts`, `test:tests/bun_compile_build.test.ts`
 
 #### Bun.TOML
 
@@ -672,7 +672,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (3):** `delete`, `get`, `set`
 - **Here:** `scripts/secrets_r2.ts`, `scripts/verify-gslive-tickets.ts`
-- **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_module_anchors.test.ts`, `test:tests/bun_urls.test.ts`
+- **Evidence:** `test:tests/agent_guards.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_eval_patterns.test.ts`, `test:tests/bun_module_anchors.test.ts`
 
 #### Bun.sql
 
@@ -1166,7 +1166,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/env)
 - **Shape:** value: `object` · writable false · enumerable true
 - **Here:** `scripts/verify-gslive-tickets.ts`, `services/sportsdesk_webview_server.ts`
-- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:scripts/gslive_wagers_by_state.test.ts`, `test:scripts/wagers_by_state_history.test.ts`, `test:tests/agent_tree_hierarchy.test.ts`
+- **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:scripts/gslive_wagers_by_state.test.ts`, `test:scripts/wagers_by_state_history.test.ts`, `test:tests/agent_guards.test.ts`
 
 #### Bun.Env (type)
 
@@ -1187,7 +1187,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/version)
 - **Shape:** value: `string` · writable false · enumerable true
 - **Here:** `bin/bun_surface.ts`, `lib/bun_runtime.ts`
-- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/blob_ingest.test.ts`, `test:tests/build_constants_registry.test.ts`
+- **Evidence:** `test:lib/f402_portal_runtime_pin.test.ts`, `test:scripts/wagers_by_state_capture.test.ts`, `test:tests/agent_guards.test.ts`, `test:tests/blob_ingest.test.ts`
 
 #### Bun.version_with_sha
 

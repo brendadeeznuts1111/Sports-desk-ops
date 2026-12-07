@@ -195,6 +195,9 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
       - name: Agent-facing text (references and skill frontmatter)
         timeout-minutes: 1
         run: bun run check:agent-text
@@ -503,6 +506,9 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
       - name: Agent-facing text (references and skill frontmatter)
         timeout-minutes: 1
         run: bun run check:agent-text

@@ -194,6 +194,7 @@
     "check:hotspot-ssot": "bun run scripts/check_hotspot_ssot.ts",
     "check:changed-test-coverage": "bun run scripts/check_changed_test_coverage.ts",
     "check:tracked-ignored": "bun run scripts/check_tracked_ignored.ts",
+    "check:agent-guards": "bun run scripts/check_agent_guards.ts",
     "check:agent-text": "bun run scripts/agent_text.ts --check",
     "check:closing-keywords": "bun run scripts/check_closing_keywords.ts",
     "agent:text": "bun run scripts/agent_text.ts",
