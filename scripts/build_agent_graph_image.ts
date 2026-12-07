@@ -56,7 +56,7 @@ async function main(): Promise<void> {
 
   const externalPort = values.port?.trim() || Bun.env.GRAPH_VIEW_PORT?.trim();
   let port: number;
-  let stopServer: (() => void) | undefined;
+  let stopServer: (() => Promise<void>) | undefined;
 
   if (externalPort) {
     port = Number(externalPort);
@@ -92,7 +92,7 @@ async function main(): Promise<void> {
       `[graph:agent:image] wrote ${paths.graphWebp} (${bytes} bytes, ${ms.toFixed(1)}ms)`,
     );
   } finally {
-    stopServer?.();
+    await stopServer?.();
   }
 }
 

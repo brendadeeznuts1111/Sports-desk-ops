@@ -26,9 +26,7 @@ const spec = await readJson(specPath).catch(() => undefined);
 
 // The capture store decides whether a `capture:` citation resolves; loadManifestIndex already
 // recomputes every captureHash from the record, so a stale manifest cannot vouch for itself.
-const manifest = await loadManifestIndex(
-  resolve(root, "docs/evidence/captures"),
-);
+const manifest = loadManifestIndex(resolve(root, "docs/evidence/captures"));
 const issues = auditLedger(ledger, spec, {
   root,
   captureFiles: new Set(manifest.hashes.keys()),

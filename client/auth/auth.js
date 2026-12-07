@@ -347,24 +347,26 @@ export async function refreshNow() {
 
 export function startRefresh() {
   stopRefresh();
-  refreshTimer = setInterval(async () => {
-    try {
-      await refreshNow();
-    } catch (e) {
-      const message = String(e && e.message);
-      if (message === "session_expired" || message.startsWith("http_401")) {
-        logout();
-        return;
+  refreshTimer = setInterval(() => {
+    void (async () => {
+      try {
+        await refreshNow();
+      } catch (e) {
+        const message = String(e && e.message);
+        if (message === "session_expired" || message.startsWith("http_401")) {
+          logout();
+          return;
+        }
+        refreshFailures += 1;
+        if (
+          refreshFailures === CONFIG.REFRESH_WARN_AFTER &&
+          CONFIG.onRefreshError
+        ) {
+          CONFIG.onRefreshError(e, refreshFailures);
+        }
+        if (refreshFailures >= CONFIG.REFRESH_LOGOUT_AFTER) logout();
       }
-      refreshFailures += 1;
-      if (
-        refreshFailures === CONFIG.REFRESH_WARN_AFTER &&
-        CONFIG.onRefreshError
-      ) {
-        CONFIG.onRefreshError(e, refreshFailures);
-      }
-      if (refreshFailures >= CONFIG.REFRESH_LOGOUT_AFTER) logout();
-    }
+    })();
   }, CONFIG.REFRESH_MS);
 }
 

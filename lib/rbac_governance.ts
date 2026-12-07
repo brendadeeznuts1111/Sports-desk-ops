@@ -4217,7 +4217,17 @@ function safeReadJson(path: string): Record<string, unknown> {
     return typeof parsed === "object" && parsed !== null
       ? (parsed as Record<string, unknown>)
       : {};
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[rbac_governance] failed to read governance JSON (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return {};
   }
 }
