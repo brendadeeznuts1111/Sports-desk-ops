@@ -69,7 +69,7 @@ function resolveGitCommit(): string {
       if (commit !== "") return commit;
     }
   } catch {
-    // A source archive has no .git; the build must still succeed.
+    // ignore: source archive without .git falls back to unknown commit hash
   }
   return "unknown";
 }

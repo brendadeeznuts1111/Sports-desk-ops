@@ -148,8 +148,11 @@ try {
             updatedAt: now,
           });
         }
-      } catch {
-        // signal honesty: an unreadable capture indexes no live rows
+      } catch (err) {
+        console.warn(
+          "[customer_lookup] skipping unreadable live-wagers capture:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
 
@@ -174,8 +177,11 @@ try {
             updatedAt: now,
           });
         }
-      } catch {
-        // signal honesty: unreadable harvested profiles index no live rows
+      } catch (err) {
+        console.warn(
+          "[customer_lookup] skipping unreadable harvested live profiles:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
 

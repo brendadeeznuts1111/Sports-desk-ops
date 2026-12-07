@@ -76,6 +76,7 @@ async function readJournal(
   try {
     mtimeMs = statSync(path).mtimeMs;
   } catch {
+    // ignore: missing watch log file returns null mtime and empty lines
     return { mtimeMs: null, lines: [] };
   }
   let text = "";

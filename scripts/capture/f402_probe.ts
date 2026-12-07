@@ -222,7 +222,7 @@ export function extractFormKeys(postData: string | undefined): string[] {
           .sort();
       }
     } catch {
-      // Fall back to URLSearchParams.
+      // ignore: non-JSON request payload falls back to URLSearchParams parsing
     }
   }
   const keys = new Set<string>();
@@ -241,7 +241,7 @@ export async function resolveAgentId(): Promise<string> {
       ""
     );
   } catch {
-    return "";
+    return ""; // ignore: locked or unavailable keychain secret falls back to empty string
   }
 }
 
@@ -487,7 +487,7 @@ async function main(): Promise<number> {
         >;
         if (siblingRun["tls"]) latestRunTls = siblingRun["tls"];
       } catch {
-        // Ignore missing sibling run.json.
+        // ignore: sibling run.json is optional on first capture of the day
       }
     }
 
@@ -504,7 +504,7 @@ async function main(): Promise<number> {
         if (Array.isArray(prev.ops)) existingOps = [...prev.ops];
         if (prev.tls) existingTls = prev.tls;
       } catch {
-        // First run.json for this date directory.
+        // ignore: previous run.json is absent on first capture of the day
       }
       const mergedOps = [...new Set([...existingOps, ...promotedOps])].sort();
       await Bun.write(
@@ -677,7 +677,7 @@ async function main(): Promise<number> {
               formKeys: extractFormKeys(event.request?.postData),
             });
           } catch {
-            // Ignore malformed URLs.
+            // ignore: skip malformed request URLs from CDP network events
           }
         },
       );
@@ -1001,7 +1001,7 @@ async function main(): Promise<number> {
                 }
               }
             } catch {
-              /* shape check best-effort */
+              // ignore: best-effort agent login collision shape check on raw response
             }
             const hash = await envelopeTreeHash(
               parseListAgentsByAgentEnvelope(JSON.parse(filtered.trim())),
@@ -1087,7 +1087,7 @@ async function main(): Promise<number> {
           };
           if (Array.isArray(prev.ops)) existingOps = [...prev.ops];
         } catch {
-          // First run.json for this date directory.
+          // ignore: previous run.json is absent on first capture of the day
         }
         const mergedOps = [...new Set([...existingOps, ...promotedOps])].sort();
         await Bun.write(

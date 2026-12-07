@@ -542,6 +542,7 @@ export async function collectNshBuildArtifacts(
       });
     }
   } catch {
+    // ignore: missing or unreadable output directory reports exists: false
     return {
       outDir,
       exists: false,
@@ -786,6 +787,7 @@ export async function tryResolveNshBinary(
   try {
     return await resolveNshBinary(repoRoot, env);
   } catch {
+    // ignore: optional nsh binary lookup returns null when not installed
     return null;
   }
 }

@@ -613,6 +613,7 @@ export function loadManifestIndex(capturesDir: string): ManifestIndex {
     try {
       entries = readdirSync(current);
     } catch {
+      // ignore: unreadable directory stops recursion cleanly
       return;
     }
     for (const entry of entries.sort()) {
@@ -621,6 +622,7 @@ export function loadManifestIndex(capturesDir: string): ManifestIndex {
       try {
         isDir = statSync(full).isDirectory();
       } catch {
+        // ignore: skip dangling symlink or vanished entry during directory walk
         continue;
       }
       if (isDir) {
@@ -957,6 +959,7 @@ export function listCaptureFiles(dir: string): string[] {
     try {
       entries = readdirSync(current);
     } catch {
+      // ignore: unreadable directory stops recursion cleanly
       return;
     }
     for (const entry of entries.sort()) {
@@ -965,6 +968,7 @@ export function listCaptureFiles(dir: string): string[] {
       try {
         isDir = statSync(full).isDirectory();
       } catch {
+        // ignore: skip dangling symlink or vanished entry during directory walk
         continue;
       }
       if (isDir) {
@@ -1164,7 +1168,7 @@ export function buildPlan(input: BuildPlanInput): Plan {
         });
         tierReason = derived.reason;
       } catch {
-        // Legacy records without 5-axis fields keep undefined tierReason.
+        // ignore: legacy capture records without 5-axis provenance keep undefined tierReason
       }
     }
     plannedRows.add(key);

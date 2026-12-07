@@ -88,7 +88,7 @@ function cleanupActiveTempDir() {
     try {
       rmSync(activeTmpDir, { recursive: true, force: true });
     } catch {
-      // ignore during signal termination
+      // ignore: best-effort temp directory cleanup during signal termination
     }
     activeTmpDir = null;
   }

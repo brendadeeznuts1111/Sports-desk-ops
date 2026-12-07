@@ -483,7 +483,11 @@ async function runBridgeWakePoll(options: {
           const text = await decodeWsEventText(event.data);
           if (text === null) return;
           frame = JSON.parse(text);
-        } catch {
+        } catch (err) {
+          console.warn(
+            "[live_stream_cli] ignoring malformed WebSocket JSON frame:",
+            err instanceof Error ? err.message : String(err),
+          );
           return;
         }
         if (frame === null || typeof frame !== "object") return;

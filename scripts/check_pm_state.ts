@@ -42,6 +42,7 @@ export function nodeModulesState(root: string): NodeModulesState {
   try {
     stats = lstatSync(target);
   } catch {
+    // ignore: lstatSync throws ENOENT when target path is missing
     return "missing";
   }
   if (stats.isSymbolicLink()) {
@@ -50,6 +51,7 @@ export function nodeModulesState(root: string): NodeModulesState {
         ? "linked-directory"
         : "broken-symlink";
     } catch {
+      // ignore: realpathSync/statSync throws for broken symlinks
       return "broken-symlink";
     }
   }

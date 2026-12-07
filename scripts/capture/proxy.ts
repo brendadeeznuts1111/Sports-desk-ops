@@ -134,6 +134,7 @@ export function redactProxyUrl(input: string): string {
       url.username.length > 0 || url.password.length > 0 ? "<redacted>@" : "";
     return `${url.protocol}//${credentials}${url.host}`;
   } catch {
+    // ignore: malformed proxy URL fails closed to redacted placeholder
     return "<redacted>";
   }
 }
@@ -164,6 +165,7 @@ function hasUrlCredentials(value: string): boolean {
     );
     return url.username.length > 0 || url.password.length > 0;
   } catch {
+    // ignore: malformed proxy URL returns false for credential check
     return false;
   }
 }

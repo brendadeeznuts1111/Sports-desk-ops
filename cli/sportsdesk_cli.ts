@@ -670,7 +670,9 @@ export function printLKeyDictionary(): void {
       if (typeof Bun !== "undefined") {
         ansi = Bun.color(n.hex, "ansi-16m") ?? "";
       }
-    } catch {}
+    } catch {
+      // ignore: Bun.color ANSI escape is optional cosmetic styling
+    }
     const swatch = `${ansi}████████${reset}`;
     console.log(
       `${n.id.padEnd(12)} | ` +
@@ -885,7 +887,9 @@ export function printTicketWriters(): void {
       if (typeof Bun !== "undefined") {
         ansi = Bun.color(w.hex, "ansi-16m") ?? "";
       }
-    } catch {}
+    } catch {
+      // ignore: Bun.color ANSI escape is optional cosmetic styling
+    }
     const swatch = `${ansi}████████${reset}`;
     console.log(
       `${w.name.padEnd(13)} | ` +
@@ -1549,7 +1553,11 @@ function loadGsLivePeriods(): Promise<GsLiveSportPeriods | null> {
     try {
       const payload: unknown = await Bun.file(GSLIVE_PERIODS_FIXTURE).json();
       return parseGsLiveSportPeriods(payload);
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[sportsdesk_cli] failed to load GSLive sport periods fixture:",
+        err instanceof Error ? err.message : String(err),
+      );
       return null;
     }
   })();
@@ -2134,7 +2142,7 @@ export async function main(): Promise<void> {
   try {
     prefetchSportsDeskEndpoints();
   } catch {
-    // Non-fatal prefetch
+    // ignore: DNS/connection prefetch is non-fatal best-effort warmup
   }
 
   const rawArgs = process.argv.slice(2);

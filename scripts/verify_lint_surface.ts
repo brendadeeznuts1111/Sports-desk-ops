@@ -191,6 +191,7 @@ export function parsePrintConfigJson(
       return null;
     return parsed as Record<string, unknown>;
   } catch {
+    // ignore: non-JSON stdout segment returns null for structured parse attempt
     return null;
   }
 }
@@ -251,6 +252,7 @@ export async function isExecutable(filePath: string): Promise<boolean> {
     await access(filePath, constants.X_OK);
     return true;
   } catch {
+    // ignore: executable permission probe returns false when missing or non-executable
     return false;
   }
 }

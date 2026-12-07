@@ -815,7 +815,11 @@ async function loadF402Namespace(root: string): Promise<F402Namespace> {
       ids,
       source: ids.size > 0 ? `${F402_PLAYERS_REL_PATH}#PLAYERS` : "none",
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[sportsdesk_fraud_cli] failed to read active players artifact:",
+      err instanceof Error ? err.message : String(err),
+    );
     return { ids: new Set(), source: "none" };
   }
 }

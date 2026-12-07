@@ -4166,6 +4166,7 @@ function listCaptureFiles(dir: string): string[] {
     try {
       entries = readdirSync(current).sort();
     } catch {
+      // ignore: unreadable directory stops recursive file walk cleanly
       return;
     }
     for (const entry of entries) {
@@ -4174,6 +4175,7 @@ function listCaptureFiles(dir: string): string[] {
       try {
         directory = statSync(full).isDirectory();
       } catch {
+        // ignore: skip broken symlink or vanished entry during walk
         continue;
       }
       if (directory) {

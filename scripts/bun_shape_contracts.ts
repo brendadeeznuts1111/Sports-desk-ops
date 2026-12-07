@@ -156,7 +156,11 @@ export async function probeShapeReferenceUrl(
     }
     const html = await res.text();
     return assertUrlReturnsSymbolContent(html, symbolName).ok ? 200 : 404;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bun_shape_contracts] shape contract URL probe failed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return 0;
   }
 }

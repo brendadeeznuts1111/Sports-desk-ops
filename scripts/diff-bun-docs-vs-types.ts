@@ -153,6 +153,7 @@ export const TARGETS: readonly TargetSpec[] = [
           Object.getOwnPropertyNames(proto).filter((k) => k !== "constructor"),
         );
       } catch {
+        // ignore: Bun.s3 prototype probe returns empty set when unavailable
         return new Set();
       }
     },
@@ -210,6 +211,7 @@ export const TARGETS: readonly TargetSpec[] = [
           probe.close();
         }
       } catch {
+        // ignore: Bun.udpSocket prototype probe returns empty set when unavailable
         return new Set();
       }
     },
@@ -231,7 +233,7 @@ export const TARGETS: readonly TargetSpec[] = [
           tcp.stop(true);
           accepted.add(candidate);
         } catch {
-          // Rejected by TCP SocketHandler.binaryType.
+          // ignore: probe expects Bun.listen to reject unsupported binaryType candidates
         }
       }
       return accepted;

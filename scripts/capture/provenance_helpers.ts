@@ -103,6 +103,7 @@ export function isJsonEmptyEnvelope(text: string): boolean {
       }
     }
   } catch {
+    // ignore: non-JSON body is not an empty JSON envelope
     return false;
   }
   return false;

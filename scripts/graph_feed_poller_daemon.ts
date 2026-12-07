@@ -205,6 +205,7 @@ function formatCdtTimestamp(date: Date): string {
   try {
     return CDT_TIMESTAMP_FORMAT.format(date);
   } catch {
+    // ignore: Intl timestamp formatter falls back to ISO-8601 string
     return date.toISOString();
   }
 }
@@ -1193,8 +1194,11 @@ function readPositionCache(filePath: string): PositionCache {
     ) {
       return parsed as PositionCache;
     }
-  } catch {
-    // Missing or corrupt cache: start cold and let the next successful poll fill it.
+  } catch (err) {
+    console.warn(
+      "[GraphPoller] position cache unreadable or corrupt; starting cold:",
+      err instanceof Error ? err.message : String(err),
+    );
   }
   return { schemaVersion: 1, wallets: {} };
 }
@@ -1216,7 +1220,11 @@ async function readGsliveWagersSidecar(): Promise<WagersLiveEvent | null> {
       "[GraphPoller] gslive-wagers sidecar is present but not a valid event; ignoring",
     );
     return null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[GraphPoller] failed to read gslive-wagers local sidecar:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1327,6 +1335,7 @@ export async function writeGraphLiveFeedOnce(
       };
       return typeof prior.dataMode === "string" ? prior.dataMode : null;
     } catch {
+      // ignore: prior output artifact is optional on first daemon run
       return null;
     }
   })();

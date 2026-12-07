@@ -288,7 +288,7 @@ async function waitForTileSelector(
       const present = await view.evaluate(expression);
       if (present === true) return true;
     } catch {
-      // The page can still be navigating; retry until the deadline.
+      // ignore: page may still be navigating; keep polling until deadline
     }
     await sleep(TILE_POLL_INTERVAL_MS);
   }
@@ -419,7 +419,7 @@ async function readPortalTitle(view: WebViewHandle): Promise<string> {
     const raw = await view.evaluate("document.title");
     return typeof raw === "string" ? raw.trim() : "";
   } catch {
-    return "";
+    return ""; // ignore: document.title probe returns empty string while navigating
   }
 }
 
@@ -482,7 +482,7 @@ async function launchCrawlWebView(
         try {
           await view.resize(1440, 900);
         } catch {
-          // Best-effort: an un-resizable backend still renders.
+          // ignore: viewport resize is best-effort on backends that disallow resizing
         }
       }
       if (!(await waitForPortalRender(view))) {
@@ -504,7 +504,7 @@ async function launchCrawlWebView(
         try {
           await rawView.close();
         } catch {
-          // Already gone.
+          // ignore: webview may already be closed during teardown
         }
       }
     }

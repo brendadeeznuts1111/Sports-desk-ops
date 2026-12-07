@@ -128,6 +128,7 @@ export async function runMetadataGate(
     try {
       return readFileSync(resolve(root, p));
     } catch {
+      // ignore: missing asset path returns undefined for caller check
       return undefined;
     }
   };
@@ -276,6 +277,7 @@ async function main(argv: readonly string[]): Promise<number> {
         try {
           return readFileSync(resolve(root, f));
         } catch {
+          // ignore: missing asset path returns undefined for caller check
           return undefined;
         }
       }),

@@ -56,6 +56,7 @@ const result = scanHomePaths(files, (file) => {
     if (bytes.length === 0 || bytes.length > 2_000_000) return null;
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
+    // ignore: skip unreadable or non-UTF-8 binary files during home-path scan
     return null;
   }
 });

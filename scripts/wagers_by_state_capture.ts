@@ -191,6 +191,7 @@ export function redactPayloadForTrace(body: string): string {
   try {
     parsed = JSON.parse(body);
   } catch {
+    // ignore: non-JSON response body is returned verbatim
     return body;
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -248,6 +249,7 @@ export function describeJsonShape(text: string): string {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body formatted as unparseable byte-count summary
     return `unparseable (${text.length} B)`;
   }
   return describeValue(parsed, 0);
@@ -259,6 +261,7 @@ function describeRowCoverage(text: string): string | null {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body returns null when extracting structured field
     return null;
   }
   let rows: unknown[] | null = null;
@@ -625,8 +628,11 @@ export async function runLiveCapture(
         run,
         config.keepRuns ?? DEFAULT_KEEP_RUNS,
       );
-    } catch {
-      // A journal write failure must not mask the capture result.
+    } catch (err) {
+      console.warn(
+        "[wagers_capture] capture journal write failed:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   };
 

@@ -471,6 +471,7 @@ async function typesVersion(): Promise<string | null> {
     const pkg = (await file.json()) as { version?: string };
     return pkg.version ?? null;
   } catch {
+    // ignore: optional package.json may be absent or unreadable
     return null;
   }
 }

@@ -273,7 +273,7 @@ export function registerExitCleanup(): void {
     try {
       Bun.WebView.closeAll();
     } catch {
-      // Process exit: nothing actionable left to do.
+      // ignore: process exit teardown has nothing left to do if closeAll throws
     }
   });
 }
@@ -531,7 +531,7 @@ export class ManagedWebView {
       await this.view.resize(this.viewportWidth, this.viewportHeight);
       this.viewportApplied = true;
     } catch {
-      // No CDP session yet (or the view is closing): retried after the next navigation.
+      // ignore: CDP session may not exist yet; viewport resize retries after navigation
     }
   }
 
@@ -1163,10 +1163,7 @@ export class ManagedWebView {
     try {
       this.view.close();
     } catch {
-      // Per-view close is the teardown. Never escalate to Bun.WebView.closeAll()
-      // here: it SIGKILLs every browser in the process, and a view launched
-      // immediately afterwards fails with "Chrome process closed the pipe".
-      // The process-exit net in registerExitCleanup() is the only escalation.
+      // ignore: per-view close is final teardown; never escalate to closeAll
     }
   }
 
@@ -1233,6 +1230,7 @@ function formatConsoleArgs(args: readonly unknown[]): string {
       try {
         return JSON.stringify(arg) ?? String(arg);
       } catch {
+        // ignore: cyclic or unserializable log argument falls back to String(arg)
         return String(arg);
       }
     })

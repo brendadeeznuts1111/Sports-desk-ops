@@ -234,7 +234,11 @@ export async function runEnrichment(options: CliOptions): Promise<{
       let tickerRow: LiveTickerWager;
       try {
         tickerRow = JSON.parse(trimmed);
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[enrich_bets] skipping malformed ticker JSONL row:",
+          err instanceof Error ? err.message : String(err),
+        );
         continue;
       }
 

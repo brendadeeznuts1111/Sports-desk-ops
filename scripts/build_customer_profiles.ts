@@ -109,8 +109,11 @@ if (await harvestedFile.exists()) {
         rows.push(row);
       }
     }
-  } catch {
-    // signal honesty: an unreadable harvested artifact adds no rows
+  } catch (err) {
+    console.warn(
+      "[build_customer_profiles] skipping unreadable harvested profiles artifact:",
+      err instanceof Error ? err.message : String(err),
+    );
   }
 }
 

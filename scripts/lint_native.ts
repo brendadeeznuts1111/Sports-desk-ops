@@ -60,6 +60,7 @@ export function hasNativeBunLint(bin: string, probeDir = tmpdir()): boolean {
     const out = new TextDecoder().decode(res.stdout);
     return out.includes("Usage: bun lint");
   } catch {
+    // ignore: non-executable or incompatible lint binary probe returns false
     return false;
   }
 }
@@ -93,7 +94,7 @@ export function candidateBunLintBins(
           candidates.push(join(binDir, entry));
         }
       } catch {
-        // Ignore unreadable home bin dir in restricted environments
+        // ignore: unreadable ~/.bun/bin directory is skipped in restricted environments
       }
     }
   }

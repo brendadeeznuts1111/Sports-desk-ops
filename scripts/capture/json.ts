@@ -94,6 +94,7 @@ export function tryParseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
+    // ignore: best-effort JSON parser returns undefined for non-JSON payloads
     return undefined;
   }
 }

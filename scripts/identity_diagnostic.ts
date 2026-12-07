@@ -139,6 +139,7 @@ async function readJson(path: string): Promise<unknown | null> {
   try {
     return await file.json();
   } catch {
+    // ignore: optional diagnostic JSON file returns null when absent or invalid
     return null;
   }
 }
@@ -225,7 +226,11 @@ function loadCustomerIndex(path: string): CustomerIndexData | null {
     } finally {
       db.close();
     }
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[identity_diagnostic] failed to query readonly SQLite customers table:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -286,6 +291,7 @@ async function loadProbeResults(
   try {
     entries = await readdir(path);
   } catch {
+    // ignore: missing capture directory returns accumulated results
     return results;
   }
   for (const file of entries) {
