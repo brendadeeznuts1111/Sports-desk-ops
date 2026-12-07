@@ -255,6 +255,9 @@ jobs:
         run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
       - name: Bun test changed files
         run: bun run test:changed
+      - name: Dead-code baseline ratchet (knip)
+        timeout-minutes: 3
+        run: bun run check:dead-code
       - name: Colocated test suites (lib/, scripts/, workers/)
         timeout-minutes: 3
         run: bun run test:colocated
@@ -532,6 +535,9 @@ jobs:
       - name: Execute Full Verification Test Suite
         timeout-minutes: 5
         run: bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
+      - name: Dead-code baseline ratchet (knip)
+        timeout-minutes: 3
+        run: bun run check:dead-code
       - name: "PostgreSQL Integration Test Suite (test:db)"
         timeout-minutes: 3
         env:
