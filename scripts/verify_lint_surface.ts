@@ -52,6 +52,7 @@ export const DEFAULT_DOMAIN_TARGETS = [
 /** Active base rules mirrored across `.oxlintrc.json` and `bunfig.toml` `[lint.rules]`. */
 export const REQUIRED_ACTIVE_RULES = [
   "eqeqeq",
+  "no-restricted-imports",
   "typescript/no-explicit-any",
   "typescript/no-require-imports",
   "preserve-caught-error",

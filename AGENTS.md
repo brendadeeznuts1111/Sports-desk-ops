@@ -173,16 +173,12 @@ with `bun run audit:tool-calls`.
   an `if` condition or ternary (`feature("FLAG") ? true : false`). Passing it to functions like
   `expect()` or `expectTypeOf()` fails at parse time. Testing `--feature=FLAG` requires subprocess spawning
   (`Bun.spawnSync`); flags cannot be toggled mid-process.
-- **`Bun.semver` is the standing standard.** All first-party version comparisons and range
-  checks use native `Bun.semver` (`Bun.semver.satisfies` / `Bun.semver.order`). Do not
-  hand-roll a comparator and do not add a third-party semver dependency for desk code.
-  `Bun.semver.satisfies` takes only `(version, range)` and does NOT support
-  `{ includePrerelease: true }` (the third argument is ignored). A range is also
-  **tuple-bound for prereleases**: `satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false` even
-  though that build is newer than the floor. Gate a floor with
-  `Bun.semver.order(v, "1.4.4-0") >= 0` — see `lib/manager_fetch.ts`. The npm `semver` package in
-  `devDependencies` is required by `tests/market_index.test.ts` to match upstream Harness install
-  behaviour (`includePrerelease: true`). Do not swap it out.
+- **`Bun.semver` is enforced** by `no-restricted-imports` (`.oxlintrc.json` / `bunfig.toml`) and
+  `tests/bun_semver_policy.test.ts` (allowlisting only `tests/market_index.test.ts` for npm `semver`).
+  Runtime nuance: `Bun.semver.satisfies(version, range)` ignores a third options argument and is
+  tuple-bound for prereleases (`satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false`); gate floors
+  with `Bun.semver.order(v, "1.4.4-0") >= 0` (see `lib/manager_fetch.ts` and
+  `docs/engineering-standards.md`).
 - **Never `bun x <name>` for a bin this repo declares.** `bun x` only prefers the local link; when
   `node_modules/.bin/<name>` is missing — a fresh worktree, or a bin added in the same commit — it
   resolves the **name on the npm registry** and runs that package instead. Measured 2026-11-18:
