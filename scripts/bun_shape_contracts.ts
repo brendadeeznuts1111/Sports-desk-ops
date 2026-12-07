@@ -397,7 +397,7 @@ export async function renderBunShapeContractsCatalog(
     const hereCell =
       top.length === 0
         ? "declared-only"
-        : `${top.join(", ")}${filesForGlobal.length > 2 ? ` (+${filesForGlobal.length - 2})` : ""}`;
+        : `${top.join(", ")}${filesForGlobal.length > 2 ? ", …" : ""}`;
     const noteCell = (entry.note ?? "—").replaceAll("|", "\\|");
     rows.push([
       `\`${entry.name}\``,

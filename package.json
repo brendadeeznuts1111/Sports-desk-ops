@@ -62,6 +62,7 @@
     "audit:plugins": "bash scripts/audit-plugins.sh",
     "check:plugin-boundaries": "bash scripts/check-plugin-boundaries.sh",
     "test:serial": "bun test",
+    "test:colocated": "PRETEST_SKIP=1 bun test --parallel lib/ scripts/ workers/",
     "test:changed": "PRETEST_SKIP=1 bun test --parallel --changed",
     "test:shard": "PRETEST_SKIP=1 bun test --parallel --shard=1/8 --timings=.bun-test-timings.json --timings=config/test-timings.json",
     "verify:fast": "bun run scripts/verify_fast.ts",

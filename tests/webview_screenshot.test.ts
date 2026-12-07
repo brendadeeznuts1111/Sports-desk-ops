@@ -537,9 +537,26 @@ describe("Bun.WebView API pin", () => {
 /**
  * Own live probe instead of `tests/support/capabilities.ts#hasCdp`: that probe navigates the wrapper to
  * `about:blank`, which `ManagedWebView.navigate` now rejects (http(s) only), so it reports CDP as
- * unavailable on boxes that do have Chrome. This one launches a raw view against a loopback page.
+ * unavailable on boxes that do have Chrome.
+ *
+ * Under `Bun.env.CI` (GitHub Actions headless `ubuntu-26.04` runners without a display/GPU compositor),
+ * `navigate()` occasionally beats the 5 s probe while `screenshot({ format: "webp" })` hangs for the
+ * full 30 s capture budget (0% pass rate across main runs; 5/5 runs that passed navigate timed out).
+ * Match `tests/support/capabilities.ts#probeSecretsWrite` by skipping under `CI` unless
+ * `REQUIRE_CHROME_WEBVIEW=1` opts in, and outside CI probe the full `navigate -> resize -> webp screenshot`
+ * readiness path instead of `navigate` alone so an environment that cannot paint WebP skips cleanly.
  */
-async function probeChromeWebView(): Promise<boolean> {
+async function probeChromeWebView(): Promise<{
+  readonly available: boolean;
+  readonly reason: string;
+}> {
+  if (Bun.env.CI && Bun.env.REQUIRE_CHROME_WEBVIEW !== "1") {
+    return {
+      available: false,
+      reason:
+        "skipped under CI (set REQUIRE_CHROME_WEBVIEW=1 to force real Chrome WebP capture)",
+    };
+  }
   const hasExecutable =
     (Bun.env.BUN_CHROME_PATH ?? "").length > 0 ||
     [
@@ -549,7 +566,9 @@ async function probeChromeWebView(): Promise<boolean> {
       "chromium-browser",
       "chrome",
     ].some((name) => Bun.which(name) !== null);
-  if (!hasExecutable) return false;
+  if (!hasExecutable) {
+    return { available: false, reason: "no Chrome/Chromium executable found" };
+  }
   const probeServer = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -562,22 +581,40 @@ async function probeChromeWebView(): Promise<boolean> {
   try {
     view = new Bun.WebView({ width: 32, height: 32, backend: "chrome" });
     const live = view;
-    return await Promise.race([
-      live.navigate(`http://127.0.0.1:${probeServer.port}/`).then(() => true),
-      Bun.sleep(5_000).then(() => false),
-    ]);
+    const ready = (async (): Promise<boolean> => {
+      await live.navigate(`http://127.0.0.1:${probeServer.port}/`);
+      await live.resize(32, 32);
+      const raw = await live.screenshot({
+        format: "webp",
+        quality: 80,
+        encoding: "buffer",
+      });
+      return raw instanceof Uint8Array && raw.byteLength > 0;
+    })().catch(() => false);
+    const ok = await Promise.race([ready, Bun.sleep(5_000).then(() => false)]);
+    return ok
+      ? { available: true, reason: "Chrome WebView WebP probe succeeded" }
+      : {
+          available: false,
+          reason:
+            "Chrome WebView failed to complete navigate/resize/webp probe within 5s",
+        };
   } catch {
-    return false;
+    return {
+      available: false,
+      reason: "Chrome WebView launch threw during probe",
+    };
   } finally {
     view?.close();
     await probeServer.stop(true);
   }
 }
 
-const chromeLive = await probeChromeWebView();
+const chromeProbe = await probeChromeWebView();
+const chromeLive = chromeProbe.available;
 if (!chromeLive)
   console.warn(
-    "[webview_screenshot] real Chrome suite skipped: no launchable Chrome-backed Bun.WebView",
+    `[webview_screenshot] real Chrome suite skipped: ${chromeProbe.reason}`,
   );
 
 describe.skipIf(!chromeLive)("real Bun.WebView (Chrome) WebP capture", () => {
