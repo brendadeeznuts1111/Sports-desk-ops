@@ -13,10 +13,10 @@
  *     Midday Steam Pulse, and Evening Settlement Recaps.
  *  5. Interactive Chat Commands: /start, /miniapp, /report, /forensics, /watchlist, /check <ID>, /alert_test.
  */
-
 import crypto from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { z } from "zod";
 
 export interface WatchListAccount {
   readonly customerId: string;
@@ -88,6 +88,15 @@ export const REPORT_TYPES = [
 export type ReportGenerator = (type: ScheduledReportTask["reportType"]) => {
   readonly contentHtml: string;
 };
+
+const TelegramApiResultSchema = z
+  .object({
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    description: z.string().optional(),
+    error_code: z.number().optional(),
+  })
+  .passthrough();
 
 interface TelegramApiResult<T> {
   readonly ok: boolean;
@@ -1219,7 +1228,15 @@ export class SportsDeskTelegramService {
             : AbortSignal.timeout(timeoutMs),
         },
       );
-      return (await res.json()) as TelegramApiResult<T>;
+      const raw: unknown = await res.json();
+      const parsed = TelegramApiResultSchema.safeParse(raw);
+      if (!parsed.success) {
+        console.warn(
+          `[telegram_bot] unexpected Telegram API response shape for ${method}: ${parsed.error.message}`,
+        );
+        return raw as TelegramApiResult<T>;
+      }
+      return parsed.data as TelegramApiResult<T>;
     } catch (err) {
       return {
         ok: false,

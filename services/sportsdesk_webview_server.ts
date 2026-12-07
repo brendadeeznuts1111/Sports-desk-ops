@@ -1456,7 +1456,7 @@ export function startServer(options?: ServerOptions) {
               { status: 400, headers: cors },
             );
           }
-          const { parseFantasy402AjaxXml: parse } =
+          const { parseXmlDocument: parse } =
             await import("../lib/customer_profile.ts");
           return Response.json(parse(xml), { headers: cors });
         } catch (err) {
@@ -1477,8 +1477,8 @@ export function startServer(options?: ServerOptions) {
               { status: 400, headers: cors },
             );
           }
-          const { parseAjaxXml } = await import("../lib/customer_profile.ts");
-          return Response.json(parseAjaxXml(xml), { headers: cors });
+          const m = await import("../lib/customer_profile.ts");
+          return Response.json(m.parseXmlDocument(xml), { headers: cors });
         } catch (err) {
           return Response.json(
             { error: String(err) },
@@ -1497,9 +1497,9 @@ export function startServer(options?: ServerOptions) {
               { status: 400, headers: cors },
             );
           }
-          const { parseTransactionsXml } =
+          const { parseXmlDocument } =
             await import("../lib/customer_profile.ts");
-          return Response.json(parseTransactionsXml(xml), { headers: cors });
+          return Response.json(parseXmlDocument(xml), { headers: cors });
         } catch (err) {
           return Response.json(
             { error: String(err) },
@@ -1521,9 +1521,9 @@ export function startServer(options?: ServerOptions) {
               { status: 400, headers: cors },
             );
           }
-          const { parseCustomerPerformanceXml } =
+          const { parseXmlDocument } =
             await import("../lib/customer_profile.ts");
-          return Response.json(parseCustomerPerformanceXml(xml), {
+          return Response.json(parseXmlDocument(xml), {
             headers: cors,
           });
         } catch (err) {

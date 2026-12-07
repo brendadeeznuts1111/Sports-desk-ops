@@ -6,7 +6,10 @@
     "exports": 1317,
     "types": 1055,
     "duplicates": 22,
-    "unusedScripts": 34
+    "unusedScripts": 34,
+    "unusedDependencies": 0,
+    "unusedDevDependencies": 0,
+    "unlistedDependencies": 0
   },
   "files": [
     "bin/seed-profiles.ts",
@@ -507,5 +510,8 @@
     "verification/gen-tokens-zero-drift-gate/pele-blueprint-style.ts": 1,
     "workers/ppm-live-ticks/src/clocks.ts": 1,
     "workers/ppm-live-ticks/src/spandora_wire.ts": 6
-  }
+  },
+  "unusedDependenciesByFile": {},
+  "unusedDevDependenciesByFile": {},
+  "unlistedByFile": {}
 }

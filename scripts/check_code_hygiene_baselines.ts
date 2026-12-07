@@ -23,6 +23,10 @@ export const LOOPBACK_LITERALS_BASELINE_PATH = path.resolve(
   REPO_ROOT,
   "config/loopback-literals-baseline.json",
 );
+export const RAW_STRING_ID_FIELDS_BASELINE_PATH = path.resolve(
+  REPO_ROOT,
+  "config/raw-string-id-fields-baseline.json",
+);
 
 const PRODUCTION_PREFIXES = [
   "lib/",
@@ -49,9 +53,13 @@ export const LOOPBACK_SSOT_FILES: ReadonlySet<string> = new Set([
   "scripts/check_code_hygiene_baselines.ts",
 ]);
 
+/** Matches camelCase `*Id` property signatures typed as raw `string`. */
+const RAW_STRING_ID_NAME_RE = /^[a-z][a-zA-Z0-9]*Id$/;
+
 export interface RatchetBaseline {
   readonly schemaVersion: 1;
-  readonly metric: "as-unknown-as" | "hardcoded-loopback-literals";
+  readonly metric:
+    "as-unknown-as" | "hardcoded-loopback-literals" | "raw-string-id-fields";
   readonly total: number;
   readonly files: Readonly<Record<string, number>>;
 }
@@ -148,6 +156,40 @@ export function scanHardcodedLoopbackLiterals(
   return count;
 }
 
+/** Count interface/type `*Id: string` fields (camelCase ending in `Id` typed as raw `string`). */
+export function scanRawStringIdFields(
+  sourceText: string,
+  fileName: string,
+): number {
+  if (!sourceText.includes("Id") || !sourceText.includes("string")) return 0;
+  const sf = ts.createSourceFile(
+    fileName,
+    sourceText,
+    ts.ScriptTarget.ESNext,
+    true,
+    scriptKindFor(fileName),
+  );
+  let count = 0;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertySignature(node) &&
+      node.type !== undefined &&
+      node.type.kind === ts.SyntaxKind.StringKeyword
+    ) {
+      const name =
+        ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)
+          ? node.name.text
+          : "";
+      if (RAW_STRING_ID_NAME_RE.test(name)) {
+        count++;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return count;
+}
+
 export function listProductionSourceFiles(repoRoot = REPO_ROOT): string[] {
   const res = spawnSyncBounded(["git", "ls-files"], {
     cwd: repoRoot,
@@ -176,10 +218,12 @@ export function listProductionSourceFiles(repoRoot = REPO_ROOT): string[] {
 export function scanRepoHygieneMetrics(repoRoot = REPO_ROOT): {
   readonly unknownCasts: Readonly<Record<string, number>>;
   readonly loopbackLiterals: Readonly<Record<string, number>>;
+  readonly rawStringIdFields: Readonly<Record<string, number>>;
 } {
   const files = listProductionSourceFiles(repoRoot);
   const unknownCasts: Record<string, number> = {};
   const loopbackLiterals: Record<string, number> = {};
+  const rawStringIdFields: Record<string, number> = {};
 
   for (const relPath of files) {
     const sourceText = readFileSync(path.resolve(repoRoot, relPath), "utf8");
@@ -187,9 +231,11 @@ export function scanRepoHygieneMetrics(repoRoot = REPO_ROOT): {
     if (uCount > 0) unknownCasts[relPath] = uCount;
     const lCount = scanHardcodedLoopbackLiterals(sourceText, relPath);
     if (lCount > 0) loopbackLiterals[relPath] = lCount;
+    const rCount = scanRawStringIdFields(sourceText, relPath);
+    if (rCount > 0) rawStringIdFields[relPath] = rCount;
   }
 
-  return { unknownCasts, loopbackLiterals };
+  return { unknownCasts, loopbackLiterals, rawStringIdFields };
 }
 
 export function buildBaseline(
@@ -274,13 +320,18 @@ function readBaseline(filePath: string): RatchetBaseline {
 
 function main(): void {
   const update = Bun.argv.includes("--update");
-  const { unknownCasts, loopbackLiterals } = scanRepoHygieneMetrics();
+  const { unknownCasts, loopbackLiterals, rawStringIdFields } =
+    scanRepoHygieneMetrics();
 
   if (update) {
     const unknownBaseline = buildBaseline("as-unknown-as", unknownCasts);
     const loopbackBaseline = buildBaseline(
       "hardcoded-loopback-literals",
       loopbackLiterals,
+    );
+    const rawIdBaseline = buildBaseline(
+      "raw-string-id-fields",
+      rawStringIdFields,
     );
     writeFileSync(
       UNKNOWN_CAST_BASELINE_PATH,
@@ -292,23 +343,31 @@ function main(): void {
       `${JSON.stringify(loopbackBaseline, null, 2)}\n`,
       "utf8",
     );
+    writeFileSync(
+      RAW_STRING_ID_FIELDS_BASELINE_PATH,
+      `${JSON.stringify(rawIdBaseline, null, 2)}\n`,
+      "utf8",
+    );
     console.log(
-      `Updated baselines: as-unknown-as=${unknownBaseline.total} (${Object.keys(unknownBaseline.files).length} files), hardcoded-loopback-literals=${loopbackBaseline.total} (${Object.keys(loopbackBaseline.files).length} files)`,
+      `Updated baselines: as-unknown-as=${unknownBaseline.total} (${Object.keys(unknownBaseline.files).length} files), hardcoded-loopback-literals=${loopbackBaseline.total} (${Object.keys(loopbackBaseline.files).length} files), raw-string-id-fields=${rawIdBaseline.total} (${Object.keys(rawIdBaseline.files).length} files)`,
     );
     return;
   }
 
   const unknownBaseline = readBaseline(UNKNOWN_CAST_BASELINE_PATH);
   const loopbackBaseline = readBaseline(LOOPBACK_LITERALS_BASELINE_PATH);
+  const rawIdBaseline = readBaseline(RAW_STRING_ID_FIELDS_BASELINE_PATH);
   const unknownDiff = compareRatchetBaseline(unknownBaseline, unknownCasts);
   const loopbackDiff = compareRatchetBaseline(
     loopbackBaseline,
     loopbackLiterals,
   );
+  const rawIdDiff = compareRatchetBaseline(rawIdBaseline, rawStringIdFields);
 
   for (const [label, diff] of [
     ["as-unknown-as", unknownDiff],
     ["hardcoded-loopback-literals", loopbackDiff],
+    ["raw-string-id-fields", rawIdDiff],
   ] as const) {
     if (!diff.ok) {
       console.error(
@@ -328,7 +387,7 @@ function main(): void {
     }
   }
 
-  if (!unknownDiff.ok || !loopbackDiff.ok) {
+  if (!unknownDiff.ok || !loopbackDiff.ok || !rawIdDiff.ok) {
     process.exit(1);
   }
 }

@@ -161,6 +161,7 @@
     "lint:native": "bun lint --no-script --deny-warnings",
     "lint:native:type-aware": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --deny-warnings",
     "lint:floating-promises:baseline": "bun run scripts/check_no_floating_promises_baseline.ts",
+    "lint:no-cast-to-brand:baseline": "bun run scripts/check_no_cast_to_brand_baseline.ts",
     "lint:verify-surface": "bun run scripts/verify_lint_surface.ts",
     "lint:canary": "bun run scripts/lint_native.ts --deny-warnings",
     "lint:canary:type-aware": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --deny-warnings",

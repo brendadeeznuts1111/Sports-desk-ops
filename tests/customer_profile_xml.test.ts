@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
-  parseCustomerProfileXml,
+  parseXmlDocument,
   customerRowFromXml,
 } from "../lib/customer_profile.ts";
 
-describe("parseCustomerProfileXml", () => {
+describe("parseXmlDocument", () => {
   test("parses a customer profile document", () => {
     const xml = `<profile id="C1"><name>Alice</name><ticket risk="10" result="W"/></profile>`;
-    const out = parseCustomerProfileXml(xml) as {
+    const out = parseXmlDocument(xml) as {
       profile: { "@id": string; name: string };
     };
     expect(out.profile["@id"]).toBe("C1");
@@ -15,7 +15,7 @@ describe("parseCustomerProfileXml", () => {
   });
 
   test("throws on malformed XML", () => {
-    expect(() => parseCustomerProfileXml("<unclosed")).toThrow();
+    expect(() => parseXmlDocument("<unclosed")).toThrow();
   });
 
   test("customerRowFromXml maps fields", () => {
