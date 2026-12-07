@@ -14,7 +14,9 @@ const repo: AgentTextRepo = {
   dxCommands: new Set(["combo", "bridge", "crossdomain"]),
   isTracked: (p) =>
     [
+      "bin/dx",
       "lib/real.ts",
+      "scripts/real.ts",
       "docs/runbooks/a.md",
       "docs/runbooks",
       "AGENTS.md",
@@ -62,10 +64,51 @@ describe("AgentText.references", () => {
   test("live paths, ignored artifacts, scripts and dx commands resolve", () => {
     const text = [
       "Run `bun run verify:fast`, then `./bin/dx combo legs` or `./bin/dx crossdomain`.",
-      "See `lib/real.ts:12-40` and [runbook](docs/runbooks/a.md#x); `data/live-bets.json` stays untracked.",
-      "`scratch/shots/x.png`, `lib/*.ts`, `<path>`, `bun run scripts/x.ts`, `bun run --filter '@a/b' build`.",
+      "See `lib/real.ts:12-40,50-55` and [runbook](docs/runbooks/a.md#x); `data/live-bets.json` stays untracked.",
+      "`scratch/shots/x.png`, `lib/*.ts`, `<path>`, `bun run scripts/real.ts`, `bun run --filter '@a/b' build`.",
     ].join("\n");
     expect(AgentText.references("AGENTS.md", text, repo)).toEqual([]);
+  });
+
+  test("catches backticked relative paths, multi-token commands, fenced shell blocks, and dead bun run file paths", () => {
+    const text = [
+      "Run `../../bin/doctor.sh` before driving.",
+      "Or `bash scripts/missing.sh` and `bun run scripts/gone.ts`.",
+      "```sh",
+      "source .cursor/skills/s/bin/missing.sh",
+      "```",
+    ].join("\n");
+    const issues = AgentText.references(
+      ".cursor/skills/s/features/f.md",
+      text,
+      repo,
+    );
+    expect(issues).toEqual([
+      {
+        path: ".cursor/skills/s/features/f.md",
+        line: 1,
+        kind: "dead-path",
+        detail: "../../bin/doctor.sh",
+      },
+      {
+        path: ".cursor/skills/s/features/f.md",
+        line: 2,
+        kind: "dead-path",
+        detail: "scripts/missing.sh",
+      },
+      {
+        path: ".cursor/skills/s/features/f.md",
+        line: 2,
+        kind: "dead-path",
+        detail: "scripts/gone.ts",
+      },
+      {
+        path: ".cursor/skills/s/features/f.md",
+        line: 4,
+        kind: "dead-path",
+        detail: ".cursor/skills/s/bin/missing.sh",
+      },
+    ]);
   });
 
   test("dead paths, unknown scripts and unknown dx commands are reported with their line", () => {
