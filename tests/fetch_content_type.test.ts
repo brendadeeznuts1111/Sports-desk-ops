@@ -199,8 +199,8 @@ describe("fetch Content-Type raw-socket wire contract", () => {
           headers: { "content-type": "application/json" },
           body: new Uint8Array([123, 125]),
           s3: {
-            accessKeyId: "invalid",
-            secretAccessKey: "invalid",
+            accessKeyId: "invalid", // audit:bun-failclosed-ignore BUN-FETCH-S3-INLINE-CREDENTIALS
+            secretAccessKey: "invalid", // audit:bun-failclosed-ignore BUN-FETCH-S3-INLINE-CREDENTIALS
             endpoint: "https://127.0.0.1:0",
           },
         },
