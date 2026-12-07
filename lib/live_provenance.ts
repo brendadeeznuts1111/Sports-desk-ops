@@ -23,6 +23,7 @@ import {
   writeCaptureHealth,
   type LiveCaptureRecord,
 } from "./live_capture.ts";
+import { sha256Hex } from "./shared_primitives.ts";
 
 /** One artifact to persist, plus the provenance the health snapshot records for it. */
 export interface LiveArtifactSnapshot {
@@ -79,10 +80,6 @@ export type PersistLiveOutcome =
 
 const DEFAULT_HEALTH_PATH = "data/capture-health.json";
 const DEFAULT_THROTTLE_MS = 60_000;
-
-function sha256Hex(text: string): string {
-  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
-}
 
 /** NaN-safe: an absent/non-finite throttle takes the default, a negative one means "always". */
 function resolveThrottleMs(value: number | undefined): number {

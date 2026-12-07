@@ -80,7 +80,7 @@ const WEBP = {
   maxHeight: VIEWPORT.height,
   quality: 85,
 };
-await using server = Bun.serve({
+using server = Bun.serve({
   port: 0,
   fetch: (req) => handleAgentGraphViewRequest(req, paths),
 });

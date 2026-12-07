@@ -22,6 +22,7 @@ import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const docsAssetsDir = path.join(repoRoot, "docs", "assets");
@@ -111,10 +112,6 @@ function buildPngTextChunkSmart(keyword: string, value: string): Buffer {
   return isLatin1
     ? buildPngTextChunk(keyword, value)
     : buildPngItxtChunk(keyword, value);
-}
-
-function sha256Hex(buf: Buffer): string {
-  return new Bun.CryptoHasher("sha256").update(buf).digest("hex");
 }
 
 // ============================================================================

@@ -12,6 +12,7 @@ import { Glob } from "bun";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
 
@@ -42,10 +43,6 @@ export interface StageDistManifest {
   readonly totalFiles: number;
   readonly totalBytes: number;
   readonly files: readonly StagedFileEntry[];
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
 export async function stageDist(

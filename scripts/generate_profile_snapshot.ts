@@ -18,6 +18,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 interface ProfileRecord {
   readonly id: string;
@@ -68,9 +69,6 @@ function syntheticProfiles(): readonly ProfileRecord[] {
   }
   return profiles;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const finite = (value: unknown, where: string): number => {
   if (typeof value !== "number" || !Number.isFinite(value)) {

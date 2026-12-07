@@ -8,11 +8,7 @@
  */
 
 /** Hash arbitrary text or bytes with sha256 and return lowercase hex. */
-export function sha256Hex(input: string | Uint8Array): string {
-  const hasher = new Bun.CryptoHasher("sha256");
-  hasher.update(input);
-  return hasher.digest("hex");
-}
+export { sha256Hex } from "../../lib/shared_primitives.ts";
 
 /** True for a plain JSON object (not null, not an array, not bytes). */
 export function isPlainObject(

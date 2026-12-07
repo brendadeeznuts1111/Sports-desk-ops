@@ -728,3 +728,52 @@ export function isToleratedVendorRotation(input: {
     return false;
   }
 }
+
+/** One drifted bundle row for the `pin:cdn` drift summary table (Refs #675). */
+export interface DriftedBundleRow {
+  readonly kind: string;
+  readonly url: string;
+  readonly pinnedBytes: number | null;
+  readonly liveBytes: number | null;
+  readonly detail: string;
+}
+
+function escapeMdCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function formatByteDelta(
+  pinnedBytes: number | null,
+  liveBytes: number | null,
+): string {
+  if (pinnedBytes === null || liveBytes === null) return "—";
+  const delta = liveBytes - pinnedBytes;
+  return delta >= 0 ? `+${delta}` : `${delta}`;
+}
+
+/** Render a Markdown summary table of drifted bundles for stderr and `GITHUB_STEP_SUMMARY`. */
+export function formatDriftedBundlesSummaryTable(
+  rows: readonly DriftedBundleRow[],
+  options: {
+    readonly vendorVersion: string;
+    readonly documentUrl: string;
+  },
+): string {
+  const lines = [
+    `## CDN drift summary (${rows.length} drifted bundle(s))`,
+    "",
+    `Document: ${escapeMdCell(options.documentUrl)} · Pinned vendor version: \`${escapeMdCell(options.vendorVersion)}\``,
+    "",
+    "| Kind | Bundle | Pinned bytes | Live bytes | Delta | Detail |",
+    "| --- | --- | ---: | ---: | ---: | --- |",
+  ];
+  for (const row of rows) {
+    const pinned = row.pinnedBytes === null ? "—" : String(row.pinnedBytes);
+    const live = row.liveBytes === null ? "—" : String(row.liveBytes);
+    const delta = formatByteDelta(row.pinnedBytes, row.liveBytes);
+    lines.push(
+      `| \`${escapeMdCell(row.kind)}\` | \`${escapeMdCell(row.url)}\` | ${pinned} | ${live} | ${delta} | ${escapeMdCell(row.detail)} |`,
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}

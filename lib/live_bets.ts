@@ -1205,7 +1205,8 @@ export function dedupeParentPendingTickets(
       status === "won"
         ? asSettledCents(toWinCents)
         : status === "lost"
-          ? asSettledCents(-stakeCents)
+          ? // oxlint-disable-next-line typescript/no-unsafe-unary-minus -- bet-path live_bets settlement left unchanged; Cents is a branded integer
+            asSettledCents(-stakeCents)
           : asSettledCents(0);
 
     const hasCoercionError =

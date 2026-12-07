@@ -199,6 +199,9 @@ jobs:
       - name: Derived contract pins
         timeout-minutes: 2
         run: bun run check:derived-contracts
+      - name: RBAC P0.6 expiry report-only check
+        timeout-minutes: 1
+        run: bun run scripts/governance_check.ts --report-only-expiry
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
@@ -211,6 +214,23 @@ jobs:
       - name: Main-gate smoke (innerHTML sinks + VPS tree)
         timeout-minutes: 2
         run: bun bin/check-innerhtml.ts && bun test tests/dashboard_credentials.test.ts
+      # Fast main-only gates promoted into PRs (~3s total) so artifact-lock drift, secret
+      # hygiene, route surface, signal honesty, fetch-init, token SSOT, and docs invariants fail
+      # on the PR instead of slipping onto main.
+      - name: Fast main gates (artifacts:lock, secrets, routes, linters, token SSOT, docs invariants)
+        timeout-minutes: 3
+        run: |
+          bun run artifacts:lock
+          bun run check:route-surface
+          bun run check:secrets
+          bun run audit:secrets
+          bun run audit:ops
+          bun bin/check-fetch-init.ts
+          bun bin/check-signal-honesty.ts
+          bun run verify:manager-oracle-slices
+          bun run gen:tokens:gate
+          bun run test:docs
+          bun test lib/f402_har_redaction_proof_verify.test.ts
       # The docs contract (fabricated contract, freshness, headers, dist parity) lived only in
       # `verify`, which is skipped on pull requests — so a docs-heavy PR merged unvalidated and
       # the failure surfaced in the nightly run hours later (#271). It costs seconds.
@@ -238,6 +258,12 @@ jobs:
         run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
       - name: Bun test changed files
         run: bun run test:changed
+      - name: Dead-code baseline ratchet (knip)
+        timeout-minutes: 3
+        run: bun run check:dead-code
+      - name: Colocated test suites (lib/, scripts/, workers/)
+        timeout-minutes: 3
+        run: bun run test:colocated
       - name: PM contract suite
         run: bun run test:pm-contracts
       - name: Changed dsh-plugin bundles (verify-load)
@@ -287,6 +313,9 @@ jobs:
       - name: Native lint (type-aware)
         timeout-minutes: 5
         run: bun run lint:native:type-aware
+      - name: Floating-promises baseline ratchet
+        timeout-minutes: 3
+        run: bun run lint:floating-promises:baseline
       - name: Verify lint surface (preflight)
         timeout-minutes: 2
         run: bun run lint:verify-surface
@@ -407,10 +436,6 @@ jobs:
       - name: Production license gate
         timeout-minutes: 1
         run: bun run verify:licenses
-      - name: "Pinned CDN asset drift (live origins; scheduled/unattended runs)"
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        timeout-minutes: 4
-        run: bun run pin:cdn
       - name: Manager boot oracle runtime + slice guard
         timeout-minutes: 2
         run: bun run verify:manager-oracle-slices
@@ -516,6 +541,9 @@ jobs:
       - name: Execute Full Verification Test Suite
         timeout-minutes: 5
         run: bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
+      - name: Dead-code baseline ratchet (knip)
+        timeout-minutes: 3
+        run: bun run check:dead-code
       - name: "PostgreSQL Integration Test Suite (test:db)"
         timeout-minutes: 3
         env:
@@ -526,15 +554,42 @@ jobs:
           PGDATABASE: sportsdesk_test
           REQUIRE_DB_TESTS: "1"
         run: bun run test:db
-      - name: Colocated capture tests
-        timeout-minutes: 2
-        run: bun test scripts/capture/webview.test.ts scripts/capture/cookies.test.ts
+      - name: Colocated test suites (lib/, scripts/, workers/)
+        timeout-minutes: 3
+        run: bun run test:colocated
       - name: Archive Test Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
           path: junit-report.xml
+
+  cdn-pin-drift:
+    # Isolated nightly live-origin CDN pin check so upstream CDN drift surfaces on its own
+    # without blocking the rest of the nightly `verify` chain. Never re-pins in CI.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Cache Bun install artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bun ci --no-env-file
+      - name: "Pinned CDN asset drift (live origins; scheduled/unattended runs)"
+        timeout-minutes: 4
+        run: bun run pin:cdn
 
   notify:
     # Pages the desk when this run fails (#248). Zero watchers and one collaborator means a red
@@ -548,7 +603,7 @@ jobs:
     # the author declaring "not ready for review or action" and paging on it would contradict the
     # state they recorded. Keeping the decision in the script keeps it unit-tested.
     if: failure()
-    needs: [market-index, verify-changed, code-mode, verify]
+    needs: [market-index, verify-changed, code-mode, verify, cdn-pin-drift]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -570,3 +625,23 @@ jobs:
           IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
         run: bun run scripts/ci/notify_failure.ts
+
+  telegram-health:
+    # Daily cheap getMe liveness probe so a rotated or revoked TELEGRAM_BOT_TOKEN is caught
+    # proactively instead of silently breaking failure paging. Never posts to the chat or prints secrets.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Check Telegram bot token (getMe)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: bun run scripts/ci/check_telegram_bot.ts

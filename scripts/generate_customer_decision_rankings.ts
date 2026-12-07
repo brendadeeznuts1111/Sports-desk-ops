@@ -33,6 +33,7 @@ import type { RankingMissingInput } from "../lib/f402_customer_ranking_evidence_
 import type { GradedWagerRawRow } from "../lib/f402_ccc88412_decision_instrument.ts";
 import type { ReportPlayerAnalysisRowRaw } from "../lib/f402_report_player_analysis.ts";
 import { projectRankingsSummary } from "./project_rankings_summary.ts";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 function argValue(flag: string): string | null {
   const idx = Bun.argv.indexOf(flag);
@@ -55,12 +56,6 @@ const FROZEN_AT = argValue("--frozen-at") ?? undefined;
 
 const OUT_JSON_PATH = "scratch/f402-customer-decision-rankings.json";
 const OUT_MD_PATH = "scratch/f402-customer-decision-rankings.md";
-
-function sha256Hex(content: string): string {
-  const hasher = new Bun.CryptoHasher("sha256");
-  hasher.update(content);
-  return hasher.digest("hex");
-}
 
 export class RankingInputShapeError extends Error {
   override readonly name = "RankingInputShapeError";
@@ -180,7 +175,7 @@ async function describeInput(
     bytes: bytes.byteLength,
     records,
     capturedAtIso: new Date(
-      (await Bun.file(path).lastModified) ?? Date.now(),
+      Bun.file(path).lastModified ?? Date.now(),
     ).toISOString(),
     capturedAtSource:
       "file mtime; the export payload carries no capture timestamp of its own",

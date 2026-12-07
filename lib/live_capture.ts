@@ -35,6 +35,7 @@ import { extractContests } from "./contests.ts";
 import { readBoardFile } from "./game_admin_board.ts";
 import { readAnalysisReport } from "./analysis_report.ts";
 import { readScoreboardFile } from "./scoreboard.ts";
+import { sha256Hex } from "./shared_primitives.ts";
 
 export type LiveBuilder = "live-bets" | "live-wagers" | "raw";
 
@@ -548,10 +549,6 @@ function safeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   // 200 display columns, never split through a wide character.
   return clipDisplay(message, 200);
-}
-
-function sha256Hex(text: string): string {
-  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
 }
 
 /**

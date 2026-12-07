@@ -30,6 +30,8 @@ import { dirname, join, relative, resolve } from "node:path";
 import { resolveCitation } from "../lib/ledger_consistency.ts";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { loadManifestIndex } from "./apply_captures.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 /* -------------------------------------------------------------------------- */
 /* Shared types                                                               */
@@ -144,14 +146,6 @@ export interface CheckOutcome {
   readonly status: CheckStatus;
   readonly issues: readonly Issue[];
   readonly notes: readonly string[];
-}
-
-/* -------------------------------------------------------------------------- */
-/* Small helpers                                                              */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function problem(code: IssueCode, message: string): Issue {
@@ -2103,7 +2097,7 @@ async function checkLedgerFile(
   // every captureHash from the record, so a stale manifest cannot vouch for itself.
   const capturesDir = join(root, "docs", "evidence", "captures");
   const captureFiles = existsSync(capturesDir)
-    ? new Set((await loadManifestIndex(capturesDir)).hashes.keys())
+    ? new Set(loadManifestIndex(capturesDir).hashes.keys())
     : undefined;
   return checkLedger(
     parsed.value,

@@ -5,6 +5,7 @@
 import { MANAGER_RRO, PROBE_HOST } from "./f402_hierarchy_config.ts";
 import type { F402ReplayTransport } from "./f402_replay_transport.ts";
 import { trimPaddedField } from "./f402_list_agents_by_agent.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export const WEEKLY_FIGURE_LITE_PATH =
   "/cloud/api/Manager/getWeeklyFigureByAgentLite" as const;
@@ -35,10 +36,6 @@ export type WeeklyFigureLite =
 
 export class WeeklyFigureLiteShapeError extends Error {
   override readonly name = "WeeklyFigureLiteShapeError";
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
 function money(row: Record<string, unknown>, key: string): number | null {

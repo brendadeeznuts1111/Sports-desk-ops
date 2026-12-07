@@ -1,6 +1,7 @@
 /** Account-scoped Mode A capture for the existing hourly weblog bridge. */
 import { parseAccessMs } from "./f402_weblog.ts";
 import { parseWebLogListPayload } from "./f402_weblog_fetch.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export interface WeblogAccountCoverage {
   readonly scope: "live-pending-accounts";
@@ -17,10 +18,6 @@ export interface WeblogAccountCoverage {
   readonly emptyAccounts: number;
   readonly failedAccounts: number;
   readonly activityRows: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Reconstruct count-only public coverage; never forward private capture fields. */

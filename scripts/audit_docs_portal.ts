@@ -21,8 +21,6 @@
  * A lockfile (reports/.docs_audit.lock) prevents overlapping daemons/audits.
  * Exit code is 0 unless a CRITICAL or HIGH issue was recorded.
  */
-
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -33,6 +31,8 @@ import {
 import { dirname, join, resolve } from "node:path";
 
 import { startInProcessCron, type InProcessCronJob } from "../lib/bun_cron.ts";
+import { isRecord, sha256Hex } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 const SCRIPT_DIR = import.meta.dir;
 const DEFAULT_ROOT_DIR = resolve(SCRIPT_DIR, "..");
@@ -116,21 +116,9 @@ export function summarizeStatus(
     : "PASS";
 }
 
-/* -------------------------------------------------------------------------- */
-/* Small helpers                                                              */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function timestampSlug(isoTimestamp: string): string {
