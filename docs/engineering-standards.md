@@ -13,7 +13,7 @@ they were taken on 1.4.5, and do not leave “the repo pins 1.4.4” as a curren
 
 ## `Bun.semver` (standing)
 
-Enforced by `no-restricted-imports` (`.oxlintrc.json` and `bunfig.toml`) and
+Enforced by `no-restricted-imports` (`config/oxlintrc.json`, loaded via `bunfig.toml` `[lint].config`) and
 `tests/bun_semver_policy.test.ts` (blocks third-party semver imports, dynamic
 `import()` / `require()`, and non-root-dev dependencies; allowlists only
 `tests/market_index.test.ts`).
@@ -65,8 +65,8 @@ The gates below are the ones a change most often has to satisfy beyond
 | `check:staged`                                   | Type-checks only the TypeScript files staged for commit                                                       |
 | `check:plugin-boundaries`                        | One `dsh-plugin*` bundle does not import another bundle's tree                                                |
 | `ci:code-mode`                                   | The sequential Code Mode gates: snapshot drift, oracle freeze, tests, mutation, guest probe                   |
-| `lint:verify-surface`                            | The native linter surface: `bunfig.toml` `[lint]` and `.oxlintrc*.json` against the linter's own rules        |
-| `lint:canary:type-aware`                         | Type-aware native lint (`.oxlintrc.type-aware.json`, `--deny-warnings`)                                       |
+| `lint:verify-surface`                            | The native linter surface: `bunfig.toml` `[lint]` and `config/oxlintrc*.json` against the linter's own rules  |
+| `lint:canary:type-aware`                         | Type-aware native lint (`config/oxlintrc.type-aware.json`, `--deny-warnings`)                                 |
 | `typecheck:ui` / `typecheck:ws`                  | Type checks for the UI and dashboard projects, and the workspace project references                           |
 | `pack:check`                                     | Pack boundaries, `files` allowlists and `exports` targets of the `@sportsdesk-ops/*` workspaces               |
 | `verify:licenses`                                | Fail-closed `bun pm licenses --prod` gate                                                                     |

@@ -15,11 +15,23 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 
 ### Inner loop — during development
 
-Pull requests and `dev` pushes run **`verify-changed`** (`bun fmt --check --changed`, `typecheck`,
-`check:derived-contracts`, `verify:docs`, `test:changed`, `test:pm-contracts`,
-`test-changed-plugins`, `test-changed-nsh`, and `check:profile-code-mode-host-seal`) plus the
-required **`lint-native`** job (canary), not the full `main`-branch ratchet. Never run the whole suite (`bun test` / `bun test tests/`) on iterative
-edits; use **`bun run verify:fast`**:
+Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
+(canary: `lint:native`, `lint:native:type-aware`, `lint:floating-promises:baseline`,
+`lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
+PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
+`check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
+`audit:deps`, `typecheck`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
+`check:hygiene-baselines`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
+`bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
+(`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
+`bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
+`gen:tokens:gate`, `test:docs`, `f402_har_redaction_proof_verify.test.ts`),
+`check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
+gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:changed`,
+`check:dead-code`, `test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
+`test-changed-nsh` — not the full `main`-branch test suite. `tests/agents_ci_parity.test.ts` pins
+this list against `.github/workflows/ci.yml`. Never run the whole suite (`bun test` /
+`bun test tests/`) on iterative edits; use **`bun run verify:fast`**:
 
 ```sh
 bun run verify:fast          # auto-format (bun fmt) changed files + typecheck (.ts+.tsx) + scoped
@@ -59,11 +71,15 @@ chain in order on `main` pushes and scheduled cadences and stops at the first fa
 assembling the steps by hand. This block is the canonical order:
 
 ```sh
+bun run pm:prune:check
 bun run --filter '@sportsdesk-ops/contracts' build
+bun run verify:licenses
 bun run verify:manager-oracle-slices
+bun run check:hygiene-baselines
 bash scripts/ci/run-manager-oracle-gates.sh
 bun test lib/f402_har_redaction_proof_verify.test.ts
 bun run format:check
+bun run format:debug-check
 bun run typecheck
 # lint-native is a separate required CI job on canary, not a step in this chain; on a machine
 # with a native bun lint binary, `bun run lint:check` is the equivalent read-only gate
@@ -84,10 +100,11 @@ bun bin/check-signal-honesty.ts --verbose
 bash scripts/ci/install-nsh.sh && bun run nsh:doctor && bun run nsh:verify
 CI=true bun run schema:gate
 bun run test:market-index                       # CI: Validate market index (REQUIRE_MARKET_INDEX=1)
-bun test tests/ --path-ignore-patterns='**/market_index.test.ts' --timings=config/test-timings.json
+bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
+bun run check:dead-code
 bun run test:db
-bun test scripts/capture/webview.test.ts scripts/capture/cookies.test.ts
-bun test --timings=config/test-timings.json      # not in CI: also runs all colocated tests
+bun run test:colocated
+bun test --timings=config/test-timings.json      # local convenience: full suite + all colocated tests
 ```
 
 `config/test-timings.json` is a committed scheduling hint: with `--timings`, `--parallel` starts the
@@ -159,8 +176,10 @@ with `bun run audit:tool-calls`.
   `--no-script` is forwarded to that script rather than bypassing it. The repo therefore has no
   oxlint dependency; `lint`, `lint:check`, `lint:canary` and `lint:bun` all resolve a native
   binary (`BUN_LINT_BIN`, `bun-canary` on PATH, or `~/.bun/bin/bun-canary*`) and **exit 2** when
-  none is present. Native lint auto-discovers `.oxlintrc.json`; the type-aware config is passed
-  explicitly by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
+  none is present. `bunfig.toml` `[lint].config` points native lint at `config/oxlintrc.json`
+  (preserving oxlint defaults while keeping `ignorePatterns` root-relative in `bunfig.toml`);
+  the type-aware split (`config/oxlintrc.type-aware.json`) is passed explicitly via `-c` by
+  `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
   pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware` pass first
   generates the gitignored `packages/nsh-desk/.nsh/types` with `bun run nsh:check` (exit 2 with the
   install command when no `nsh` is found: `bash scripts/ci/install-nsh.sh`).
@@ -173,7 +192,7 @@ with `bun run audit:tool-calls`.
   an `if` condition or ternary (`feature("FLAG") ? true : false`). Passing it to functions like
   `expect()` or `expectTypeOf()` fails at parse time. Testing `--feature=FLAG` requires subprocess spawning
   (`Bun.spawnSync`); flags cannot be toggled mid-process.
-- **`Bun.semver` is enforced** by `no-restricted-imports` (`.oxlintrc.json` / `bunfig.toml`) and
+- **`Bun.semver` is enforced** by `no-restricted-imports` (`config/oxlintrc.json` via `bunfig.toml`) and
   `tests/bun_semver_policy.test.ts` (allowlisting only `tests/market_index.test.ts` for npm `semver`).
   Runtime nuance: `Bun.semver.satisfies(version, range)` ignores a third options argument and is
   tuple-bound for prereleases (`satisfies("1.4.5-canary.1", ">=1.4.4-0")` is `false`); gate floors

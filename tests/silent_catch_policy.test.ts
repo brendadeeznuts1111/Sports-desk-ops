@@ -1,7 +1,7 @@
 /**
  * @file tests/silent_catch_policy.test.ts
  * @description AST policy test enforcing silent `catch` hygiene across production source files,
- * complementing `.oxlintrc.json` (oxlint `no-empty` misses comment-only and `return`/`continue`/
+ * complementing `config/oxlintrc.json` (oxlint `no-empty` misses comment-only and `return`/`continue`/
  * `break`-only catches).
  *
  * Every silent `catch` block (empty, comment-only, or single `return`/`continue`/`break` that
