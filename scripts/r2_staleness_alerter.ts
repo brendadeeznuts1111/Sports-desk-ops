@@ -41,6 +41,7 @@ import {
   buildReport,
   formatDeliveryLine,
   formatReport,
+  formatStaleKeySummaryLines,
   formatStepSummaryTable,
   parseLastModified,
   publicUrlFor,
@@ -216,6 +217,10 @@ async function main(): Promise<AlerterExit> {
       reason: v.reason,
     })),
   });
+
+  for (const line of formatStaleKeySummaryLines(report)) {
+    console.warn(`[r2_staleness_alerter] ${line}`);
+  }
 
   // Write the table before any network attempt: a hung or failed Telegram POST
   // must not erase the evidence that the probe ran.
