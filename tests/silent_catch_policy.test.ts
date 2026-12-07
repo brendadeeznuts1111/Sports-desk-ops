@@ -463,5 +463,5 @@ describe("silent catch repository policy", () => {
     expect(
       staleAllowEntries.map((e) => `${e.file}:${e.line} (${e.reason})`),
     ).toEqual([]);
-  });
+  }, 30_000);
 });

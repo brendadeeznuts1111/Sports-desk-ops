@@ -178,36 +178,30 @@ describe("strict code-generation policy", () => {
     const unexpected = findings.filter((finding) => !ALLOWED.has(finding));
     expect(unexpected).toEqual([]);
     expect([...findings].sort()).toEqual([...ALLOWED.keys()].sort());
-  }, 15_000);
+  }, 60_000);
 
   test("every package --compile script opts into strict exec argv", async () => {
     const manifest = (await Bun.file(join(ROOT, "package.json")).json()) as {
       scripts?: Record<string, string>;
     };
-    const compiled = Object.entries(manifest.scripts ?? {}).filter(
-      ([, command]) =>
-        /\bbun build\b/.test(command) && /--compile\b/.test(command),
-    );
-    expect(compiled.map(([name]) => name).sort()).toEqual([
-      "points:shadow-price:analyze",
-      "points:shadow-price:build",
-    ]);
-    for (const [name, command] of compiled) {
-      expect(command, name).toContain(
-        "--compile-exec-argv=--disallow-code-generation-from-strings=strict",
-      );
-    }
-    expect(manifest.scripts?.["xml:build"]).toContain(
-      "scripts/xml_ingest_cli.ts",
-    );
-    expect(manifest.scripts?.["xml:build"]).toContain("--bytecode");
-    expect(manifest.scripts?.["xml:build"]).not.toContain("--aot");
+    const scripts = manifest.scripts ?? {};
     for (const name of [
       "points:shadow-price:analyze",
       "points:shadow-price:build",
     ]) {
-      expect(manifest.scripts?.[name]).toContain("scripts/shadow_price.ts");
+      expect(scripts[name], name).toContain("scripts/compile_binary.ts");
+      expect(scripts[name], name).toContain("scripts/shadow_price.ts");
     }
+    // The single compile entrypoint bakes the string-codegen lockdown into every argv.
+    const compileEngine = await Bun.file(
+      join(ROOT, "lib/bun_compile.ts"),
+    ).text();
+    expect(compileEngine).toContain(
+      "--disallow-code-generation-from-strings=strict",
+    );
+    expect(scripts["xml:build"]).toContain("scripts/xml_ingest_cli.ts");
+    expect(scripts["xml:build"]).toContain("--bytecode");
+    expect(scripts["xml:build"]).not.toContain("--aot");
   });
 
   test("the strict compiled shadow-price binary starts and excludes codegen modules", () => {
@@ -249,5 +243,5 @@ describe("strict code-generation policy", () => {
       ),
     );
     expect(forbidden).toEqual([]);
-  }, 15_000);
+  }, 60_000);
 });

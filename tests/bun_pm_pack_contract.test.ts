@@ -97,6 +97,8 @@ describe("bun pm pack — output and flags", () => {
     expect(existsSync(join(dir, "prepack-ran"))).toBe(runsLifecycle);
     expect(existsSync(join(dir, "postpack-ran"))).toBe(runsLifecycle);
 
+    rmSync(join(dir, "prepack-ran"), { force: true });
+    rmSync(join(dir, "postpack-ran"), { force: true });
     const ignored = pack(dir, ["--ignore-scripts", "--quiet"]);
     expect(ignored.code).toBe(0);
     expect(existsSync(join(dir, "prepack-ran"))).toBe(false);
