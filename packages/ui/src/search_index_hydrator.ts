@@ -6,6 +6,9 @@
  * `lines`. Both columns are viewed in place, never copied.
  */
 
+import { LoopbackAddress } from "../../../lib/loopback.ts";
+import { isRecord } from "../../../lib/shared_primitives.ts";
+
 export const ERR_QUICK_SEARCH_INDEX_FETCH = "ERR_QUICK_SEARCH_INDEX_FETCH";
 export const ERR_QUICK_SEARCH_INDEX_LAYOUT = "ERR_QUICK_SEARCH_INDEX_LAYOUT";
 export const ERR_QUICK_SEARCH_INDEX_DIGEST = "ERR_QUICK_SEARCH_INDEX_DIGEST";
@@ -55,10 +58,6 @@ const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 
 function fail(detail: string): never {
   throw new RangeError(`${ERR_QUICK_SEARCH_INDEX_LAYOUT}: ${detail}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringField(record: Record<string, unknown>, key: string): string {
@@ -200,7 +199,7 @@ export function hydrateSearchIndex(
   };
 }
 
-async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
+async function sha256HexAsync(buffer: ArrayBuffer): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buffer));
   let hex = "";
   for (const byte of digest) hex += byte.toString(16).padStart(2, "0");
@@ -243,7 +242,9 @@ export async function loadSearchIndex(
 ): Promise<HydratedSearchIndex> {
   const baseUrl =
     options.baseUrl ??
-    (typeof document === "undefined" ? "http://localhost/" : document.baseURI);
+    (typeof document === "undefined"
+      ? `http://${LoopbackAddress.HOSTNAME}/`
+      : document.baseURI);
   const base = baseUrl instanceof URL ? baseUrl : new URL(baseUrl);
   const manifestUrl = new URL("search-index.json", base);
   const binaryUrl = new URL("search-index.bin", base);
@@ -258,7 +259,7 @@ export async function loadSearchIndex(
     binaryResponse.arrayBuffer(),
   ]);
   const manifest = parseSearchIndexManifest(manifestValue);
-  const digest = await sha256Hex(buffer);
+  const digest = await sha256HexAsync(buffer);
   if (digest !== manifest.binary.sha256) {
     throw new Error(
       `${ERR_QUICK_SEARCH_INDEX_DIGEST}: expected=${manifest.binary.sha256} actual=${digest}`,

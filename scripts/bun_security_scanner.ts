@@ -20,6 +20,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { LoopbackAddress } from "../lib/loopback.ts";
 
 export interface BunSecurityPackage {
   readonly name: string;
@@ -425,7 +426,7 @@ export function buildDefaultSecurityPolicy(
         }
       }
     } catch {
-      // Ignore malformed optional snapshot during offline scans; check_pkg --registry-audit validates it strictly.
+      // ignore: malformed optional snapshot during offline scans; check_pkg --registry-audit validates it strictly.
     }
   }
 
@@ -442,13 +443,7 @@ export function buildDefaultSecurityPolicy(
 
 function isLoopbackHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
-  return (
-    lower === "localhost" ||
-    lower === "127.0.0.1" ||
-    lower === "::1" ||
-    lower === "[::1]" ||
-    lower.endsWith(".localhost")
-  );
+  return LoopbackAddress.isHostname(lower) || lower.endsWith(".localhost");
 }
 
 /** Pure, deterministic scanner evaluation for unit tests and live Bun Security Scanner hooks. */
@@ -647,6 +642,7 @@ async function runParentOsvScanner(
     const res = await parent.scan({ packages });
     return Array.isArray(res) ? [...res] : [];
   } catch {
+    // ignore: a malformed optional snapshot is ignored during offline scans
     return [];
   }
 }

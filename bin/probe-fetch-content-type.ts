@@ -23,6 +23,8 @@ import {
   R2S3Client,
   resolveR2CredentialsAsync,
 } from "../lib/r2_s3_client.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 export interface RawWireCapture {
   readonly requestLine: string;
@@ -234,7 +236,7 @@ function startRawTcpCaptureServer(): RawCaptureServer {
   };
 
   const listener = Bun.listen({
-    hostname: "127.0.0.1",
+    hostname: LoopbackAddress.IPV4,
     port: 0,
     socket: {
       binaryType: "uint8array",
@@ -305,7 +307,7 @@ function startRawTcpCaptureServer(): RawCaptureServer {
 
   return {
     port: listener.port,
-    url: `http://127.0.0.1:${listener.port}/probe`,
+    url: `http://${LoopbackAddress.IPV4}:${listener.port}/probe`,
     nextCapture() {
       const existing = queued.shift();
       if (existing !== undefined) return Promise.resolve(existing);
@@ -341,7 +343,7 @@ async function probeEconnresetPutRetry(): Promise<RetrySafetyProbe> {
   // 1. Fresh socket ECONNRESET
   let freshAttempts = 0;
   const freshSrv = Bun.listen({
-    hostname: "127.0.0.1",
+    hostname: LoopbackAddress.IPV4,
     port: 0,
     socket: {
       data(socket) {
@@ -352,7 +354,7 @@ async function probeEconnresetPutRetry(): Promise<RetrySafetyProbe> {
   });
   let freshSocketRetries = false;
   try {
-    await fetch(`http://127.0.0.1:${freshSrv.port}/fresh`, {
+    await fetch(`http://${LoopbackAddress.IPV4}:${freshSrv.port}/fresh`, {
       method: "PUT",
       headers: {
         "content-type": "application/json",
@@ -372,7 +374,7 @@ async function probeEconnresetPutRetry(): Promise<RetrySafetyProbe> {
   let pooledReqCount = 0;
   const pooledAuths: Array<{ auth: string | null; date: string | null }> = [];
   const pooledSrv = Bun.listen({
-    hostname: "127.0.0.1",
+    hostname: LoopbackAddress.IPV4,
     port: 0,
     socket: {
       data(socket, chunk) {
@@ -399,18 +401,23 @@ async function probeEconnresetPutRetry(): Promise<RetrySafetyProbe> {
   let pooledKeepAliveRetries = false;
   let replaysStaleAuthHeaders = false;
   try {
-    const r1 = await fetch(`http://127.0.0.1:${pooledSrv.port}/warmup`);
+    const r1 = await fetch(
+      `http://${LoopbackAddress.IPV4}:${pooledSrv.port}/warmup`,
+    );
     await r1.text();
     await Bun.sleep(20);
-    const r2 = await fetch(`http://127.0.0.1:${pooledSrv.port}/put`, {
-      method: "PUT",
-      headers: {
-        "content-type": "application/json",
-        authorization: "AWS4-HMAC-SHA256 Signature=sig1",
-        "x-amz-date": "20261207T180000Z",
+    const r2 = await fetch(
+      `http://${LoopbackAddress.IPV4}:${pooledSrv.port}/put`,
+      {
+        method: "PUT",
+        headers: {
+          "content-type": "application/json",
+          authorization: "AWS4-HMAC-SHA256 Signature=sig1",
+          "x-amz-date": "20261207T180000Z",
+        },
+        body: new Uint8Array([123, 125]),
       },
-      body: new Uint8Array([123, 125]),
-    });
+    );
     await r2.text();
     pooledKeepAliveRetries = pooledReqCount >= 3 && r2.status === 200;
     const firstPut = pooledAuths[1];
@@ -621,7 +628,8 @@ export async function runFetchContentTypeProbe(options?: {
       {
         name: "Blob(type: null)",
         category: "blob",
-        makeBody: () => new Blob(["{}"], { type: null as unknown as string }),
+        // @ts-expect-error -- probing a null Content-Type
+        makeBody: () => new Blob(["{}"], { type: null }),
       },
       {
         name: "Blob(application/json)",
@@ -801,12 +809,11 @@ export async function runFetchContentTypeProbe(options?: {
       {
         name: "AsyncIterable(bytes)",
         category: "stream",
-        makeBody: () =>
-          ({
-            async *[Symbol.asyncIterator]() {
-              yield new Uint8Array([123, 125]);
-            },
-          }) as unknown as NonNullable<RequestInit["body"]>,
+        makeBody: () => ({
+          async *[Symbol.asyncIterator]() {
+            yield new Uint8Array([123, 125]);
+          },
+        }),
       },
       {
         name: "URLSearchParams",
@@ -901,17 +908,19 @@ export async function runFetchContentTypeProbe(options?: {
       {
         name: "string + Content-Type: undefined (plain object)",
         category: "precedence",
+        // @ts-expect-error -- probing an undefined Content-Type header
         headers: {
           "Content-Type": undefined,
-        } as unknown as RequestInit["headers"],
+        },
         makeBody: () => "hello",
       },
       {
         name: "string + Content-Type: null (plain object)",
         category: "precedence",
+        // @ts-expect-error -- probing a null Content-Type header
         headers: {
           "Content-Type": null,
-        } as unknown as RequestInit["headers"],
+        },
         makeBody: () => "hello",
       },
       {
@@ -1080,7 +1089,7 @@ async function runNodeUndiciProbe(
   const cleanEnv = { ...Bun.env };
   delete cleanEnv.BUN_OPTIONS;
 
-  const verProc = Bun.spawnSync([nodeBin, "-v"], {
+  const verProc = spawnSyncBounded([nodeBin, "-v"], {
     env: cleanEnv,
     stdout: "pipe",
     stderr: "pipe",

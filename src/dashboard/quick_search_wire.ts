@@ -234,10 +234,8 @@ export async function installQuickSearch(
   options: InstallQuickSearchOptions = {},
 ): Promise<QuickSearchController> {
   const doc = options.doc ?? document;
-  const win = (options.win ?? window) as unknown as QuickSearchWindow;
-  const existing = (win as unknown as Record<PropertyKey, unknown>)[
-    INSTALL_SYMBOL
-  ];
+  const win: QuickSearchWindow = options.win ?? window;
+  const existing = Reflect.get(win, INSTALL_SYMBOL);
   if (existing !== undefined) return existing as QuickSearchController;
 
   const maxResults = Math.max(
@@ -467,10 +465,10 @@ export async function installQuickSearch(
       elements.selectionClose.removeEventListener("click", selectionCloseClick);
       elements.backdrop.remove();
       elements.selectionPanel.remove();
-      delete (win as unknown as Record<PropertyKey, unknown>)[INSTALL_SYMBOL];
+      Reflect.deleteProperty(win, INSTALL_SYMBOL);
     },
   };
-  (win as unknown as Record<PropertyKey, unknown>)[INSTALL_SYMBOL] = controller;
+  Reflect.set(win, INSTALL_SYMBOL, controller);
 
   elements.status.textContent = "Loading search index…";
   try {

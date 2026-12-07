@@ -264,13 +264,13 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/child-process#reference))
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `lib/bun_terminal.ts`, `lib/spawn_sync_bounded.ts`
-- **Evidence:** `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_shapes_types.test-d.ts`
+- **Evidence:** `test:tests/bun_globals_map_summaries.test.ts`, `test:tests/bun_runtime_contracts.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_shapes_types.test-d.ts`
 
 #### Bun.spawnSync
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/spawnSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/spawn_sync_bounded.ts`, `bin/probe-fetch-content-type.ts`
+- **Here:** `lib/spawn_sync_bounded.ts`, `scripts/verify_prod_licenses.ts`
 - **Evidence:** `test:lib/wagers_capture_config.test.ts`, `test:tests/agent_guards.test.ts`, `test:tests/agent_text.test.ts`, `test:tests/ansi_color.test.ts`
 
 #### Bun.stderr
@@ -502,7 +502,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (2):** `parse`, `stringify`
 - **Here:** `bin/bun_surface.ts`, `lib/bun_xml_golden_ast.ts`
-- **Evidence:** `surface:JSON5`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_v144_hardened_surfaces.test.ts`
+- **Evidence:** `surface:JSON5`, `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_runtime_contracts.test.ts`
 
 #### Bun.JSONC
 
@@ -510,7 +510,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (1):** `parse`
 - **Here:** `lib/pm_policy.ts`, `lib/metadata_gate.ts`
-- **Evidence:** `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_radix_literal_rounding.test.ts`, `test:tests/language_coverage.test.ts`
+- **Evidence:** `test:tests/bun_builtin_replacements.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_radix_literal_rounding.test.ts`, `test:tests/bun_runtime_contracts.test.ts`
 
 #### Bun.JSONL
 
@@ -542,7 +542,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (4):** `scan`, `scanImports`, `transform`, `transformSync`
 - **Here:** `lib/artifacts_lock.ts`, `bin/bun_surface.ts`
-- **Evidence:** `surface:Transpiler`, `test:tests/nsh_desk_contract.test.ts`, `test:tests/status_page.test.ts`, `test:workers/ppm-live-ticks/tests/ppm_live_ticks_worker.test.ts`
+- **Evidence:** `surface:Transpiler`, `test:packages/contracts/src/weblog_detectors.test.ts`, `test:tests/nsh_desk_contract.test.ts`, `test:tests/status_page.test.ts`
 
 #### Bun.XML
 
@@ -622,14 +622,14 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Members (9):** `delete`, `exists`, `file`, `list`, `presign`, `size`, `stat`, `unlink`, `write`
 - **Instance members (9):** `delete`, `exists`, `file`, `list`, `presign`, `size`, `stat`, `unlink`, `write`
 - **Here:** `scripts/verify-gslive-tickets.ts`, `bench/s3/error-handling.ts`
-- **Evidence:** `surface:S3Client`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_s3client_contract.test.ts`
+- **Evidence:** `surface:S3Client`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_s3_error_contract.test.ts`
 
 #### Bun.S3File (type)
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/S3File)
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `lib/r2_s3_client.ts`, `types/bun-api.d.ts`
-- **Evidence:** `test:tests/bun_runtime_contracts.test.ts`, `test:tests/bun_s3client_contract.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/f402_bet_ticker_sink.test.ts`
+- **Evidence:** `test:tests/bun_runtime_contracts.test.ts`, `test:tests/bun_s3client_contract.test.ts`, `test:tests/bun_s3file_contract.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.S3FilePresignOptions (type)
 
@@ -1001,7 +1001,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable false · enumerable true
 - **Members (21):** snapshot in tests/bun_shape_members.json
 - **Here:** `lib/preflight.ts`, `scripts/verify-gslive-tickets.ts`
-- **Evidence:** `test:lib/preflight.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_runtime_contracts.test.ts`
+- **Evidence:** `test:lib/preflight.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_dns_contract.test.ts`
 
 #### Bun.EventSource (type, declared-only)
 

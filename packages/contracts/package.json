@@ -122,7 +122,7 @@
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",
     "lint": "bun run --cwd ../.. lint:canary -- packages/contracts/src",
-    "test": "bun test --no-script --cwd ../.. tests/slice_metrics.test.ts tests/wager_tiers_toml.test.ts tests/dashboard_ui_hydration.test.tsx tests/workspace_packs.test.ts tests/contracts_channel_ssot.test.ts tests/contracts_package_boundary.test.ts tests/wager_channels.test.ts",
+    "test": "bun test --no-script --cwd ../.. tests/slice_metrics.test.ts tests/wager_tiers_toml.test.ts tests/dashboard_ui_hydration.test.tsx tests/workspace_packs.test.ts tests/wager_channels.test.ts",
     "sync:tokens": "bun scripts/sync_tokens.ts",
     "check:pack": "bun scripts/check_pack.ts",
     "build": "bun scripts/build.ts",

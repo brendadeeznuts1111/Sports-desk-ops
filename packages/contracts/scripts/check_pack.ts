@@ -12,6 +12,7 @@
  * not the working tree. Usage: `bun run check:pack` (`--keep` leaves the temp dir).
  */
 
+import { spawnSyncBounded } from "../../../lib/spawn_sync_bounded.ts";
 import {
   existsSync,
   mkdirSync,
@@ -38,7 +39,7 @@ const REQUIRED_FILES = [
 ] as const;
 
 function run(cmd: string, args: readonly string[], cwd: string): void {
-  const result = Bun.spawnSync([cmd, ...args], {
+  const result = spawnSyncBounded([cmd, ...args], {
     cwd,
     stdout: "inherit",
     stderr: "inherit",

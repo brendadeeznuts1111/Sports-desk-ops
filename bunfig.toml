@@ -99,7 +99,6 @@ ignorePatterns = [
   "verification/manager-boot-oracle/pinned/**",
   "workers/ppm-live-ticks/worker-configuration.d.ts",
   "scratch/**",
-  "Scratch/**",
   "dist/**",
 ]
 

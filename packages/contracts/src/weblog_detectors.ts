@@ -41,8 +41,11 @@ export const BotRingReasonBit = {
 export type BotRingReasonMask = number;
 export type SniperTier = "NONE" | "TIER_2_BURST" | "TIER_1_STRICT";
 
+/** Customer login in the shared weblog contract; the alias keeps the package string-based. */
+export type WeblogCustomerId = string;
+
 export interface RotationBetEvent {
-  readonly customerId: string;
+  readonly customerId: WeblogCustomerId;
   readonly timestampMs: number;
   readonly stakeCents: number;
 }

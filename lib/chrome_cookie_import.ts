@@ -61,6 +61,7 @@ function isCookiesDb(path: string): boolean {
   try {
     return statSync(path).isFile();
   } catch {
+    // ignore: an unreadable cookies DB is not a usable profile
     return false;
   }
 }
@@ -138,6 +139,7 @@ function decodeEncryptedCookie(
     }
     return out.toString("utf8");
   } catch {
+    // ignore: a profile without a usable GSID is skipped
     return null;
   }
 }
@@ -251,7 +253,7 @@ export async function readChromeGsliveCandidates(
         hasGa: jar.has("_ga"),
       });
     } catch {
-      // A profile without a usable GSID is skipped; callers receive only candidates.
+      // ignore: a profile without a usable GSID is skipped; callers receive only candidates.
     }
   }
   return out;

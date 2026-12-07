@@ -83,12 +83,16 @@ const rows: Row[] = [
   row("throw string / catch", 1_000_000, () => {
     try {
       throw "x";
-    } catch {}
+    } catch {
+      // ignore: benchmark measures the throw/catch path
+    }
   }),
   row("throw new Error / catch", 1_000_000, () => {
     try {
       throw new Error("x");
-    } catch {}
+    } catch {
+      // ignore: benchmark measures the throw/catch path
+    }
   }),
   row("new WeakMap + set", 1_000_000, () => {
     const map = new WeakMap<object, number>();

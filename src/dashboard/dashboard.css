@@ -556,12 +556,12 @@ body.sd-qs-open {
 }
 
 .sd-qs-label {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--sd-font-mono);
   color: var(--sd-text-primary);
 }
 
 .sd-qs-crumb {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--sd-font-mono);
   font-size: 11px;
   color: var(--sd-text-muted);
 }
