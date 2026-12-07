@@ -81,8 +81,11 @@ export async function readRebetLedger(root: string): Promise<{
       ) {
         rows.push(parsed);
       }
-    } catch {
-      // Malformed lines are skipped; the valid rows remain usable.
+    } catch (err) {
+      console.warn(
+        "[rebet_ledger] skipping malformed rebet ledger JSONL line:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   const opportunities = new Map<string, RebetOpportunityState>();

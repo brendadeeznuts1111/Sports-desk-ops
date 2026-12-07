@@ -953,7 +953,7 @@ export function diffEvidence(
       const r = fn(expected, actual, { maxEditLength: 4096 });
       return { engine, text: typeof r === "string" ? r : JSON.stringify(r) };
     } catch {
-      // fall through to the deterministic fallback; never crash the gate on an API shape change
+      // ignore: optional Bun.diff.arrays fallback prevents gate crash on runtime shape change
     }
   }
   const n = expected.length;

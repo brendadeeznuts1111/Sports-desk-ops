@@ -4504,7 +4504,7 @@ export class SportsdeskMcpHttpPolicy {
         body = JSON.stringify(parsed);
       }
     } catch {
-      // Not JSON after all: pass the original text through unchanged.
+      // ignore: non-JSON RPC error text passed through unchanged
     }
     const headers = new Headers(response.headers);
     headers.delete("content-length");

@@ -83,7 +83,7 @@ export async function loadHealthWatcherState(
     const parsed = JSON.parse(raw) as HealthWatcherState;
     if (parsed?.schemaVersion === 1) return parsed;
   } catch {
-    /* first run */
+    // ignore: missing health watcher state file is expected on first run
   }
   return {
     schemaVersion: 1,

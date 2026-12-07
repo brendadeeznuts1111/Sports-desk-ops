@@ -288,13 +288,13 @@ function closeSession(
       session.upstream.close(closeCode(code), reason.slice(0, 120));
     }
   } catch {
-    // The upstream may already be closing.
+    // ignore: upstream WebSocket may already be closing
   }
   if (ws !== null && ws.readyState === WebSocket.OPEN) {
     try {
       ws.close(closeCode(code), reason.slice(0, 120));
     } catch {
-      // The client may already be closing.
+      // ignore: client WebSocket may already be closing
     }
   }
 }

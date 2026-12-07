@@ -161,6 +161,7 @@ function inflateMaybe(bytes: Uint8Array): string | null {
   try {
     return utf8Decode(inflateSync(bytes));
   } catch {
+    // ignore: corrupt or non-deflate zTXt chunk returns null
     return null;
   }
 }

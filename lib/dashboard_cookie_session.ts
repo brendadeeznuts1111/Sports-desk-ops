@@ -121,6 +121,7 @@ function createCookieStore(
     try {
       parsed = Bun.Cookie.parse(raw);
     } catch {
+      // ignore: malformed session cookie fails closed to null
       return null;
     }
     // Never trust parser defaults for Path or its relative Max-Age expiration.

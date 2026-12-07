@@ -716,7 +716,7 @@ export function parseReportPlayerAnalysisEnvelope(
         return { LIST: parsed as ReportPlayerAnalysisRowRaw[] };
       }
     } catch {
-      // fall through
+      // ignore: non-JSON payload falls through to alternative response parser
     }
   }
   throw new ReportPlayerAnalysisError(
@@ -2034,7 +2034,11 @@ async function mintBearerViaAuthenticateCustomer(
     const expMs = decodeJwtExp(code) ?? now + 20 * 60_000;
     cachedMintedBearer = { token: code, expMs };
     return `Bearer ${code}`;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_player_analysis] failed to parse authenticateCustomer JSON response:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -2073,7 +2077,7 @@ async function buildManagerFormHeaders(
           return headers;
         }
       } catch {
-        // fall through to authenticateCustomer mint
+        // ignore: missing or expired bearer token falls through to authenticateCustomer mint
       }
     }
   }

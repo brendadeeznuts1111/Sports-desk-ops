@@ -228,7 +228,11 @@ export async function createF402ReplayTransport(
       }
       try {
         await remintAfterUnauthorizedSingleflight();
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[f402_replay_transport] 401 singleflight session remint failed; returning original response:",
+          err instanceof Error ? err.message : String(err),
+        );
         return response;
       }
       if (isClosed()) {

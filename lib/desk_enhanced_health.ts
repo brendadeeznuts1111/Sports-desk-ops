@@ -217,7 +217,7 @@ function defaultGitSha(): string | null {
       return cachedGitSha;
     }
   } catch {
-    /* non-git checkout */
+    // ignore: non-git deployment checkout has no commit SHA
   }
   cachedGitSha = null;
   return null;
@@ -234,6 +234,7 @@ function defaultBuildTime(): string | null {
     const self = Bun.file(import.meta.path);
     return new Date(self.lastModified).toISOString();
   } catch {
+    // ignore: unavailable module mtime returns null
     return null;
   }
 }
@@ -255,7 +256,7 @@ function probeF402Auth(
         return { status: "ok", source: "token-file", expiresInSeconds: null };
       }
     } catch {
-      /* fall through */
+      // ignore: absent token file falls through to next credential check
     }
   }
   const session = readSession({ now: nowMs });

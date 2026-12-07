@@ -705,6 +705,7 @@ export async function buildGsliveTallyRollup(
           ? (parsed as Record<string, unknown>)
           : {};
       } catch {
+        // ignore: non-JSON betDetails returns empty record on hot zero-allocation path
         return {};
       }
     })();
@@ -1068,7 +1069,7 @@ export async function buildGsliveTallyRollup(
       if (toEpochSec === null && toMatch !== null)
         toEpochSec = Number(toMatch[1]);
     } catch {
-      /* window stays null */
+      // ignore: unreadable tail slice leaves window null on hot path
     }
   }
   const effectiveDeskDate =

@@ -69,6 +69,7 @@ export function decodeEntities(text: string): string {
         try {
           return String.fromCodePoint(value);
         } catch {
+          // ignore: out-of-range HTML numeric entity returns original text verbatim
           return match;
         }
       }

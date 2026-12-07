@@ -400,7 +400,7 @@ export async function captureWebpScreenshot(
     try {
       current.close();
     } catch {
-      // Already closed (e.g. by the timeout); nothing left to release.
+      // ignore: webview may already be closed after timeout
     }
   };
   const timeout = new Promise<never>((_, reject) => {

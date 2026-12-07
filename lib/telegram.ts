@@ -119,7 +119,7 @@ export async function sendTelegramAlert(
           retryAfterSec = Math.min(3600, body.parameters.retry_after);
         }
       } catch {
-        // Fall back to default 5s retry
+        // ignore: non-JSON 429 body falls back to default 5s retry delay
       }
       return {
         ok: false,
@@ -134,7 +134,7 @@ export async function sendTelegramAlert(
         const body = (await res.json()) as { description?: string };
         if (body.description) desc = body.description;
       } catch {
-        // Fall back to HTTP status
+        // ignore: non-JSON Telegram error body falls back to HTTP status text
       }
       return {
         ok: false,

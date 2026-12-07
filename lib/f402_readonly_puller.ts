@@ -1453,7 +1453,7 @@ export async function runWagers(
       try {
         parseFigureDateWagersPayload(raw);
       } catch {
-        // Persist the raw body even if the envelope is unexpected.
+        // ignore: unexpected figure-date envelope shape still persists raw response body
       }
       writeRawJson(
         ctx.outDir,

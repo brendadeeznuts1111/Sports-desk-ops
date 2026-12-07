@@ -219,6 +219,7 @@ function normalizeHttpOrigin(raw: string, flagName: string): string | null {
   try {
     parsed = new URL(trimmed);
   } catch {
+    // ignore: malformed URL argument returns null for CLI validation
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -265,6 +266,7 @@ function portFromUrl(rawUrl: string): number {
     }
     return u.protocol === "https:" ? 443 : 80;
   } catch {
+    // ignore: malformed dashboard URL falls back to DEFAULT_DASHBOARD_PORT
     return DEFAULT_DASHBOARD_PORT;
   }
 }

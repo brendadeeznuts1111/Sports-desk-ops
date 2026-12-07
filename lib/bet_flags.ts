@@ -1614,7 +1614,7 @@ function compareLeaf(op: string, actual: unknown, expected: unknown): boolean {
       try {
         return new RegExp(expected).test(actual);
       } catch {
-        // Unreachable for a parsed pack (the regex is compiled at validation); fail closed.
+        // ignore: invalid regex fails closed (unreachable for validated flag packs)
         return false;
       }
     case "exists":

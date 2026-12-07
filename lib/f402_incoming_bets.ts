@@ -334,7 +334,11 @@ async function readJsonFile(path: string): Promise<unknown | null> {
   try {
     const text = await readFile(path, "utf8");
     return JSON.parse(text) as unknown;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_incoming_bets] failed to read or parse incoming bets JSON file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

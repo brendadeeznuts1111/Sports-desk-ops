@@ -431,7 +431,7 @@ export class BunRequestDiagnostic {
       for (const [name] of jar) names.push(name);
       return Object.freeze(names);
     } catch {
-      // A cookie-jar parse error can quote the raw header, so only the sentinel is surfaced.
+      // ignore: cookie-jar parse error surfaces redacted sentinel instead of raw header
       return Object.freeze([UNREADABLE_COOKIE_JAR]);
     }
   }

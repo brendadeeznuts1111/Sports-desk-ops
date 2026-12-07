@@ -780,6 +780,7 @@ async function readTextFile(path: string): Promise<string | null> {
   try {
     return await Bun.file(path).text();
   } catch {
+    // ignore: optional metrics file returns null when absent
     return null;
   }
 }
@@ -1003,8 +1004,11 @@ async function readJsonArtifact(
 ): Promise<{ version: string; value: unknown } | null> {
   try {
     return await jsonReader(path).read();
-  } catch {
-    // Exists but is not JSON: the caller reports it as unreadable, never as zero.
+  } catch (err) {
+    console.warn(
+      "[dashboard_metrics] metrics JSON file exists but could not be parsed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1054,6 +1058,7 @@ function latestCensusPath(root: string): string | null {
     const newest = names[0];
     return newest === undefined ? null : join(dir, newest);
   } catch {
+    // ignore: missing census directory returns null
     return null;
   }
 }

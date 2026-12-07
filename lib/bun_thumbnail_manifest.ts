@@ -105,7 +105,11 @@ export async function readThumbnailManifest(
       return null;
     }
     return parsed as ThumbnailManifest;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bun_thumbnail_manifest] corrupt or unreadable thumbnail manifest JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

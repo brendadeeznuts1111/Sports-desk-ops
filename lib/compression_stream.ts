@@ -39,6 +39,7 @@ export class StreamCompression {
       new DecompressionStream(format);
       return true;
     } catch {
+      // ignore: DecompressionStream feature probe returns false when format is unsupported
       return false;
     }
   }

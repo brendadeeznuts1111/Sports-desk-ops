@@ -133,7 +133,7 @@ export async function readSecretOrNull(
     const trimmed = value?.trim() ?? "";
     return trimmed === "" ? null : trimmed;
   } catch {
-    // Locked, missing, or timed-out keychain entry is treated as unset.
+    // ignore: locked, missing, or timed-out keychain entry is treated as unset
     return null;
   }
 }

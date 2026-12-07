@@ -314,9 +314,7 @@ function buildPatterns(
       }),
     };
   } catch {
-    // Older runtime without URLPattern, or an engine-specific pattern failure.
-    // One failed pattern disables all of them: a half-initialised pair is how a
-    // validator starts accepting things it cannot check.
+    // ignore: older runtime without URLPattern disables pattern set atomically and falls back
     return { production: undefined, development: undefined };
   }
 }

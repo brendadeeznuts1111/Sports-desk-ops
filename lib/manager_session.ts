@@ -98,7 +98,7 @@ function defaultSecretReader(): SecretReader | null {
       return { get: (options) => getSecretBounded(secrets, options) };
     }
   } catch {
-    // Bun.secrets is unavailable in some runtimes; the env fallback still works.
+    // ignore: Bun.secrets unavailable on some runtimes; env fallback applies
   }
   return null;
 }
@@ -127,6 +127,7 @@ function cookieHeaderFromSessionFile(
     if (value === "") return "";
     return cookieHeaderFromValue(value, environment.GA);
   } catch {
+    // ignore: missing GSLive session file returns empty cookie header
     return "";
   }
 }
@@ -175,7 +176,7 @@ export async function resolveManagerSession(
         };
       }
     } catch {
-      // Fall through to env: a locked/absent keychain is not a hard failure.
+      // ignore: locked or absent keychain falls through to env credentials
     }
   }
   const cookieHeader = cookieHeaderFromEnv(environment);
@@ -223,6 +224,7 @@ export async function resolveManagerSessionGate(
       (await secretReader.get(GANCHROW_SESSION_SECRET))?.trim() ?? "";
     return fromKeychain;
   } catch {
+    // ignore: locked or absent keychain returns empty session gate
     return "";
   }
 }
@@ -239,6 +241,6 @@ export async function writeManagerSessionGate(value: string): Promise<void> {
       persist: "local",
     } as never);
   } catch {
-    /* best effort */
+    // ignore: best-effort keychain persistence ignored in restricted sandboxes
   }
 }

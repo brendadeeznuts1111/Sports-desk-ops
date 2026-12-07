@@ -141,6 +141,7 @@ export function parseStringArray(value: unknown): readonly string[] {
     const parsed: unknown = JSON.parse(value);
     return Array.isArray(parsed) ? parsed.map((entry) => text(entry)) : [];
   } catch {
+    // ignore: non-JSON string returns empty string array
     return [];
   }
 }

@@ -50,7 +50,11 @@ export async function loadAgentDownline(
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(path, "utf8"));
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[agent_downline] failed to read or parse agent downline JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
   if (raw === null || typeof raw !== "object") return null;

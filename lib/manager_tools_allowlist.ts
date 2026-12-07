@@ -259,6 +259,7 @@ function parseTarget(rawUrl: string): ParsedTarget | null {
   try {
     url = new URL(rawUrl);
   } catch {
+    // ignore: malformed URL returns null for allowlist check
     return null;
   }
   return {

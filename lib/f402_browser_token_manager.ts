@@ -56,6 +56,7 @@ export function decodeJwtExp(jwt: string): number | null {
     const exp = (JSON.parse(atob(payload)) as { exp?: unknown }).exp;
     return typeof exp === "number" ? exp * 1000 : null;
   } catch {
+    // ignore: malformed JWT payload returns null expiration
     return null;
   }
 }

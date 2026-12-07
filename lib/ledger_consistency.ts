@@ -435,6 +435,7 @@ export function countFileLines(path: string): number {
     }
     return count;
   } catch {
+    // ignore: missing file returns 0 line count
     return 0;
   }
 }

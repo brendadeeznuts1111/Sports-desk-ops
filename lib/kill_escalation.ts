@@ -55,7 +55,7 @@ export function createKillEscalation(
       try {
         proc.kill("SIGTERM");
       } catch {
-        // The child may have exited between the flag check and the signal.
+        // ignore: child process may have exited before SIGTERM
       }
       timer = setTimeout(() => {
         timer = null;
@@ -65,7 +65,7 @@ export function createKillEscalation(
         try {
           proc.kill("SIGKILL");
         } catch {
-          // Same race as SIGTERM: a reaped child is already gone.
+          // ignore: child process may have been reaped before SIGKILL
         }
       }, options.graceMs);
       (timer as unknown as { unref?: () => void }).unref?.();

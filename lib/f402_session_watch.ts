@@ -68,6 +68,7 @@ export function parseWatchTick(line: string): SessionWatchTick | null {
   try {
     raw = JSON.parse(line);
   } catch {
+    // ignore: malformed watch JSONL line returns null
     return null;
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))

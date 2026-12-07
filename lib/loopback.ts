@@ -87,6 +87,7 @@ export class LoopbackAddress {
       }
       return LoopbackAddress.isHostHeader(parsed.host);
     } catch {
+      // ignore: malformed origin URL fails closed as non-loopback
       return false;
     }
   }

@@ -219,6 +219,7 @@ function runBundleProbe(flags: readonly string[]): {
     try {
       return { observation: JSON.parse(line) as ProbeObservation, raw };
     } catch {
+      // ignore: malformed probe output line returns raw excerpt with null observation
       return { observation: null, raw: raw.slice(0, 200) };
     }
   } catch (error) {
@@ -781,7 +782,7 @@ export async function runReferenceModuleAudit(
     try {
       type = typeof (Bun as Record<string, unknown>)[name];
     } catch {
-      // keep "unreadable"
+      // ignore: inaccessible Bun namespace getter retains unreadable marker
     }
     if (["function", "object", "number", "string", "boolean"].includes(type)) {
       undocumented.push({ name, type });

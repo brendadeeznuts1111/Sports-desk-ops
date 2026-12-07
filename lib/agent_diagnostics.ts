@@ -214,6 +214,7 @@ export async function extractCpuHotspots(
       .filter((l) => l.trim().length > 0);
     return tableLines.join("\n");
   } catch {
+    // ignore: optional CPU profile markdown missing or unreadable returns undefined
     return undefined;
   }
 }
@@ -238,6 +239,7 @@ export async function extractTopRetainedTypes(
       .filter((l) => l.trim().length > 0);
     return tableLines.join("\n");
   } catch {
+    // ignore: optional heap profile markdown missing or unreadable returns undefined
     return undefined;
   }
 }
@@ -288,7 +290,7 @@ export function auditBridgeReplayOutput(
       }
     }
   } catch {
-    // Non-fatal parse failure
+    // ignore: non-JSON diagnostic command output is non-fatal
   }
 
   const wsSkipped =
@@ -359,7 +361,7 @@ export async function pruneDiagnosticArtifacts(
           const st = statSync(fullPath);
           profileFiles.push({ path: fullPath, mtimeMs: st.mtimeMs });
         } catch {
-          // File may have been deleted concurrently
+          // ignore: profile file may be deleted concurrently during pruning scan
         }
       }
     }
@@ -378,7 +380,7 @@ export async function pruneDiagnosticArtifacts(
           unlinkSync(item.path);
           pruned++;
         } catch {
-          // Non-fatal
+          // ignore: best-effort profile pruning ignores already-removed files
         }
       }
     }
@@ -389,6 +391,7 @@ export async function pruneDiagnosticArtifacts(
       retained: profileFiles.length - pruned,
     };
   } catch {
+    // ignore: missing profile directory returns zero prune stats
     return { examined: 0, pruned: 0, retained: 0 };
   }
 }
@@ -581,8 +584,11 @@ export async function runAgentWithDiagnostics(
       await Bun.write(Bun.env.GITHUB_STEP_SUMMARY, `\n\n${report}\n`, {
         createPath: true,
       });
-    } catch {
-      // Non-fatal attachment error
+    } catch (err) {
+      console.warn(
+        "[agent_diagnostics] failed to append failure report to GITHUB_STEP_SUMMARY:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

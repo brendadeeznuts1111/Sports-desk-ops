@@ -284,6 +284,7 @@ export function parseWebLogListPayload(
       if (!Array.isArray(parsed)) return null;
       return parsed as Record<string, unknown>[];
     } catch {
+      // ignore: non-JSON weblog payload returns null
       return null;
     }
   }

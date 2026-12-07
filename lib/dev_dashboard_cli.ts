@@ -113,6 +113,7 @@ function normalizeHttpOrigin(raw: string): string | null {
   try {
     parsed = new URL(trimmed);
   } catch {
+    // ignore: invalid URL argument returns null for CLI validation
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {

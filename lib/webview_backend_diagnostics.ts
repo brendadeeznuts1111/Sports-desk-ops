@@ -120,7 +120,7 @@ async function runChromeProbe(
     try {
       proc.kill(9);
     } catch {
-      // Already exited.
+      // ignore: probe subprocess may already have exited before SIGKILL
     }
   }, timeoutMs);
   try {

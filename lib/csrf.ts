@@ -83,6 +83,7 @@ export const verifyCsrf = (token: string, opts?: CsrfOptions): boolean => {
     }
     return CSRF.verify(token, verifyOpts);
   } catch {
-    return false; // malformed token → treat as invalid, never throw to caller
+    // ignore: malformed CSRF token fails closed as invalid
+    return false;
   }
 };

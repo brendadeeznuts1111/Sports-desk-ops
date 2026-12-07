@@ -111,7 +111,11 @@ async function readJsonBody(
     const response = await fetchImpl(url, { method: "GET" });
     if (!response.ok) return null;
     return (await response.json()) as unknown;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[r2_pipeline_kpis] failed to fetch or parse R2 KPI JSON object:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

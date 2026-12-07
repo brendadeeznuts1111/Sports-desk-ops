@@ -657,8 +657,11 @@ export function createDeskLiveReads(options: DeskLiveReadsOptions) {
         },
       });
       persistTickerState = outcome.state;
-    } catch {
-      // Persistence failure never fails the HTTP response.
+    } catch (err) {
+      console.warn(
+        "[desk_live_reads] failed to persist live getBetTicker snapshot:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 
@@ -688,8 +691,11 @@ export function createDeskLiveReads(options: DeskLiveReadsOptions) {
         },
       });
       persistPendingState = outcome.state;
-    } catch {
-      // Persistence failure never fails the HTTP response.
+    } catch (err) {
+      console.warn(
+        "[desk_live_reads] failed to persist live pending snapshot:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

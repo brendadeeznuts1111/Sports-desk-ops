@@ -2704,7 +2704,7 @@ async function executeTerminalQueryInner(
         }
       }
     } catch {
-      // Ignored
+      // ignore: optional backtest leaderboard enrichment skipped if unreadable
     }
 
     if (matches.length === 0) {

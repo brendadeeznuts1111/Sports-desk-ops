@@ -353,6 +353,7 @@ export async function loadF402TickerJsonlState(
   try {
     text = await readFile(statePath, "utf8");
   } catch {
+    // ignore: missing bet-ticker watermark state file starts fresh
     return undefined;
   }
   try {
@@ -376,7 +377,11 @@ export async function loadF402TickerJsonlState(
       return undefined;
     }
     return { offset, watermark, initialized: true };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_bet_ticker_jsonl] corrupt bet-ticker watermark state JSON; ignoring state:",
+      err instanceof Error ? err.message : String(err),
+    );
     return undefined;
   }
 }

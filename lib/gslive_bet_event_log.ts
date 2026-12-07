@@ -62,6 +62,7 @@ function parseEventResult(raw: unknown): EventTick | null {
     try {
       value = JSON.parse(raw);
     } catch {
+      // ignore: malformed JSON event row returns null
       return null;
     }
   }
@@ -366,7 +367,7 @@ export function parseGsliveTimestampMs(
       }
       return earlier;
     } catch {
-      /* fall through to Intl */
+      // ignore: Temporal API fallback falls through to Intl timezone formatting
     }
   }
   return fallbackLosAngelesMs(text);
@@ -431,7 +432,7 @@ export function extractBetLogAuditTargets(
       if (Array.isArray(parsed.m) && parsed.m.length >= 2)
         snapshot = [Number(parsed.m[0]), Number(parsed.m[1])];
     } catch {
-      /* non-JSON marker */
+      // ignore: non-JSON eventResult marker has no embedded score snapshot
     }
     const eventId = String(row.eID ?? "");
     const eventLog = eventLogs?.get(eventId);

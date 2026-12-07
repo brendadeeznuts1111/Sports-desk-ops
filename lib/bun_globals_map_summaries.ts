@@ -69,6 +69,7 @@ function readRuntime(runtime: Record<string, unknown>, name: string): unknown {
   try {
     return runtime[name];
   } catch {
+    // ignore: host global getter may throw in restricted environments
     return undefined;
   }
 }
@@ -306,6 +307,7 @@ function referenceClosure(entry: string): string[] {
     try {
       text = readFileSync(resolved, "utf8");
     } catch {
+      // ignore: unreadable declaration file stops recursive scan for that leaf
       return;
     }
     for (const match of text.matchAll(
@@ -325,6 +327,7 @@ function packageVersionOf(indexPath: string): string {
     const parsed = JSON.parse(pkg) as { name?: string; version?: string };
     return `${parsed.name ?? "bun-types"}@${parsed.version ?? "unknown"}`;
   } catch {
+    // ignore: missing bun-types package.json falls back to bun-types@unknown
     return "bun-types@unknown";
   }
 }
@@ -347,11 +350,11 @@ export function resolveBunTypesIndex(root: string): string | null {
       );
       if (Bun.file(resolved).size > 0) return realpathSync(resolved);
     } catch {
-      // Fall through to the declaration that @types/bun re-exports.
+      // ignore: fall through to @types/bun re-export when bun-types entry is absent
     }
     if (Bun.file(typesIndex).size > 0) return typesIndex;
   } catch {
-    // Not installed as @types/bun.
+    // ignore: skip search roots where @types/bun is not installed
   }
 
   // 2. Store layouts. Sorted, with the running Bun's version preferred.
@@ -365,6 +368,7 @@ export function resolveBunTypesIndex(root: string): string | null {
     try {
       found = [...new Bun.Glob(pattern).scanSync({ cwd: root })].sort();
     } catch {
+      // ignore: skip unreadable or unmatched glob pattern during declaration search
       continue;
     }
     const preferred =
