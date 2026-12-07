@@ -14,7 +14,7 @@
  * Run: BLOB_API_TOKEN=… BLOB_TICKET_SECRET=… R2_* env bun services/blob_and_live_bets_server.ts
  */
 
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { BunRequest, ServerWebSocketSendStatus } from "bun";
 import { imageErrorCode } from "../lib/image_errors.ts";
@@ -273,6 +273,11 @@ function validKey(key: string): boolean {
   return KEY_PATTERN.test(key) && !key.includes("..");
 }
 
+/** HMAC-SHA256 of a ticket payload. Raw bytes match `createHmac("sha256", secret)`. */
+export function wsTicketMacBytes(secret: string, payload: string): Buffer {
+  return new Bun.CryptoHasher("sha256", secret).update(payload).digest();
+}
+
 function createTicket(
   secret: string,
   nowSec: number,
@@ -283,7 +288,7 @@ function createTicket(
   const payload = Buffer.from(JSON.stringify({ exp, nonce })).toString(
     "base64url",
   );
-  const mac = createHmac("sha256", secret).update(payload).digest("base64url");
+  const mac = wsTicketMacBytes(secret, payload).toString("base64url");
   return { ticket: `${payload}.${mac}`, nonce, exp };
 }
 
@@ -297,7 +302,7 @@ function verifyTicket(
   if (parts.length !== 2) return false;
   const [payload, mac] = parts;
   if (payload === undefined || mac === undefined) return false;
-  const expected = createHmac("sha256", secret).update(payload).digest();
+  const expected = wsTicketMacBytes(secret, payload);
   let provided: Buffer;
   try {
     provided = Buffer.from(mac, "base64url");
