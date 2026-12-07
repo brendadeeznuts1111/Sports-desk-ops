@@ -1,10 +1,9 @@
-declare const __unit: unique symbol;
-type Unit<U extends string> = { readonly [__unit]: U };
+import type { Brand } from "./brand.ts";
 
-export type Millis = number & Unit<"ms">;
-export type Bytes = number & Unit<"B">;
-export type Seconds = number & Unit<"s">;
-export type Count = number & Unit<"count">;
+export type Millis = Brand<number, "ms">;
+export type Bytes = Brand<number, "B">;
+export type Seconds = Brand<number, "s">;
+export type Count = Brand<number, "count">;
 
 export const ms = (n: number): Millis => n as Millis;
 export const bytes = (n: number): Bytes => n as Bytes;

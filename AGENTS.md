@@ -17,7 +17,7 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 
 Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
 (canary: `lint:native`, `lint:native:type-aware`, `lint:floating-promises:baseline`,
-`lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
+`lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
 `audit:deps`, `typecheck`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,

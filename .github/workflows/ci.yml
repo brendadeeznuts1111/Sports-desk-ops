@@ -316,6 +316,9 @@ jobs:
       - name: Floating-promises baseline ratchet
         timeout-minutes: 3
         run: bun run lint:floating-promises:baseline
+      - name: No-cast-to-brand baseline ratchet
+        timeout-minutes: 3
+        run: bun run lint:no-cast-to-brand:baseline
       - name: Verify lint surface (preflight)
         timeout-minutes: 2
         run: bun run lint:verify-surface

@@ -4,8 +4,10 @@ import {
   buildBaseline,
   compareRatchetBaseline,
   LOOPBACK_LITERALS_BASELINE_PATH,
+  RAW_STRING_ID_FIELDS_BASELINE_PATH,
   type RatchetBaseline,
   scanHardcodedLoopbackLiterals,
+  scanRawStringIdFields,
   scanRepoHygieneMetrics,
   scanUnknownCasts,
   UNKNOWN_CAST_BASELINE_PATH,
@@ -37,6 +39,20 @@ describe("code hygiene baseline scanners (unit)", () => {
     `;
     expect(scanHardcodedLoopbackLiterals(sample, "lib/sample.ts")).toBe(5);
     expect(scanHardcodedLoopbackLiterals(sample, "lib/loopback.ts")).toBe(0);
+  });
+
+  test("scanRawStringIdFields detects camelCase *Id: string fields and ignores branded/numeric/non-Id fields", () => {
+    const sample = `
+      interface Row {
+        readonly customerId: string;
+        readonly agentId?: string;
+        readonly ticketId: TicketIdentifier;
+        readonly count: number;
+        readonly id: string;
+        readonly label: string;
+      }
+    `;
+    expect(scanRawStringIdFields(sample, "lib/sample.ts")).toBe(2);
   });
 
   test("compareRatchetBaseline fails on new files or per-file growth and passes on shrinkage", () => {
@@ -72,29 +88,38 @@ describe("code hygiene baseline scanners (unit)", () => {
 });
 
 describe("code hygiene baselines (repo-wide ratchet)", () => {
-  test("committed as-unknown-as and hardcoded-loopback-literals baselines pass with zero regressions", () => {
+  test("committed as-unknown-as, hardcoded-loopback-literals, and raw-string-id-fields baselines pass with zero regressions", () => {
     const unknownBaseline = JSON.parse(
       readFileSync(UNKNOWN_CAST_BASELINE_PATH, "utf8"),
     ) as RatchetBaseline;
     const loopbackBaseline = JSON.parse(
       readFileSync(LOOPBACK_LITERALS_BASELINE_PATH, "utf8"),
     ) as RatchetBaseline;
+    const rawIdBaseline = JSON.parse(
+      readFileSync(RAW_STRING_ID_FIELDS_BASELINE_PATH, "utf8"),
+    ) as RatchetBaseline;
 
     expect(unknownBaseline.schemaVersion).toBe(1);
     expect(unknownBaseline.metric).toBe("as-unknown-as");
     expect(loopbackBaseline.schemaVersion).toBe(1);
     expect(loopbackBaseline.metric).toBe("hardcoded-loopback-literals");
+    expect(rawIdBaseline.schemaVersion).toBe(1);
+    expect(rawIdBaseline.metric).toBe("raw-string-id-fields");
 
-    const { unknownCasts, loopbackLiterals } = scanRepoHygieneMetrics();
+    const { unknownCasts, loopbackLiterals, rawStringIdFields } =
+      scanRepoHygieneMetrics();
     const unknownDiff = compareRatchetBaseline(unknownBaseline, unknownCasts);
     const loopbackDiff = compareRatchetBaseline(
       loopbackBaseline,
       loopbackLiterals,
     );
+    const rawIdDiff = compareRatchetBaseline(rawIdBaseline, rawStringIdFields);
 
     expect(unknownDiff.regressions).toEqual([]);
     expect(unknownDiff.ok).toBe(true);
     expect(loopbackDiff.regressions).toEqual([]);
     expect(loopbackDiff.ok).toBe(true);
+    expect(rawIdDiff.regressions).toEqual([]);
+    expect(rawIdDiff.ok).toBe(true);
   });
 });

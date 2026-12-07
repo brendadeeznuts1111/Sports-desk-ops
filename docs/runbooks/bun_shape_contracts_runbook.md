@@ -549,7 +549,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/XML)
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (2):** `parse`, `stringify`
-- **Here:** `lib/customer_profile.ts`, `lib/bun_xml_golden_ast.ts`
+- **Here:** `lib/bun_xml_golden_ast.ts`, `src/lib/partner118_request_xml.ts`
 - **Evidence:** `surface:XML`, `test:tests/build_signed_pipeline.test.ts`, `test:tests/bun_aspects_contract.test.ts`, `test:tests/bun_builtin_replacements.test.ts`
 
 #### Bun.YAML
