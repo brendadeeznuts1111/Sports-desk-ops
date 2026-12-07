@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   type ArtifactsLock,
   buildLock,
+  hashNormalizedSource,
+  normalizeSourceForLock,
   parseLock,
   verifyLock,
 } from "../lib/artifacts_lock.ts";
@@ -84,6 +86,51 @@ describe("artifacts lock", () => {
       "docs/c.json is not in the lock; run --update after regenerating",
     );
     expect(errors).toContain("lib/z.ts is not in the lock; run --update");
+  });
+
+  test("comment-only and whitespace-only edits produce identical input hashes", () => {
+    const base = [
+      'export const endpoint = "https://example.com/a/*keep*/?b=//keep";',
+      "export function score(x: number): number {",
+      "  return x * 2;",
+      "}",
+    ].join("\n");
+    const commentAndWhitespaceEdited = [
+      "/** Added JSDoc header */",
+      "// leading line comment",
+      'export const endpoint   =   "https://example.com/a/*keep*/?b=//keep";',
+      "",
+      "export function score(x: number): number {",
+      "  /* inline block comment */",
+      "  // trailing comment",
+      "  return   x   *   2 ;",
+      "}",
+    ].join("\n");
+
+    expect(normalizeSourceForLock(commentAndWhitespaceEdited)).toBe(
+      normalizeSourceForLock(base),
+    );
+    expect(hashNormalizedSource(commentAndWhitespaceEdited)).toBe(
+      hashNormalizedSource(base),
+    );
+  });
+
+  test("code edits and string-literal edits change the normalized input hash", () => {
+    const base = [
+      'export const endpoint = "https://example.com/a/*keep*/?b=//keep";',
+      "export function score(x: number): number {",
+      "  return x * 2;",
+      "}",
+    ].join("\n");
+    const codeEdited = base.replace("return x * 2;", "return x * 3;");
+    const stringEdited = base.replace("/*keep*/", "/*changed*/");
+
+    expect(hashNormalizedSource(codeEdited)).not.toBe(
+      hashNormalizedSource(base),
+    );
+    expect(hashNormalizedSource(stringEdited)).not.toBe(
+      hashNormalizedSource(base),
+    );
   });
 
   test("the committed lock matches the current tree", async () => {
