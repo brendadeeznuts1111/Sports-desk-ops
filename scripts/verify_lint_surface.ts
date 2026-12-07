@@ -119,20 +119,27 @@ export function parseRuleCatalog(raw: string): readonly string[] | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
-    const rules = parsed
-      .map((entry) =>
-        typeof entry === "string"
-          ? entry
-          : entry !== null && typeof entry === "object"
-            ? String(
-                (entry as { readonly name?: unknown; readonly rule?: unknown })
-                  .name ??
-                  (entry as { readonly rule?: unknown }).rule ??
-                  "",
-              )
-            : "",
-      )
-      .filter((rule) => rule.length > 0);
+    const rules = parsed.flatMap((entry) => {
+      if (typeof entry === "string") return [entry];
+      if (entry === null || typeof entry !== "object") return [];
+      const meta = entry as {
+        readonly name?: unknown;
+        readonly rule?: unknown;
+        readonly id?: unknown;
+        readonly aliases?: unknown;
+      };
+      const names = [meta.name, meta.rule, meta.id].filter(
+        (value): value is string =>
+          typeof value === "string" && value.length > 0,
+      );
+      const aliases = Array.isArray(meta.aliases)
+        ? meta.aliases.filter(
+            (value): value is string =>
+              typeof value === "string" && value.length > 0,
+          )
+        : [];
+      return [...names, ...aliases];
+    });
     return rules.length > 0 ? rules : null;
   } catch {
     return null;
@@ -145,8 +152,60 @@ export function isRuleActive(entry: unknown): boolean {
     severity === SEVERITY_WARN ||
     severity === SEVERITY_ERROR ||
     severity === "warn" ||
-    severity === "error"
+    severity === "error" ||
+    severity === "deny"
   );
+}
+
+/**
+ * Effective rules for one printed config: the root `rules` plus the rules of
+ * every override whose `files` match the target. The canary serializes
+ * `bunfig.toml`'s `[lint.rules]` as a `**\/*` override, so reading only
+ * `rules` reports configured rules as inactive.
+ * @param cfg - parsed `--print-config` output, or null.
+ * @param target - repo-relative path the config was printed for.
+ * @returns the merged rule map.
+ */
+export function effectiveRules(
+  cfg: Record<string, unknown> | null,
+  target: string,
+): Record<string, unknown> {
+  const merged = { ...((cfg?.rules ?? {}) as Record<string, unknown>) };
+  const overrides = Array.isArray(cfg?.overrides) ? cfg.overrides : [];
+  for (const entry of overrides) {
+    if (entry === null || typeof entry !== "object") continue;
+    const override = entry as {
+      readonly files?: unknown;
+      readonly rules?: unknown;
+    };
+    if (
+      override.rules === null ||
+      typeof override.rules !== "object" ||
+      Array.isArray(override.rules)
+    ) {
+      continue;
+    }
+    const files = Array.isArray(override.files)
+      ? override.files.filter(
+          (file): file is string => typeof file === "string",
+        )
+      : [];
+    const applies =
+      files.length === 0 ||
+      files.some((pattern) => {
+        if (pattern.startsWith("!")) return false;
+        if (pattern === "**/*") return true;
+        try {
+          return new Bun.Glob(pattern).match(target);
+        } catch {
+          return false;
+        }
+      });
+    if (applies) {
+      Object.assign(merged, override.rules as Record<string, unknown>);
+    }
+  }
+  return merged;
 }
 
 /**
@@ -350,7 +409,7 @@ async function main(): Promise<void> {
       );
       const cfg =
         res.code === EXIT_OK ? parsePrintConfigJson(res.stdout) : null;
-      const rulesMap = (cfg?.rules ?? {}) as Record<string, unknown>;
+      const rulesMap = effectiveRules(cfg, target);
       const missing = REQUIRED_ACTIVE_RULES.filter(
         (rule) => !isRuleActive(rulesMap[rule]),
       );
