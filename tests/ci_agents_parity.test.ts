@@ -1,5 +1,5 @@
 /**
- * @file tests/agents_ci_parity.test.ts
+ * @file tests/ci_agents_parity.test.ts
  * @description Cheap parity check asserting that `AGENTS.md`'s documented PR (`verify-changed`,
  * `lint-native`, `market-index`, `code-mode`) and `main` (`verify`) CI job and gate lists stay in
  * sync with `.github/workflows/ci.yml`.
