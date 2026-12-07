@@ -205,6 +205,14 @@ jobs:
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
+      - name: Bet-path change guard
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 1
+        env:
+          CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
+          PR_LABELS_JSON: ${{ toJson(github.event.pull_request.labels.*.name) }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun run check:bet-path-guard -- --base "origin/${CI_BASE_BRANCH}" --head HEAD
       - name: Bun docs & shape manifest baselines
         timeout-minutes: 3
         run: bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json && bun scripts/bun_shape_contracts.ts --check && bun test tests/bun_shapes_manifest.test.ts tests/bun_shapes_coverage.test.ts tests/language_coverage.test.ts
