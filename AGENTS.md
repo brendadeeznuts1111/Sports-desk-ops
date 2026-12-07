@@ -1,9 +1,9 @@
 # AGENTS.md — sportsdesk-ops
 
 Operator tooling for the Fantasy402 sports desk: ingestion, settlement, combo/CLV analytics, the R2
-portal and the VPS service. Bun **1.4.4** (`package.json` `engines.bun` / `.bun-version`).
+portal and the VPS service. Bun **1.4.5** (`package.json` `engines.bun` / `.bun-version`).
 
-The pinned runtime is stable `1.4.4+38afee6c8`. Some notes below were first measured on canary
+The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first measured on canary
 builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
 so. Re-check any version-scoped claim against the pin before relying on it.
 
@@ -150,13 +150,15 @@ with `bun run audit:tool-calls`.
 
 **Bun toolchain**
 
-- **Linting is native `bun lint` on a canary runtime only.** Stable 1.4.4 has no native
+- **Linting is native `bun lint` on a canary runtime only.** Stable 1.4.5 has no native
   linter: `bun lint` resolves to the package `"lint"` script (which would rewrite files), and
   `--no-script` is forwarded to that script rather than bypassing it. The repo therefore has no
   oxlint dependency; `lint`, `lint:check`, `lint:canary` and `lint:bun` all resolve a native
-  binary (`BUN_LINT_BIN`, `bun-canary` on PATH, or `~/.bun/bin/bun-canary*`) and **exit 2** when
-  none is present. Native lint auto-discovers `.oxlintrc.json`; the type-aware config is passed
-  explicitly by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
+  binary (`BUN_LINT_BIN`, `bun-canary` on PATH, `$BUN_INSTALL/bin/bun`,
+  `~/.bun-canary/bin/bun`, or `~/.bun/bin/bun-canary*`) and **exit 2** when none is present.
+  `bun run lint:native:doctor` lists every candidate and probe result; `--print-resolved` prints
+  only the selected binary. Native lint auto-discovers `.oxlintrc.json`; the type-aware config is
+  passed explicitly by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
   pin; use `bun run lint:check` on a machine with a native binary.
 - **CI's lint gate is the required `lint-native` job** on `bun-version: canary`; it runs
   `bun run lint:native` / `bun run lint:native:type-aware`. The pin stays exact — one X.Y.Z
