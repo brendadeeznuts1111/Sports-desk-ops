@@ -45,6 +45,50 @@ export const INPUT_PATHS = [
   "scripts/generate_value_artifacts.ts",
 ] as const;
 
+type ScriptLoader = "ts" | "tsx" | "js" | "jsx";
+
+const TRANSPILER_CACHE = new Map<ScriptLoader, Bun.Transpiler>();
+
+function getTranspiler(loader: ScriptLoader): Bun.Transpiler {
+  let transpiler = TRANSPILER_CACHE.get(loader);
+  if (transpiler === undefined) {
+    transpiler = new Bun.Transpiler({ loader, minifyWhitespace: true });
+    TRANSPILER_CACHE.set(loader, transpiler);
+  }
+  return transpiler;
+}
+
+function loaderForPath(path: string): ScriptLoader | null {
+  if (path.endsWith(".tsx")) return "tsx";
+  if (path.endsWith(".ts") || path.endsWith(".mts") || path.endsWith(".cts"))
+    return "ts";
+  if (path.endsWith(".jsx")) return "jsx";
+  if (path.endsWith(".js") || path.endsWith(".mjs") || path.endsWith(".cjs"))
+    return "js";
+  return null;
+}
+
+/**
+ * Normalize TypeScript/JavaScript source before hashing: strip comments and collapse whitespace
+ * via `Bun.Transpiler` so comment-only and formatting-only edits do not invalidate locked artifacts,
+ * while strings, template literals, regexes, and runtime code remain hashed verbatim.
+ */
+export function normalizeSourceForLock(
+  source: string,
+  loader: ScriptLoader = "ts",
+): string {
+  return getTranspiler(loader).transformSync(source);
+}
+
+export function hashNormalizedSource(
+  source: string,
+  loader: ScriptLoader = "ts",
+): string {
+  return new Bun.CryptoHasher("sha256")
+    .update(normalizeSourceForLock(source, loader))
+    .digest("hex");
+}
+
 export async function hashFile(path: string): Promise<LockedFile> {
   const buffer = await Bun.file(path).arrayBuffer();
   return {
@@ -55,13 +99,20 @@ export async function hashFile(path: string): Promise<LockedFile> {
   };
 }
 
+export async function hashInputFile(path: string): Promise<string> {
+  const loader = loaderForPath(path);
+  if (loader === null) return (await hashFile(path)).sha256;
+  const source = await Bun.file(path).text();
+  return hashNormalizedSource(source, loader);
+}
+
 export async function buildLock(): Promise<ArtifactsLock> {
   const artifacts: Record<string, LockedFile> = {};
   for (const path of [...ARTIFACT_PATHS].sort())
     artifacts[path] = await hashFile(path);
   const inputs: Record<string, string> = {};
   for (const path of [...INPUT_PATHS].sort())
-    inputs[path] = (await hashFile(path)).sha256;
+    inputs[path] = await hashInputFile(path);
   return { version: 1, artifacts, inputs };
 }
 
