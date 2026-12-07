@@ -72,4 +72,24 @@ describe("sqlite_schema_registry", () => {
     const out = await proc.stdout.text();
     expect(out).toContain("match_evaluations");
   });
+
+  test("schema CLI --migrations lists real SQL files under root migrations/", async () => {
+    const proc = Bun.spawn({
+      cmd: [
+        "bun",
+        "run",
+        "cli/sportsdesk_schema_cli.ts",
+        "--migrations",
+        "--json",
+      ],
+      cwd: import.meta.dir + "/..",
+      stdout: "pipe",
+    });
+    expect(await proc.exited).toBe(0);
+    const parsed = JSON.parse(await proc.stdout.text()) as {
+      migrations: string[];
+    };
+    expect(parsed.migrations).toContain("001_operators.sql");
+    expect(parsed.migrations).toContain("002_sessions.sql");
+  });
 });

@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": {
     "correctness": "warn"
   },
@@ -50,7 +49,6 @@
     "verification/manager-boot-oracle/pinned/**",
     "workers/ppm-live-ticks/worker-configuration.d.ts",
     "scratch/**",
-    "Scratch/**",
     "dist/**"
   ]
 }

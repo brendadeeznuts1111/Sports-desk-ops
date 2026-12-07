@@ -154,7 +154,7 @@ Tables: ${listRegisteredTableNames().join(", ")}
 }
 
 async function listMigrationSqlFiles(): Promise<string[]> {
-  const cwd = join(import.meta.dir, "../schema/migrations");
+  const cwd = join(import.meta.dir, "../migrations");
   const glob = new Glob("**/*.sql");
   const files: string[] = [];
   for await (const file of glob.scan({ cwd, onlyFiles: true })) {

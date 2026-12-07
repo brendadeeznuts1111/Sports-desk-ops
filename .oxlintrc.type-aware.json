@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "categories": {
     "correctness": "off"
   },
@@ -29,7 +28,6 @@
     "packages/nsh-desk/**",
     "verification/manager-boot-oracle/pinned/**",
     "scratch/**",
-    "Scratch/**",
     "dist/**"
   ]
 }
