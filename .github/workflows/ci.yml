@@ -195,6 +195,9 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
       # Native `bun lint` runs in the `lint-native` job (canary) rather than on pinned 1.4.5.
       - name: Derived contract pins
         timeout-minutes: 2
@@ -493,6 +496,9 @@ jobs:
       - name: Type check
         timeout-minutes: 3
         run: bun run typecheck
+      - name: Agent guards
+        timeout-minutes: 1
+        run: bun run check:agent-guards
       # Native `bun lint` runs in the `lint-native` job (canary) rather than on pinned 1.4.5.
       - name: Derived contract pins
         timeout-minutes: 2

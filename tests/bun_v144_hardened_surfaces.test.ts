@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 test("version floor covers the hardened surface set", () => {
-  expect(Bun.semver.satisfies(Bun.version, ">=1.4.4-0")).toBe(true);
+  expect(Bun.semver.order(Bun.version, "1.4.4-0")).toBeGreaterThanOrEqual(0);
 });
 
 test("hash family refuses no-arg/null/undefined/file handles with TypeError", () => {

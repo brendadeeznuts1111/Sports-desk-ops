@@ -21,7 +21,7 @@ import { isAbsolute, join } from "node:path";
  */
 describe("Bun capabilities used by the ops tooling", () => {
   test("version floor", () => {
-    expect(Bun.semver.satisfies(Bun.version, ">=1.4.4-0")).toBe(true);
+    expect(Bun.semver.order(Bun.version, "1.4.4-0")).toBeGreaterThanOrEqual(0);
   });
 
   test("network primitives exist", () => {
