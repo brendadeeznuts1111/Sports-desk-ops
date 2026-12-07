@@ -21,6 +21,8 @@ import {
   SecretsService,
 } from "./secrets.ts";
 import { assertNoSecretLeak } from "./inspect_redactor.ts";
+import { sha256Hex } from "./shared_primitives.ts";
+export { sha256Hex };
 
 export type R2S3Env = Readonly<Record<string, string | undefined>>;
 
@@ -179,10 +181,6 @@ export function secretSetOptions(
   assertSecretField(name, "name");
   assertSecretValue(value);
   return { service, name, value, persist: "local" };
-}
-
-export function sha256Hex(value: string): string {
-  return new Bun.CryptoHasher("sha256").update(value).digest("hex");
 }
 
 export async function resolveR2CredentialsAsync(

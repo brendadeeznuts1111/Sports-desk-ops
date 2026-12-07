@@ -28,6 +28,8 @@
 import type { F402TickerRow } from "./f402_ingest.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { countShortDescLegs } from "./live_wagers.ts";
+import { sha256Hex } from "./shared_primitives.ts";
+export { sha256Hex };
 
 /** The 11 bounded channel codes from the design note, plus the fail-closed `other`. */
 export const F402_BET_TICKER_CHANNELS = [
@@ -675,11 +677,6 @@ export function stableJson(value: unknown): string {
   return `{${keys
     .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
     .join(",")}}`;
-}
-
-/** SHA-256 of the canonical sanitized artifact text (Bun runtime; the service is Bun). */
-export function sha256Hex(text: string): string {
-  return Bun.CryptoHasher.hash("sha256", text, "hex");
 }
 
 export interface F402TickerChannelAggregate {

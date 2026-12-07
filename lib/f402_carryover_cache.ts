@@ -10,6 +10,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { isRecord } from "./shared_primitives.ts";
 
 export const CARRYOVER_CACHE_VERSION = 1 as const;
 export const DEFAULT_CARRYOVER_CACHE_TTL_MS = 24 * 60 * 60_000;
@@ -43,10 +44,6 @@ export function carryOverCacheKey(
   account: string,
 ): string {
   return `${agentID}\u0000${agentOwner}\u0000${account}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function readCarryOverCache(path: string): CarryOverCacheFile {

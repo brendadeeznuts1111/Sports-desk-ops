@@ -1,3 +1,5 @@
+import { isRecord } from "../shared_primitives.ts";
+
 export type UiRole =
   | "surface"
   | "border"
@@ -256,10 +258,6 @@ export type TokensSsot = {
   keymap: KeymapSlotToml[];
   tokens: Readonly<Record<string, string>>;
 };
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 function scanNoFloats(node: unknown, path: string): void {
   if (typeof node === "number" && !Number.isInteger(node)) {

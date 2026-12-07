@@ -2,7 +2,7 @@
  * Fantasy402 desk navigation catalog: subSport lanes + per-sport period menus.
  * Reference metadata only — not ingestion-audit.jsonl.
  */
-
+import { isRecord } from "../lib/shared_primitives.ts";
 import { sha256HexOfBytes } from "../services/sportsdesk_ingestion_feed_provenance.ts";
 
 export type Fantasy402SubSport = {
@@ -706,10 +706,6 @@ export type CatalogParseResult = {
   catalog: Fantasy402SportCatalog;
   structuralIssues: CatalogStructuralIssue[];
 };
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 export function parseFantasy402SportCatalog(raw: unknown): CatalogParseResult {
   const structuralIssues: CatalogStructuralIssue[] = [];

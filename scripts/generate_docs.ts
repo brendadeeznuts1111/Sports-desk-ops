@@ -26,6 +26,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { renderGSLiveDocsMarkdown } from "../lib/gslive_api_docs.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 /**
  * Absolute link base for the generated reference.
@@ -152,14 +153,6 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   "ui-observation": "a UI/DOM observation only",
   none: "no artifact",
 };
-
-/* -------------------------------------------------------------------------- */
-/* Small utilities                                                            */
-/* -------------------------------------------------------------------------- */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function asArray(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
