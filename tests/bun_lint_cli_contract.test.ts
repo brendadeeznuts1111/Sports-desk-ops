@@ -47,14 +47,24 @@ afterAll(() => {
 });
 
 const run = (bin: string, args: readonly string[], cwd: string) =>
-  Bun.spawnSync([bin, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  Bun.spawnSync([bin, ...args], {
+    cwd,
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
 const runWithEnv = (
   bin: string,
   args: readonly string[],
   cwd: string,
   env: Record<string, string | undefined>,
 ) =>
-  Bun.spawnSync([bin, ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
+  Bun.spawnSync([bin, ...args], {
+    cwd,
+    env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
 const output = (result: ReturnType<typeof run>) =>
   `${result.stdout.toString()}${result.stderr.toString()}`;
 
@@ -210,7 +220,7 @@ describe("native-lint resolver", () => {
     () => {
       const explicit = writeCanaryStub(makeTemp("bun-lint-explicit-"));
       const installRoot = makeTemp("bun-lint-install-");
-      const install = writeCanaryStub(installRoot);
+      writeCanaryStub(installRoot);
       const home = makeTemp("bun-lint-home-");
       writeCanaryStub(join(home, ".bun-canary"));
       expect(

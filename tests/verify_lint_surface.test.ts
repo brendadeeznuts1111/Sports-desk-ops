@@ -181,6 +181,41 @@ describe("verify_lint_surface preflight helpers", () => {
     expect(effectiveRules(null, "lib/r2_s3_client.ts")).toEqual({});
   });
 
+  test("effectiveRules fails closed without files, applies negations, and honours excludeFiles", () => {
+    const noFiles = {
+      rules: {},
+      overrides: [{ rules: { "no-console": "deny" } }],
+    };
+    expect(effectiveRules(noFiles, "lib/a.ts")).toEqual({});
+
+    const negated = {
+      rules: {},
+      overrides: [
+        { files: ["!packages/**"], rules: { "unicorn/no-null": "deny" } },
+      ],
+    };
+    expect(effectiveRules(negated, "lib/a.ts")["unicorn/no-null"]).toBe("deny");
+    expect(
+      effectiveRules(negated, "packages/a.ts")["unicorn/no-null"],
+    ).toBeUndefined();
+
+    const excluded = {
+      rules: {},
+      overrides: [
+        {
+          files: ["packages/**", "lib/**"],
+          excludeFiles: ["packages/vendor/**"],
+          rules: { "pkg/only": "deny" },
+        },
+      ],
+    };
+    expect(effectiveRules(excluded, "lib/a.ts")["pkg/only"]).toBe("deny");
+    expect(effectiveRules(excluded, "packages/a.ts")["pkg/only"]).toBe("deny");
+    expect(
+      effectiveRules(excluded, "packages/vendor/b.ts")["pkg/only"],
+    ).toBeUndefined();
+  });
+
   test("parsePrintConfigJson slices trailing note: lines cleanly (#47174)", () => {
     const raw =
       '{"rules":{"eqeqeq":[2,"smart"]}}\nnote: --print-config does not validate rule options\n';

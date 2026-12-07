@@ -152,9 +152,11 @@ export interface ApiBaseValidatorOptions {
 }
 
 /** C0 controls, DEL and backslash: `URL` strips the first two and rewrites `\` to `/`. */
+// eslint-disable-next-line no-control-regex -- the class deliberately matches C0/DEL.
 const UNSAFE_INPUT = /[\u0000-\u001f\u007f\\]/u;
 
 /** Path characters that would change request semantics if passed through. */
+// eslint-disable-next-line no-control-regex -- the class deliberately matches C0/DEL.
 const UNSAFE_PATH = /[\u0000-\u001f\u007f\\#]/u;
 
 /**

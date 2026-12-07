@@ -159,7 +159,9 @@ export function encodeSearchIndexAssets(
   const binarySha256 = new Bun.CryptoHasher("sha256")
     .update(binary)
     .digest("hex");
-  const searchFolded = new Array<string>(table.rowCount);
+  const searchFolded: string[] = Array.from<string>({
+    length: table.rowCount,
+  });
   for (let index = 0; index < table.rowCount; index += 1) {
     searchFolded[index] = foldSearchText(
       table.symbols[index]!,

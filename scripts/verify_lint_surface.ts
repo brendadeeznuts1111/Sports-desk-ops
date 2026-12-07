@@ -10,8 +10,9 @@
  *    `no-restricted-imports`.
  * 2. Run `bun lint --no-script --explain <rule>` for every required active policy rule.
  * 3. Run `bun lint --no-script --print-config <target>` on real domain entrypoints, slicing
- *    around any trailing `note:` line (oven-sh/bun#47174) and asserting numeric/string active
- *    severity (`1` / `2` / `"warn"` / `"error"`), failing closed on missing targets.
+ *    around any trailing `note:` line (oven-sh/bun#47174), merging the printed `overrides`
+ *    that apply to the target, and asserting numeric/string active severity
+ *    (`1` / `2` / `"warn"` / `"error"` / `"deny"`), failing closed on missing targets.
  * 4. Run `bun lint --no-script --doctor` and inspect output for unsupported / JS-hosted rules
  *    (oven-sh/bun#49393).
  */
@@ -159,9 +160,11 @@ export function isRuleActive(entry: unknown): boolean {
 
 /**
  * Effective rules for one printed config: the root `rules` plus the rules of
- * every override whose `files` match the target. The canary serializes
- * `bunfig.toml`'s `[lint.rules]` as a `**\/*` override, so reading only
- * `rules` reports configured rules as inactive.
+ * every override whose `files` match the target, minus the targets its
+ * `excludeFiles` remove. An override with no usable `files` does not apply:
+ * the verifier must fail closed when the printed scope is unreadable. The
+ * canary serializes `bunfig.toml`'s `[lint.rules]` as a universal override, so
+ * reading only `rules` reports configured rules as inactive.
  * @param cfg - parsed `--print-config` output, or null.
  * @param target - repo-relative path the config was printed for.
  * @returns the merged rule map.
@@ -176,6 +179,7 @@ export function effectiveRules(
     if (entry === null || typeof entry !== "object") continue;
     const override = entry as {
       readonly files?: unknown;
+      readonly excludeFiles?: unknown;
       readonly rules?: unknown;
     };
     if (
@@ -185,27 +189,36 @@ export function effectiveRules(
     ) {
       continue;
     }
-    const files = Array.isArray(override.files)
-      ? override.files.filter(
-          (file): file is string => typeof file === "string",
-        )
-      : [];
+    const files = stringList(override.files);
+    const excludes = stringList(override.excludeFiles);
     const applies =
-      files.length === 0 ||
-      files.some((pattern) => {
-        if (pattern.startsWith("!")) return false;
-        if (pattern === "**/*") return true;
-        try {
-          return new Bun.Glob(pattern).match(target);
-        } catch {
-          return false;
-        }
-      });
+      files.some((pattern) =>
+        pattern.startsWith("!")
+          ? !matchesGlob(pattern.slice(1), target)
+          : matchesGlob(pattern, target),
+      ) && !excludes.some((pattern) => matchesGlob(pattern, target));
     if (applies) {
       Object.assign(merged, override.rules as Record<string, unknown>);
     }
   }
   return merged;
+}
+
+/** Keep only the string entries of a printed path list. */
+function stringList(value: unknown): readonly string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+/** Match one printed path pattern; a malformed pattern matches nothing. */
+function matchesGlob(pattern: string, target: string): boolean {
+  if (pattern === "**/*") return true;
+  try {
+    return new Bun.Glob(pattern).match(target);
+  } catch {
+    return false;
+  }
 }
 
 /**

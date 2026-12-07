@@ -19,7 +19,7 @@ import {
   type PortalPeriodCode,
 } from "./portal_period_taxonomy.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
-import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
+import type { CliInspectContext } from "./cli_inspect.ts";
 import {
   buildManagerWagersByFigureDatePayload,
   type ManagerWagersByFigureDatePayload,

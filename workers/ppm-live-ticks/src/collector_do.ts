@@ -624,7 +624,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         }
       }
 
-      for (const existingId of [...this.subscribedIds]) {
+      for (const existingId of this.subscribedIds) {
         if (!liveNow.has(existingId)) {
           this.subscribedIds.delete(existingId);
           this.coeffDocs.delete(existingId);
@@ -788,7 +788,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   private clearEventLineSignatures(eventId: number): void {
     const prefix = `${eventId}:`;
-    for (const key of [...this.lastLineSignature.keys()]) {
+    for (const key of this.lastLineSignature.keys()) {
       if (key.startsWith(prefix)) this.lastLineSignature.delete(key);
     }
   }
