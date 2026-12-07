@@ -1474,6 +1474,7 @@ async function statFile(
     const info = await stat(path);
     return { mtime: info.mtime, bytes: info.size };
   } catch {
+    // ignore: missing artifact file returns null metadata
     return null;
   }
 }
@@ -1487,6 +1488,7 @@ async function hashFile(
     if (info.size > maxBytes) return null;
     return sha256Hex(await Bun.file(path).text());
   } catch {
+    // ignore: missing or unreadable file returns null SHA-256
     return null;
   }
 }
@@ -1521,6 +1523,7 @@ async function readSha256Sidecar(
           namesTarget: chosen.path === targetRelPath,
         };
   } catch {
+    // ignore: optional SHA-256 sidecar file returns null when absent
     return null;
   }
 }
@@ -2441,7 +2444,11 @@ async function readGsliveWeblogRefreshJournal(
     let parsed: unknown;
     try {
       parsed = JSON.parse(await Bun.file(journalPath).text());
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable or corrupt fraud journal JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
     if (!isRefreshJournal(parsed)) continue;
@@ -2950,6 +2957,7 @@ async function sha256FileStreaming(path: string): Promise<string | null> {
     for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
     return hasher.digest("hex");
   } catch {
+    // ignore: missing or unreadable file returns null streaming SHA-256
     return null;
   }
 }
@@ -2990,8 +2998,11 @@ export async function loadGroupIntegrityCohort(
         ),
         ...(sha256 === null ? {} : { sha256 }),
       });
-    } catch {
-      // An unreadable capture contributes no rows; if none can be read the cohort is unavailable.
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable fraud cohort capture file:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
   }

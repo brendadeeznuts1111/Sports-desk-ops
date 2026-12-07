@@ -102,6 +102,7 @@ function resolveProfileDir(profileDir: string): string {
   try {
     return realpathSync.native(profileDir);
   } catch {
+    // ignore: missing profile directory falls back to resolved nominal path
     return resolve(profileDir);
   }
 }
@@ -116,6 +117,7 @@ function readLockRecord(lockPath: string): ProfileLockRecord | null {
   try {
     raw = readFileSync(lockPath, "utf8");
   } catch {
+    // ignore: missing lock file returns null
     return null;
   }
   try {
@@ -132,6 +134,7 @@ function readLockRecord(lockPath: string): ProfileLockRecord | null {
     if (!Number.isFinite(Date.parse(startedAt))) return null;
     return { pid, startedAt };
   } catch {
+    // ignore: corrupt or partial lock JSON treated as unreadable lock
     return null;
   }
 }
@@ -161,7 +164,7 @@ function removeQuietly(path: string): void {
   try {
     rmSync(path, { force: true });
   } catch {
-    // Best effort: a cleanup failure must not mask the caller's own error.
+    // ignore: best-effort lock cleanup must not mask caller error
   }
 }
 
@@ -249,6 +252,7 @@ function mutexAgeMs(mutexPath: string): number | null {
   try {
     return Date.now() - statSync(mutexPath).mtimeMs;
   } catch {
+    // ignore: missing mutex file returns null age
     return null;
   }
 }

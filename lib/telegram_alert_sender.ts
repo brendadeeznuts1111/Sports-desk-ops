@@ -278,14 +278,17 @@ async function loadAlertState(
   try {
     text = await readFile(statePath, "utf8");
   } catch {
-    // The file is either absent (normal first run) or unreadable. Both fail open to an empty
-    // state: refusing every alert because one file cannot be read loses more than it saves.
+    // ignore: absent or unreadable dedupe state fails open to empty map so alerts are not blocked
     return { entries: new Map() };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[telegram_alert_sender] corrupt alert dedupe state JSON; failing open to empty map:",
+      err instanceof Error ? err.message : String(err),
+    );
     return { entries: new Map() };
   }
   if (

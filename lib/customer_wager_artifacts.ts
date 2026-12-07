@@ -175,7 +175,7 @@ export async function listUsersReportPaths(
       const stat = await Bun.file(relative).stat();
       candidates.push({ path: relative, mtimeMs: stat.mtimeMs });
     } catch {
-      // A file that vanished between scan and stat is simply not a candidate.
+      // ignore: file vanished between directory scan and stat is skipped
     }
   }
   candidates.sort(

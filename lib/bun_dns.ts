@@ -92,7 +92,7 @@ export function prefetchSportsDeskEndpoints(
       dns.prefetch(target.hostname, target.port);
       count++;
     } catch {
-      // Non-fatal prefetch failure
+      // ignore: DNS prefetch is best-effort startup warmup
     }
   }
   return count;
@@ -130,7 +130,7 @@ export function preconnectSportsDeskEndpoints(
       preconnect(originFor(target));
       count++;
     } catch {
-      // Preconnect is best-effort: a blocked port or offline host must not fail startup.
+      // ignore: preconnect is best-effort warmup; offline hosts must not fail startup
     }
   }
   return count;
@@ -391,7 +391,7 @@ export async function classifyIpAddress(
   try {
     hostnames = await nodeDns.reverse(ipAddress);
   } catch {
-    // Reverse resolution may fail for unmapped IP literals
+    // ignore: reverse DNS lookup fails normally for unmapped IP literals
   }
 
   const primaryHostname = hostnames[0] ?? null;
@@ -472,22 +472,32 @@ export async function resolveDnsRecordSet(
 
   try {
     aRecords = await nodeDns.resolve(hostname, "A");
-  } catch {}
+  } catch {
+    // ignore: DNS A record absence throws ENODATA/ENOTFOUND
+  }
   try {
     aaaaRecords = await nodeDns.resolve(hostname, "AAAA");
-  } catch {}
+  } catch {
+    // ignore: DNS AAAA record absence throws ENODATA/ENOTFOUND
+  }
   try {
     mxRecords = (await nodeDns.resolveMx(hostname)) as Array<{
       exchange: string;
       priority: number;
     }>;
-  } catch {}
+  } catch {
+    // ignore: DNS MX record absence throws ENODATA/ENOTFOUND
+  }
   try {
     txtRecords = (await nodeDns.resolveTxt(hostname)) as string[][];
-  } catch {}
+  } catch {
+    // ignore: DNS TXT record absence throws ENODATA/ENOTFOUND
+  }
   try {
     cnameRecords = await nodeDns.resolveCname(hostname);
-  } catch {}
+  } catch {
+    // ignore: DNS CNAME record absence throws ENODATA/ENOTFOUND
+  }
 
   return {
     hostname,

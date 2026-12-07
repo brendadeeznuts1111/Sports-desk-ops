@@ -69,7 +69,11 @@ export function readCarryOverCache(path: string): CarryOverCacheFile {
       };
     }
     return { version: CARRYOVER_CACHE_VERSION, entries };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_carryover_cache] carryover cache unreadable or corrupt; falling back to empty cache:",
+      err instanceof Error ? err.message : String(err),
+    );
     return emptyCarryOverCache();
   }
 }

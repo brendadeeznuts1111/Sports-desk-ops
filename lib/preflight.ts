@@ -45,6 +45,7 @@ export function prefetchDns(host: string, port = 443): boolean {
     Bun.dns.prefetch(trimmed, port);
     return true;
   } catch {
+    // ignore: DNS prefetch failure returns false for preflight summary
     return false;
   }
 }
@@ -59,6 +60,7 @@ export function readDnsCacheStats(): Record<string, number> | undefined {
     }
     return Object.keys(out).length > 0 ? out : undefined;
   } catch {
+    // ignore: optional Bun.dns.getCacheStats returns undefined if unsupported
     return undefined;
   }
 }
@@ -86,7 +88,7 @@ export function warmCaptureNetwork(baseUrl: string): {
       fetch.preconnect(parsed.origin);
       preconnected = true;
     } catch {
-      // preconnect is best-effort
+      // ignore: TCP/TLS preconnect is best-effort warmup
     }
   }
   return { host: parsed.hostname, port, dnsPrefetched, preconnected };

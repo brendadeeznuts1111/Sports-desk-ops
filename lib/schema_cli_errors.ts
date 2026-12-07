@@ -209,7 +209,7 @@ export function openAt(fileUrl: FileURL, line: number, column: number): void {
     }
     Bun.openInEditor(path, { line, column });
   } catch {
-    // CI / headless — no editor available
+    // ignore: openInEditor is unavailable in CI or headless terminals
   }
 }
 

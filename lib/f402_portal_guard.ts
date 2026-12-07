@@ -163,8 +163,11 @@ export class PortalRequestGuard {
       writeFileSync(this.cooldownFile, `${JSON.stringify(record, null, 2)}\n`, {
         mode: 0o600,
       });
-    } catch {
-      // A read-only checkout must still stop the run; the throw below does that.
+    } catch (err) {
+      console.warn(
+        "[f402_portal_guard] failed to persist portal cooldown marker; still throwing PortalBlockedError:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
     throw new PortalBlockedError(
       `portal rate-limited (HTTP ${status}); no further manager requests for ${Math.round(this.cooldownMs / 60_000)} min ` +

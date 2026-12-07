@@ -31,7 +31,8 @@ export const verifyPassword = async (
   try {
     return await password.verify(pw, phc);
   } catch {
-    return false; // malformed / unsupported PHC string fails closed as mismatch
+    // ignore: malformed or unsupported PHC password hash fails closed as mismatch
+    return false;
   }
 };
 

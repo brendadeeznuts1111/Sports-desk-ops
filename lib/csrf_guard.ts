@@ -184,6 +184,7 @@ export class CsrfRequestGuard {
     try {
       return new URL(req.url).protocol === "https:";
     } catch {
+      // ignore: malformed request URL fails closed to non-HTTPS
       return false;
     }
   }

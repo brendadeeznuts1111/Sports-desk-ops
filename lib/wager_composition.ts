@@ -100,6 +100,7 @@ export function describeWagerComposition(
     try {
       return parseBetMarket(leg);
     } catch {
+      // ignore: unparseable wager market leg returns null
       return null;
     }
   });

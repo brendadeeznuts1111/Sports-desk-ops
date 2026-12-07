@@ -110,7 +110,7 @@ export function countPendingInResponseText(text: string): number {
     const parsed = JSON.parse(text) as { Pending?: unknown[] };
     if (Array.isArray(parsed.Pending)) return parsed.Pending.length;
   } catch {
-    // fall through
+    // ignore: non-JSON response body falls through to raw count fallback
   }
   return (text.match(/"TicketNumber"\s*:/g) ?? []).length;
 }

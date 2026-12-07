@@ -248,7 +248,11 @@ export async function loadMainCi(
     const verdict =
       run.status === "completed" ? (run.conclusion ?? "completed") : run.status;
     return `${verdict} @ ${run.headSha.slice(0, 7)}`;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[tracker_sources] failed to parse gh run list JSON output:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

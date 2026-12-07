@@ -310,7 +310,7 @@ export async function writeContentAddressedChunkWithRetry(
       };
     }
   } catch {
-    // Fall through to idempotent chunk upload attempts.
+    // ignore: absent chunk HEAD falls through to idempotent CAS chunk upload
   }
 
   let lastError: unknown;

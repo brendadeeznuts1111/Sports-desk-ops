@@ -460,7 +460,7 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
       try {
         socket.close();
       } catch {
-        // closing an already-closed socket is not an error worth reporting
+        // ignore: closing an already-closed WebSocket is harmless
       }
     },
   };

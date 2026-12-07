@@ -271,6 +271,7 @@ function formatCdt(date: Date): string {
   try {
     return CDT_TIMESTAMP_FORMAT.format(date) + " CDT";
   } catch {
+    // ignore: Intl timestamp formatter falls back to ISO-8601 string
     return date.toISOString();
   }
 }
@@ -302,8 +303,11 @@ export function runFourWeekParlayComboBacktest(
         provisionedSource = "downline-meta";
       }
       if (Number.isFinite(active) && active >= 0) activeSportsBettors = active;
-    } catch {
-      // keep the snapshot
+    } catch (err) {
+      console.warn(
+        "[parlay_combo_backtest] failed to read downline metadata; retaining snapshot counts:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

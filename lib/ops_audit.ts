@@ -51,6 +51,7 @@ export function compareReleaseTags(a: string, b: string): number {
   try {
     return Bun.semver.order(strip(a), strip(b));
   } catch {
+    // ignore: non-semver version tags fall back to localeCompare ordering
     return strip(a).localeCompare(strip(b));
   }
 }

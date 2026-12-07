@@ -83,6 +83,7 @@ export function requestCookieValue(
         : new Bun.CookieMap(req.headers.get("cookie") ?? "");
     return cookies.get(name) ?? undefined;
   } catch {
+    // ignore: malformed Cookie header returns undefined
     return undefined;
   }
 }

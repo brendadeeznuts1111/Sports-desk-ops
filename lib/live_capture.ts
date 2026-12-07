@@ -179,6 +179,7 @@ export function measuredRows(
   try {
     payload = JSON.parse(bodyText);
   } catch {
+    // ignore: non-JSON capture response body returns null
     return null;
   }
   if (source.builder === "live-bets") return readPendingRows(payload).length;
@@ -485,7 +486,11 @@ export async function readCaptureHealth(
     const parsed = JSON.parse(text) as LiveCaptureHealth;
     if (parsed?.schemaVersion !== 1) return null;
     return parsed;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_capture] failed to parse live capture health JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

@@ -241,7 +241,7 @@ export async function collectLocalArtifacts(
           observedAtIso = fromBody;
         }
       } catch {
-        // Fall back to mtime; this is intentional and not an error.
+        // ignore: non-JSON body falls back to file mtime for observedAt
       }
     }
     artifacts.push({

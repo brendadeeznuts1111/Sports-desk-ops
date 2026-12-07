@@ -71,8 +71,11 @@ export async function readExecutionApprovals(
     try {
       const parsed: unknown = JSON.parse(trimmed);
       if (isApproval(parsed)) rows.push(parsed);
-    } catch {
-      // A malformed line is skipped; the caller still sees the valid rows and can report it.
+    } catch (err) {
+      console.warn(
+        "[execution_approvals] skipping malformed execution approval JSONL line:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   const latest = new Map<string, ExecutionApproval>();

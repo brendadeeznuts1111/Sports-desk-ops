@@ -347,6 +347,7 @@ export async function loadOutcomeFile(
   try {
     text = await readFile(path, "utf8");
   } catch {
+    // ignore: missing alert outcomes file returns null
     return null;
   }
   // Accept a JSON array / {rows:[...]} document or one JSON object per line. A parse failure is
@@ -375,8 +376,11 @@ export async function loadOutcomeFile(
       sawContent = true;
       try {
         rows.push(...parseOutcomeRows([JSON.parse(trimmed)]));
-      } catch {
-        // Skip malformed lines; the valid ones still load.
+      } catch (err) {
+        console.warn(
+          "[alert_performance] skipping malformed alert outcome JSONL line:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
     if (!sawContent) return [];

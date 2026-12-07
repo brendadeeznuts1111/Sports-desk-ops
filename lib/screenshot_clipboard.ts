@@ -368,8 +368,11 @@ export async function readScreenshotManifest(
   try {
     const parsed = parseScreenshotManifest(await file.json());
     return parsed ?? emptyScreenshotManifest();
-  } catch {
-    // A corrupt manifest must not block a capture; it is rewritten from the new entry.
+  } catch (err) {
+    console.warn(
+      "[screenshot_clipboard] corrupt screenshot manifest JSON; resetting to empty manifest:",
+      err instanceof Error ? err.message : String(err),
+    );
     return emptyScreenshotManifest();
   }
 }

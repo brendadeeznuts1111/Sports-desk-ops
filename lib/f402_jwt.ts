@@ -39,6 +39,7 @@ export function decodeF402BearerWindow(
       Buffer.from(payloadPart, "base64url").toString("utf8"),
     );
   } catch {
+    // ignore: malformed JWT base64url/JSON payload fails closed to null
     return null;
   }
   if (!isRecord(decoded)) return null;

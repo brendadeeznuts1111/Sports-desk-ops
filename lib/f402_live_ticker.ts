@@ -64,6 +64,7 @@ export function resolveWireProvenBearerHeader(
     });
     return `Bearer ${token}`;
   } catch {
+    // ignore: optional bearer token resolution returns undefined when unavailable
     return undefined;
   }
 }
@@ -201,6 +202,7 @@ async function resolveAgentId(
   try {
     return (await readSecret())?.trim() || null;
   } catch {
+    // ignore: locked or unavailable keychain secret returns null
     return null;
   }
 }

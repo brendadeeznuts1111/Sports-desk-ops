@@ -612,6 +612,7 @@ export async function readBunfigConsoleDepth(
       Bun.TOML.parse(await Bun.file(path).text()),
     );
   } catch {
+    // ignore: missing or unparseable bunfig.toml returns null console depth
     return null;
   }
 }

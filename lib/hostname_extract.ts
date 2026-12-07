@@ -75,6 +75,7 @@ export function normalizeHost(raw: string): string | null {
     const h = new URL(`http://${s}`).hostname;
     return h === "" ? null : h;
   } catch {
+    // ignore: malformed host string returns null
     return null;
   }
 }
@@ -134,7 +135,7 @@ export function collect(
       }
       bump(out, hostname, source, maxSources);
     } catch {
-      // Ignore malformed URL literals caught by regex
+      // ignore: skip malformed URL literals matched by broad regex
     }
   }
 }

@@ -104,7 +104,7 @@ export async function loadWeblogSentinelState(
     const parsed = JSON.parse(raw) as WeblogSentinelState;
     if (parsed?.schemaVersion === 1) return parsed;
   } catch {
-    /* first run */
+    // ignore: missing weblog sentinel state file is expected on first run
   }
   return {
     schemaVersion: 1,

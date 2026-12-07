@@ -77,6 +77,7 @@ export function readF402TokenFile(
   try {
     return validateF402Token(readFile(path));
   } catch {
+    // ignore: missing or invalid token file returns null
     return null;
   }
 }
@@ -157,6 +158,7 @@ export function f402BearerResolvable(
     resolveF402BearerTokenDetailed(options);
     return true;
   } catch {
+    // ignore: bearer token availability probe converts missing token throw to false
     return false;
   }
 }

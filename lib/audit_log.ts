@@ -188,6 +188,7 @@ export function getActiveAuditFilePath(date = new Date()): string {
         return filePath;
       }
     } catch {
+      // ignore: missing audit log file has not exceeded rotation size
       return filePath;
     }
     index++;
@@ -218,7 +219,7 @@ export function pruneOldAuditLogs(retentionDays = getRetentionDays()): number {
         unlinkSync(join(dir, file));
         prunedCount++;
       } catch {
-        // Ignore deletion errors on locked files
+        // ignore: best-effort retention pruning ignores locked or already-removed files
       }
     }
   }
@@ -436,12 +437,18 @@ export function readAuditEntries(opts?: {
           const entry = JSON.parse(line) as AuditEntry;
           if (opts?.category && entry.category !== opts.category) continue;
           entries.push(entry);
-        } catch {
-          // Ignore truncated lines if any
+        } catch (err) {
+          console.warn(
+            "[audit_log] skipping truncated or malformed audit JSONL line:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
-    } catch {
-      // Ignore read errors
+    } catch (err) {
+      console.warn(
+        "[audit_log] failed to read audit log file during query:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
 

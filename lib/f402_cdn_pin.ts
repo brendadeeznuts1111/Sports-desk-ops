@@ -146,6 +146,7 @@ export function requireAliasUrl(host: string, value: string): string | null {
     if (!/\.js$/i.test(url.pathname)) url.pathname += ".js";
     return url.toString();
   } catch {
+    // ignore: malformed script reference URL returns null
     return null;
   }
 }
@@ -723,6 +724,7 @@ export function isToleratedVendorRotation(input: {
   try {
     return ROTATING_VENDOR_ORIGINS.has(new URL(input.url).origin);
   } catch {
+    // ignore: malformed input URL fails closed to false
     return false;
   }
 }

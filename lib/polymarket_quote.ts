@@ -101,6 +101,7 @@ function parseJsonStringArray(value: unknown): readonly string[] | null {
       ? parsed
       : null;
   } catch {
+    // ignore: non-JSON outcome string returns null
     return null;
   }
 }

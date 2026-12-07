@@ -746,6 +746,7 @@ function lastJsonObject(text: string): unknown | null {
   try {
     return JSON.parse(last) as unknown;
   } catch {
+    // ignore: non-JSON final stdout line returns null for structured summary parse
     return null;
   }
 }
@@ -785,7 +786,7 @@ function defaultSpawnJob(
       try {
         proc.kill(9);
       } catch {
-        // The process may have exited between the timeout and the kill.
+        // ignore: child process may have exited between timeout and SIGKILL
       }
     }, job.timeoutMs);
     try {
@@ -804,7 +805,11 @@ function defaultReadArtifact(): NonNullable<
     if (job.artifactPath === undefined) return lastJsonObject(job.stdout);
     try {
       return JSON.parse(readFileSync(job.artifactPath, "utf8")) as unknown;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[bridge_rollup_cron] failed to read or parse bridge job artifact JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       return null;
     }
   };
@@ -999,7 +1004,11 @@ export function parseBridgeRollupState(raw: unknown): BridgeCycleState | null {
 function readState(path: string): BridgeCycleState | null {
   try {
     return parseState(JSON.parse(readFileSync(path, "utf8")) as unknown);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bridge_rollup_cron] failed to read or parse bridge rollup state file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

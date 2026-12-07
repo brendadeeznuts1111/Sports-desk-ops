@@ -35,6 +35,7 @@ export function parseSetCookieHeader(setCookie: string): HarCookie | null {
     if (cookie.name === "" || cookie.isExpired()) return null;
     return { name: cookie.name, value: cookie.value };
   } catch {
+    // ignore: malformed Set-Cookie header returns null
     return null;
   }
 }
@@ -75,6 +76,7 @@ export function cookiesFromHar(har: unknown, host: string): HarCookie[] {
     try {
       entryHost = new URL(url).host;
     } catch {
+      // ignore: skip HAR entry with malformed URL
       continue;
     }
     if (entryHost !== host) continue;
@@ -132,6 +134,7 @@ export function bearerFromHar(har: unknown, host: string): string | null {
     try {
       entryHost = new URL(url).host;
     } catch {
+      // ignore: skip HAR entry with malformed URL
       continue;
     }
     if (entryHost !== host) continue;

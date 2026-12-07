@@ -117,7 +117,11 @@ export async function readAgentGraphManifest(
     const parsed = (await file.json()) as AgentGraphBuildManifest;
     if (parsed.version !== AGENT_GRAPH_MANIFEST_VERSION) return null;
     return parsed;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_agent_graph] corrupt or unreadable agent graph build manifest:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

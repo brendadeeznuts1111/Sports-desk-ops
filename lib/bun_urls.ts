@@ -105,6 +105,7 @@ export function parseBunReferenceUrl(raw: string): BunReferenceSymbol | null {
       symbolName,
     };
   } catch {
+    // ignore: malformed URL string returns null for symbol path extraction
     return null;
   }
 }
@@ -497,6 +498,7 @@ export function resolveBunSymbolReferenceUrl(symbol: string): BunUrl | null {
     try {
       return bunReferenceUrl(normalizedPath);
     } catch {
+      // ignore: non-normalizable reference path retains canonical URL
       return parsedRef.canonicalUrl;
     }
   }
@@ -510,6 +512,7 @@ export function resolveBunSymbolReferenceUrl(symbol: string): BunUrl | null {
     try {
       return bunReferenceUrl(directPath);
     } catch {
+      // ignore: non-reference direct path returns null
       return null;
     }
   }
@@ -603,6 +606,7 @@ export function canonicalBunUrl(raw: string): BunUrl | null {
   try {
     url = new URL(withScheme);
   } catch {
+    // ignore: invalid URL input returns null
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
@@ -638,6 +642,7 @@ export function sanitizeBunUrl(raw: string): BunUrl | null {
     if (!isBunPath(pathname)) return null;
     return `${BUN_ORIGIN}${pathname}${query}${url.hash}`;
   } catch {
+    // ignore: unparseable URL retains original canonical string
     return canonical;
   }
 }

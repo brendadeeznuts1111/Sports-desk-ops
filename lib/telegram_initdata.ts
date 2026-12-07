@@ -158,6 +158,7 @@ function parseUser(raw: string | null): InitDataUser | null {
   try {
     parsed = JSON.parse(raw);
   } catch {
+    // ignore: malformed Telegram initData user JSON fails closed to null
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
@@ -193,6 +194,7 @@ function parseChatId(raw: string | null): string | null {
   try {
     parsed = JSON.parse(raw);
   } catch {
+    // ignore: malformed Telegram initData chat JSON fails closed to null
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;

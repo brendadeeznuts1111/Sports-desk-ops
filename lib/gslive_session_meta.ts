@@ -26,6 +26,7 @@ export function readGsliveSessionMeta(): GsliveSessionMeta | null {
     if (parsed === null || typeof parsed !== "object") return null;
     return parsed;
   } catch {
+    // ignore: missing or invalid session metadata file returns null
     return null;
   }
 }
@@ -37,7 +38,7 @@ export async function writeGsliveSessionMeta(
   try {
     mkdirSync(dirname(path), { recursive: true });
   } catch {
-    /* best effort */
+    // ignore: best-effort parent directory creation before metadata write
   }
   await Bun.write(path, `${JSON.stringify(meta, null, 2)}\n`);
 }

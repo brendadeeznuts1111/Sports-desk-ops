@@ -1143,7 +1143,7 @@ function normalizeGsliveBetReportRow(
         marketKind = "moneyline";
       }
     } catch {
-      /* ignore malformed betDetails */
+      // ignore: non-JSON or malformed betDetails skips market-kind enrichment
     }
   }
 
@@ -1497,6 +1497,7 @@ export function normalizeObservationCorpus(
         sk = String(bd["sk"] ?? "");
         kRaw = String(bd["k"] ?? "");
       } catch {
+        // ignore: skip wager row with malformed betDetails JSON
         continue;
       }
       const fVal = Number(raw["fVal"]);

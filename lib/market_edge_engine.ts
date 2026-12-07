@@ -788,7 +788,7 @@ export async function streamAndAggregateMarketEdges(
         }
       }
     } catch {
-      // Not a single JSON document, fall through to line-by-line streaming
+      // ignore: non-single-JSON file falls through to JSONL line streaming
     }
   }
 
@@ -814,8 +814,11 @@ export async function streamAndAggregateMarketEdges(
         if (!trimmed) continue;
         try {
           records.push(JSON.parse(trimmed));
-        } catch {
-          // Skip malformed lines
+        } catch (err) {
+          console.warn(
+            "[market_edge_engine] skipping malformed JSONL line in market edge input:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
     } finally {

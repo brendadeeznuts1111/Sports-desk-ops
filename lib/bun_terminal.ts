@@ -118,6 +118,7 @@ export function canAllocatePty(): boolean {
     probe.close();
     return probe.closed;
   } catch {
+    // ignore: PTY capability probe returns false when Bun.Terminal is unsupported
     return false;
   }
 }
@@ -691,7 +692,7 @@ export class TerminalSession implements AsyncDisposable {
       try {
         term.close();
       } catch {
-        // ignore cleanup failure
+        // ignore: terminal handle may already be closed during cleanup
       }
       if (readState() === "authorizing") {
         this._machine.transition({ kind: "unstarted" }, "spawn_failed");
@@ -971,7 +972,7 @@ export class TerminalSession implements AsyncDisposable {
           await Promise.race([this._proc.exited, Bun.sleep(200)]);
         }
       } catch {
-        // ignore errors during cleanup
+        // ignore: best-effort subprocess termination cleanup ignores exit race
       }
     }
     this.close();

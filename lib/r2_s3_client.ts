@@ -830,7 +830,11 @@ export class R2S3Client {
   private async bodySize(key: string): Promise<number> {
     try {
       return (await this.client.file(key).arrayBuffer()).byteLength;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[r2_s3_client] fallback bodySize read failed; returning 0:",
+        err instanceof Error ? err.message : String(err),
+      );
       return 0;
     }
   }

@@ -30,6 +30,7 @@ export function decodeAssetName(raw: string): string | null {
   try {
     return decodeURIComponent(raw);
   } catch {
+    // ignore: malformed percent-encoding in asset path fails closed to null
     return null;
   }
 }
@@ -60,7 +61,8 @@ export function containedAssetPath(dir: string, name: string): string | null {
     resolvedDir = realpathSync(dir);
     resolvedFile = realpathSync(join(dir, decoded));
   } catch {
-    return null; // missing, dangling link, or an unreadable parent
+    // ignore: missing file, dangling symlink, or unreadable parent fails closed to null
+    return null;
   }
   const fromDir = relative(resolvedDir, resolvedFile);
   if (fromDir === "" || fromDir.startsWith("..") || fromDir.startsWith(sep))

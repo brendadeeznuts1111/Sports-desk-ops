@@ -54,6 +54,7 @@ export function registryHost(url: string): string {
     const parsed = new URL(url);
     return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/$/, "")}`;
   } catch {
+    // ignore: malformed registry URL returned unchanged
     return url;
   }
 }

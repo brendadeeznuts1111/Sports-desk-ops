@@ -78,13 +78,17 @@ export function createJsonThresholdStateStore(
       try {
         text = await readFile(path, "utf8");
       } catch {
-        // Absent (normal first run) or unreadable: fail open to the empty mask.
+        // ignore: absent or unreadable threshold mask file fails open to empty bitset
         return asBitSet32(0);
       }
       let parsed: unknown;
       try {
         parsed = JSON.parse(text);
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[threshold_alert_runtime] corrupt threshold alert mask JSON; failing open to empty bitset:",
+          err instanceof Error ? err.message : String(err),
+        );
         return asBitSet32(0);
       }
       return parsePersistedMask(parsed) ?? asBitSet32(0);

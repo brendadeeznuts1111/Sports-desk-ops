@@ -78,6 +78,7 @@ function defaultStat(path: string): { size: number; mtimeMs: number } | null {
     const st = statSync(path);
     return { size: st.size, mtimeMs: st.mtimeMs };
   } catch {
+    // ignore: missing rankings file returns null stat
     return null;
   }
 }
@@ -90,7 +91,7 @@ export async function loadCustomerRankingsDailyState(
     const parsed = JSON.parse(raw) as CustomerRankingsDailyState;
     if (parsed?.schemaVersion === 1) return parsed;
   } catch {
-    /* first run */
+    // ignore: missing daily rankings state file is expected on first run
   }
   return {
     schemaVersion: 1,
