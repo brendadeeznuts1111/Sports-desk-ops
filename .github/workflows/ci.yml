@@ -202,6 +202,9 @@ jobs:
       - name: RBAC P0.6 expiry report-only check
         timeout-minutes: 1
         run: bun run scripts/governance_check.ts --report-only-expiry
+      - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
+        timeout-minutes: 2
+        run: bun run check:hygiene-baselines
       - name: Bun docs & shape manifest baselines
         timeout-minutes: 3
         run: bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json && bun scripts/bun_shape_contracts.ts --check && bun test tests/bun_shapes_manifest.test.ts tests/bun_shapes_coverage.test.ts tests/language_coverage.test.ts
@@ -436,6 +439,9 @@ jobs:
       - name: Manager boot oracle runtime + slice guard
         timeout-minutes: 2
         run: bun run verify:manager-oracle-slices
+      - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
+        timeout-minutes: 2
+        run: bun run check:hygiene-baselines
       - name: Manager oracle gates (exit 10 BLOCKED ok, 1 FAILED)
         timeout-minutes: 2
         run: bash scripts/ci/run-manager-oracle-gates.sh
