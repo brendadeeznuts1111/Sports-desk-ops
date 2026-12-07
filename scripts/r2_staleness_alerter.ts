@@ -41,6 +41,7 @@ import {
   buildReport,
   formatDeliveryLine,
   formatReport,
+  formatStaleKeySummaryLines,
   formatStepSummaryTable,
   parseLastModified,
   publicUrlFor,
@@ -125,7 +126,7 @@ async function sendTelegram(
   botToken: string,
   chatId: string,
   text: string,
-): Promise<{ ok: boolean; detail: string }> {
+): Promise<{ ok: boolean; detail: string; status?: number }> {
   try {
     const response = await fetch(
       `https://api.telegram.org/bot${botToken}/sendMessage`,
@@ -140,21 +141,47 @@ async function sendTelegram(
         }),
       },
     );
-    const body = (await response.json()) as {
-      ok?: boolean;
-      description?: string;
-    };
+    let body: { ok?: boolean; description?: string } = {};
+    try {
+      body = (await response.json()) as {
+        ok?: boolean;
+        description?: string;
+      };
+    } catch {
+      // ignore: non-JSON Telegram error bodies still surface HTTP status below
+    }
     if (response.ok && body.ok === true) {
       return { ok: true, detail: "sent" };
     }
     return {
       ok: false,
+      status: response.status,
       detail: `telegram HTTP ${response.status} ${body.description ?? "(no description)"}`,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, detail: `telegram fetch threw: ${message}` };
   }
+}
+
+export function formatR2TelegramFailureAnnotation(
+  detail: string,
+  status?: number,
+): string {
+  if (status === 401 || /\b401\b/.test(detail)) {
+    return `::error::TELEGRAM_BOT_TOKEN rejected (401) (${detail}) — rotate or verify repository secret TELEGRAM_BOT_TOKEN (value not printed). Refs #672`;
+  }
+  return `::error::r2_staleness_alerter Telegram send failed (${detail}) — verify repository secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (values not printed).`;
+}
+
+export function formatR2TelegramFailureSummary(
+  detail: string,
+  status?: number,
+): string {
+  if (status === 401 || /\b401\b/.test(detail)) {
+    return `\n### Telegram delivery fallback\n\nTELEGRAM_BOT_TOKEN rejected (401) (\`${detail}\`). Rotate or verify repository secret \`TELEGRAM_BOT_TOKEN\` (values are never logged; Refs #672).\n`;
+  }
+  return `\n### Telegram delivery fallback\n\nTelegram send failed (\`${detail}\`). Verify repository secrets \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` (values are never logged).\n`;
 }
 
 /** One JSONL line per run, for the GH Actions log and local `jq` greps. */
@@ -217,6 +244,10 @@ async function main(): Promise<AlerterExit> {
     })),
   });
 
+  for (const line of formatStaleKeySummaryLines(report)) {
+    console.warn(`[r2_staleness_alerter] ${line}`);
+  }
+
   // Write the table before any network attempt: a hung or failed Telegram POST
   // must not erase the evidence that the probe ran.
   await appendSummary(formatStepSummaryTable(report));
@@ -237,7 +268,10 @@ async function main(): Promise<AlerterExit> {
     const detail =
       "missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID; cannot send alert";
     logRunLine({ kind: "alerter-error", detail });
-    await appendSummary(formatDeliveryLine({ state: "not-attempted", detail }));
+    console.log(`::error::r2_staleness_alerter cannot send — ${detail}`);
+    await appendSummary(
+      `\n${formatDeliveryLine({ state: "not-attempted", detail })}\n\n> Check repository secrets \`TELEGRAM_BOT_TOKEN\` and \`TELEGRAM_CHAT_ID\` (values not printed).\n`,
+    );
     return ALERTER_EXIT.alerterError;
   }
 
@@ -259,7 +293,13 @@ async function main(): Promise<AlerterExit> {
       send.ok ? { state: "sent" } : { state: "failed", detail: send.detail },
     )}`,
   );
-  if (!send.ok) return ALERTER_EXIT.alerterError;
+  if (!send.ok) {
+    console.log(formatR2TelegramFailureAnnotation(send.detail, send.status));
+    await appendSummary(
+      formatR2TelegramFailureSummary(send.detail, send.status),
+    );
+    return ALERTER_EXIT.alerterError;
+  }
   return ALERTER_EXIT.degraded;
 }
 
