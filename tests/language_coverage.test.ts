@@ -62,6 +62,7 @@ const COVERAGE: Readonly<Record<string, string>> = {
 
 const EXACT_FILES: Readonly<Record<string, string>> = {
   _headers: "Cloudflare Pages headers gate",
+  ".github/CODEOWNERS": "check:hotspot-ssot (CODEOWNERS coverage gate)",
   "infra/pages/_headers": "Cloudflare Pages headers gate",
   "bin/dx": "bash -n",
   "bin/wrangler": "bash -n",
