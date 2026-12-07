@@ -10,6 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord } from "./shared_primitives.ts";
 
 export const BUN_RUNTIME_PIN_CODES = {
   missing: "E_BUN_RUNTIME_PIN_MISSING",
@@ -70,10 +71,6 @@ export function normalizeBunVersion(
 function readTextIfExists(path: string): string | undefined {
   if (!existsSync(path)) return undefined;
   return readFileSync(path, "utf8");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

@@ -1441,7 +1441,17 @@ const LIVE_BETS_PATH = "data/live-bets.json";
 async function readArtifact(path: string): Promise<unknown> {
   try {
     return await Bun.file(path).json();
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT") {
+      console.warn(
+        `[watchlist_signal_engine] failed to read signal artifact (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return null;
   }
 }

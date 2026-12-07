@@ -149,7 +149,9 @@ describe("stalled subscriber on a real Bun.serve", () => {
         message() {},
       },
     });
-    stops.push(() => server.stop(true));
+    stops.push(() => {
+      void server.stop(true);
+    });
     const peer = await stalledPeer(server.port as number, "/");
     stops.push(peer.end);
     expect(await until(() => server.subscriberCount("t") === 1, 2000)).toBe(

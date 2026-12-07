@@ -34,6 +34,7 @@ import {
   messageDigest,
   type TelegramAlertAuditRow,
 } from "./telegram_alert_audit.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /* -------------------------------------------------------------------------- */
 /* Public shapes (frozen by the build contract)                                */
@@ -256,10 +257,6 @@ interface AlertStateFile {
 
 interface LoadedAlertState {
   readonly entries: Map<string, AlertStateEntry>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function isSeverity(value: unknown): value is FlagSeverity {

@@ -21,6 +21,7 @@ import {
   MAX_LIMIT,
   type ProfileField,
 } from "./profile_query_schema.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export { DEFAULT_LIMIT, MAX_LIMIT, type ProfileField };
 
@@ -62,9 +63,6 @@ export function isToolError(value: unknown): value is ToolError {
       (value as { toolError?: unknown }).toolError === true)
   );
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const finite = (value: unknown, where: string): number => {
   if (typeof value !== "number" || !Number.isFinite(value)) {

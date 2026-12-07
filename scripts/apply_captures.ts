@@ -62,6 +62,8 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { isRecord } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                  */
@@ -287,14 +289,6 @@ export interface ApplyResult {
   readonly auditRecord: string | null;
   readonly errors: readonly string[];
   readonly warnings: readonly string[];
-}
-
-/* -------------------------------------------------------------------------- */
-/* Small typed readers                                                        */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readString(

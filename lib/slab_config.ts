@@ -20,6 +20,7 @@
 
 import { isAbsolute, posix } from "node:path";
 import { capacity, meta, paths, sentinels, unsafe } from "../config/slab.toml";
+import { isRecord } from "./shared_primitives.ts";
 
 export const SLAB_SCHEMA = "sportsdesk-slab/v1" as const;
 /** 64 MiB: a window larger than this is a configuration error, not a budget. */
@@ -84,10 +85,6 @@ export function assertRelativePath(value: unknown, label: string): string {
     throw new SlabConfigError(`${label} must not contain ".."`);
   }
   return candidate;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Validate one parsed slab table; returns a frozen snapshot. */

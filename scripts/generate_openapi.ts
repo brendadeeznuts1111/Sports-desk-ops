@@ -60,6 +60,7 @@ import {
   GSLIVE_OPENAPI_EXTENSION,
   renderGSLiveDocsMarkdown,
 } from "../lib/gslive_api_docs.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 /* -------------------------------------------------------------------------- */
 /* Paths and run options                                                      */
@@ -269,10 +270,6 @@ const SUMMARIES: Readonly<Record<string, string>> = {
 /* -------------------------------------------------------------------------- */
 
 type JsonObject = { [key: string]: unknown };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function fail(message: string): never {
   throw new Error(`generate_openapi: ${message}`);

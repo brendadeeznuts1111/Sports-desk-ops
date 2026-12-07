@@ -16,6 +16,7 @@ import { parseArgs } from "node:util";
 import workflowYaml from "../.github/workflows/ci.yml" with { type: "yaml" };
 import { stepMatchesEvent } from "../lib/ci_event_filter.ts";
 import { isInstallStep } from "../lib/ci_install_step.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 type Step = {
   job: string;
@@ -46,10 +47,6 @@ function parseCli() {
     console.error(`${(error as Error).message}\n${USAGE}`);
     process.exit(2);
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function loadSteps(): Step[] {

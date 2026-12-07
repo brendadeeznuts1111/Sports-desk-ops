@@ -12,6 +12,8 @@
  */
 
 import { atomicWrite } from "./f402_agent_graph_artifacts.ts";
+import { sha256Hex } from "./shared_primitives.ts";
+export { sha256Hex };
 
 /** The clipboard held no image. Not an error in the system: nothing was captured. */
 export const ERR_SCREENSHOT_CLIPBOARD_EMPTY = "ERR_SCREENSHOT_CLIPBOARD_EMPTY";
@@ -201,10 +203,6 @@ export function readClipboardImage(
     );
   }
   return candidate as ClipboardImage;
-}
-
-export function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
 /** `screenies/YYYY/MM/DD/<sha12>.<ext>` — dated, content-addressed, and stable across runs. */

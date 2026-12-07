@@ -34,7 +34,16 @@ function padRight(text: string, width: number): string {
   return padDisplay(text, width);
 }
 
-export function runGovernanceCli(argv: readonly string[]): number {
+export interface GovernanceCliOptions {
+  readonly nowMs?: number;
+  readonly tasksMarkdown?: string;
+  readonly reportOnlyExpiry?: boolean;
+}
+
+export function runGovernanceCli(
+  argv: readonly string[],
+  options?: GovernanceCliOptions,
+): number {
   if (argv.includes("--help") || argv.includes("-h")) {
     console.log(
       [
@@ -58,6 +67,7 @@ export function runGovernanceCli(argv: readonly string[]): number {
         "  --out <path>        Write output to file instead of stdout",
         "  --role <roleId>     Filter scorecard/task output to a single DeskRoleId",
         "  --strict-warnings   Fail (exit 1) on warnings in addition to errors",
+        "  --report-only-expiry  Emit ::warning annotations for overdue risk-acceptance expiries instead of failing",
       ].join("\n"),
     );
     return 0;
@@ -74,7 +84,14 @@ export function runGovernanceCli(argv: readonly string[]): number {
     return 2;
   }
 
-  const report = buildGovernanceReport();
+  const report = buildGovernanceReport({
+    ...(options?.nowMs !== undefined ? { now: new Date(options.nowMs) } : {}),
+    ...(options?.tasksMarkdown !== undefined
+      ? { tasksMarkdown: options.tasksMarkdown }
+      : {}),
+  });
+  const reportOnlyExpiry =
+    options?.reportOnlyExpiry === true || argv.includes("--report-only-expiry");
   const outPath = flagValue(argv, "--out");
   const wantJson = argv.includes("--json");
   const wantMarkdown = argv.includes("--markdown");
@@ -434,6 +451,23 @@ export function runGovernanceCli(argv: readonly string[]): number {
         );
       }
     }
+  }
+
+  if (reportOnlyExpiry) {
+    for (const finding of report.findings) {
+      if (finding.code === "TASK_EXPIRY_OVERDUE") {
+        console.warn(
+          `::warning title=RBAC risk-acceptance expiry (${finding.target})::${finding.detail} (Refs #17)`,
+        );
+      }
+    }
+    const nonExpiryFindings = report.findings.filter(
+      (f) => f.code !== "TASK_EXPIRY_OVERDUE",
+    );
+    const failed = strictWarnings
+      ? nonExpiryFindings.length > 0
+      : nonExpiryFindings.some((f) => f.severity === "error");
+    return failed ? 1 : 0;
   }
 
   const failed = strictWarnings

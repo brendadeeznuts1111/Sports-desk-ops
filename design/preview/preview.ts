@@ -18,7 +18,6 @@
  * Pure and offline: no network, no env reads, no timestamps. `bun design/preview/build.ts`
  * writes the bundle; tests/design_preview_build.test.ts builds it in memory.
  */
-import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import tokensToml from "../tokens.toml";
@@ -45,6 +44,7 @@ import {
   STRESS_ROWS,
   VIEWPORT_PRESETS,
 } from "./features.ts";
+import { sha256Hex } from "../../lib/shared_primitives.ts";
 
 export const PREVIEW_SOURCES = {
   tokensCss: "src/dashboard/tokens.generated.css",
@@ -121,9 +121,6 @@ export interface DesignPreviewAudit {
   readonly counts: Record<keyof typeof EXPECTED_VARIANT_COUNTS, number>;
   readonly issues: readonly DesignPreviewIssue[];
 }
-
-const sha256Hex = (data: string | Uint8Array): string =>
-  createHash("sha256").update(data).digest("hex");
 const px = (n: number): string => (n === 0 ? "0" : `${n}px`);
 const tokensVersion = (): string =>
   String((tokensToml as { meta?: { version?: unknown } }).meta?.version ?? "?");

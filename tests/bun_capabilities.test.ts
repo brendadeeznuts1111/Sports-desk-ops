@@ -1004,7 +1004,7 @@ describe("Bun capabilities used by the ops tooling", () => {
       stderr: "ignore",
     });
     await proc.exited;
-    const usage = await proc.resourceUsage();
+    const usage = proc.resourceUsage();
     if (usage === undefined) {
       throw new Error("resourceUsage() returned undefined after exit");
     }

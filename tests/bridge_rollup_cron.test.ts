@@ -993,4 +993,46 @@ describe("bridge job failure surfacing", () => {
     expect(result.jobs[0]?.ok).toBe(false);
     expect(result.jobs[0]?.error).toContain("HTTP 401");
   });
+
+  test("warns on skipped bridge jobs using credential names only (Refs #673)", async () => {
+    const root = makeRoot();
+    const secretSentinel = "SUPER_SECRET_DO_NOT_LOG_VALUE_98765";
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((a) => String(a)).join(" "));
+    };
+    try {
+      await runBridgeRollupCycle({
+        root,
+        env: { UNRELATED_SECRET: secretSentinel },
+        jobs: ["bridge3a", "bridge3c"],
+        ensureGsliveSession: async () => {},
+        ensureF402Session: async () => {},
+        spawnJob: async () => ({
+          exitCode: 0,
+          stdout: "",
+          stderr: "",
+          timedOut: false,
+        }),
+        readArtifact: async () => null,
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3a") && w.includes("F402_AGENT_ID"),
+      ),
+    ).toBe(true);
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3c") && w.includes("GSLIVE_SESSION_ID"),
+      ),
+    ).toBe(true);
+    for (const line of warnings) {
+      expect(line).not.toContain(secretSentinel);
+    }
+  });
 });

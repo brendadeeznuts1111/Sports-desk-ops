@@ -293,7 +293,7 @@ describe("mounting", () => {
   });
 
   test("mounted webview server serves the same manifest", async () => {
-    const server = await startServer({
+    const server = startServer({
       port: 0,
       mcpAuthToken: () => BEARER_FIXTURE,
     });

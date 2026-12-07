@@ -148,7 +148,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    ctx.blockConcurrencyWhile(async () => {
+    void ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS ppm_live_ticks (
           event_id INTEGER NOT NULL,

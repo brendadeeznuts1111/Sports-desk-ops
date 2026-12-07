@@ -1199,9 +1199,24 @@ export async function runBridgeRollupCycle(
   let gsliveSessionReady: boolean | null = null;
   let gsliveSessionError: string | null = null;
 
+  const warnSkippedBridgeJob = (job: BridgeRollupJobSpec): void => {
+    const credentialNames =
+      job.requiredEnv.length > 0
+        ? job.requiredEnv
+        : GSLIVE_SESSION_JOB_IDS.has(job.id)
+          ? ["GSLIVE_SESSION_ID"]
+          : F402_SESSION_JOB_IDS.has(job.id)
+            ? ["F402_AGENT_ID", "F402_BEARER_TOKEN"]
+            : ["session"];
+    console.warn(
+      `[bridge_rollup_cron] skipping job ${job.id} (${job.label}): missing credentials (${credentialNames.join(", ")})`,
+    );
+  };
+
   for (const job of selected) {
     if (F402_SESSION_JOB_IDS.has(job.id)) {
       if (f402SessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1219,6 +1234,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           f402SessionReady = false;
           f402SessionError = `F402 auth failed: ${describeError(error)}`;
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1234,6 +1250,7 @@ export async function runBridgeRollupCycle(
 
     if (GSLIVE_SESSION_JOB_IDS.has(job.id)) {
       if (gsliveSessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1251,6 +1268,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           gsliveSessionReady = false;
           gsliveSessionError = gsliveSessionFailureMessage(error);
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1266,6 +1284,7 @@ export async function runBridgeRollupCycle(
 
     const decision = await credentials.check(job);
     if (!decision.ok) {
+      warnSkippedBridgeJob(job);
       jobs.push({
         id: job.id,
         label: job.label,

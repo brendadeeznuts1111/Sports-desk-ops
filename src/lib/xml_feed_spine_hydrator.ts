@@ -25,6 +25,7 @@ import {
   SUBSPORT_UNKNOWN_CODE6,
 } from "./portal_taxonomy_normalizer.ts";
 import { parseXmlCompactDocument } from "./xml_ingest_preflight.ts";
+import { isRecord } from "../../lib/shared_primitives.ts";
 
 export type { SubSportComboPackedKey15 } from "./portal_taxonomy_normalizer.ts";
 
@@ -134,10 +135,6 @@ function parseLine(lineRaw: string | null): ParsedLine {
     return { hundredths: 0, unknown: true };
   }
   return { hundredths: hundredths | 0, unknown: false };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isRecordList(

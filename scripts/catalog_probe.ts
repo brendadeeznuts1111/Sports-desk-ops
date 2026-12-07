@@ -35,6 +35,7 @@ import {
   readProxyEnv,
   redactProxyUrl,
 } from "./capture/proxy.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 const CLI_NAME = "catalog_probe";
 const SPORTS_ENDPOINT = "/cloud/api/Manager/getSportsType";
@@ -511,10 +512,6 @@ export async function runCatalogProbe(
 
 function args0WantsHelp(argv: readonly string[]): boolean {
   return argv.includes("--help") || argv.includes("-h");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 if (import.meta.main) {

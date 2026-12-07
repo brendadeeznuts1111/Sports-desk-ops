@@ -16,6 +16,7 @@
  * that the change matches the vendor's changelog. See `docs/runbooks/cdn-pin-update.md`.
  */
 
+import { appendFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { extractExternalAssets } from "../lib/f402_cdn_assets.ts";
@@ -37,6 +38,7 @@ import {
   EXPLICIT_CDN_ASSETS,
   fetchAssetOutcome,
   extractAmdModuleIds,
+  formatDriftedBundlesSummaryTable,
   loadCdnManifest,
   mapConcurrent,
   pinnedAssetFetchUrl,
@@ -45,7 +47,11 @@ import {
   sha256Hex,
   sriFor,
 } from "../lib/f402_cdn_pin.ts";
-import type { CdnAssetPin, CdnManifest } from "../lib/f402_cdn_pin.ts";
+import type {
+  CdnAssetPin,
+  CdnManifest,
+  DriftedBundleRow,
+} from "../lib/f402_cdn_pin.ts";
 import { isToleratedVendorRotation } from "../lib/f402_cdn_pin.ts";
 
 const CONCURRENCY = 8;
@@ -298,6 +304,7 @@ async function check(): Promise<void> {
   const html = await fetchDocumentHtml();
   const coverage = checkDocumentCoverage(html, manifest);
   const details: string[] = [];
+  const driftedRows: DriftedBundleRow[] = [];
   const warnings: string[] = [];
   let driftCount = 0;
   let infrastructureCount = 0;
@@ -307,10 +314,24 @@ async function check(): Promise<void> {
     details.push(
       `unpinned ${url}: loaded by ${manifest.documentUrl}, absent from cdn-manifest.json`,
     );
+    driftedRows.push({
+      kind: "unpinned",
+      url,
+      pinnedBytes: null,
+      liveBytes: null,
+      detail: `loaded by ${manifest.documentUrl}, absent from cdn-manifest.json`,
+    });
   }
   for (const url of coverage.removed) {
     driftCount += 1;
     details.push(`removed ${url}: pinned but no longer loaded by the document`);
+    driftedRows.push({
+      kind: "removed",
+      url,
+      pinnedBytes: manifest.assets[url]?.bytes ?? null,
+      liveBytes: null,
+      detail: "pinned but no longer loaded by the document",
+    });
   }
 
   const rows = await mapConcurrent(
@@ -334,6 +355,13 @@ async function check(): Promise<void> {
       details.push(
         `unpinned ${managerUrl}: controller module not in the manifest`,
       );
+      driftedRows.push({
+        kind: "unpinned",
+        url: managerUrl,
+        pinnedBytes: null,
+        liveBytes: null,
+        detail: "controller module not in the manifest",
+      });
     }
   }
 
@@ -357,6 +385,13 @@ async function check(): Promise<void> {
         details.push(
           `byte_drift ${url}: live ${liveSha256} (${outcome.bytes.length}B) != pinned ${pin.sha256} (${pin.bytes}B)`,
         );
+        driftedRows.push({
+          kind: "byte_drift",
+          url,
+          pinnedBytes: pin.bytes,
+          liveBytes: outcome.bytes.length,
+          detail: `sha256 ${pin.sha256.slice(0, 12)}… -> ${liveSha256.slice(0, 12)}…`,
+        });
         continue;
       }
       if ((await sriFor(outcome.bytes)) !== pin.sri) {
@@ -364,6 +399,13 @@ async function check(): Promise<void> {
         details.push(
           `sri_mismatch ${url}: manifest sri is not the sri of the pinned bytes`,
         );
+        driftedRows.push({
+          kind: "sri_mismatch",
+          url,
+          pinnedBytes: pin.bytes,
+          liveBytes: outcome.bytes.length,
+          detail: "manifest sri is not the sri of the pinned bytes",
+        });
         continue;
       }
       const referenceDrift = cssReferenceDrift(pin, outcome.bytes, url);
@@ -372,6 +414,13 @@ async function check(): Promise<void> {
         details.push(
           `css_reference_drift ${url}: ${referenceDrift.join(", ")}`,
         );
+        driftedRows.push({
+          kind: "css_reference_drift",
+          url,
+          pinnedBytes: pin.bytes,
+          liveBytes: outcome.bytes.length,
+          detail: referenceDrift.join(", "),
+        });
       }
       const sinkAnchors = missingModuleSinkAnchors(
         url,
@@ -382,11 +431,25 @@ async function check(): Promise<void> {
         details.push(
           `module_sink_anchor_missing ${url}: ${sinkAnchors.join(", ")} — the overlay wrapper is inert`,
         );
+        driftedRows.push({
+          kind: "module_sink_anchor_missing",
+          url,
+          pinnedBytes: pin.bytes,
+          liveBytes: outcome.bytes.length,
+          detail: `missing ${sinkAnchors.join(", ")}`,
+        });
       }
       continue;
     }
     infrastructureCount += 1;
     details.push(`${outcome.kind} ${url}: ${describeOutcome(outcome)}`);
+    driftedRows.push({
+      kind: outcome.kind,
+      url,
+      pinnedBytes: pin.bytes,
+      liveBytes: null,
+      detail: describeOutcome(outcome),
+    });
   }
 
   if (managerUrl !== null && managerRow?.outcome.kind === "ok") {
@@ -415,24 +478,60 @@ async function check(): Promise<void> {
       details.push(
         `app_module_unpinned ${url}: reachable from the AMD graph but not pinned`,
       );
+      driftedRows.push({
+        kind: "app_module_unpinned",
+        url,
+        pinnedBytes: null,
+        liveBytes: null,
+        detail: "reachable from the AMD graph but not pinned",
+      });
     }
     for (const failed of coverage.unreachable) {
       driftCount += 1;
       details.push(
         `app_module_unreachable ${failed}: required by the AMD graph but does not load`,
       );
+      driftedRows.push({
+        kind: "app_module_unreachable",
+        url: failed,
+        pinnedBytes: null,
+        liveBytes: null,
+        detail: "required by the AMD graph but does not load",
+      });
     }
     for (const anchor of missingExternalViewGuardAnchors(managerJs)) {
       driftCount += 1;
       details.push(
         `guard_anchor_missing ${anchor}: manager.js no longer contains the external-view target; the wrapper is inert`,
       );
+      driftedRows.push({
+        kind: "guard_anchor_missing",
+        url: managerUrl,
+        pinnedBytes: managerRow.pin.bytes,
+        liveBytes: managerRow.outcome.bytes.length,
+        detail: `missing guard anchor ${anchor}`,
+      });
     }
   }
 
   for (const warning of warnings) console.error(`  WARN ${warning}`);
 
   if (details.length > 0) {
+    const summaryTable = formatDriftedBundlesSummaryTable(driftedRows, {
+      vendorVersion: manifest.vendorVersion,
+      documentUrl: manifest.documentUrl,
+    });
+    console.error(summaryTable);
+    const summaryPath = Bun.env.GITHUB_STEP_SUMMARY?.trim();
+    if (summaryPath) {
+      try {
+        appendFileSync(summaryPath, `${summaryTable}\n`);
+      } catch (err) {
+        console.error(
+          `pin:cdn: failed to append GITHUB_STEP_SUMMARY (${summaryPath}): ${String(err)}`,
+        );
+      }
+    }
     console.error(
       JSON.stringify({
         signal: "CDN_ASSET_DRIFT",
