@@ -183,9 +183,13 @@ with `bun run audit:tool-calls`.
   `bun run lint:native:doctor` lists every candidate and probe result; `--print-resolved` prints
   only the selected binary. `bunfig.toml` `[lint].config` points native lint at
   `config/oxlintrc.json` (preserving oxlint defaults while keeping `ignorePatterns` root-relative
-  in `bunfig.toml`); the type-aware split (`config/oxlintrc.type-aware.json`) is passed explicitly
-  via `-c` by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
-  pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware` pass first
+  in `bunfig.toml`); that config carries the Bun-only rules (`bun/*`, `bun:test/*`) that stock
+  oxlint does not know. `config/oxlintrc.oxlint.json` is the derived, stock-oxlint-compatible
+  projection of the same policy — regenerate it with `bun run lint:portable:write` and check it
+  with `bun run lint:portable`. The type-aware split (`config/oxlintrc.type-aware.json`) is passed
+  explicitly via `-c` by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a
+  check on the pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware`
+  pass first
   generates the gitignored `packages/nsh-desk/.nsh/types` with `bun run nsh:check` (exit 2 with the
   install command when no `nsh` is found: `bash scripts/ci/install-nsh.sh`).
 - **CI's lint gate is the required `lint-native` job** on `bun-version: canary`; it runs

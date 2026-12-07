@@ -1,0 +1,43 @@
+{
+  "categories": {
+    "correctness": "warn"
+  },
+  "rules": {
+    "eqeqeq": ["error", "smart"],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "semver",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "compare-versions",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "semver-compare",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "node-semver",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["semver/*", "semver/**"],
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          }
+        ]
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-require-imports": "error",
+    "preserve-caught-error": "warn",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/require-module-attributes": "error",
+    "unicorn/prefer-array-flat-map": "error"
+  }
+}

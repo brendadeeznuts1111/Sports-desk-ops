@@ -165,6 +165,8 @@
     "lint:native:doctor": "bun run scripts/lint_native.ts --doctor",
     "lint:floating-promises:baseline": "bun run scripts/check_no_floating_promises_baseline.ts",
     "lint:no-cast-to-brand:baseline": "bun run scripts/check_no_cast_to_brand_baseline.ts",
+    "lint:portable": "bun run scripts/render_oxlint_portable.ts",
+    "lint:portable:write": "bun run scripts/render_oxlint_portable.ts --write",
     "lint:verify-surface": "bun run scripts/verify_lint_surface.ts",
     "lint:canary": "bun run scripts/lint_native.ts --deny-warnings",
     "verify:lint-surface": "bun run scripts/verify_lint_surface.ts",
