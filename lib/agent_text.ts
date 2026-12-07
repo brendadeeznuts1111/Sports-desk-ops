@@ -35,10 +35,7 @@ export interface AgentTextIssue {
   readonly path: string;
   readonly line: number;
   readonly kind:
-    | "dead-path"
-    | "unknown-script"
-    | "unknown-dx-command"
-    | "skill-frontmatter";
+    "dead-path" | "unknown-script" | "unknown-dx-command" | "skill-frontmatter";
   readonly detail: string;
 }
 
