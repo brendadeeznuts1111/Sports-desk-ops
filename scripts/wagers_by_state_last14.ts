@@ -23,10 +23,14 @@
 import {
   parseWagersFromCsvRows,
   computeGroupSizes,
+  deskDayBounds,
+  formatDeskDayYmd,
+  parseDateArgYmd,
   parseFilters,
   parseFormat,
   parseGroupBy,
   parseTopArg,
+  shiftDeskDayYmd,
   takeTop,
   groupValue,
   bucketBy,
@@ -37,7 +41,6 @@ import {
   applyFilters,
   sortGroups,
   renderReport,
-  parseDateArg,
   reportConfig,
   type WagersConfig,
 } from "../lib/wagers_report.ts";
@@ -89,6 +92,52 @@ function parseCSV(text: string): string[][] {
     rows.push(row);
   }
   return rows;
+}
+
+export interface Last14DeskWindow {
+  readonly fromYmd: string;
+  readonly toYmd: string;
+  readonly fromDay: Date;
+  readonly toDay: Date;
+  readonly label: string;
+}
+
+/** Resolve `--from`/`--to` or `--days` into explicit `America/Chicago` desk-day bounds. */
+export function resolveLast14DeskWindow(options: {
+  readonly fromRaw?: string;
+  readonly toRaw?: string;
+  readonly days?: number;
+  readonly defaultDays: number;
+  readonly now?: Date;
+}): Last14DeskWindow | null {
+  let fromYmd: string;
+  let toYmd: string;
+  let label: string;
+
+  if (options.fromRaw !== undefined && options.toRaw !== undefined) {
+    const parsedFrom = parseDateArgYmd(options.fromRaw);
+    const parsedTo = parseDateArgYmd(options.toRaw);
+    if (parsedFrom === null || parsedTo === null) return null;
+    fromYmd = parsedFrom;
+    toYmd = parsedTo;
+    label = `${fromYmd} → ${toYmd}`;
+  } else {
+    const days = options.days ?? options.defaultDays;
+    if (!Number.isFinite(days) || days < 1) return null;
+    toYmd = formatDeskDayYmd(options.now ?? new Date());
+    fromYmd = shiftDeskDayYmd(toYmd, -Math.trunc(days));
+    label = `last ${days} days (${fromYmd} → ${toYmd})`;
+  }
+
+  const fromBounds = deskDayBounds(fromYmd);
+  const toBounds = deskDayBounds(toYmd);
+  return {
+    fromYmd,
+    toYmd,
+    fromDay: fromBounds.start,
+    toDay: toBounds.end,
+    label,
+  };
 }
 
 async function main() {
@@ -160,48 +209,43 @@ Exit codes:
   }
   const groupLabel = cfg.groups[group].label;
 
-  let from: Date | null = null;
-  let to: Date | null = null;
-  let label = "";
+  let window: Last14DeskWindow | null = null;
 
   if (fromArg && toArg) {
-    from = parseDateArg(fromArg.slice("--from=".length));
-    to = parseDateArg(toArg.slice("--to=".length));
-    if (!from || !to) {
+    window = resolveLast14DeskWindow({
+      fromRaw: fromArg.slice("--from=".length),
+      toRaw: toArg.slice("--to=".length),
+      defaultDays,
+    });
+    if (window === null) {
       console.error(
         "wagers-by-state: invalid --from/--to date (use M/D/YYYY or YYYY-MM-DD)",
       );
       process.exit(1);
     }
-    label = `${from.toISOString().slice(0, 10)} → ${to.toISOString().slice(0, 10)}`;
   } else if (daysArg) {
     const days = Number(daysArg.slice("--days=".length));
-    if (!days || days < 1) {
+    window = resolveLast14DeskWindow({ days, defaultDays });
+    if (window === null) {
       console.error(
         `wagers-by-state: invalid --days value: ${daysArg.slice("--days=".length)}`,
       );
       process.exit(1);
     }
-    to = new Date();
-    from = new Date(to);
-    from.setDate(from.getDate() - days);
-    label = `last ${days} days (${from.toISOString().slice(0, 10)} → ${to.toISOString().slice(0, 10)})`;
   } else {
-    to = new Date();
-    from = new Date(to);
-    from.setDate(from.getDate() - defaultDays);
-    label = `last ${defaultDays} days (${from.toISOString().slice(0, 10)} → ${to.toISOString().slice(0, 10)})`;
+    window = resolveLast14DeskWindow({ defaultDays });
+    if (window === null) {
+      console.error(`wagers-by-state: invalid default days: ${defaultDays}`);
+      process.exit(1);
+    }
   }
+
+  const { fromDay, toDay, label } = window;
 
   // ---- Read + parse CSV ----
   const text = await Bun.file(csvPath).text();
   const rows = parseCSV(text.replace(/^\uFEFF/, ""));
   const [, ...data] = rows; // skip header
-
-  const fromDay = new Date(from);
-  fromDay.setHours(0, 0, 0, 0);
-  const toDay = new Date(to);
-  toDay.setHours(23, 59, 59, 999);
 
   const { wagers, shortRow, unparseableTime } = parseWagersFromCsvRows(
     data,
@@ -256,12 +300,14 @@ Exit codes:
   }
 }
 
-void (async () => {
-  try {
-    await main();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`wagers-by-state: ${message}`);
-    process.exit(1);
-  }
-})();
+if (import.meta.main) {
+  void (async () => {
+    try {
+      await main();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`wagers-by-state: ${message}`);
+      process.exit(1);
+    }
+  })();
+}

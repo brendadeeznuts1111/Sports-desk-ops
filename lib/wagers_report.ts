@@ -64,6 +64,169 @@ export function makeBetTimeParser(
   };
 }
 
+/** Canonical desk calendar time zone (`America/Chicago`). */
+export const DESK_TIME_ZONE = "America/Chicago";
+
+const DESK_ZONE_PARTS = new Intl.DateTimeFormat("en-US", {
+  timeZone: DESK_TIME_ZONE,
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+const DESK_ZONE_YMD = new Intl.DateTimeFormat("en-CA", {
+  timeZone: DESK_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function deskZoneOffsetMsAt(epochMs: number): number {
+  let year = Number.NaN;
+  let month = Number.NaN;
+  let day = Number.NaN;
+  let hour = Number.NaN;
+  let minute = Number.NaN;
+  let second = Number.NaN;
+  for (const part of DESK_ZONE_PARTS.formatToParts(new Date(epochMs))) {
+    switch (part.type) {
+      case "year":
+        year = Number(part.value);
+        break;
+      case "month":
+        month = Number(part.value);
+        break;
+      case "day":
+        day = Number(part.value);
+        break;
+      case "hour":
+        hour = Number(part.value);
+        break;
+      case "minute":
+        minute = Number(part.value);
+        break;
+      case "second":
+        second = Number(part.value);
+        break;
+    }
+  }
+  return Date.UTC(year, month - 1, day, hour, minute, second) - epochMs;
+}
+
+function deskWallClockToEpochMs(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  ms = 0,
+): number {
+  const wholeSecondWallMs = Date.UTC(
+    year,
+    month - 1,
+    day,
+    hour,
+    minute,
+    second,
+  );
+  const offset = deskZoneOffsetMsAt(
+    wholeSecondWallMs - deskZoneOffsetMsAt(wholeSecondWallMs),
+  );
+  return wholeSecondWallMs - offset + ms;
+}
+
+/** Format an instant as a `YYYY-MM-DD` desk calendar day in `America/Chicago`. */
+export function formatDeskDayYmd(date: Date): string {
+  return DESK_ZONE_YMD.format(date);
+}
+
+/** Parse a CLI date arg (`M/D/YYYY` or `YYYY-MM-DD`) into a validated `YYYY-MM-DD` calendar date. */
+export function parseDateArgYmd(text: string): string | null {
+  let y: number;
+  let mo: number;
+  let d: number;
+  const m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    mo = Number(m[1]);
+    d = Number(m[2]);
+    y = Number(m[3]);
+  } else {
+    const m2 = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m2) return null;
+    y = Number(m2[1]);
+    mo = Number(m2[2]);
+    d = Number(m2[3]);
+  }
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== mo - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return null;
+  }
+  return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** Shift a `YYYY-MM-DD` calendar date by `deltaDays` without local-TZ drift. */
+export function shiftDeskDayYmd(ymd: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (match === null) {
+    throw new RangeError(`invalid YYYY-MM-DD desk date: ${ymd}`);
+  }
+  const shifted = new Date(
+    Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]) + deltaDays,
+    ),
+  );
+  return shifted.toISOString().slice(0, 10);
+}
+
+export interface DeskDayBounds {
+  readonly ymd: string;
+  readonly start: Date;
+  readonly end: Date;
+}
+
+/** Exact `00:00:00.000`..`23:59:59.999` boundaries for a `YYYY-MM-DD` desk day in `America/Chicago` (DST-safe). */
+export function deskDayBounds(ymd: string): DeskDayBounds {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (match === null) {
+    throw new RangeError(`invalid YYYY-MM-DD desk date: ${ymd}`);
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const nextYmd = shiftDeskDayYmd(ymd, 1);
+  const nextMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nextYmd);
+  if (nextMatch === null) {
+    throw new RangeError(`invalid shifted YYYY-MM-DD desk date: ${nextYmd}`);
+  }
+  const startMs = deskWallClockToEpochMs(year, month, day, 0, 0, 0, 0);
+  const nextStartMs = deskWallClockToEpochMs(
+    Number(nextMatch[1]),
+    Number(nextMatch[2]),
+    Number(nextMatch[3]),
+    0,
+    0,
+    0,
+    0,
+  );
+  return {
+    ymd,
+    start: new Date(startMs),
+    end: new Date(nextStartMs - 1),
+  };
+}
+
 /** Parse a CLI date arg (M/D/YYYY or YYYY-MM-DD) → Date at midnight. */
 export function parseDateArg(text: string): Date | null {
   const m = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -409,13 +572,9 @@ export function parseGroupBy(args: string[], cfg: WagersConfig): GroupKey {
 export function groupValue(row: WagerRow, group: GroupKey): string {
   switch (group) {
     case "day": {
-      // Local calendar day — matches the window filter (local midnights)
-      // and the export's Bet Time (Day) columns. toISOString would be UTC
-      // and push evening bets onto the next day.
-      const y = row.betTime.getFullYear();
-      const m = String(row.betTime.getMonth() + 1).padStart(2, "0");
-      const d = String(row.betTime.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
+      // Explicit America/Chicago desk calendar day — independent of host TZ
+      // so evening bets never roll onto the next UTC calendar day.
+      return formatDeskDayYmd(row.betTime);
     }
     case "event":
       return row.event || "(unknown event)";
