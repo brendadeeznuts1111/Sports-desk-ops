@@ -424,10 +424,6 @@ jobs:
       - name: Production license gate
         timeout-minutes: 1
         run: bun run verify:licenses
-      - name: "Pinned CDN asset drift (live origins; scheduled/unattended runs)"
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        timeout-minutes: 4
-        run: bun run pin:cdn
       - name: Manager boot oracle runtime + slice guard
         timeout-minutes: 2
         run: bun run verify:manager-oracle-slices
@@ -550,6 +546,33 @@ jobs:
           name: test-results
           path: junit-report.xml
 
+  cdn-pin-drift:
+    # Isolated nightly live-origin CDN pin check so upstream CDN drift surfaces on its own
+    # without blocking the rest of the nightly `verify` chain. Never re-pins in CI.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Cache Bun install artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - name: Install dependencies
+        timeout-minutes: 5
+        run: bun ci --no-env-file
+      - name: "Pinned CDN asset drift (live origins; scheduled/unattended runs)"
+        timeout-minutes: 4
+        run: bun run pin:cdn
+
   notify:
     # Pages the desk when this run fails (#248). Zero watchers and one collaborator means a red
     # check reaches nobody until someone opens the PR.
@@ -562,7 +585,7 @@ jobs:
     # the author declaring "not ready for review or action" and paging on it would contradict the
     # state they recorded. Keeping the decision in the script keeps it unit-tested.
     if: failure()
-    needs: [market-index, verify-changed, code-mode, verify]
+    needs: [market-index, verify-changed, code-mode, verify, cdn-pin-drift]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
