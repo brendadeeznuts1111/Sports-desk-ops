@@ -168,14 +168,6 @@ export function sniffBetCaptureCompression(
   return null;
 }
 
-/**
- * Bun 1.4.4's DecompressionStream accepts "zstd" at runtime, but the DOM type
- * union does not; keep the wider constructor in one place.
- */
-const DecompressionStreamCtor = DecompressionStream as unknown as new (
-  format: BetCaptureCompression,
-) => DecompressionStream;
-
 /** The capture stream, decompressed by magic bytes; plain JSON passes through. */
 function openBetCaptureStream(
   path: string,
@@ -184,7 +176,7 @@ function openBetCaptureStream(
   const raw = Bun.file(path).stream();
   return compression === null
     ? raw
-    : raw.pipeThrough(new DecompressionStreamCtor(compression));
+    : raw.pipeThrough(new DecompressionStream(compression));
 }
 
 /**

@@ -97,15 +97,13 @@ describe("Bun v1.4.0 primitives", () => {
       "brotli",
     ] as const) {
       const compressed = await new Response(
-        new Blob([text])
-          .stream()
-          .pipeThrough(new CompressionStream(format as never)),
+        new Blob([text]).stream().pipeThrough(new CompressionStream(format)),
       ).arrayBuffer();
       expect(compressed.byteLength).toBeGreaterThan(0);
       const out = await new Response(
         new Blob([compressed])
           .stream()
-          .pipeThrough(new DecompressionStream(format as never)),
+          .pipeThrough(new DecompressionStream(format)),
       ).text();
       expect(out).toBe(text);
     }

@@ -7,7 +7,13 @@
  * client send buffer is full.
  */
 
-import type { Server, ServerWebSocket, WebSocketOptions } from "bun";
+import type {
+  Server,
+  ServerWebSocket,
+  ServerWebSocketSendStatus,
+  WebSocketOptions,
+} from "bun";
+import { WsSendStatus } from "./ws_send_status.ts";
 
 export interface RawHttpProxyOptions {
   readonly hostname: string;
@@ -236,7 +242,7 @@ function queueForClient(
   data: string | ArrayBuffer,
   maxQueueBytes: number,
 ): boolean {
-  if (ws !== null && ws.send(data) > 0) return true;
+  if (ws !== null && WsSendStatus.isClean(ws.send(data))) return true;
   const bytes =
     typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
   if (session.queuedBytes + bytes > maxQueueBytes) return false;
@@ -252,8 +258,8 @@ function flushQueue(
   while (session.queue.length > 0) {
     const next = session.queue[0];
     if (next === undefined) return;
-    const status = ws.send(next);
-    if (status <= 0) return;
+    const status: ServerWebSocketSendStatus = ws.send(next);
+    if (!WsSendStatus.isClean(status)) return;
     session.queue.shift();
     session.queuedBytes -=
       typeof next === "string" ? Buffer.byteLength(next) : next.byteLength;
