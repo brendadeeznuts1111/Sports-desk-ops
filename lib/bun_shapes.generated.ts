@@ -87,6 +87,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.BunPlugin (type)",
     evidence: [
+      "test:tests/bun_bundler_plugin_contract.test.ts",
       "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
     ],

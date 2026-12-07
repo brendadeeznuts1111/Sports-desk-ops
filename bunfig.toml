@@ -97,6 +97,7 @@ exact = true
 ignorePatterns = [
   "**/node_modules/**",
   "verification/manager-boot-oracle/pinned/**",
+  "workers/ppm-live-ticks/worker-configuration.d.ts",
   "scratch/**",
   "Scratch/**",
   "dist/**",
@@ -118,6 +119,9 @@ correctness = "warn"
 # Re-probe when bumping Bun: a dialect change is invisible to config hashing.
 
 [lint.rules]
+# Off by default upstream: bare `eslint-disable` / `oxlint-disable` without a rule name turns
+# off every rule at once. Mirrored in `.oxlintrc.json`.
+"unicorn/no-abusive-eslint-disable" = "error" # https://bun.com/docs/lint/rules/unicorn/no-abusive-eslint-disable
 # Off by default upstream: `with {}` is a leftover shell or a placeholder for a
 # missing `type`. Mirrored in `.oxlintrc.json` for canary native `bun lint --no-script`
 # (CI's `lint-native` job); `tests/module_attributes.test.ts` enforces the same intent on
