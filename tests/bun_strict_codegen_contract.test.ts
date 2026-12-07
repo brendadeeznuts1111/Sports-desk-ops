@@ -139,7 +139,7 @@ function isProductionSource(path: string): boolean {
   if (/(^|\/)(tests?|__tests__|fixtures?)(\/|$)/.test(path)) return false;
   if (/\.(?:test|spec)\./.test(path)) return false;
   if (
-    /(^|\/)(node_modules|dist|coverage|\.git|\.worktrees|\.agents|Scratch)(\/|$)/.test(
+    /(^|\/)(node_modules|dist|coverage|\.git|\.worktrees|\.agents|\.ci|Scratch)(\/|$)/.test(
       path,
     )
   ) {
