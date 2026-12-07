@@ -7,9 +7,9 @@ import { slabConfigGuard } from "../scripts/build_plugins/slab_config_guard.ts";
 /**
  * The guard must fail the build (not the browser) when the frontend slab config
  * allows unsafe slabs, and must not change anything when the config is valid.
- * Bun 1.4.4 has no `exports`-from-onLoad support, so the plugin returns the
- * original TOML text with the default loader; these cases pin both the failure
- * and the pass-through, including tree-shaking of an unimported top-level key.
+ * The plugin validates and returns undefined, so Bun's built-in TOML loader
+ * supplies the default/named exports; these cases pin both the failure and the
+ * pass-through, including tree-shaking of an unimported top-level key.
  */
 
 const ENTRY =
@@ -44,6 +44,56 @@ describe("slab config build guard", () => {
       const js = await Bun.file(join(root, "out/entry.js")).text();
       expect(js).toContain("sportsdesk-slab-frontend/v1");
       expect(js).not.toContain("allowed");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("the hook validates and returns undefined so the TOML loader keeps default/named exports", async () => {
+    const root = project(
+      '[meta]\nschema = "sportsdesk-slab-frontend/v1"\n\n[unsafe]\nallowed = false\n',
+    );
+    try {
+      let hook:
+        | ((args: {
+            path: string;
+            namespace: string;
+            loader: string;
+          }) => Promise<unknown>)
+        | undefined;
+      slabConfigGuard.setup({
+        onLoad(
+          _args: unknown,
+          callback: (args: {
+            path: string;
+            namespace: string;
+            loader: string;
+          }) => Promise<unknown>,
+        ) {
+          hook = callback;
+        },
+      } as never);
+      expect(hook).toBeDefined();
+      const result = await hook!({
+        path: join(root, "packages/ui/src/config/slab.frontend.toml"),
+        namespace: "file",
+        loader: "toml",
+      });
+      expect(result).toBeUndefined();
+
+      writeFileSync(
+        join(root, "entry.ts"),
+        'import config, { meta } from "./packages/ui/src/config/slab.frontend.toml";\nexport const shape = { defaultSchema: config.meta.schema, namedSchema: meta.schema };\n',
+      );
+      const buildResult = await build(root);
+      expect(buildResult.success).toBe(true);
+      const module = (await import(join(root, "out/entry.js"))) as {
+        shape: { defaultSchema: string; namedSchema: string };
+      };
+      expect(module.shape).toEqual({
+        defaultSchema: "sportsdesk-slab-frontend/v1",
+        namedSchema: "sportsdesk-slab-frontend/v1",
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

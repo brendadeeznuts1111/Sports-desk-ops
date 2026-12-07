@@ -12,6 +12,12 @@ const git = (cwd: string, args: readonly string[]) => {
   const result = Bun.spawnSync({
     cmd: ["git", ...args],
     cwd,
+    env: {
+      ...process.env,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "core.hooksPath",
+      GIT_CONFIG_VALUE_0: join(cwd, ".hooks"),
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -28,6 +34,7 @@ async function makeRepo(): Promise<string> {
   await mkdir(join(dir, "data"), { recursive: true });
   await mkdir(join(dir, "lib"), { recursive: true });
   await mkdir(join(dir, "tests", "code_mode"), { recursive: true });
+  await mkdir(join(dir, ".hooks"), { recursive: true });
   await write(dir, "data/profile-snapshot.json", "{}\n");
   await write(dir, "lib/profile_query_schema.ts", "export const schema = 1;\n");
   await write(dir, "tests/code_mode/oracle.ts", "export const frozen = 1;\n");

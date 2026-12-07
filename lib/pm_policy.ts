@@ -558,13 +558,27 @@ function isWorkspaceNegation(pattern: string): boolean {
   return pattern.startsWith("!") && !pattern.startsWith("!(");
 }
 
+const GLOB_META_OR_EXTGLOB_RE = /[*?[\]{}]|[?*+@!]\(/;
+
 /**
- * The static parent directory of a workspace glob, e.g. `packages` for `packages/!(internal)`.
+ * True when `pattern` contains a glob metacharacter (`*`, `?`, `[`, `]`, `{`, `}`)
+ * or an extglob opener (`?(`, `*(`, `+(`, `@(`, `!(`). Bare parentheses such as
+ * Next.js route groups (`app/(marketing)/page.tsx`) and npm scopes (`@scope/pkg`)
+ * remain literal. Strips a leading `!` negation only when not starting an `!(...)` extglob.
+ */
+export function hasGlobMeta(pattern: string): boolean {
+  const body = isWorkspaceNegation(pattern) ? pattern.slice(1) : pattern;
+  return GLOB_META_OR_EXTGLOB_RE.test(body);
+}
+
+/**
+ * The static parent directory of a workspace glob, e.g. `packages` for `packages/!(internal)`
+ * or `app/(marketing)` for `app/(marketing)/*`.
  * Returns null when the glob has no static parent segment (e.g. `**` or a leading `!(`).
  */
-function staticWorkspaceParent(pattern: string): string | null {
+export function staticWorkspaceParent(pattern: string): string | null {
   const trimmed = pattern.replace(/\/+$/, "");
-  const firstMeta = trimmed.search(/[*?[\]{}()!]/);
+  const firstMeta = trimmed.search(GLOB_META_OR_EXTGLOB_RE);
   if (firstMeta === -1) return null;
   const prefix = trimmed.slice(0, firstMeta);
   const slash = prefix.lastIndexOf("/");
@@ -674,7 +688,7 @@ export async function inspectWorkspaces(
   const namelessSet = new Set<string>();
 
   for (const pattern of patterns.filter((p) => !isWorkspaceNegation(p))) {
-    const literal = !/[*?[\]{}()!]/.test(pattern);
+    const literal = !hasGlobMeta(pattern);
     for await (const file of new Bun.Glob(`${pattern}/package.json`).scan(
       root,
     )) {

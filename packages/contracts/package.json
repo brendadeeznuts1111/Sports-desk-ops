@@ -2,6 +2,12 @@
   "name": "@sportsdesk-ops/contracts",
   "version": "0.1.0",
   "description": "Shared SportsDesk contracts: wager tokens, slice metrics/registry, shadow pricing, feature flags, dashboard hydration.",
+  "license": "MIT",
+  "author": "SportsDesk Engineering",
+  "homepage": "https://github.com/bw496915-cmyk/Sports-desk-ops/tree/main/packages/contracts#readme",
+  "bugs": {
+    "url": "https://github.com/bw496915-cmyk/Sports-desk-ops/issues"
+  },
   "keywords": [
     "sportsdesk",
     "contracts",
@@ -10,8 +16,10 @@
     "bun"
   ],
   "engines": {
+    "bun": ">=1.4.5",
     "node": ">=18"
   },
+  "sideEffects": false,
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -70,6 +78,11 @@
       "bun": "./src/dashboard_hydration.ts",
       "default": "./dist/dashboard_hydration.js"
     },
+    "./weblog-detectors": {
+      "types": "./src/weblog_detectors.ts",
+      "bun": "./src/weblog_detectors.ts",
+      "default": "./dist/weblog_detectors.js"
+    },
     "./bun-release-channel": {
       "types": "./src/bun_release_channel.ts",
       "bun": "./src/bun_release_channel.ts",
@@ -102,13 +115,16 @@
     }
   },
   "files": [
-    "src",
+    "src/**",
+    "!src/**/*.{test,spec}.{ts,tsx}",
     "dist"
   ],
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",
     "lint": "bun run --cwd ../.. lint:canary -- packages/contracts/src",
-    "test": "bun test --no-script --cwd ../.. tests/slice_metrics.test.ts tests/wager_tiers_toml.test.ts tests/dashboard_ui_hydration.test.tsx tests/workspace_packs.test.ts",
+    "test": "bun test --no-script --cwd ../.. tests/slice_metrics.test.ts tests/wager_tiers_toml.test.ts tests/dashboard_ui_hydration.test.tsx tests/workspace_packs.test.ts tests/wager_channels.test.ts",
+    "sync:tokens": "bun scripts/sync_tokens.ts",
+    "check:pack": "bun scripts/check_pack.ts",
     "build": "bun scripts/build.ts",
     "prepack": "bun run build"
   },

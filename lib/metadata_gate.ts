@@ -7,6 +7,8 @@
  * `@import`, `<link>`, LVHA, JSON Schema `enum`/`anyOf` and load lists are semantic order.
  */
 
+import { countLines } from "./text_count.ts";
+
 export interface Finding {
   readonly file: string;
   readonly rule: string;
@@ -755,7 +757,7 @@ export function checkHeaderLiterals(text: string, file: string): Finding[] {
     const name = m[1]!.toLowerCase();
     const value = isHeadersFile ? m[2]! : m[3]!;
     if (value.includes("${")) continue; // dynamic: not statically checkable
-    const line = text.slice(0, m.index).split("\n").length;
+    const line = countLines(text.slice(0, m.index));
     if (name === "cache-control") {
       const bad = checkCacheControl(value);
       if (bad)
@@ -792,7 +794,7 @@ export function checkHeaderLiterals(text: string, file: string): Finding[] {
 export function checkMcpSchemas(text: string, file: string): Finding[] {
   const findings: Finding[] = [];
   const js = !file.endsWith(".json");
-  const lineOf = (pos: number): number => text.slice(0, pos).split("\n").length;
+  const lineOf = (pos: number): number => countLines(text.slice(0, pos));
   const constStart = (name: string): number | undefined => {
     const m = new RegExp(
       `(?:^|\\n)\\s*(?:export\\s+)?const\\s+${name}\\b[^=\\n]*=\\s*(?:z\\.object\\(\\s*)?(?=\\{)`,

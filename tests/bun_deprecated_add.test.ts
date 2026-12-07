@@ -111,6 +111,15 @@ async function add(
   npmrc: string,
   spec: string,
 ): Promise<{ exitCode: number | null; stderr: string }> {
+  const configHome = join(dir, ".config");
+  mkdirSync(configHome, { recursive: true });
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    NPM_CONFIG_USERCONFIG: npmrc,
+    NO_COLOR: "1",
+    XDG_CONFIG_HOME: configHome,
+  };
+  delete env.BUN_CONFIG_REGISTRY;
   const proc = Bun.spawn(
     [
       process.execPath,
@@ -124,7 +133,7 @@ async function add(
       cwd: dir,
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...process.env, NPM_CONFIG_USERCONFIG: npmrc, NO_COLOR: "1" },
+      env,
     },
   );
   const timer = setTimeout(() => proc.kill(), 30_000);

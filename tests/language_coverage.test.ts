@@ -1,3 +1,4 @@
+import { countOccurrences } from "../lib/text_count.ts";
 /**
  * Language coverage ratchet.
  *
@@ -47,6 +48,8 @@ const COVERAGE: Readonly<Record<string, string>> = {
   npmrc: "config",
   gitignore: "config",
   gitattributes: "git attributes (bun.lock text/binary order)",
+  rgignore: "config",
+  npmignore: "config",
   mailmap: "display-only author mapping",
   "git-blame-ignore-revs": "config",
   "bun-version": "runtime pin",
@@ -68,6 +71,7 @@ const EXACT_FILES: Readonly<Record<string, string>> = {
   "bin/wrangler": "bash -n",
   "packages/sportsdesk-ops/bin/dx": "bash -n",
   "packages/sportsdesk-ops/bin/wrangler": "bash -n",
+  LICENSE: "plain-text license",
   ".githooks/pre-commit": "bash -n",
   ".githooks/commit-msg": "bash -n",
 };
@@ -240,9 +244,10 @@ describe("language coverage", () => {
       const lines = (await Bun.file(join(ROOT, path)).text())
         .trimEnd()
         .split("\n");
-      const width = lines[0]?.split(",").length ?? 0;
+      const width =
+        lines[0] === undefined ? 0 : countOccurrences(lines[0], ",") + 1;
       for (const [index, line] of lines.entries()) {
-        if (line.split(",").length !== width) {
+        if (countOccurrences(line, ",") + 1 !== width) {
           failures.push(`${path}:${index + 1} has a different column count`);
         }
       }

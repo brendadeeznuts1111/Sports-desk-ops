@@ -40,7 +40,11 @@ export function inspectTable<const R extends Record<string, unknown>>(
   props?: readonly (keyof R & string)[],
   opts?: { colors?: boolean },
 ): string {
-  return Bun.inspect.table(rows as R[], props as string[] | undefined, opts);
+  return Bun.inspect.table(
+    rows,
+    props === undefined ? undefined : [...props],
+    opts,
+  );
 }
 
 export const inspectSummary = (rows: readonly TableSummary[]) =>

@@ -303,6 +303,16 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(res1.dataWindowMaxEpochMs).toBe(1_795_624_000_000);
     expect(res1.r2PublishedAtEpochMs).toBe(1_795_624_010_000);
 
+    const tickChunkKey = [...bucket.objects.keys()].find((key) =>
+      key.endsWith(".ndjson"),
+    )!;
+    const tickChunkRow = JSON.parse(
+      bucket.objects.get(tickChunkKey)!.body.trim(),
+    ) as Record<string, unknown>;
+    expect(tickChunkRow.id).toBe("210157911:1795624000000");
+    expect(tickChunkRow.is_blocked).toBe(false);
+    expect(tickChunkRow.score_changed).toBe(true);
+
     // Mark stored manifest ETag as weak (`W/"..."`) and inject a single CAS conflict on next flush
     const stored = bucket.objects.get(PPM_TICKS_MANIFEST_KEY)!;
     stored.weak = true;
@@ -401,6 +411,14 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(flushed.flushedRows).toBe(1);
     expect(flushed.generationU32).toBe(1);
     expect(flushed.manifestKey).toBe("manifests/ppm-prematch-lines/latest");
+    const lineChunkKey = [...bucket.objects.keys()].find((key) =>
+      key.startsWith("ppm-prematch-lines/chunks/"),
+    )!;
+    const lineChunkRow = JSON.parse(
+      bucket.objects.get(lineChunkKey)!.body.trim(),
+    ) as Record<string, unknown>;
+    expect(lineChunkRow.id).toBe("210157911:6:FG:1795624500000:1");
+    expect(lineChunkRow.is_closing).toBe(true);
     expect(PPM_LINE_TICKS_MANIFEST_KEY).toBe("manifests/ppm-live-lines/latest");
   });
 });

@@ -140,6 +140,22 @@ try {
 }
 const SOURCE = await Bun.file(`${HERE}/index.js`).text();
 
+const VIEW_TOOL_NAMES = [
+  "sportsdesk_customer",
+  "sportsdesk_data",
+  "sportsdesk_dev",
+  "sportsdesk_downline",
+  "sportsdesk_endpoints",
+  "sportsdesk_links",
+  "sportsdesk_markets",
+  "sportsdesk_security",
+  "sportsdesk_sharp",
+  "sportsdesk_status",
+  "sportsdesk_ticker",
+  "sportsdesk_wagers",
+  "sportsdesk_weblogs",
+];
+
 const registered = [];
 const ctx = {
   tools: {
@@ -150,7 +166,24 @@ const ctx = {
 };
 plugin.apply(ctx, CONFIG);
 
-const byName = new Map(registered.map((tool) => [tool.name, tool]));
+/**
+ * The fifteen views share one registered tool. These checks were written against the
+ * per-view tools, so this map keeps that shape: `byName.get("sportsdesk_links")` returns
+ * `{ execute }`, which forwards to `sportsdesk.execute({ view: "links", ...args })`.
+ */
+const asViewMap = (tools) => {
+  const tool = tools.find((candidate) => candidate.name === "sportsdesk");
+  const map = new Map();
+  for (const name of VIEW_TOOL_NAMES) {
+    map.set(name, {
+      execute: (args = {}) =>
+        tool.execute({ view: name.slice("sportsdesk_".length), ...args }),
+    });
+  }
+  return map;
+};
+
+const byName = asViewMap(registered);
 
 /**
  * The v2 wager-state fixture used by the sportsdesk_wagers checks. Each check writes it to a
@@ -434,7 +467,7 @@ function applyWith(overrides) {
     },
     { ...CONFIG, ...overrides },
   );
-  return new Map(tools.map((tool) => [tool.name, tool]));
+  return asViewMap(tools);
 }
 
 /** A path under the gitignored scratch/ directory, unique per check run. */
@@ -649,15 +682,21 @@ check("bundle patch inserts one row with a portable config", () => {
   );
 });
 
-check("registers exactly the fifteen read-only tools", () => {
+check("registers one tool whose views are the fifteen read-only tools", () => {
+  assert(registered.length === 1, `registered ${registered.length} tools`);
+  const tool = registered[0];
+  assert(tool.name === "sportsdesk", `tool is ${tool.name}`);
+  const views = tool.parameters?.properties?.view?.enum ?? [];
+  const expected = EXPECTED.map((name) =>
+    name.replace("sportsdesk_", ""),
+  ).sort();
   assert(
-    registered.length === EXPECTED.length,
-    `registered ${registered.length} tools`,
+    Bun.deepEquals([...views].sort(), expected, true),
+    `views are ${JSON.stringify(views)}`,
   );
-  const names = registered.map((tool) => tool.name).sort();
   assert(
-    Bun.deepEquals(names, EXPECTED, true),
-    `names are ${JSON.stringify(names)}`,
+    (tool.parameters?.required ?? []).includes("view"),
+    "view is not required",
   );
 });
 
@@ -3039,7 +3078,7 @@ await checkAsync(
 
 console.log(
   failed === 0
-    ? "\nverify-load: PASS — 15 tools load and refuse invalid input (stage 1/2)."
+    ? "\nverify-load: PASS — the sportsdesk tool loads and its 15 views refuse invalid input (stage 1/2)."
     : `\nverify-load: ${failed} FAILURE(S) (stage 1/2).`,
 );
 process.exit(failed === 0 ? 0 : 1);

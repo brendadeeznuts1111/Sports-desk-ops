@@ -7,6 +7,7 @@
  * Transfer-Encoding smuggling, and chunked-trailer boundaries.
  */
 
+import { countOccurrences } from "../../lib/text_count.ts";
 import { isIP } from "node:net";
 
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -98,7 +99,7 @@ export function formatHostHeader(
         `[ERR_RAW_TCP_INVALID_HEADER] Malformed IPv6 host "${hostname}"`,
       );
     }
-    const colonCount = normalizedHost.split(":").length - 1;
+    const colonCount = countOccurrences(normalizedHost, ":");
     if (colonCount === 1) {
       throw new Error(
         `[ERR_RAW_TCP_INVALID_HEADER] Hostname must not embed port "${hostname}"`,

@@ -610,6 +610,24 @@ projects with `bunfig.toml` / CLI coverage options and isolated git worktrees:
 | `lcov.info` `DA:` execution counts                                     | Multi-op single-shot line (`once.ts`), inline `.map()` line (`complex_hit.ts`), and 4x `for` loop    | Single-execution multi-op line records `DA:2,1`; loop body records `DA:5,4`; inline 3-element `.map()` callback records `DA:2,3`            |
 | `coverageThreshold` enforcement & defaults                             | Numeric `0.5`/`0.51`, `{ lines = 0.5 }`/`0.8`, typo `{ line = 0.8 }`, and partial `{ functions }`    | Enforces exact bounds (`0.5` pass / `0.51` fail), silently ignores unknown keys (`line`), and defaults omitted keys in a table to `0.90`    |
 
+<!-- bun-behavior: bun-test-isolate -->
+
+## `bun test --isolate` file isolation (measured 2026-11-23)
+
+A file that sets `process.env.TZ` or leaves `monitorEventLoopDelay()` enabled must not affect the
+next file. Measured on the 1.4.5 pin with two throwaway files: file A set
+`TZ=Pacific/Kiritimati` and started a monitor without disabling it, file B asserted
+`process.env.TZ === undefined` and that A's sentinel file existed.
+
+| Invocation                                     | Measured                                  |
+| :--------------------------------------------- | :---------------------------------------- |
+| `bun test --isolate 01-a.test.ts 02-b.test.ts` | 2 pass, exit 0, no hang                   |
+| `bun test 01-a.test.ts 02-b.test.ts` (no flag) | 2 pass; the leak is also gone on this pin |
+
+Only the documented `--isolate` run is pinned: the repo runs `bun test --parallel`, which implies
+`--isolate`, so a regression would leak state between unrelated suites. `tests/bun_test_isolation.test.ts`
+owns the row.
+
 <!-- bun-behavior: bunx-minimum-release-age -->
 
 ## `bunx --minimum-release-age` (measured 2026-11-18)

@@ -1,3 +1,4 @@
+import { countOccurrences } from "../../lib/text_count.ts";
 /**
  * Proxy handling for the capture data path.
  *
@@ -236,7 +237,7 @@ function splitHostPort(entry: string): {
   const candidatePort = match[2];
   if (candidatePort === undefined) return { hostPart: entry, portPart: null };
   // Only treat it as host:port if the host part is not an unbracketed IPv6.
-  if (candidateHost.split(":").length > 2)
+  if (countOccurrences(candidateHost, ":") > 1)
     return { hostPart: entry, portPart: null };
   return {
     hostPart: candidateHost,

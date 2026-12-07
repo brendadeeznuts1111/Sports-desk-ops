@@ -27,6 +27,7 @@
  * - Grading (G): `startG` / `endG` (user-driven, enabled)
  */
 
+import type { CliInspectContext } from "./cli_inspect.ts";
 import type { Database } from "bun:sqlite";
 import type {
   Cents,
@@ -631,11 +632,8 @@ export class PeriodTaxonomyInspection {
     this.sample = sample;
   }
 
-  [Bun.inspect.custom](
-    _depth: number,
-    options: Parameters<typeof Bun.inspect>[1] = {},
-  ): string {
-    const colors = options?.colors === true;
+  [Bun.inspect.custom](_depth: number, options: CliInspectContext): string {
+    const colors = options.colors === true;
     const bold = (s: string) => (colors ? `\u001b[1m${s}\u001b[22m` : s);
     const cyan = (s: string) => (colors ? `\u001b[36m${s}\u001b[39m` : s);
 

@@ -26,4 +26,22 @@ describe("parseXmlDocument", () => {
     expect(row.status).toBe("active");
     expect(row.lifetime_net_usd).toBe(42);
   });
+
+  test("customerRowFromXml trims scalar whitespace and treats whitespace-only as absent", () => {
+    const padded = customerRowFromXml(
+      `<profile id="C1"><agent_id>  A1  </agent_id></profile>`,
+    );
+    expect(padded.agent_id).toBe("A1");
+    const blank = customerRowFromXml(
+      `<profile id="C1"><agent_id> </agent_id></profile>`,
+    );
+    expect(blank.agent_id).toBeUndefined();
+  });
+
+  test("customerRowFromXml keeps zero-valued numeric fields", () => {
+    const xml = `<profile id="C1"><wager_limit_usd>0</wager_limit_usd><hold_pct>0</hold_pct></profile>`;
+    const row = customerRowFromXml(xml);
+    expect(row.wager_limit_usd).toBe(0);
+    expect(row.hold_pct).toBe(0);
+  });
 });

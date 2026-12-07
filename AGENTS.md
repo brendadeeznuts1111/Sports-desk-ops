@@ -16,8 +16,9 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 ### Inner loop — during development
 
 Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
-(canary: `lint:native`, `lint:native:type-aware`, `lint:floating-promises:baseline`,
-`lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
+(canary: `verify:lint-surface`, `lint:native`, `lint:native:type-aware`,
+`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and
+(on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
 `audit:deps`, `typecheck`, `check:agent-guards`, `check:agent-text`, `check:closing-keywords`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
@@ -177,11 +178,13 @@ with `bun run audit:tool-calls`.
   linter: `bun lint` resolves to the package `"lint"` script (which would rewrite files), and
   `--no-script` is forwarded to that script rather than bypassing it. The repo therefore has no
   oxlint dependency; `lint`, `lint:check`, `lint:canary` and `lint:bun` all resolve a native
-  binary (`BUN_LINT_BIN`, `bun-canary` on PATH, or `~/.bun/bin/bun-canary*`) and **exit 2** when
-  none is present. `bunfig.toml` `[lint].config` points native lint at `config/oxlintrc.json`
-  (preserving oxlint defaults while keeping `ignorePatterns` root-relative in `bunfig.toml`);
-  the type-aware split (`config/oxlintrc.type-aware.json`) is passed explicitly via `-c` by
-  `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
+  binary (`BUN_LINT_BIN`, `bun-canary` on PATH, `$BUN_INSTALL/bin/bun`,
+  `~/.bun-canary/bin/bun`, or `~/.bun/bin/bun-canary*`) and **exit 2** when none is present.
+  `bun run lint:native:doctor` lists every candidate and probe result; `--print-resolved` prints
+  only the selected binary. `bunfig.toml` `[lint].config` points native lint at
+  `config/oxlintrc.json` (preserving oxlint defaults while keeping `ignorePatterns` root-relative
+  in `bunfig.toml`); the type-aware split (`config/oxlintrc.type-aware.json`) is passed explicitly
+  via `-c` by `lint:native:type-aware`. Never run `bun lint` / `bun run lint` as a check on the
   pin; use `bun run lint:check` on a machine with a native binary. Its `--type-aware` pass first
   generates the gitignored `packages/nsh-desk/.nsh/types` with `bun run nsh:check` (exit 2 with the
   install command when no `nsh` is found: `bash scripts/ci/install-nsh.sh`).

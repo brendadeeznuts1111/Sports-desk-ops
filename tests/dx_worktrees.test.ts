@@ -42,6 +42,9 @@ import { cliInspectOptions, inspectReport } from "../lib/cli_inspect.ts";
 const SCRATCH = realpathSync(
   mkdtempSync(path.join(tmpdir(), "dx-worktrees-test-")),
 );
+// Synthetic commits must not run the operator's global commit-msg hooks.
+const HOOKLESS = path.join(SCRATCH, "hooks");
+mkdirSync(HOOKLESS, { recursive: true });
 
 afterAll(() => {
   rmSync(SCRATCH, { recursive: true, force: true });
@@ -58,6 +61,9 @@ async function git(cwd: string, args: readonly string[]): Promise<string> {
       GIT_AUTHOR_EMAIL: "operator@example.com",
       GIT_COMMITTER_NAME: "Test Operator",
       GIT_COMMITTER_EMAIL: "operator@example.com",
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "core.hooksPath",
+      GIT_CONFIG_VALUE_0: HOOKLESS,
     },
   });
   const [stdout, stderr, code] = await Promise.all([

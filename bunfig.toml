@@ -83,6 +83,10 @@ options = { sortImports = true }
 # only lifecycle script in this workspace is `packages/contracts`' `prepack`.
 [install]
 exact = true
+hoist = false
+
+[install.security]
+scanner = "./scripts/bun_security_scanner.ts"
 
 # Native Bun lint config (canary / 1.5+; ignored by stable 1.4.5). Pointing `config` at an
 # oxlint JSON file uses oxlint defaults (123 rules) whereas omitting it falls back to Bun's broader

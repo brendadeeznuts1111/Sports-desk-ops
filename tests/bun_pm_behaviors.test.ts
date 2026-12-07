@@ -353,7 +353,9 @@ describe("Bun 1.4.4 package-manager behaviors", () => {
     ];
     Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
     Bun.spawnSync([...git, "add", "package.json"], { cwd: dir });
-    Bun.spawnSync([...git, "commit", "-qm", "init"], { cwd: dir });
+    Bun.spawnSync([...git, "commit", "-qm", "init", "--no-verify"], {
+      cwd: dir,
+    });
     const before = readManifest(dir).version;
     expect(run(dir, ["pm", "version", "patch", "--dry-run"]).exitCode).toBe(0);
     expect(readManifest(dir).version).toBe(before);

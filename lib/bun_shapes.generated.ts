@@ -362,6 +362,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.SpawnOptions (type)",
     evidence: [
       "test:tests/bun_globals_map_summaries.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bun_shapes_types.test-d.ts",
     ],
@@ -714,7 +715,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:JSON5",
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
-      "test:tests/bun_v144_hardened_surfaces.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -726,7 +727,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_radix_literal_rounding.test.ts",
-      "test:tests/language_coverage.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -772,9 +773,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.Transpiler",
     evidence: [
       "surface:Transpiler",
+      "test:packages/contracts/src/weblog_detectors.test.ts",
       "test:tests/nsh_desk_contract.test.ts",
       "test:tests/status_page.test.ts",
-      "test:workers/ppm-live-ticks/tests/ppm_live_ticks_worker.test.ts",
     ],
   },
   {
@@ -880,7 +881,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:S3Client",
       "test:scripts/r2_manifest_cas_promote.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_s3client_contract.test.ts",
+      "test:tests/bun_s3_error_contract.test.ts",
     ],
   },
   {
@@ -891,8 +892,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_runtime_contracts.test.ts",
       "test:tests/bun_s3client_contract.test.ts",
+      "test:tests/bun_s3file_contract.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
-      "test:tests/f402_bet_ticker_sink.test.ts",
     ],
   },
   {
@@ -1391,7 +1392,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:lib/preflight.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_runtime_contracts.test.ts",
+      "test:tests/bun_dns_contract.test.ts",
     ],
   },
   {
@@ -1876,7 +1877,6 @@ export const BUN_WEB_GLOBAL_SHAPES: readonly BunWebGlobalShape[] = [
     category: "http",
     topic: "Multipart",
     expectedTypeof: "function",
-    status: "declared-only",
     note: "Multipart form container (`FormData.from`).",
   },
   {

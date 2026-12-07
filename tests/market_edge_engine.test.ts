@@ -337,6 +337,20 @@ describe("Market Edge Engine > Aggregation & Telemetry Slicing", () => {
     expect(renderedColors).toContain("\u001b[");
   });
 
+  it("keeps compact and maxArrayLength as constructor options, not Bun hook inputs", () => {
+    const report = aggregateMarketEdges(sampleWagers, { minWagers: 2 });
+    const inspection = new MarketEdgeInspection(report, { compact: true });
+
+    const direct = Bun.inspect(inspection, { colors: false });
+    const withIgnoredInputs = Bun.inspect(inspection, {
+      colors: false,
+      compact: false,
+      maxArrayLength: 1,
+    } as unknown as NonNullable<Parameters<typeof Bun.inspect>[1]>);
+    expect(withIgnoredInputs).toBe(direct);
+    expect(withIgnoredInputs).toContain("Fantasy402 Edge Matrix");
+  });
+
   it("formats market edge table using Bun.inspect.table, inspect options and Bun utils", () => {
     const report = aggregateMarketEdges(sampleWagers, { minWagers: 2 });
 

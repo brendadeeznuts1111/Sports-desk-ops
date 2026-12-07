@@ -5,6 +5,8 @@
  * line, header casing, framing and empty 304 body.
  */
 
+import { countOccurrences } from "../../lib/text_count.ts";
+
 export interface RawTcpOptions {
   readonly port: number;
   readonly hostname?: string;
@@ -105,7 +107,7 @@ export function formatHostHeader(
     }
     host = normalizedHost;
   } else {
-    const colonCount = normalizedHost.split(":").length - 1;
+    const colonCount = countOccurrences(normalizedHost, ":");
     if (colonCount === 1) {
       throw new Error(
         `[ERR_RAW_TCP_INVALID_HEADER] Hostname must not embed port "${hostname}"`,
