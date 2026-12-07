@@ -208,6 +208,23 @@ jobs:
       - name: Main-gate smoke (innerHTML sinks + VPS tree)
         timeout-minutes: 2
         run: bun bin/check-innerhtml.ts && bun test tests/dashboard_credentials.test.ts
+      # Fast main-only gates promoted into PRs (~3s total) so artifact-lock drift, secret
+      # hygiene, route surface, signal honesty, fetch-init, token SSOT, and docs invariants fail
+      # on the PR instead of slipping onto main.
+      - name: Fast main gates (artifacts:lock, secrets, routes, linters, token SSOT, docs invariants)
+        timeout-minutes: 3
+        run: |
+          bun run artifacts:lock
+          bun run check:route-surface
+          bun run check:secrets
+          bun run audit:secrets
+          bun run audit:ops
+          bun bin/check-fetch-init.ts
+          bun bin/check-signal-honesty.ts
+          bun run verify:manager-oracle-slices
+          bun run gen:tokens:gate
+          bun run test:docs
+          bun test lib/f402_har_redaction_proof_verify.test.ts
       # The docs contract (fabricated contract, freshness, headers, dist parity) lived only in
       # `verify`, which is skipped on pull requests — so a docs-heavy PR merged unvalidated and
       # the failure surfaced in the nightly run hours later (#271). It costs seconds.

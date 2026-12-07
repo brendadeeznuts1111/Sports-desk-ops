@@ -541,7 +541,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/Transpiler)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Instance members (4):** `scan`, `scanImports`, `transform`, `transformSync`
-- **Here:** `bin/bun_surface.ts`, `lib/code_mode.ts`
+- **Here:** `lib/artifacts_lock.ts`, `bin/bun_surface.ts`
 - **Evidence:** `surface:Transpiler`, `test:tests/nsh_desk_contract.test.ts`, `test:tests/status_page.test.ts`, `test:workers/ppm-live-ticks/tests/ppm_live_ticks_worker.test.ts`
 
 #### Bun.XML
