@@ -9,8 +9,10 @@ import {
   DESK_MCP_CLOSED_TOOLS,
   DESK_MCP_RELATIVE_SCRIPT,
   DESK_MCP_TOOL_NAMES,
+  DSH_DESK_TOOL_NAMES,
   createDeskMcpServer,
   requireDeskTools,
+  runDeskSearchTool,
   runDeskTool,
   type DeskMcpServerOptions,
 } from "../scripts/mcp_desk_server.ts";
@@ -75,7 +77,7 @@ describe("sportsdesk-desk MCP server", () => {
     const defined = loadDeskToolDefinitions({
       repoPath: ROOT,
     }) as DeskToolShape[];
-    for (const name of DESK_MCP_TOOL_NAMES) {
+    for (const name of DSH_DESK_TOOL_NAMES) {
       const fromDesk = defined.find((tool) => tool.name === name);
       const listed = tools.find((tool) => tool.name === name);
       expect(fromDesk).toBeDefined();
@@ -84,6 +86,12 @@ describe("sportsdesk-desk MCP server", () => {
       ).sort();
       expect(listedNames).toEqual(parameterNames(fromDesk!));
     }
+    const searchTool = tools.find((tool) => tool.name === "sportsdesk_search");
+    expect(searchTool).toBeDefined();
+    expect(
+      Object.keys(searchTool?.inputSchema.properties ?? {}).sort(),
+    ).toEqual(["kinds", "limit", "offset", "query", "server"]);
+    expect(searchTool?.outputSchema).toBeDefined();
     for (const name of DESK_MCP_CLOSED_TOOLS) {
       expect(defined.some((tool) => tool.name === name)).toBe(true);
       expect(tools.some((tool) => tool.name === name)).toBe(false);
@@ -156,6 +164,10 @@ describe("sportsdesk-desk MCP server", () => {
         [
           "sportsdesk_terminal_profile",
           { db: "scratch/mcp-desk-missing.sqlite" },
+        ],
+        [
+          "sportsdesk_search",
+          { query: "weblog", kinds: ["runbook", "mcp_tool"], limit: 5 },
         ],
       ] as const) {
         const result = await client.callTool({
@@ -255,6 +267,31 @@ describe("sportsdesk-desk MCP server", () => {
     );
     expect(String(failedBody.message)).toContain("Bearer [REDACTED]");
     expect(String(failedBody.message)).toContain("[REDACTED_PATH]");
+  });
+
+  test("sportsdesk_search paginates ranked hits and fails closed when index is missing", async () => {
+    const page1 = await runDeskSearchTool(
+      { query: "bun", kinds: ["skill", "runbook"], limit: 2, offset: 0 },
+      ROOT,
+    );
+    expect(page1.isError).not.toBe(true);
+    const body1 = jsonObject(page1);
+    expect(body1.ok).toBe(true);
+    expect(body1.limit).toBe(2);
+    expect(body1.offset).toBe(0);
+    expect(Array.isArray(body1.results)).toBe(true);
+    expect((body1.results as unknown[]).length).toBeGreaterThan(0);
+
+    const invalid = await runDeskSearchTool({ limit: 999 }, ROOT);
+    expect(invalid.isError).toBe(true);
+    expect(jsonObject(invalid).errorCode).toBe("ERR_MCP_INVALID_INPUT");
+
+    const missing = await runDeskSearchTool(
+      { query: "weblog" },
+      join(ROOT, "scratch", "nonexistent-agent-index-root"),
+    );
+    expect(missing.isError).toBe(true);
+    expect(jsonObject(missing).errorCode).toBe("ERR_AGENT_INDEX_MISSING");
   });
 
   test("requireDeskTools fails closed when an allowlisted name is absent", () => {

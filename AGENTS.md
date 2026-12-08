@@ -66,8 +66,9 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
   require a `>= 0.50` test-to-prod ratio; new prod modules (`>= 40` lines) must be covered by a test.
 - **Repo policies (`bun run test:repo-policies`):** layout, shared primitives, silent catches, lint
   suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, repo-wide
-  unresolved imports (`bun run check:unresolved-imports`), and MCP handler/schema/doc/test parity
-  (`tests/mcp_handler_policy.test.ts`).
+  unresolved imports (`bun run check:unresolved-imports`), MCP handler/schema/doc/test parity
+  (`tests/mcp_handler_policy.test.ts`), and checked-in agent discovery index freshness/coverage
+  (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`).
 - **Agent text, guards & closing keywords:** enforced by `bun run check:agent-text`,
   `bun run check:agent-guards`, and `bun run check:closing-keywords`.
 - **Shape runbook regen:** after changing `Bun.*` API usage, stage first, then run
@@ -300,6 +301,13 @@ Do not delete these as redundant without reading the ADR:
 `scripts/`, and `workers/`** (CI runs `test:colocated` on PRs and `main`) ·
 `packages/` · `design/` · `schema/` · `infra/` · `docs/` (including `docs/runbooks/` for runtime
 shapes, guardrails, token architecture, R2/API, and VPS domain).
+
+**Agent search & MCP discovery:** Use the read-only `sportsdesk_search` tool on the
+`sportsdesk-desk` stdio MCP server (`skills/sportsdesk-desk-tools/SKILL.md`) or
+`bun run agent:search <query>` to find skills (`.cursor/skills/`, `.agents/skills/`, `skills/`),
+runbooks (`docs/runbooks/`), docs, `package.json` scripts, `./bin/dx` commands, and MCP tools in
+the checked-in index `docs/agent-index.json`. After adding or renaming any indexed entry, stage
+first, regenerate with `bun run agent:index`, and verify with `bun run check:agent-index`.
 
 ## Hard rules
 
