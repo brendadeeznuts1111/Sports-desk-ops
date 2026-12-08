@@ -18,7 +18,6 @@ description: >-
 From repo root:
 
 ```sh
-cd ~/code/sportsdesk-ops
 bun install --frozen-lockfile
 source .cursor/skills/verify-sportsdesk-ops/bin/launch-env.sh
 ```

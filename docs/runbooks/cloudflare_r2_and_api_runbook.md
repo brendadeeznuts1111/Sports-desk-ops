@@ -82,22 +82,22 @@ Manage your cloud backups directly through `sportsdesk_cli.ts` or `sportsdesk_r2
 
 ```bash
 # 1. Check configuration and credentials
-bun run sportsdesk_cli.ts r2 --info
+bun run cli/sportsdesk_cli.ts r2 --info
 
 # 2. Verify token active status
-bun run sportsdesk_cli.ts r2 --verify
+bun run cli/sportsdesk_cli.ts r2 --verify
 
 # 3. Sync entire reports/ directory to R2 (prints direct public links)
-bun run sportsdesk_cli.ts r2 --sync reports/
+bun run cli/sportsdesk_cli.ts r2 --sync reports/
 ```
 
-### 3.3. Automated Archiving in Reporting Pipeline (`run_reports.sh`)
+### 3.3. Automated Archiving in Reporting Pipeline (`scripts/deploy/run_reports.sh`)
 
 Add `--sync-r2` to your daily or weekly report generation:
 
 ```bash
 # Generates all 7 reports and uploads to R2 with direct public links
-./run_reports.sh --format table --sync-r2
+./scripts/deploy/run_reports.sh --format table --sync-r2
 ```
 
 ### 3.4. Canonical R2 CAS Manifest Lineage & Verification (`STAGE_4_LEDGER_PUBLISH`)

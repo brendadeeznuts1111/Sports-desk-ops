@@ -4,7 +4,7 @@ User-facing and CI-facing behavior for the Bun CLI gates and token SSOT path. Re
 
 ## Baseline preconditions
 
-- Repo root: `~/code/sportsdesk-ops` (or clone of Sports-desk-ops).
+- Repo root (`git rev-parse --show-toplevel`).
 - `bun install --frozen-lockfile` completed.
 - `SPORTSDESK_VERIFY_RUN_ID` set (see Launch in parent SKILL.md).
 - Run `.cursor/skills/verify-sportsdesk-ops/bin/doctor.sh` before the first drive and after any failed drive.
