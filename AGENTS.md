@@ -67,8 +67,9 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
 - **Repo policies (`bun run test:repo-policies`):** layout, shared primitives, silent catches, lint
   suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, repo-wide
   unresolved imports (`bun run check:unresolved-imports`), MCP handler/schema/doc/test parity
-  (`tests/mcp_handler_policy.test.ts`), and checked-in agent discovery index freshness/coverage
-  (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`).
+  (`tests/mcp_handler_policy.test.ts`), checked-in agent discovery index freshness/coverage
+  (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`), and read-only codemode
+  command-macro sandbox & allowlist enforcement (`tests/mcp_command_macros_policy.test.ts`).
 - **Agent text, guards & closing keywords:** enforced by `bun run check:agent-text`,
   `bun run check:agent-guards`, and `bun run check:closing-keywords`.
 - **Shape runbook regen:** after changing `Bun.*` API usage, stage first, then run
@@ -302,11 +303,14 @@ Do not delete these as redundant without reading the ADR:
 `packages/` · `design/` · `schema/` · `infra/` · `docs/` (including `docs/runbooks/` for runtime
 shapes, guardrails, token architecture, R2/API, and VPS domain).
 
-**Agent search & MCP discovery:** Use the read-only `sportsdesk_search` tool on the
+**Agent search, MCP discovery & command macros:** Use the read-only `sportsdesk_search` tool on the
 `sportsdesk-desk` stdio MCP server (`skills/sportsdesk-desk-tools/SKILL.md`) or
 `bun run agent:search <query>` to find skills (`.cursor/skills/`, `.agents/skills/`, `skills/`),
 runbooks (`docs/runbooks/`), docs, `package.json` scripts, `./bin/dx` commands, and MCP tools in
-the checked-in index `docs/agent-index.json`. After adding or renaming any indexed entry, stage
+the checked-in index `docs/agent-index.json`. Use `sportsdesk_macro` on `sportsdesk-desk` to list
+or execute typed, versioned, read-only command macros inside the isolated
+`@cloudflare/codemode`-pattern QuickJS WASM sandbox (`lib/codemode_macro_sandbox.ts`,
+`lib/mcp_command_macros.ts`). After adding or renaming any indexed entry, stage
 first, regenerate with `bun run agent:index`, and verify with `bun run check:agent-index`.
 
 ## Hard rules

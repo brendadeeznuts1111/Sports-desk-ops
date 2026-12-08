@@ -43,6 +43,15 @@ questions.
   `package.json` scripts, `./bin/dx` subcommands, and all local/Bun MCP tools.
   Supports `query`, `kinds`, `server`, `limit` (`1..50`), and `offset`; fails
   closed (`ERR_AGENT_INDEX_MISSING`) if the index is absent.
+- `sportsdesk_macro` — list or execute typed, versioned, read-only command
+  macros (`desk_triage_brief`, `search_and_inspect_surface`,
+  `customer_investigation_pack`, `market_and_ops_discovery`) inside an isolated
+  `@cloudflare/codemode`-pattern QuickJS WASM sandbox (`lib/codemode_macro_sandbox.ts`,
+  `lib/mcp_command_macros.ts`). Generates typed `declare const codemode`
+  declarations from allowlisted tool schemas (`action: "list", includeTypes: true`),
+  exposes no network/fs/env globals, bounds per-call and per-macro timeouts,
+  enforces a tool-call budget and output size cap, redacts errors, and fails
+  closed on unknown macros or non-allowlisted tools.
 
 ## Closed
 

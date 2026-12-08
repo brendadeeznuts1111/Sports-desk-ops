@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 /**
  * @file scripts/mcp_desk_server.ts
- * @description stdio MCP server for the eleven read-only desk tools an agent
- * should call instead of scraping `./bin/dx` stdout.
+ * @description stdio MCP server for the read-only desk tools an agent should
+ * call instead of scraping `./bin/dx` stdout, including `sportsdesk_search`
+ * (`docs/agent-index.json`) and sandboxed `@cloudflare/codemode`-pattern
+ * read-only command macros (`sportsdesk_macro`).
  *
  * Launch (Cursor expands the prefix; do not use `bun run`, which resolves
  * the script from the process cwd and closes the connection when that cwd
@@ -28,6 +30,16 @@ import {
   type AgentIndexKind,
   type AgentMcpServer,
 } from "../lib/agent_search_index.ts";
+import type {
+  CodemodeToolBinding,
+  CodemodeToolSchemaDescriptor,
+} from "../lib/codemode_macro_sandbox.ts";
+import {
+  MCP_COMMAND_MACRO_NAMES,
+  McpCommandMacroError,
+  McpCommandMacroRegistry,
+  type McpCommandMacroName,
+} from "../lib/mcp_command_macros.ts";
 import {
   DEFAULT_MCP_TOOL_TIMEOUT_MS,
   McpToolHandler,
@@ -55,13 +67,15 @@ export const DSH_DESK_TOOL_NAMES = [
 
 /**
  * All read-only desk tools exposed on the wire (`DSH_DESK_TOOL_NAMES` plus the
- * native `sportsdesk_search` tool backed by `docs/agent-index.json`).
+ * native `sportsdesk_search` tool backed by `docs/agent-index.json` and the
+ * sandboxed `sportsdesk_macro` codemode command-macro runner).
  * `loadDeskToolDefinitions` also returns tools that execute gates or read the
  * customer book; those stay in DESK_MCP_CLOSED_TOOLS.
  */
 export const DESK_MCP_TOOL_NAMES = [
   ...DSH_DESK_TOOL_NAMES,
   "sportsdesk_search",
+  "sportsdesk_macro",
 ] as const;
 
 const SPORTSDESK_SEARCH_INPUT_SHAPE = {
@@ -133,6 +147,72 @@ const SPORTSDESK_SEARCH_OUTPUT_SHAPE = {
   schemaVersion: z.number().int(),
   total: z.number().int().min(0),
 } as const;
+
+const SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.string()),
+]);
+
+const SPORTSDESK_MACRO_INPUT_SHAPE = {
+  action: z
+    .enum(["list", "run"])
+    .describe(
+      "Action to perform: 'list' registered read-only command macros (optionally with generated codemode TypeScript declarations) or 'run' one macro inside the isolated QuickJS WASM sandbox.",
+    ),
+  includeTypes: z
+    .boolean()
+    .optional()
+    .describe(
+      "When action='list', include generated @cloudflare/codemode-style TypeScript declarations for the allowlisted read-only desk tools.",
+    ),
+  macro: z
+    .enum(MCP_COMMAND_MACRO_NAMES)
+    .optional()
+    .describe(
+      "Required when action='run': name of the registered read-only command macro to execute.",
+    ),
+  params: z
+    .record(z.string(), SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA)
+    .optional()
+    .describe(
+      "Optional typed parameters validated against the target macro's strict Zod schema.",
+    ),
+} as const;
+
+const SPORTSDESK_SEARCH_SCHEMA_DESCRIPTOR: CodemodeToolSchemaDescriptor = {
+  description:
+    "Ranked, paginated, read-only search over docs/agent-index.json (skills, runbooks, docs, scripts, dx commands, and MCP tools).",
+  parameters: {
+    properties: {
+      kinds: {
+        type: "array",
+        items: { type: "string", enum: [...AGENT_INDEX_KINDS] },
+        description:
+          "Optional filter restricting results to specific entry kinds.",
+      },
+      limit: {
+        type: "integer",
+        description: "Maximum results per page (1..50, default 15).",
+      },
+      offset: {
+        type: "integer",
+        description: "Zero-based pagination offset (default 0).",
+      },
+      query: {
+        type: "string",
+        description: "Search terms for ranking discovery entries.",
+      },
+      server: {
+        type: "string",
+        enum: [...AGENT_MCP_SERVERS],
+        description: "Optional MCP server filter.",
+      },
+    },
+    additionalProperties: false,
+  },
+};
 
 /** Present in the Harness plugin, deliberately absent from this server. */
 export const DESK_MCP_CLOSED_TOOLS = [
@@ -230,6 +310,98 @@ export function runDeskSearchTool(
   );
 }
 
+function buildDeskMacroContext(
+  selected: readonly DeskToolDefinition[],
+  repoPath: string,
+): {
+  readonly schemas: Record<string, CodemodeToolSchemaDescriptor>;
+  readonly bindings: Record<string, CodemodeToolBinding>;
+} {
+  const schemas: Record<string, CodemodeToolSchemaDescriptor> = {
+    sportsdesk_search: SPORTSDESK_SEARCH_SCHEMA_DESCRIPTOR,
+  };
+  const searchValidator = z.strictObject(SPORTSDESK_SEARCH_INPUT_SHAPE);
+  const bindings: Record<string, CodemodeToolBinding> = {
+    sportsdesk_search: (rawArgs) => {
+      const parsed = searchValidator.safeParse(rawArgs);
+      if (!parsed.success) {
+        throw new McpCommandMacroError(
+          "ERR_MCP_INVALID_INPUT",
+          `Invalid arguments for 'sportsdesk_search': ${parsed.error.message}`,
+        );
+      }
+      const { document } = AgentSearchIndex.load(repoPath);
+      return AgentSearchIndex.search(document, parsed.data);
+    },
+  };
+
+  for (const tool of selected) {
+    schemas[tool.name] = {
+      description: tool.description,
+      parameters: tool.parameters,
+    };
+    const base = z.object(deskToolInputShape(tool));
+    const validator =
+      tool.parameters.additionalProperties === false ? base.strict() : base;
+    bindings[tool.name] = (rawArgs) => {
+      const parsed = validator.safeParse(rawArgs);
+      if (!parsed.success) {
+        throw new McpCommandMacroError(
+          "ERR_MCP_INVALID_INPUT",
+          `Invalid arguments for '${tool.name}': ${parsed.error.message}`,
+        );
+      }
+      return tool.execute(parsed.data);
+    };
+  }
+
+  return { schemas, bindings };
+}
+
+export function runDeskMacroTool(
+  args: Readonly<Record<string, unknown>>,
+  context: {
+    readonly schemas: Readonly<Record<string, CodemodeToolSchemaDescriptor>>;
+    readonly bindings: Readonly<Record<string, CodemodeToolBinding>>;
+  },
+  timeoutMs: number = DEFAULT_MCP_TOOL_TIMEOUT_MS,
+): Promise<CallToolResult> {
+  return McpToolHandler.execute<{
+    readonly action: "list" | "run";
+    readonly includeTypes?: boolean | undefined;
+    readonly macro?: McpCommandMacroName | undefined;
+    readonly params?: Readonly<Record<string, unknown>> | undefined;
+  }>(
+    {
+      toolName: "sportsdesk_macro",
+      inputSchema: SPORTSDESK_MACRO_INPUT_SHAPE,
+      fallbackErrorCode: "ERR_DESK_MACRO_FAILED",
+      timeoutMs,
+      strictInput: true,
+      handler: async (validated) => {
+        if (validated.action === "list") {
+          return McpCommandMacroRegistry.list(
+            context.schemas,
+            validated.includeTypes === true,
+          );
+        }
+        if (validated.macro === undefined) {
+          throw new McpCommandMacroError(
+            "ERR_MCP_INVALID_INPUT",
+            "Parameter 'macro' is required when action='run'",
+          );
+        }
+        return McpCommandMacroRegistry.execute(
+          validated.macro,
+          validated.params,
+          context.bindings,
+        );
+      },
+    },
+    args,
+  );
+}
+
 export function createDeskMcpServer(
   options: DeskMcpServerOptions = {},
 ): McpServer {
@@ -290,6 +462,25 @@ export function createDeskMcpServer(
       },
     },
     (args) => runDeskSearchTool(args, repoPath, toolTimeoutMs),
+  );
+
+  const macroContext = buildDeskMacroContext(selected, repoPath);
+  server.registerTool(
+    "sportsdesk_macro",
+    {
+      title: "sportsdesk_macro",
+      description:
+        "List or run typed, versioned, read-only command macros composed from allowlisted sportsdesk-desk tools inside an isolated @cloudflare/codemode-pattern QuickJS WASM sandbox (no network, fs, or env globals; bounded calls, timeouts, output cap, and error redaction).",
+      inputSchema: SPORTSDESK_MACRO_INPUT_SHAPE,
+      annotations: {
+        title: "sportsdesk_macro",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (args) => runDeskMacroTool(args, macroContext, toolTimeoutMs),
   );
   return server;
 }

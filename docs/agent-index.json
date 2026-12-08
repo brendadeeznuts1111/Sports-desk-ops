@@ -2,7 +2,7 @@
   "countsByKind": {
     "doc": 126,
     "dx_command": 66,
-    "mcp_tool": 27,
+    "mcp_tool": 28,
     "runbook": 23,
     "script": 431,
     "skill": 11
@@ -5169,6 +5169,40 @@
       "path": "scripts/mcp_desk_server.ts",
       "server": "sportsdesk-desk",
       "summary": "Canonical GSLive Manager (Partner 118) deep links for one customer, built by the repo's own link contract: `#/reports/users` 7-day, 14-day and churn windows, the `#/events/bet-history` calcTime/betTime sidecars, and t..."
+    },
+    {
+      "id": "mcp_tool:sportsdesk-desk:sportsdesk_macro",
+      "keywords": [
+        "allowlisted",
+        "bounded",
+        "call",
+        "cloudflare",
+        "codemode",
+        "codemode-pattern",
+        "command",
+        "composed",
+        "desk",
+        "env",
+        "fs",
+        "globals",
+        "inside",
+        "isolated",
+        "list",
+        "macro",
+        "macros",
+        "mcp",
+        "mcp_desk_server",
+        "network",
+        "no",
+        "only",
+        "pattern",
+        "quickjs"
+      ],
+      "kind": "mcp_tool",
+      "name": "sportsdesk_macro",
+      "path": "scripts/mcp_desk_server.ts",
+      "server": "sportsdesk-desk",
+      "summary": "List or run typed, versioned, read-only command macros composed from allowlisted sportsdesk-desk tools inside an isolated @cloudflare/codemode-pattern QuickJS WASM sandbox (no network, fs, or env globals; bounded call..."
     },
     {
       "id": "mcp_tool:sportsdesk-desk:sportsdesk_markets",
@@ -15542,5 +15576,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 684
+  "totalEntries": 685
 }
