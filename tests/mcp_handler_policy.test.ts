@@ -4,20 +4,26 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 import { formatStandaloneMcpHelp } from "../cli/sportsdesk_mcp_cli.ts";
 import { McpToolHandler } from "../lib/mcp_tool_handler.ts";
 import {
   SPORTSDESK_MCP_TOOL_NAMES,
   createSportsdeskMcpServer,
+  runDecodeNshFrameTool,
+  runGetChannelProvenanceTool,
 } from "../lib/sportsdesk_mcp_server.ts";
 import { MCP_TOOL_NAMES as BUN_DOCS_MCP_TOOL_NAMES } from "../scripts/bun_docs_mcp.ts";
 import {
   DESK_MCP_TOOL_NAMES,
   createDeskMcpServer,
+  runDeskMacroTool,
 } from "../scripts/mcp_desk_server.ts";
 import {
   DX_MCP_TOOL_NAMES,
+  SHOT_INPUT,
   createDxMcpServer,
+  runShotTool,
 } from "../scripts/mcp_dx_server.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -252,6 +258,116 @@ describe("MCP handler policy", () => {
         }
         expect(serverName.length).toBeGreaterThan(0);
       }
+    }
+  });
+
+  test("MCP tool error paths redact secrets/paths, enforce output byte caps, and bound inputs", async () => {
+    // 1. sportsdesk-ops tool error paths must redact secrets and placeholder home paths.
+    const badColor = runGetChannelProvenanceTool({
+      color: "Bearer secret-live-token-9999 /Users/operator/.env",
+    });
+    expect(badColor.isError).toBe(true);
+    const badColorText = JSON.stringify(badColor);
+    expect(badColorText).not.toContain("secret-live-token-9999");
+    expect(badColorText).not.toContain("/Users/operator/.env");
+    expect(badColorText).toContain("Bearer [REDACTED]");
+    expect(badColorText).toContain("[REDACTED_PATH]");
+
+    const badFrame = runDecodeNshFrameTool({
+      payload: "Bearer secret-frame-token-7777 /home/ci/key.txt",
+      encoding: "hex",
+    });
+    expect(badFrame.isError).toBe(true);
+    const badFrameText = JSON.stringify(badFrame);
+    expect(badFrameText).not.toContain("secret-frame-token-7777");
+    expect(badFrameText).not.toContain("/home/ci/key.txt");
+
+    // 2. dx runShotTool redacts unexpected thrown errors before propagating.
+    let shotErr: unknown;
+    try {
+      await runShotTool({ url: "https://example.com" }, () =>
+        Promise.reject(
+          new Error(
+            "failed Bearer shot-secret-token-8888 at /Users/operator/.env",
+          ),
+        ),
+      );
+    } catch (error) {
+      shotErr = error;
+    }
+    expect(shotErr).toBeInstanceOf(Error);
+    const shotMsg = (shotErr as Error).message;
+    expect(shotMsg).not.toContain("shot-secret-token-8888");
+    expect(shotMsg).not.toContain("/Users/operator/.env");
+    expect(shotMsg).toContain("Bearer [REDACTED]");
+    expect(shotMsg).toContain("[REDACTED_PATH]");
+
+    // 3. McpToolHandler.execute enforces fail-closed output size cap.
+    const oversized = await McpToolHandler.execute(
+      {
+        toolName: "bounded_probe",
+        inputSchema: {},
+        fallbackErrorCode: "ERR_MCP_TEST",
+        maxOutputBytes: 256,
+        handler: () => ({ blob: "x".repeat(2048) }),
+      },
+      {},
+    );
+    expect(oversized.isError).toBe(true);
+    expect(JSON.stringify(oversized)).toContain("ERR_MCP_OUTPUT_TOO_LARGE");
+
+    // 4. Input bounds reject oversized sportsdesk_macro params and dx shot selectors/URLs.
+    const tooManyKeys: Record<string, string> = {};
+    for (let i = 0; i < 40; i += 1) tooManyKeys[`k${i}`] = "v";
+    const macroOverflow = await runDeskMacroTool(
+      {
+        action: "run",
+        macro: "desk_triage_brief",
+        params: tooManyKeys,
+      },
+      { schemas: {}, bindings: {} },
+    );
+    expect(macroOverflow.isError).toBe(true);
+    expect(JSON.stringify(macroOverflow)).toContain("ERR_MCP_INVALID_INPUT");
+
+    const shotSchema = z.object(SHOT_INPUT);
+    expect(
+      shotSchema.safeParse({
+        url: `https://example.com/${"a".repeat(2500)}`,
+      }).success,
+    ).toBe(false);
+    expect(
+      shotSchema.safeParse({
+        url: "https://example.com",
+        waitSelector: `.${"x".repeat(600)}`,
+      }).success,
+    ).toBe(false);
+
+    // 5. Static guard: MCP server entrypoints must redact startup/shutdown errors
+    // and sportsdesk_mcp_server.ts must not emit raw unredacted isError blocks.
+    for (const relPath of [
+      "scripts/mcp_desk_server.ts",
+      "scripts/mcp_dx_server.ts",
+      "cli/sportsdesk_mcp_cli.ts",
+    ]) {
+      const source = readFileSync(resolve(REPO_ROOT, relPath), "utf8");
+      const mainIdx = source.indexOf("if (import.meta.main)");
+      expect(mainIdx, `${relPath} missing import.meta.main`).toBeGreaterThan(
+        -1,
+      );
+      expect(source.slice(mainIdx)).toContain("McpToolHandler.redactErrorText");
+    }
+
+    const opsServerSource = readFileSync(
+      resolve(REPO_ROOT, "lib/sportsdesk_mcp_server.ts"),
+      "utf8",
+    );
+    const rawIsErrorMatches = [
+      ...opsServerSource.matchAll(/isError:\s*true/gu),
+    ];
+    for (const match of rawIsErrorMatches) {
+      const snippet = opsServerSource.slice(match.index, match.index + 450);
+      expect(snippet).toContain("McpToolHandler.redactErrorText");
     }
   });
 });

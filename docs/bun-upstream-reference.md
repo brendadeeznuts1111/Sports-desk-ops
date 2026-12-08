@@ -834,17 +834,21 @@ await db.begin(async (tx) => {
   `INSERT INTO t ${db(rows)}` for bulk row objects, and allowlist any dynamic identifier before
   passing it to `db(...)`.
 - **Repo adapters:** Application PostgreSQL queries import `sql` from [`lib/db.ts`](../lib/db.ts)
-  rather than raw `import { sql } from "bun"`. `lib/db.ts` reads `DATABASE_URL` (reusing default
-  `Bun.sql` only for local plaintext when `SPORTSDESK_DB_TLS !== "1"`) or `PGHOST`/`PGPORT`/
-  `PGUSER`/`PGPASSWORD`/`PGDATABASE` (it does **not** read `POSTGRES_URL`), rejects empty passwords
-  on non-local hosts, enforces TLS 1.3 only (`rejectUnauthorized: true`, optional
-  `SPORTSDESK_DB_CERT_FINGERPRINT` and `SPORTSDESK_DB_CA_FILE`), channel binding (`prefer`), pool
-  limits, and connect timeout (`10 s` default). Operator ad-hoc inspection uses
-  [`bin/sql-query.ts`](../bin/sql-query.ts) (`bun x sql-query` / `bun run sql:query`), which
-  enforces single-statement read-only `SELECT`/`WITH`/`EXPLAIN` queries and `--timeout` query
-  cancellation via `query.cancel()`.
+  rather than raw `import { sql } from "bun"`. Following the pinned Bun docs' "Database Environment
+  Variables" precedence (measured 2026-12-08 on `1.4.5+a7733435c`), `lib/db.ts` uses the first
+  non-empty URL from `DATABASE_URL`, `TLS_DATABASE_URL`, `POSTGRES_URL`, `PGURL`, `PG_URL`,
+  `TLS_POSTGRES_DATABASE_URL` (the `TLS_*` names force TLS; `PGDATABASE` still overrides its
+  database), then falls back to `PGHOST`, `PGPORT`, `PGUSERNAME`/`PGUSER`/`USER`/`USERNAME`,
+  `PGPASSWORD`, `PGDATABASE` (default: username), `PGAPPNAME`, `PGSSLMODE` and `PGCHANNELBINDING`.
+  It still rejects empty passwords on non-local hosts and enforces TLS 1.3 only
+  (`rejectUnauthorized: true`, optional `SPORTSDESK_DB_CERT_FINGERPRINT` and
+  `SPORTSDESK_DB_CA_FILE`), channel binding (`prefer`), pool limits, and connect timeout (`10 s`
+  default). Operator ad-hoc inspection uses [`bin/sql-query.ts`](../bin/sql-query.ts)
+  (`bun x sql-query` / `bun run sql:query`), which enforces single-statement read-only
+  `SELECT`/`WITH`/`EXPLAIN` queries and `--timeout` query cancellation via `query.cancel()`.
 - **Evidence:** [`tests/bun_sql_contract.test.ts`](../tests/bun_sql_contract.test.ts),
   [`tests/sql_query_cli.test.ts`](../tests/sql_query_cli.test.ts),
+  [`tests/db_env_resolution.test.ts`](../tests/db_env_resolution.test.ts),
   [`tests/db_tls_options.test.ts`](../tests/db_tls_options.test.ts),
   [`tests/db_pool_options.test.ts`](../tests/db_pool_options.test.ts),
   [`tests/db_connection_timeout.test.ts`](../tests/db_connection_timeout.test.ts).

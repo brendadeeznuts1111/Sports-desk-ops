@@ -10,6 +10,7 @@ import { z } from "zod";
 import { isRecord } from "./shared_primitives.ts";
 
 export const DEFAULT_MCP_TOOL_TIMEOUT_MS = 30_000 as const;
+export const DEFAULT_MCP_MAX_OUTPUT_BYTES = 512 * 1024;
 
 export class McpToolTimeoutError extends Error {
   readonly errorCode = "ERR_MCP_TOOL_TIMEOUT" as const;
@@ -41,6 +42,7 @@ export interface McpToolExecutionOptions<
   readonly inputSchema: z.ZodRawShape;
   readonly fallbackErrorCode: string;
   readonly timeoutMs?: number | undefined;
+  readonly maxOutputBytes?: number | undefined;
   readonly strictInput?: boolean | undefined;
   readonly handler: (input: TInput) => Promise<unknown> | unknown;
   readonly mapError?:
@@ -93,12 +95,26 @@ export class McpToolHandler {
     return scrubbed;
   }
 
-  /** Standard structured JSON + text CallToolResult envelope. */
-  static ok(payload: unknown): CallToolResult {
+  /** Standard structured JSON + text CallToolResult envelope with fail-closed output size cap. */
+  static ok(
+    payload: unknown,
+    maxOutputBytes: number = DEFAULT_MCP_MAX_OUTPUT_BYTES,
+  ): CallToolResult {
+    const serialized = JSON.stringify(payload);
+    const byteLength = Buffer.byteLength(serialized, "utf8");
+    const cap = Math.max(1, Math.trunc(maxOutputBytes));
+    if (byteLength > cap) {
+      return McpToolHandler.errorResult(
+        new Error(
+          `MCP tool output (${byteLength} bytes) exceeds maximum allowed size (${cap} bytes)`,
+        ),
+        "ERR_MCP_OUTPUT_TOO_LARGE",
+      );
+    }
     const structured = isRecord(payload) ? payload : { value: payload };
     return {
       structuredContent: structured,
-      content: [{ type: "text", text: JSON.stringify(payload) }],
+      content: [{ type: "text", text: serialized }],
     };
   }
 
@@ -253,13 +269,28 @@ export class McpToolHandler {
     }
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_MCP_TOOL_TIMEOUT_MS;
+    const maxOutputBytes =
+      options.maxOutputBytes ?? DEFAULT_MCP_MAX_OUTPUT_BYTES;
     try {
       const result = await McpToolHandler.withTimeout(
         options.toolName,
         timeoutMs,
         () => options.handler(parsed.data as TInput),
       );
-      return isCallToolResult(result) ? result : McpToolHandler.ok(result);
+      if (isCallToolResult(result)) {
+        const cap = Math.max(1, Math.trunc(maxOutputBytes));
+        const byteLength = Buffer.byteLength(JSON.stringify(result), "utf8");
+        if (byteLength > cap) {
+          return McpToolHandler.errorResult(
+            new Error(
+              `MCP tool '${options.toolName}' output (${byteLength} bytes) exceeds maximum allowed size (${cap} bytes)`,
+            ),
+            "ERR_MCP_OUTPUT_TOO_LARGE",
+          );
+        }
+        return result;
+      }
+      return McpToolHandler.ok(result, maxOutputBytes);
     } catch (error) {
       if (options.mapError !== undefined) {
         const mapped = options.mapError(error);
