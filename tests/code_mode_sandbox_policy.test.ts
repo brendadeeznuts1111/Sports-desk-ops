@@ -15,6 +15,7 @@ import {
   CodeModeRunner,
   createSportsdeskCodeModeHostRunner,
 } from "../lib/code_mode.ts";
+import { runGuestCell } from "../lib/quickjs_code_mode.ts";
 import { createDeskMcpServer } from "../scripts/mcp_desk_server.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -333,6 +334,68 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
       await client.close();
       rmSync(symlinkPath, { force: true });
       rmSync(externalTmp, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("QuickJS sandboxes share SSOT primitives, ban ctx.resolvePromise handle leaks, redact errors, and cap runGuestCell output", async () => {
+    // 1. Static guard: QuickJS sandboxes must poll getPromiseState synchronously
+    // (never ctx.resolvePromise, which leaks handles on timeout) and share one SSOT
+    // describeRedactedGuestError helper.
+    for (const relPath of [
+      "lib/codemode_macro_sandbox.ts",
+      "lib/quickjs_code_mode.ts",
+    ]) {
+      const source = readFileSync(join(REPO_ROOT, relPath), "utf8");
+      expect(source, `${relPath} must not use resolvePromise`).not.toContain(
+        ".resolvePromise(",
+      );
+      expect(
+        source,
+        `${relPath} must use QuickJsSandboxPrimitives instead of duplicating describeGuestError`,
+      ).not.toContain("function describeGuestError(");
+    }
+
+    // 2. Runtime guard: runGuestCell redacts Bearer secrets & placeholder home paths.
+    let redactedErr: unknown;
+    try {
+      await runGuestCell(
+        `throw new Error("Bearer secret-guest-token-1234 at /Users/operator/.env and /home/ci/token.txt");`,
+      );
+    } catch (error) {
+      redactedErr = error;
+    }
+    expect(redactedErr).toBeInstanceOf(Error);
+    const msg = (redactedErr as Error).message;
+    expect(msg).not.toContain("secret-guest-token-1234");
+    expect(msg).not.toContain("/Users/operator/.env");
+    expect(msg).not.toContain("/home/ci/token.txt");
+    expect(msg).toContain("Bearer [REDACTED]");
+    expect(msg).toContain("[REDACTED_PATH]");
+
+    // 3. Runtime guard: runGuestCell enforces maxOutputBytes fail-closed.
+    let sizeErr: unknown;
+    try {
+      await runGuestCell(`return { blob: "x".repeat(2048) };`, {
+        maxOutputBytes: 256,
+      });
+    } catch (error) {
+      sizeErr = error;
+    }
+    expect(sizeErr).toBeInstanceOf(Error);
+    expect((sizeErr as Error).message).toContain(
+      "ERR_CODE_MODE_OUTPUT_TOO_LARGE",
+    );
+
+    // 4. Runtime guard: hanging guest promise times out cleanly without JS_FreeRuntime abort.
+    for (let i = 0; i < 3; i += 1) {
+      let hangErr: unknown;
+      try {
+        await runGuestCell(`return new Promise(() => {});`, { timeoutMs: 25 });
+      } catch (error) {
+        hangErr = error;
+      }
+      expect(hangErr).toBeInstanceOf(Error);
+      expect((hangErr as Error).message).toContain("exceeded 25ms");
     }
   }, 30_000);
 });

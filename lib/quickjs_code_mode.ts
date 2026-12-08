@@ -2,39 +2,32 @@
  * @file lib/quickjs_code_mode.ts
  * @description QuickJS guest realm for the profile Code Mode tools.
  *
- * The desk MCP host (`lib/code_mode_host.ts`) executes cells with `new AsyncFunction` in the
- * host realm, so a cell can reach `Bun`, `process` and `require`. This module is the isolated path
- * used for the profile tools: cells run inside a QuickJS context (WASM) whose only capability is a
- * synchronous `tools` bridge. Host values cross the boundary as native handles, never as JSON text.
+ * Isolated QuickJS WASM path for profile tools: cells run inside a QuickJS context whose only
+ * capability is a synchronous `tools` bridge. Host values cross the boundary as native handles,
+ * never as JSON text, and errors/outputs are redacted and size-capped via shared
+ * `QuickJsSandboxPrimitives`.
  */
 
 import {
-  getQuickJS,
   shouldInterruptAfterDeadline,
   type QuickJSContext,
   type QuickJSHandle,
-  type QuickJSWASMModule,
 } from "quickjs-emscripten";
 import {
   getProfile,
   getSummary,
   queryProfiles,
 } from "./profile_query_tools.ts";
+import { QuickJsSandboxPrimitives } from "./quickjs_sandbox_primitives.ts";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_MAX_TOOL_CALLS = 100;
 const DEFAULT_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
 const MIN_MEMORY_LIMIT_BYTES = 1024 * 1024;
 const DEFAULT_MAX_STACK_BYTES = 1024 * 1024;
+const DEFAULT_MAX_OUTPUT_BYTES = 512 * 1024;
 /** Guest arguments are packed in the guest with this character budget before the host parses them. */
 const MAX_ARGUMENT_CHARS = 1_000_000;
-
-let quickJsModule: Promise<QuickJSWASMModule> | undefined;
-
-const loadQuickJS = (): Promise<QuickJSWASMModule> => {
-  quickJsModule ??= getQuickJS();
-  return quickJsModule;
-};
 
 interface GuestValue {
   readonly handle: QuickJSHandle;
@@ -129,7 +122,10 @@ function installTools(
       } else {
         const packed = ctx.callFunction(pack, ctx.undefined, first);
         if (packed.error) {
-          const message = describeGuestError(ctx, packed.error);
+          const message = QuickJsSandboxPrimitives.describeRedactedGuestError(
+            ctx,
+            packed.error,
+          );
           packed.error.dispose();
           throw new Error(`ERR_CODE_MODE_ARGUMENT_UNSUPPORTED: ${message}`);
         }
@@ -154,27 +150,6 @@ function installTools(
   return [pack];
 }
 
-/** QuickJS error objects dump as `{}`; read name/message handles before disposing. */
-function describeGuestError(
-  ctx: QuickJSContext,
-  handle: QuickJSHandle,
-): string {
-  const read = (prop: string): string | null => {
-    const propHandle = ctx.getProp(handle, prop);
-    if (!propHandle) return null;
-    const value = ctx.dump(propHandle);
-    propHandle.dispose();
-    return typeof value === "string" ? value : null;
-  };
-  const name = read("name");
-  const message = read("message");
-  if (name === null && message === null) return String(ctx.dump(handle));
-  return `${name ?? "Error"}: ${message ?? ""}`.trim();
-}
-
-type SettledGuestPromise =
-  { readonly value: QuickJSHandle } | { readonly error: QuickJSHandle };
-
 export interface GuestCellOptions {
   /** Wall-clock budget for the cell; the guest is interrupted when it expires. */
   readonly timeoutMs?: number;
@@ -182,6 +157,8 @@ export interface GuestCellOptions {
   readonly maxToolCalls?: number;
   /** QuickJS heap ceiling in bytes (default 64 MiB, minimum 1 MiB). */
   readonly memoryLimitBytes?: number;
+  /** Serialized UTF-8 output byte ceiling (default 512 KiB). */
+  readonly maxOutputBytes?: number;
 }
 
 export type RunGuestCellOptions = GuestCellOptions;
@@ -203,8 +180,12 @@ export async function runGuestCell(
     MIN_MEMORY_LIMIT_BYTES,
     positiveOr(options.memoryLimitBytes, DEFAULT_MEMORY_LIMIT_BYTES),
   );
+  const maxOutputBytes = positiveOr(
+    options.maxOutputBytes,
+    DEFAULT_MAX_OUTPUT_BYTES,
+  );
 
-  const QuickJS = await loadQuickJS();
+  const QuickJS = await QuickJsSandboxPrimitives.loadQuickJs();
   const runtime = QuickJS.newRuntime();
   runtime.setMemoryLimit(memoryLimitBytes);
   runtime.setMaxStackSize(DEFAULT_MAX_STACK_BYTES);
@@ -220,63 +201,71 @@ export async function runGuestCell(
       "cell.js",
     );
     if (result.error) {
-      const message = describeGuestError(ctx, result.error);
+      const message = QuickJsSandboxPrimitives.describeRedactedGuestError(
+        ctx,
+        result.error,
+      );
       result.error.dispose();
       throw new Error(`quickjs_code_mode: guest cell failed: ${message}`);
     }
 
-    // A cell may await. resolvePromise installs guest then-callbacks, but the guest job queue must
-    // be pumped for them to run; a promise that never settles is bounded by a host deadline (the
-    // interpreter is idle then, so the interrupt handler cannot fire).
-    const outcomes: SettledGuestPromise[] = [];
-    const settling = ctx.resolvePromise(result.value);
-    settling.then(
-      (outcome) => {
-        outcomes.push(outcome);
-      },
-      () => {
-        // A late rejection after the runtime is disposed is expected on the deadline path.
-      },
-    );
+    // Pump guest microtasks and poll getPromiseState synchronously so no native
+    // resolvePromise reaction handles can leak on timeout when runtime.dispose() runs.
+    let value: unknown;
+    let settled = false;
     const deadline = Date.now() + timeoutMs + 250;
     try {
-      while (outcomes.length === 0) {
+      while (!settled) {
         const jobs = runtime.executePendingJobs();
         if ("error" in jobs && jobs.error !== undefined) {
-          const message = describeGuestError(ctx, jobs.error);
+          const message = QuickJsSandboxPrimitives.describeRedactedGuestError(
+            ctx,
+            jobs.error,
+          );
           jobs.error.dispose();
           throw new Error(`quickjs_code_mode: guest cell failed: ${message}`);
         }
-        await Bun.sleep(1);
-        if (outcomes.length === 0 && Date.now() > deadline) {
+        const state = ctx.getPromiseState(result.value);
+        if (state.type === "fulfilled") {
+          try {
+            value = ctx.dump(state.value);
+          } finally {
+            if (!state.notAPromise) state.value.dispose();
+          }
+          settled = true;
+          break;
+        }
+        if (state.type === "rejected") {
+          const message = QuickJsSandboxPrimitives.describeRedactedGuestError(
+            ctx,
+            state.error,
+          );
+          state.error.dispose();
+          throw new Error(`quickjs_code_mode: guest cell failed: ${message}`);
+        }
+        if (Date.now() > deadline) {
           throw new Error(
             `quickjs_code_mode: guest cell exceeded ${timeoutMs}ms`,
           );
         }
+        await Bun.sleep(1);
       }
     } finally {
       result.value.dispose();
     }
-    const settled = outcomes[0];
-    if (settled === undefined) {
+    if (!settled) {
       throw new Error("quickjs_code_mode: guest cell promise did not settle");
-    }
-    if ("error" in settled) {
-      const message = describeGuestError(ctx, settled.error);
-      settled.error.dispose();
-      throw new Error(`quickjs_code_mode: guest cell failed: ${message}`);
-    }
-    let value: unknown;
-    try {
-      value = ctx.dump(settled.value);
-    } finally {
-      settled.value.dispose();
     }
     if (typeof value === "function" || typeof value === "symbol") {
       throw new Error(
         "quickjs_code_mode: guest cell returned a value that cannot cross the boundary",
       );
     }
+    QuickJsSandboxPrimitives.assertBoundedOutputBytes(
+      value,
+      maxOutputBytes,
+      "ERR_CODE_MODE_OUTPUT_TOO_LARGE",
+    );
     return value;
   } finally {
     for (const handle of cleanup) handle.dispose();

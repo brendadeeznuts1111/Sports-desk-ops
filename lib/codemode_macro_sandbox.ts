@@ -26,17 +26,16 @@
  */
 
 import {
-  getQuickJS,
   shouldInterruptAfterDeadline,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
-  type QuickJSWASMModule,
 } from "quickjs-emscripten";
 import {
   McpToolHandler,
   type JsonSchemaPropertySpec,
 } from "./mcp_tool_handler.ts";
+import { QuickJsSandboxPrimitives } from "./quickjs_sandbox_primitives.ts";
 import { isRecord } from "./shared_primitives.ts";
 
 export const CODEMODE_RUNTIME_NOTE =
@@ -131,13 +130,6 @@ export class CodemodeSandboxError extends Error {
     this.name = "CodemodeSandboxError";
     this.errorCode = errorCode;
   }
-}
-
-let quickJSPromise: Promise<QuickJSWASMModule> | undefined;
-
-function loadQuickJS(): Promise<QuickJSWASMModule> {
-  quickJSPromise ??= getQuickJS();
-  return quickJSPromise;
 }
 
 function positiveIntOr(value: number | undefined, fallback: number): number {
@@ -240,25 +232,6 @@ function formatHostErrorForGuest(error: unknown): string {
   return redacted;
 }
 
-function describeGuestError(
-  ctx: QuickJSContext,
-  handle: QuickJSHandle,
-): string {
-  const dumped: unknown = ctx.dump(handle);
-  if (typeof dumped === "string") {
-    return McpToolHandler.redactErrorText(dumped);
-  }
-  if (isRecord(dumped)) {
-    const name = typeof dumped.name === "string" ? dumped.name : "Error";
-    const message =
-      typeof dumped.message === "string"
-        ? dumped.message
-        : JSON.stringify(dumped);
-    return McpToolHandler.redactErrorText(`${name}: ${message}`);
-  }
-  return McpToolHandler.redactErrorText(String(dumped));
-}
-
 function toGuestValue(
   ctx: QuickJSContext,
   value: unknown,
@@ -280,7 +253,10 @@ function toGuestValue(
   }
   const parsed = ctx.evalCode(`(${encoded})`, `${label}.json`);
   if (parsed.error) {
-    const msg = describeGuestError(ctx, parsed.error);
+    const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+      ctx,
+      parsed.error,
+    );
     parsed.error.dispose();
     throw new CodemodeSandboxError(
       "ERR_CODEMODE_SERIALIZATION_FAILED",
@@ -404,7 +380,7 @@ export class CodemodeMacroSandbox {
         ? options.namespace
         : "codemode";
 
-    const QuickJS = await loadQuickJS();
+    const QuickJS = await QuickJsSandboxPrimitives.loadQuickJs();
     const runtime = QuickJS.newRuntime();
     runtime.setMemoryLimit(memoryLimitBytes);
     runtime.setMaxStackSize(DEFAULT_MAX_STACK_BYTES);
@@ -575,7 +551,10 @@ export class CodemodeMacroSandbox {
         "codemode-bootstrap.js",
       );
       if (bootstrap.error) {
-        const msg = describeGuestError(ctx, bootstrap.error);
+        const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+          ctx,
+          bootstrap.error,
+        );
         bootstrap.error.dispose();
         throw new CodemodeSandboxError(
           "ERR_CODEMODE_EXECUTION_FAILED",
@@ -589,7 +568,10 @@ export class CodemodeMacroSandbox {
         "codemode-macro.js",
       );
       if (evalResult.error) {
-        const msg = describeGuestError(ctx, evalResult.error);
+        const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+          ctx,
+          evalResult.error,
+        );
         evalResult.error.dispose();
         throw new CodemodeSandboxError(extractErrorCodeFromMessage(msg), msg);
       }
@@ -605,7 +587,10 @@ export class CodemodeMacroSandbox {
             while (!settledOk) {
               const jobs = runtime.executePendingJobs();
               if ("error" in jobs && jobs.error !== undefined) {
-                const msg = describeGuestError(ctx, jobs.error);
+                const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+                  ctx,
+                  jobs.error,
+                );
                 jobs.error.dispose();
                 throw new CodemodeSandboxError(
                   extractErrorCodeFromMessage(msg),
@@ -623,7 +608,10 @@ export class CodemodeMacroSandbox {
                 break;
               }
               if (state.type === "rejected") {
-                const msg = describeGuestError(ctx, state.error);
+                const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+                  ctx,
+                  state.error,
+                );
                 state.error.dispose();
                 throw new CodemodeSandboxError(
                   extractErrorCodeFromMessage(msg),
@@ -731,7 +719,7 @@ export class CodemodeMacroSandbox {
     );
     const signal = options.signal;
 
-    const QuickJS = await loadQuickJS();
+    const QuickJS = await QuickJsSandboxPrimitives.loadQuickJs();
     const runtime = QuickJS.newRuntime();
     runtime.setMemoryLimit(memoryLimitBytes);
     runtime.setMaxStackSize(DEFAULT_MAX_STACK_BYTES);
@@ -951,7 +939,10 @@ export class CodemodeMacroSandbox {
         "code-mode-bootstrap.js",
       );
       if (bootstrap.error) {
-        const msg = describeGuestError(ctx, bootstrap.error);
+        const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+          ctx,
+          bootstrap.error,
+        );
         bootstrap.error.dispose();
         throw new CodemodeSandboxError(
           "ERR_CODEMODE_EXECUTION_FAILED",
@@ -972,7 +963,10 @@ export class CodemodeMacroSandbox {
         "code-mode-cell.js",
       );
       if (evalResult.error) {
-        const msg = describeGuestError(ctx, evalResult.error);
+        const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+          ctx,
+          evalResult.error,
+        );
         evalResult.error.dispose();
         if (msg.includes("interrupted")) {
           throw new CodemodeSandboxError(
@@ -997,7 +991,10 @@ export class CodemodeMacroSandbox {
             }
             const jobs = runtime.executePendingJobs();
             if ("error" in jobs && jobs.error !== undefined) {
-              const msg = describeGuestError(ctx, jobs.error);
+              const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+                ctx,
+                jobs.error,
+              );
               jobs.error.dispose();
               if (msg.includes("interrupted")) {
                 throw new CodemodeSandboxError(
@@ -1021,7 +1018,10 @@ export class CodemodeMacroSandbox {
               break;
             }
             if (state.type === "rejected") {
-              const msg = describeGuestError(ctx, state.error);
+              const msg = QuickJsSandboxPrimitives.describeRedactedGuestError(
+                ctx,
+                state.error,
+              );
               state.error.dispose();
               if (
                 msg.includes("ERR_MCP_TOOL_TIMEOUT") ||
