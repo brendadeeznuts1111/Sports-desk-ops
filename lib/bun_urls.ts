@@ -413,6 +413,9 @@ const BUN_NESTED_AND_ALIAS_REFERENCE_SYMBOLS: Readonly<Record<string, string>> =
     ArchiveInput: "bun/ArchiveInput",
     "Bun.ArchiveInput": "bun/ArchiveInput",
     ArchiveOptions: "bun/ArchiveOptions",
+    "Bun.ArchiveOptions.format": "bun/ArchiveOptions/format",
+    FormDataEntryValue: "bun/FormDataEntryValue",
+    "Bun.FormDataEntryValue": "bun/FormDataEntryValue",
     "Bun.TOML.parse": "bun/TOML/parse",
     "Bun.TOML.stringify": "bun/TOML/stringify",
     "dns.lookup": "bun/dns/lookup",
@@ -424,6 +427,8 @@ const BUN_NESTED_AND_ALIAS_REFERENCE_SYMBOLS: Readonly<Record<string, string>> =
     "bun:jsc": "bun/jsc",
     "bun:sqlite": "bun/sqlite",
     "bun:test": "bun/test",
+    "bun:test.Test.for": "bun/test/Test/for",
+    "test.for": "bun/test/Test/for",
   };
 
 /**

@@ -427,6 +427,34 @@ describe("Bun reference symbol matching", () => {
     ).toBeNull();
   });
 
+  test("resolves the documented pages that sit behind the pin", () => {
+    // Measured 2026-12-08: `FormDataEntryValue` is declared on the pin; `ArchiveOptions.format`
+    // and `test.Test.for` are documented upstream but absent from `bun-types@1.4.5`. The pages
+    // are still canonical link targets, so the registry must resolve them (evidence:
+    // docs/bun-upstream-reference.md "Documented reference pages behind the pin").
+    expect(resolveBunSymbolReferenceUrl("FormDataEntryValue")).toBe(
+      "https://bun.com/reference/bun/FormDataEntryValue",
+    );
+    expect(resolveBunSymbolReferenceUrl("Bun.FormDataEntryValue")).toBe(
+      "https://bun.com/reference/bun/FormDataEntryValue",
+    );
+    expect(resolveBunSymbolReferenceUrl("Bun.ArchiveOptions.format")).toBe(
+      "https://bun.com/reference/bun/ArchiveOptions/format",
+    );
+    expect(resolveBunSymbolReferenceUrl("test.for")).toBe(
+      "https://bun.com/reference/bun/test/Test/for",
+    );
+    expect(resolveBunSymbolReferenceUrl("bun:test.Test.for")).toBe(
+      "https://bun.com/reference/bun/test/Test/for",
+    );
+    for (const url of [
+      "https://bun.com/reference/bun/FormDataEntryValue",
+      "https://bun.com/reference/bun/ArchiveOptions/format",
+      "https://bun.com/reference/bun/test/Test/for",
+    ] as const)
+      expect(canonicalBunUrl(url)).toBe(url);
+  });
+
   test("findBunReferenceSymbolsInText extracts symbols present in text", () => {
     const text =
       "Use `AnsiTheme` with Bun.markdown.ansi, `Bun.markdown.Options`, Bun.markdown.html, Bun.markdown.render, Bun.markdown.react, Bun.markdown.ListItemMeta, Bun.Archive.extract, `Bun.$`, bun:sqlite, and Bun.serve to build CLI tools.";
