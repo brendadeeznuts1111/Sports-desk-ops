@@ -18,6 +18,7 @@ import { BUN_SHAPES, type BunShape } from "../lib/bun_shapes.ts";
 
 /** Keep in sync with ~/dotfiles/lib/cli/bun-docs-mcp-url.ts */
 export const DEFAULT_BUN_DOCS_MCP_URL = "https://bun.sh/docs/mcp";
+export const DEFAULT_BUN_DOCS_MCP_TIMEOUT_MS = 15_000 as const;
 const PROTOCOL_VERSION = "2025-06-18";
 
 export const MCP_TOOL_NAMES = [
@@ -86,6 +87,7 @@ export class BunDocsMcp {
   constructor(
     private readonly url = Bun.env.BUN_DOCS_MCP_URL ?? DEFAULT_BUN_DOCS_MCP_URL,
     private readonly fetchImpl: FetchLike = fetch,
+    private readonly timeoutMs: number = DEFAULT_BUN_DOCS_MCP_TIMEOUT_MS,
   ) {}
 
   private async rpc(method: string, params: unknown): Promise<unknown> {
@@ -101,21 +103,31 @@ export class BunDocsMcp {
         method,
         params,
       }),
+      signal: AbortSignal.timeout(Math.max(1, Math.trunc(this.timeoutMs))),
     });
     if (!response.ok) {
       throw new Error(`MCP ${method} failed: HTTP ${response.status}`);
     }
     const contentType = response.headers.get("content-type") ?? "";
     const text = await response.text();
-    const payload = contentType.includes("text/event-stream")
-      ? (text
-          .split("\n")
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trim())
-          .filter((line) => line !== "")
-          .map((line) => JSON.parse(line) as unknown)
-          .at(-1) ?? {})
-      : (JSON.parse(text) as unknown);
+    let payload: unknown;
+    try {
+      payload = contentType.includes("text/event-stream")
+        ? (text
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim())
+            .filter((line) => line !== "")
+            .map((line) => JSON.parse(line) as unknown)
+            .at(-1) ?? {})
+        : (JSON.parse(text) as unknown);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `MCP ${method} returned invalid JSON payload (HTTP ${response.status}, content-type=${contentType || "unknown"}): ${detail}`,
+        { cause: error },
+      );
+    }
     const envelope = envelopeSchema.parse(payload);
     if (envelope.error !== undefined) {
       throw new Error(

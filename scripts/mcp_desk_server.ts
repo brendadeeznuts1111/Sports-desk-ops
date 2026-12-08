@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * @file scripts/mcp_desk_server.ts
- * @description stdio MCP server for the three read-only desk tools an agent
+ * @description stdio MCP server for the ten read-only desk tools an agent
  * should call instead of scraping `./bin/dx` stdout.
  *
  * Launch (Cursor expands the prefix; do not use `bun run`, which resolves
@@ -18,9 +18,13 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { z } from "zod";
+import type { z } from "zod";
 import { loadDeskToolDefinitions } from "../dsh-plugin/index.js";
-import { isRecord } from "../lib/shared_primitives.ts";
+import {
+  DEFAULT_MCP_TOOL_TIMEOUT_MS,
+  McpToolHandler,
+  type JsonSchemaPropertySpec,
+} from "../lib/mcp_tool_handler.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
 
@@ -64,10 +68,9 @@ export interface DeskToolDefinition {
   readonly name: string;
   readonly description: string;
   readonly parameters: {
-    readonly properties?: Readonly<
-      Record<string, { readonly type?: string; readonly description?: string }>
-    >;
+    readonly properties?: Readonly<Record<string, JsonSchemaPropertySpec>>;
     readonly required?: readonly string[];
+    readonly additionalProperties?: boolean;
   };
   execute(args: Readonly<Record<string, unknown>>): Promise<unknown>;
 }
@@ -75,6 +78,7 @@ export interface DeskToolDefinition {
 export interface DeskMcpServerOptions {
   readonly repoPath?: string;
   readonly wagersArtifact?: string;
+  readonly toolTimeoutMs?: number;
 }
 
 export function requireDeskTools(
@@ -90,59 +94,35 @@ export function requireDeskTools(
   }
 }
 
-function zodForProperty(
-  spec: { readonly type?: string; readonly description?: string },
-  required: boolean,
-): z.ZodType {
-  let schema: z.ZodType;
-  switch (spec.type) {
-    case "boolean":
-      schema = z.boolean();
-      break;
-    case "number":
-      schema = z.number();
-      break;
-    case "string":
-      schema = z.string();
-      break;
-    default:
-      schema = z.unknown();
-  }
-  if (!required) schema = schema.optional();
-  if (typeof spec.description === "string" && spec.description !== "") {
-    schema = schema.describe(spec.description);
-  }
-  return schema;
-}
-
 export function deskToolInputShape(
   tool: DeskToolDefinition,
 ): Record<string, z.ZodType> {
-  const properties = tool.parameters.properties ?? {};
-  const required = new Set(tool.parameters.required ?? []);
-  const shape: Record<string, z.ZodType> = {};
-  for (const [key, spec] of Object.entries(properties)) {
-    shape[key] = zodForProperty(spec, required.has(key));
-  }
-  return shape;
+  return McpToolHandler.jsonSchemaToZodShape(tool.parameters);
 }
 
-async function runDeskTool(
+export function runDeskTool(
   tool: DeskToolDefinition,
   args: Readonly<Record<string, unknown>>,
+  timeoutMs: number = DEFAULT_MCP_TOOL_TIMEOUT_MS,
 ): Promise<CallToolResult> {
-  const value = await tool.execute(args);
-  const structured = isRecord(value) ? value : { value };
-  return {
-    structuredContent: structured,
-    content: [{ type: "text", text: JSON.stringify(value) }],
-  };
+  return McpToolHandler.execute<Readonly<Record<string, unknown>>>(
+    {
+      toolName: tool.name,
+      inputSchema: deskToolInputShape(tool),
+      fallbackErrorCode: "ERR_DESK_TOOL_FAILED",
+      timeoutMs,
+      strictInput: tool.parameters.additionalProperties === false,
+      handler: (validated) => tool.execute(validated),
+    },
+    args,
+  );
 }
 
 export function createDeskMcpServer(
   options: DeskMcpServerOptions = {},
 ): McpServer {
   const repoPath = options.repoPath ?? REPO_ROOT;
+  const toolTimeoutMs = options.toolTimeoutMs ?? DEFAULT_MCP_TOOL_TIMEOUT_MS;
   const config: { repoPath: string; wagersArtifact?: string } = { repoPath };
   if (options.wagersArtifact !== undefined) {
     config.wagersArtifact = options.wagersArtifact;
@@ -177,7 +157,7 @@ export function createDeskMcpServer(
           openWorldHint: OPEN_WORLD_TOOLS.has(tool.name),
         },
       },
-      (args) => runDeskTool(tool, args),
+      (args) => runDeskTool(tool, args, toolTimeoutMs),
     );
   }
   return server;

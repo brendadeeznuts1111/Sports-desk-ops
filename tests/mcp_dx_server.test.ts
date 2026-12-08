@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { WebViewError } from "../scripts/capture/webview.ts";
 import {
+  DX_MCP_TOOL_NAMES,
   createDxMcpServer,
   runShotTool,
   shotRequest,
@@ -151,5 +152,16 @@ describe("runShotTool", () => {
         Promise.reject(new TypeError("bug")),
       ),
     ).rejects.toThrow("bug");
+  });
+
+  test("bounds stalled captures with handlerTimeoutMs and exports DX_MCP_TOOL_NAMES", async () => {
+    expect([...DX_MCP_TOOL_NAMES]).toEqual(["shot"]);
+    const result = await runShotTool(
+      { url: "https://example.com" },
+      () => new Promise(() => {}),
+      { handlerTimeoutMs: 25 },
+    );
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("ERR_MCP_TOOL_TIMEOUT");
   });
 });

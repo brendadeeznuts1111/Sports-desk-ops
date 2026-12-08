@@ -99,6 +99,7 @@ import {
   provenanceCssForColor,
 } from "./provenance_palette.ts";
 import { LoopbackAddress } from "./loopback.ts";
+import { McpToolHandler } from "./mcp_tool_handler.ts";
 import { SPORT_CATEGORIES, sportCategoryFor } from "./sport_taxonomy.ts";
 import {
   DOCPROXY_DEFAULT_TIMEOUT_MS,
@@ -137,6 +138,20 @@ export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
 
 export const SPORTSDESK_MCP_SERVER_NAME = "sportsdesk-ops" as const;
 export const SPORTSDESK_MCP_SERVER_VERSION = "1.0.0" as const;
+
+export const SPORTSDESK_MCP_TOOL_NAMES = [
+  "get_channel_provenance",
+  "get_bridge_channel_catalog",
+  "check_sor_slippage",
+  "decode_nsh_frame",
+  "get_trading_desk_kpis_and_sport_tree",
+  "get_live_line_trading_board",
+  "get_active_bet_blotter",
+  "get_liability_and_polymarket_liquidity",
+  "resolve_ppm_feed_endpoint",
+  "inspect_f402_server_timestamp",
+  "get_r2_manifest_contract",
+] as const;
 
 /** Default soft-limit slippage warning threshold (25 bps) before SOR-1 hard rejection. */
 export const SOR_DEFAULT_SOFT_LIMIT_BPS = 25 as const;
@@ -1897,26 +1912,7 @@ function mcpToolErrorResult(
   error: unknown,
   fallbackCode: string,
 ): CallToolResult {
-  const errorCode =
-    error instanceof SportsdeskMcpWireError
-      ? error.errorCode
-      : error instanceof NshFrameCodecError
-        ? error.code
-        : fallbackCode;
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          ok: false,
-          errorCode,
-          message,
-        }),
-      },
-    ],
-  };
+  return McpToolHandler.errorResult(error, fallbackCode);
 }
 
 export const GET_TRADING_DESK_KPIS_AND_SPORT_TREE_INPUT = {
@@ -3767,10 +3763,7 @@ export class SportsdeskMcpCoreHelperTools {
   private constructor() {}
 
   private static ok(payload: Record<string, unknown>): CallToolResult {
-    return {
-      structuredContent: payload,
-      content: [{ type: "text", text: JSON.stringify(payload) }],
-    };
+    return McpToolHandler.ok(payload);
   }
 
   /** `resolvePpmFeedUrl` with process env excluded; override URLs must be credential-free `wss:`. */
@@ -3829,17 +3822,21 @@ export class SportsdeskMcpCoreHelperTools {
   static inspectF402ServerTimestamp(
     input: InspectF402ServerTimestampInput,
   ): CallToolResult {
-    const epochMs = parseF402ServerTimestampMs(input.timestamp);
-    const valid = Number.isFinite(epochMs);
-    return SportsdeskMcpCoreHelperTools.ok({
-      timestamp: input.timestamp,
-      valid,
-      epochMs: valid ? epochMs : null,
-      isoUtc: valid ? new Date(epochMs).toISOString() : null,
-      serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
-      serverTimeZone: F402_SERVER_TIME_ZONE,
-      isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
-    });
+    try {
+      const epochMs = parseF402ServerTimestampMs(input.timestamp);
+      const valid = Number.isFinite(epochMs);
+      return SportsdeskMcpCoreHelperTools.ok({
+        timestamp: input.timestamp,
+        valid,
+        epochMs: valid ? epochMs : null,
+        isoUtc: valid ? new Date(epochMs).toISOString() : null,
+        serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
+        serverTimeZone: F402_SERVER_TIME_ZONE,
+        isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_f402_timestamp");
+    }
   }
 
   /** Chunk manifest + latest pointer + document-proxy read contract, all from the source modules. */
