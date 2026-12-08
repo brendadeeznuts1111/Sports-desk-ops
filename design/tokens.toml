@@ -90,6 +90,7 @@ pulse_critical_period_ms = 1600
 "emerald-300" = "#6ee7b7"
 "emerald-400" = "#34d399"
 "emerald-500" = "#10b981"
+"kalshi-emerald" = "#00d285"
 "sky-100" = "#e0f2fe"
 "sky-200" = "#bae6fd"
 "sky-300" = "#7dd3fc"

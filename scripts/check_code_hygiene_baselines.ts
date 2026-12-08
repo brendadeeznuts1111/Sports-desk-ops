@@ -282,6 +282,19 @@ export function listProductionSourceFiles(repoRoot = REPO_ROOT): string[] {
     .sort();
 }
 
+export function scanRepoHandwrittenVenueUnions(
+  repoRoot = REPO_ROOT,
+): Readonly<Record<string, number>> {
+  const files = listProductionSourceFiles(repoRoot);
+  const handwrittenVenueUnions: Record<string, number> = {};
+  for (const relPath of files) {
+    const sourceText = readFileSync(path.resolve(repoRoot, relPath), "utf8");
+    const vCount = scanHandwrittenVenueUnions(sourceText, relPath);
+    if (vCount > 0) handwrittenVenueUnions[relPath] = vCount;
+  }
+  return handwrittenVenueUnions;
+}
+
 export function scanRepoHygieneMetrics(repoRoot = REPO_ROOT): {
   readonly unknownCasts: Readonly<Record<string, number>>;
   readonly loopbackLiterals: Readonly<Record<string, number>>;

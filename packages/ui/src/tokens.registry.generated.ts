@@ -104,6 +104,7 @@ export const CANONICAL_TOKENS: readonly GeneratedToken[] = [
   { token: "--sd-palette-emerald-300", hex: "#6ee7b7", group: "palette" },
   { token: "--sd-palette-emerald-400", hex: "#34d399", group: "palette" },
   { token: "--sd-palette-emerald-500", hex: "#10b981", group: "palette" },
+  { token: "--sd-palette-kalshi-emerald", hex: "#00d285", group: "palette" },
   { token: "--sd-palette-sky-100", hex: "#e0f2fe", group: "palette" },
   { token: "--sd-palette-sky-200", hex: "#bae6fd", group: "palette" },
   { token: "--sd-palette-sky-300", hex: "#7dd3fc", group: "palette" },
