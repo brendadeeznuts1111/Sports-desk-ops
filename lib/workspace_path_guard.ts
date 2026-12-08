@@ -17,10 +17,10 @@
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
-export const FORBIDDEN_SECRET_FILENAME_PATTERN =
+const FORBIDDEN_SECRET_FILENAME_PATTERN =
   /(?:^|\/)(?:\.env(?:\.|$)|cloudflare\.env$|\.npmrc$|\.netrc$|id_rsa(?:\.|$)|id_ed25519(?:\.|$)|.*(?:secret|token|credential|password|keychain|cookie|session|service[-_]?account|auth).*|.*\.(?:pem|key|p12|pfx)$)/iu;
 
-export interface WorkspacePathGuardOptions {
+interface WorkspacePathGuardOptions {
   readonly repoRoot: string;
   readonly allowedDirs: readonly string[];
   readonly allowedExtensions: readonly string[];
