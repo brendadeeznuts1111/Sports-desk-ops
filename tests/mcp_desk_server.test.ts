@@ -11,6 +11,7 @@ import {
   DESK_MCP_TOOL_NAMES,
   createDeskMcpServer,
   requireDeskTools,
+  runDeskTool,
   type DeskMcpServerOptions,
 } from "../scripts/mcp_desk_server.ts";
 
@@ -136,6 +137,124 @@ describe("sportsdesk-desk MCP server", () => {
     expect(service).not.toHaveProperty("error");
     expect(typeof body.nextStep).toBe("string");
     expect((body.nextStep as string).length).toBeGreaterThan(0);
+    await client.close();
+  });
+
+  test("exercises the remaining read-only desk tools over MCP", async () => {
+    const client = await connectedClient();
+    try {
+      for (const [name, args] of [
+        ["sportsdesk_data", { report: "inventory" }],
+        ["sportsdesk_ticker", { report: "pending", limit: 2 }],
+        [
+          "sportsdesk_links",
+          { customerId: "DEMO001", filters: { agent: "AGENT_DEMO" } },
+        ],
+        ["sportsdesk_endpoints", { report: "summary" }],
+        ["sportsdesk_weblogs", {}],
+        ["sportsdesk_console_depth", {}],
+        [
+          "sportsdesk_terminal_profile",
+          { db: "scratch/mcp-desk-missing.sqlite" },
+        ],
+      ] as const) {
+        const result = await client.callTool({
+          name,
+          arguments: { ...args },
+        });
+        expect(result.isError).not.toBe(true);
+        const body = jsonObject(result);
+        expect(result.structuredContent).toEqual(body);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("sportsdesk_links strictly validates nested filters schema at the MCP boundary", async () => {
+    const client = await connectedClient();
+    try {
+      const { tools } = await client.listTools();
+      const linksTool = tools.find((tool) => tool.name === "sportsdesk_links");
+      const filtersSchema = (
+        linksTool?.inputSchema.properties as
+          Record<string, Record<string, unknown>> | undefined
+      )?.filters;
+      expect(filtersSchema?.type).toBe("object");
+      expect(filtersSchema?.additionalProperties).toBe(false);
+      expect(
+        Object.keys(
+          (filtersSchema?.properties as Record<string, unknown> | undefined) ??
+            {},
+        ),
+      ).toContain("agent");
+
+      const badKey = await client.callTool({
+        name: "sportsdesk_links",
+        arguments: {
+          customerId: "DEMO001",
+          filters: { unknownFilterKey: "x" },
+        },
+      });
+      expect(badKey.isError).toBe(true);
+      expect(JSON.stringify(badKey.content)).toContain(
+        "Input validation error",
+      );
+
+      const badType = await client.callTool({
+        name: "sportsdesk_links",
+        arguments: {
+          customerId: "DEMO001",
+          filters: { agent: 12345 },
+        },
+      });
+      expect(badType.isError).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("runDeskTool bounds slow tools with a timeout and redacts thrown errors", async () => {
+    const timedOut = await runDeskTool(
+      {
+        name: "sportsdesk_slow",
+        description: "slow tool",
+        parameters: { properties: {}, additionalProperties: false },
+        execute: () => new Promise(() => {}),
+      },
+      {},
+      25,
+    );
+    expect(timedOut.isError).toBe(true);
+    const timeoutBody = jsonObject(timedOut);
+    expect(timeoutBody.ok).toBe(false);
+    expect(timeoutBody.errorCode).toBe("ERR_MCP_TOOL_TIMEOUT");
+
+    const failed = await runDeskTool(
+      {
+        name: "sportsdesk_fail",
+        description: "failing tool",
+        parameters: { properties: {}, additionalProperties: false },
+        execute: async () => {
+          throw new Error(
+            "upstream failed with Bearer secret-token-value-12345 at /Users/alice/private.env",
+          );
+        },
+      },
+      {},
+    );
+    expect(failed.isError).toBe(true);
+    const failedBody = jsonObject(failed);
+    expect(failedBody.ok).toBe(false);
+    expect(failedBody.errorCode).toBe("ERR_DESK_TOOL_FAILED");
+    expect(String(failedBody.message)).not.toContain(
+      "secret-token-value-12345",
+    );
+    expect(String(failedBody.message)).not.toContain(
+      "/Users/alice/private.env",
+    );
+    expect(String(failedBody.message)).toContain("Bearer [REDACTED]");
+    expect(String(failedBody.message)).toContain("[REDACTED_PATH]");
   });
 
   test("requireDeskTools fails closed when an allowlisted name is absent", () => {

@@ -65,8 +65,9 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
 - **Changed-test coverage (`bun run check:changed-test-coverage`):** PRs adding `>= 200` prod lines
   require a `>= 0.50` test-to-prod ratio; new prod modules (`>= 40` lines) must be covered by a test.
 - **Repo policies (`bun run test:repo-policies`):** layout, shared primitives, silent catches, lint
-  suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, and repo-wide
-  unresolved imports (`bun run check:unresolved-imports`).
+  suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, repo-wide
+  unresolved imports (`bun run check:unresolved-imports`), and MCP handler/schema/doc/test parity
+  (`tests/mcp_handler_policy.test.ts`).
 - **Agent text, guards & closing keywords:** enforced by `bun run check:agent-text`,
   `bun run check:agent-guards`, and `bun run check:closing-keywords`.
 - **Shape runbook regen:** after changing `Bun.*` API usage, stage first, then run

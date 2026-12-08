@@ -63,7 +63,7 @@
     "check:plugin-boundaries": "bash scripts/check-plugin-boundaries.sh",
     "test:serial": "bun test",
     "test:colocated": "PRETEST_SKIP=1 bun test --parallel lib/ scripts/ workers/",
-    "test:repo-policies": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/silent_catch_policy.test.ts tests/lint_suppressions.test.ts tests/bun_semver_policy.test.ts tests/ci_agents_parity.test.ts tests/workflow_yaml_contract.test.ts tests/bun_config_policy.test.ts tests/unresolved_imports_policy.test.ts",
+    "test:repo-policies": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/silent_catch_policy.test.ts tests/lint_suppressions.test.ts tests/bun_semver_policy.test.ts tests/ci_agents_parity.test.ts tests/workflow_yaml_contract.test.ts tests/bun_config_policy.test.ts tests/unresolved_imports_policy.test.ts tests/mcp_handler_policy.test.ts",
     "test:changed": "PRETEST_SKIP=1 bun test --parallel --changed",
     "test:shard": "PRETEST_SKIP=1 bun test --parallel --shard=1/8 --timings=.bun-test-timings.json --timings=config/test-timings.json",
     "verify:fast": "bun run scripts/verify_fast.ts",

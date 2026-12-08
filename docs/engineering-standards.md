@@ -198,8 +198,21 @@ timestamp / VIP inspection, and the R2 manifest / document-proxy contract.
 Landed in [#571](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/571)
 and [#575](https://github.com/bw496915-cmyk/Sports-desk-ops/pull/575).
 
-This is the desk’s own MCP server, not the official Bun docs MCP in
+This is the desk’s own StreamableHTTP MCP server, not the official Bun docs MCP in
 [bun-mcp.md](./bun-mcp.md).
+
+Two local stdio MCP servers complement it and share the typed boundary-validation,
+timeout, and secret-redaction handler (`McpToolHandler` in `lib/mcp_tool_handler.ts`):
+
+- **`sportsdesk-desk`** (`scripts/mcp_desk_server.ts`, configured in `.cursor/mcp.json`
+  and `mcp.json`): exposes the 10 read-only desk tools documented in
+  `skills/sportsdesk-desk-tools/SKILL.md`.
+- **`dx`** (`scripts/mcp_dx_server.ts`, `bun run mcp:dx`): exposes the public-URL
+  screenshot tool `shot` (`DX_MCP_TOOL_NAMES`), writing under `scratch/shots/` with no
+  login, profile, or cookie inputs.
+
+Repo-wide MCP tool schema, doc, config, and test-coverage parity is enforced by
+`tests/mcp_handler_policy.test.ts` inside `bun run test:repo-policies`.
 
 ## F402 and PLIVE unified read-only pipelines (on `main`)
 
