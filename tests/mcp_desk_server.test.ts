@@ -249,7 +249,7 @@ describe("sportsdesk-desk MCP server", () => {
         parameters: { properties: {}, additionalProperties: false },
         execute: async () => {
           throw new Error(
-            "upstream failed with Bearer secret-token-value-12345 at /Users/alice/private.env",
+            "upstream failed with Bearer secret-token-value-12345 at /Users/someone/private.env",
           );
         },
       },
@@ -263,7 +263,7 @@ describe("sportsdesk-desk MCP server", () => {
       "secret-token-value-12345",
     );
     expect(String(failedBody.message)).not.toContain(
-      "/Users/alice/private.env",
+      "/Users/someone/private.env",
     );
     expect(String(failedBody.message)).toContain("Bearer [REDACTED]");
     expect(String(failedBody.message)).toContain("[REDACTED_PATH]");

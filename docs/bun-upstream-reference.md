@@ -53,6 +53,27 @@ The reference page is generated from upstream docs, not from this pin: it shows 
 
 Do not migrate gate evidence to `Bun.diff` on this pin. [`lib/metadata_gate.ts`](../lib/metadata_gate.ts) feature-detects `Bun.diff.arrays` and renders its documented `Change` runs as the same `  keep` / `- expected` / `+ actual` lines as the deterministic LCS fallback; an over-budget or malformed native result falls back too. Diff output is evidence only, never merge authority.
 
+## Documented reference pages behind the pin (measured 2026-12-08)
+
+Three `reference/bun` pages document surfaces the pinned stable build does not ship. All three are
+canonical link targets and are registered in [`lib/bun_urls.ts`](../lib/bun_urls.ts); only the first
+is usable on the pin today.
+
+| Page                                                                           | Documented                                                                                  | `bun-types@1.4.5`                                                         | pinned `1.4.5+a7733435c`                                                 | `1.4.6-canary.1`                 |
+| :----------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------ | :----------------------------------------------------------------------- | :------------------------------- |
+| [`FormDataEntryValue`](https://bun.com/reference/bun/FormDataEntryValue)       | `type FormDataEntryValue = File \| string`                                                  | declared as `Bun.FormDataEntryValue`; `FormData.get` / `getAll` return it | type only (erases)                                                       | type only (erases)               |
+| [`ArchiveOptions.format`](https://bun.com/reference/bun/ArchiveOptions/format) | `format?: "tar"`; `Archive.write` infers zip from a `.zip` path                             | not declared (no `format`, no `ZipArchive*`)                              | no effect: `format: "zip"` still writes a tar payload (10240 B, `ustar`) | same                             |
+| [`test.Test.for`](https://bun.com/reference/bun/test/Test/for)                 | `test.for()` parameterised rows: the row array is one argument and `TestContext` the second | not declared (`for` absent from `test.d.ts`)                              | `typeof test.for === "undefined"`                                        | `typeof test.for === "function"` |
+
+- **`FormDataEntryValue` is adoptable now.** Prefer it over a hand-written `string | File` in
+  form-data code; it is a type alias, so it erases like the rest of the `"bun"` module types.
+- **`test.for` is a pin-bump migration, not a current API.** `test.each` is the pinned surface
+  ([`tests/bun_test_api.test.ts`](../tests/bun_test_api.test.ts)); a canary exposing `for` is not a
+  reason to use it before the pin moves.
+- **`ArchiveOptions.format` / zip archives are docs-ahead of both measured builds.** The `.tar.gz`
+  writers keep `ArchiveCompression` (`"gzip"`) until a build honours the option; do not pass
+  `format` expecting either a rejection or a zip payload.
+
 ## `Bun.XML`, `bun x` and package catalogs (measured 2026-11-18)
 
 Three Bun 1.4.4 surfaces that a `Bun.*` shape row cannot express on its own. Local claims were
