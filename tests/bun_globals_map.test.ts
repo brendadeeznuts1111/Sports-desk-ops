@@ -251,6 +251,7 @@ describe("Bun global catalog map", () => {
       "Security",
       "Serve",
       "Spawn",
+      "diff",
       "udp",
     ]);
 

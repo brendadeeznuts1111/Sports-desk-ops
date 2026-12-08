@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applySummaryFixes,
+  canonicalBunSymbol,
   HAND_NOTE,
   mergeGeneratedMeta,
   normalizeRecord,
@@ -63,10 +64,7 @@ const currentMeta = (): Record<string, unknown> => ({
   bunVersion: "1.4.4",
   bunTypes: {
     package: "bun-types@test",
-    files: [
-      "node_modules/bun-types/index.d.ts",
-      "node_modules/bun-types/s3.d.ts",
-    ],
+    files: ["bun-types/index.d.ts", "bun-types/s3.d.ts"],
   },
   summariesSuppressed: [],
 });
@@ -206,10 +204,7 @@ describe("applySummaryFixes", () => {
     expect(JSON.stringify(meta).includes("/Users/")).toBe(false);
     expect(meta.bunTypes).toEqual({
       package: "bun-types@test",
-      files: [
-        "node_modules/bun-types/index.d.ts",
-        "node_modules/bun-types/s3.d.ts",
-      ],
+      files: ["bun-types/index.d.ts", "bun-types/s3.d.ts"],
     });
     rmSync(f.dir, { recursive: true, force: true });
   });
@@ -317,6 +312,29 @@ describe("scraper merge helpers", () => {
     declarations: new Map(),
   });
 
+  test("cache-dir installs keep the declaration provenance package-relative", () => {
+    const merged = mergeGeneratedMeta({
+      previous: {},
+      generated: { scrapedAt: "2026-12-08T00:00:00.000Z" },
+      declarations: {
+        package: "bun-types@1.4.5",
+        files: [
+          "/private/tmp/bun-cache/links/bun-types@1.4.5/node_modules/bun-types/s3.d.ts",
+        ],
+        relativeFiles: [
+          "../../../../../private/tmp/bun-cache/links/bun-types@1.4.5/node_modules/bun-types/s3.d.ts",
+          "node_modules/.bun/bun-types@1.4.5/node_modules/bun-types/index.d.ts",
+        ],
+        declarations: new Map(),
+      },
+      summariesSuppressed: [],
+    });
+    expect(merged.bunTypes).toEqual({
+      package: "bun-types@1.4.5",
+      files: ["bun-types/s3.d.ts", "bun-types/index.d.ts"],
+    });
+  });
+
   test("hand annotations are carried by kind + symbol, never across rows", () => {
     const note = "[Not in Bun 1.4.4: no declaration in bun-types@1.4.4]";
     expect(HAND_NOTE.test(note)).toBe(true);
@@ -393,11 +411,20 @@ describe("scraper merge helpers", () => {
     expect(JSON.stringify(merged).includes("/Users/")).toBe(false);
     expect(merged.bunTypes).toEqual({
       package: "bun-types@test",
-      files: [
-        "node_modules/bun-types/index.d.ts",
-        "node_modules/bun-types/s3.d.ts",
-      ],
+      files: ["bun-types/index.d.ts", "bun-types/s3.d.ts"],
     });
     expect(merged.summariesSuppressed).toEqual(suppressed);
+  });
+});
+
+describe("canonicalBunSymbol", () => {
+  test("keeps the committed map key stable across the upstream id rename", () => {
+    // Upstream detail pages carried `globals.bun.*` until 2026-12-08, then switched to `bun.*`.
+    expect(canonicalBunSymbol("bun.diff")).toBe("globals.bun.diff");
+    expect(canonicalBunSymbol("bun.Archive.blob")).toBe(
+      "globals.bun.Archive.blob",
+    );
+    expect(canonicalBunSymbol("globals.bun.MD5")).toBe("globals.bun.MD5");
+    expect(canonicalBunSymbol("bun:sqlite")).toBe("bun:sqlite");
   });
 });
