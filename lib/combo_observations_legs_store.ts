@@ -8,6 +8,7 @@
 import type { Database } from "bun:sqlite";
 import { openSportsdeskSqlite } from "./sportsdesk_sqlite.ts";
 import type { CanonicalPeriod } from "./leg_taxonomy.ts";
+import type { ComboSourceVenueId } from "./domain_venue_registry.ts";
 import {
   DeskAggregateInputError,
   registerDeskAggregates,
@@ -26,7 +27,7 @@ import {
 
 export interface FlatLegRecord {
   id?: number;
-  sourceVenue: "polymarket" | "f402";
+  sourceVenue: ComboSourceVenueId;
   sourceTicket: string;
   walletOrAccount: string;
   agentId?: string | null;

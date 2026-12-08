@@ -35,6 +35,8 @@ export const BRANDED_TYPES: readonly BrandedTypeEntry[] = [
     "SqlIndexName",
     "SqlDomain",
     "JsonText",
+    "ContractPriceCents",
+    "ContractCount",
   ].map((type) => ({ module: "lib/brand", type })),
   // design/domain-branded-types.ts
   ...[

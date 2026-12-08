@@ -26,6 +26,7 @@
  */
 
 import type { IncomingBetRecord } from "./bet_flags.ts";
+import type { ClobVenueId } from "./domain_venue_registry.ts";
 import {
   KalshiClient,
   type KalshiOrderbook,
@@ -593,7 +594,7 @@ export interface VenueBreakdownSeams {
 }
 
 export interface VenueBreakdownOptions {
-  readonly venues?: readonly ("kalshi" | "polymarket")[];
+  readonly venues?: readonly ClobVenueId[];
   readonly maxBets?: number;
   readonly leagueOverride?: League;
   readonly now?: Date;

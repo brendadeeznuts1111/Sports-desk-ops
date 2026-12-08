@@ -82,6 +82,7 @@ import {
   type VenueBreakdownResult,
 } from "../lib/bet_venue_breakdown.ts";
 import type { League } from "../lib/watchlist_signal_engine.ts";
+import type { ClobVenueId } from "../lib/domain_venue_registry.ts";
 import {
   fetchIncomingBets,
   type IncomingBetsOptions,
@@ -995,11 +996,11 @@ const VENUE_BETS_MAX = 50;
 function parseVenues(
   command: string,
   raw: string | undefined,
-): readonly ("kalshi" | "polymarket")[] {
+): readonly ClobVenueId[] {
   if (raw === undefined || raw.trim() === "" || raw.trim() === "both") {
     return ["kalshi", "polymarket"];
   }
-  const out: ("kalshi" | "polymarket")[] = [];
+  const out: ClobVenueId[] = [];
   for (const part of raw.split(",")) {
     const token = part.trim().toLowerCase();
     if (token === "") continue;

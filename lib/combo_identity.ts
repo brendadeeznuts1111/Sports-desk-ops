@@ -22,9 +22,9 @@
  * 5. Pre-Hash Composite Ticket Grouping (`d.TicketNumber + "-" + d.WagerNumber`) via `groupF402PendingRowsByTicket()`.
  * 6. LineHundredths integer precision (-3.25 -> -325) & order-independent SHA-256 identity/shape/pick-shape hashes.
  */
-
 import type { Brand, Sha256Hex } from "../design/domain-branded-types.ts";
 import { sha256FromDigest } from "./brand.ts";
+import type { ComboSourceVenueId } from "./domain_venue_registry.ts";
 import {
   deriveGameIdentifier,
   normalizeCanonicalPeriod,
@@ -425,7 +425,7 @@ export interface CanonicalLeg {
 export interface CanonicalComboPayload {
   readonly legs: readonly CanonicalLeg[];
   readonly sourceTicket: string;
-  readonly venue: "polymarket" | "f402";
+  readonly venue: ComboSourceVenueId;
   readonly accountOrWallet: string;
   readonly agentId?: string;
   readonly placedAtUtc?: string;
