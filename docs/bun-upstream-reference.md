@@ -39,6 +39,20 @@ Do not hardcode member counts. `./bin/dx bun` reports the runtime surface and do
 - **`dns-resolve`**: the installed [`dns` namespace](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L2503) declares `lookup`, `prefetch`, and `getCacheStats`. On Bun 1.4.5 the own runtime functions that declaration omits are `getServers`, `lookupService`, `resolve`, `resolveAny`, `resolveCaa`, `resolveCname`, `resolveMx`, `resolveNaptr`, `resolveNs`, `resolvePtr`, `resolveSoa`, `resolveSrv`, `resolveTxt`, `reverse`, and `setServers`. `resolve4` and `resolve6` are not own functions. `types/bun_dns.d.ts` declares those 15 functions locally; `./bin/dx bun` still reads the installed declaration and reports the gap.
 - **`websocket-global`**: [`WebSocket`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L5178) and [`Worker`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L714) are filed under the `bun` module page, but `Bun.WebSocket` and `Bun.Worker` are `undefined` at runtime — the constructors live on `globalThis`.
 
+## `Bun.diff` — documented namespace, absent from the pin (measured 2026-12-07)
+
+[`Bun.diff`](https://bun.com/reference/bun/diff#:~:text=namespace%20diff,array%20for%20arrays) is a documented namespace: `lines`, `words`, `chars` and `arrays` return `Change` runs; `hunks` groups them into unified-diff hunks; `createPatch`, `parsePatch` and `applyPatch` move unified diffs in and out. In a `Change` run the `value` is the joined text for the text functions and the token **array** for `arrays`, `added`/`removed` say which side the run belongs to, `count` is its token count, and `maxEditLength` returns `undefined` past the budget.
+
+The reference page is generated from upstream docs, not from this pin: it shows `1.4.5` in the install selector, yet the pinned `1.4.5+a7733435c` binary does not expose `Bun.diff`. Measured 2026-12-07:
+
+| Check                | `1.4.5+a7733435c` (pin)   | `1.4.6` (canary)                                                                        |
+| :------------------- | :------------------------ | :-------------------------------------------------------------------------------------- |
+| `typeof Bun.diff`    | `"undefined"`             | `"object"`                                                                              |
+| `Bun.diff` functions | absent                    | `applyPatch`, `arrays`, `chars`, `createPatch`, `hunks`, `lines`, `parsePatch`, `words` |
+| `@types/bun@1.4.5`   | no `Bun.diff` declaration | — (no canary `@types/bun`)                                                              |
+
+Do not migrate gate evidence to `Bun.diff` on this pin. [`lib/metadata_gate.ts`](../lib/metadata_gate.ts) feature-detects `Bun.diff.arrays` and renders its documented `Change` runs as the same `  keep` / `- expected` / `+ actual` lines as the deterministic LCS fallback; an over-budget or malformed native result falls back too. Diff output is evidence only, never merge authority.
+
 ## `Bun.XML`, `bun x` and package catalogs (measured 2026-11-18)
 
 Three Bun 1.4.4 surfaces that a `Bun.*` shape row cannot express on its own. Local claims were
