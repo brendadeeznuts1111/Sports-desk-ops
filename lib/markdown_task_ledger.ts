@@ -89,10 +89,10 @@ export const DEFAULT_DESK_TASK_PALETTE: TaskPalette = Object.freeze({
 });
 
 export interface GfmTaskNode {
-  /** Stable ledger id, `"<heading id>::<1-based index path>"`. */
-  readonly metaId: string;
+  /** Stable ledger key, `"<heading id>::<1-based index path>"`. */
+  readonly metaKey: string;
   /** Native `HeadingMeta.id` of the enclosing section, or `"root"` before any heading. */
-  readonly sectionId: string;
+  readonly sectionKey: string;
   /** Native `HeadingMeta.level` (1–6), `0` before any heading. */
   readonly sectionLevel: int32;
   /** Native `ListItemMeta.depth`: `0` for top-level items. */
@@ -124,7 +124,7 @@ export interface GfmTaskLedgerOptions {
 }
 
 interface RawTaskNode {
-  readonly sectionId: string;
+  readonly sectionKey: string;
   readonly sectionLevel: int32;
   readonly depth: int32;
   readonly index: int32;
@@ -151,8 +151,8 @@ function finalizeNodes(
           ? palette.open
           : palette.note;
     return {
-      metaId: `${node.sectionId}::${path}`,
-      sectionId: node.sectionId,
+      metaKey: `${node.sectionKey}::${path}`,
+      sectionKey: node.sectionKey,
       sectionLevel: node.sectionLevel,
       depth: node.depth,
       index: node.index,
@@ -188,7 +188,7 @@ export function extractGfmTaskLedger(
 ): GfmTaskLedger {
   const pendingByDepth = new Map<number, RawTaskNode[]>();
   const rawRoots: RawTaskNode[] = [];
-  let sectionId = "root";
+  let sectionKey = "root";
   let sectionLevel: int32 = ZERO;
 
   const callbacks: Bun.markdown.RenderCallbacks = {
@@ -199,7 +199,7 @@ export function extractGfmTaskLedger(
           `ERR_MARKDOWN_TASK_HEADING_LEVEL: ${level} is outside 1..6`,
         );
       }
-      sectionId = meta.id ?? "root";
+      sectionKey = meta.id ?? "root";
       sectionLevel = level;
       return null;
     },
@@ -214,7 +214,7 @@ export function extractGfmTaskLedger(
       const attached = pendingByDepth.get(Number(depth) + 1) ?? [];
       pendingByDepth.delete(Number(depth) + 1);
       const node: RawTaskNode = {
-        sectionId,
+        sectionKey,
         sectionLevel,
         depth,
         index,

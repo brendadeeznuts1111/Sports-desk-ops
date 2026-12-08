@@ -72,14 +72,14 @@ describe("native GFM defaults", () => {
   test("heading ids gate the native section id; ListItemMeta has no id", async () => {
     const doc = "## Section One\n\n- [x] task\n";
     const withIds = extractGfmTaskLedger(doc);
-    expect(withIds.roots[0]?.sectionId).toBe("section-one");
+    expect(withIds.roots[0]?.sectionKey).toBe("section-one");
     expect(withIds.roots[0]?.sectionLevel).toBe(2);
-    expect(withIds.roots[0]?.metaId).toBe("section-one::1");
+    expect(withIds.roots[0]?.metaKey).toBe("section-one::1");
 
     const withoutIds = extractGfmTaskLedger(doc, {
       parserOptions: { headings: false },
     });
-    expect(withoutIds.roots[0]?.sectionId).toBe("root");
+    expect(withoutIds.roots[0]?.sectionKey).toBe("root");
     expect(withoutIds.roots[0]?.sectionLevel).toBe(2);
 
     // The callback metadata type is the source of truth here: `id` exists on HeadingMeta but
@@ -97,14 +97,14 @@ describe("task hierarchy from native metadata", () => {
   test("nested items keep depth, index, checked and composed metaIds", () => {
     const ledger = extractGfmTaskLedger(NESTED);
     expect(ledger.roots).toHaveLength(3);
-    expect(ledger.roots.map((node) => node.metaId)).toEqual([
+    expect(ledger.roots.map((node) => node.metaKey)).toEqual([
       "alpha::1",
       "alpha::2",
       "beta::1",
     ]);
 
     const parent = findNode(ledger.roots, "parent one");
-    expect(parent.sectionId).toBe("alpha");
+    expect(parent.sectionKey).toBe("alpha");
     expect(parent.sectionLevel).toBe(1);
     expect(parent.depth).toBe(0);
     expect(parent.index).toBe(0);
@@ -115,18 +115,18 @@ describe("task hierarchy from native metadata", () => {
       "child b",
     ]);
     const childA = findNode(parent.children, "child a");
-    expect(childA.metaId).toBe("alpha::1.1");
+    expect(childA.metaKey).toBe("alpha::1.1");
     expect(childA.depth).toBe(1);
     expect(childA.index).toBe(0);
     expect(childA.checked).toBe(false);
     expect(childA.children.map((node) => node.text)).toEqual(["grandchild"]);
     const grandchild = findNode(childA.children, "grandchild");
-    expect(grandchild.metaId).toBe("alpha::1.1.1");
+    expect(grandchild.metaKey).toBe("alpha::1.1.1");
     expect(grandchild.depth).toBe(2);
     expect(grandchild.checked).toBe(true);
 
     const childB = findNode(parent.children, "child b");
-    expect(childB.metaId).toBe("alpha::1.2");
+    expect(childB.metaKey).toBe("alpha::1.2");
     expect(childB.index).toBe(1);
 
     const plain = findNode(ledger.roots, "plain item");
@@ -134,8 +134,8 @@ describe("task hierarchy from native metadata", () => {
     expect(plain.children).toEqual([]);
 
     const beta = findNode(ledger.roots, "parent two");
-    expect(beta.sectionId).toBe("beta");
-    expect(beta.metaId).toBe("beta::1");
+    expect(beta.sectionKey).toBe("beta");
+    expect(beta.metaKey).toBe("beta::1");
     expect(beta.checked).toBe(false);
   });
 
@@ -156,9 +156,9 @@ describe("task hierarchy from native metadata", () => {
 
   test("items before any heading fall back to the root section", () => {
     const ledger = extractGfmTaskLedger("- [ ] loose\n");
-    expect(ledger.roots[0]?.sectionId).toBe("root");
+    expect(ledger.roots[0]?.sectionKey).toBe("root");
     expect(ledger.roots[0]?.sectionLevel).toBe(0);
-    expect(ledger.roots[0]?.metaId).toBe("root::1");
+    expect(ledger.roots[0]?.metaKey).toBe("root::1");
   });
 
   test("flat view is pre-order", () => {

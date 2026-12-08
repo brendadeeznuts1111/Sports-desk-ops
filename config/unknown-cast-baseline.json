@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "metric": "as-unknown-as",
-  "total": 139,
+  "total": 138,
   "files": {
     "bin/bun_surface.ts": 4,
     "bin/bun_types.ts": 1,
@@ -31,7 +31,7 @@
     "lib/gslive_tally_sink.ts": 1,
     "lib/kill_escalation.ts": 1,
     "lib/market_edge_engine.ts": 1,
-    "lib/metadata_gate.ts": 2,
+    "lib/metadata_gate.ts": 1,
     "lib/plive_report_semantics.ts": 1,
     "lib/portal_period_taxonomy.ts": 1,
     "lib/rate_limit.ts": 1,
