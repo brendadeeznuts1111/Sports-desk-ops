@@ -48,7 +48,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · no reference page (see [docs](https://bun.com/docs/runtime/plugins#reference))
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `lib/bun_compile.ts`
-- **Evidence:** `test:tests/bun_compile_build.test.ts`, `test:tests/bun_reference_symbols.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_urls.test.ts`
+- **Evidence:** `test:tests/bun_bundler_dynamic_import_tree_shaking.test.ts`, `test:tests/bun_compile_build.test.ts`, `test:tests/bun_reference_symbols.test.ts`, `test:tests/bun_shapes_manifest.test.ts`
 
 #### Bun.BuildMetafile (type)
 

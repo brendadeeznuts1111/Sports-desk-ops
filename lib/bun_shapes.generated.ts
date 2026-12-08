@@ -52,10 +52,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.BuildConfig (type)",
     evidence: [
+      "test:tests/bun_bundler_dynamic_import_tree_shaking.test.ts",
       "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_reference_symbols.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
-      "test:tests/bun_urls.test.ts",
     ],
   },
   {

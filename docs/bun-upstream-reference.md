@@ -947,6 +947,32 @@ Measured on stable Bun `1.4.5+a7733435c`:
   dead under strict TS; the annotation makes a child without piped output a compile error at the
   wrapper instead of an empty string at runtime.
 
+<!-- bun-behavior: bundler-dynamic-import-tree-shaking -->
+
+## Bundler tree-shakes dynamic `import()`/`require()` results (measured 2026-12-07)
+
+Pinned-upstream docs: [`docs/bundler/index.mdx` — "Tree-shaking `import()` and `require()`
+results"](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/bundler/index.mdx).
+The deployed `bun.com` page and `https://bun.sh/llms.txt` (fetched 2026-12-07) still omit this
+section, so the pinned commit's docs are the contract. Tree shaking is on by default; pass
+`treeShaking: false` to keep every export.
+
+Measured on `1.4.5+a7733435c` with `Bun.build({ target: "bun", format: "esm", minify: true })`,
+both with and without `splitting`:
+
+| Use of a string-literal `import()`/`require()` result | Observed bundle                                                |
+| :---------------------------------------------------- | :------------------------------------------------------------- |
+| `const { render } = await import("./markdown")`       | keeps `render`; an unread sibling export is dropped            |
+| `import("./telemetry").then((t) => t.init())`         | keeps `init`; the callback must be an arrow function to narrow |
+| `const { parse } = require("./yaml")` (ESM target)    | keeps `parse`; the required module is an ES module             |
+| `await import("./polyfill")`                          | keeps only module side effects; unread exports are dropped     |
+
+A namespace that escapes keeps every export: passed, returned, stored, spread or iterated;
+handed to a non-arrow `.then` callback; reached through `import * as ns` elsewhere; read with a
+computed key; or visible to `eval`. A **CommonJS module** required from the bundle keeps all of
+its exports, and `treeShaking: false` keeps every export (measured). Evidence:
+`bun test tests/bun_bundler_dynamic_import_tree_shaking.test.ts`.
+
 ## Upstream doc commit pins
 
 | Pin                                                                                                                      | Tree                               | Use                                                                       |
