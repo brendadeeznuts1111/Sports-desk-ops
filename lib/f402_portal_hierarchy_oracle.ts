@@ -4,8 +4,24 @@
  */
 
 import { join } from "node:path";
+import {
+  getQuickJS,
+  shouldInterruptAfterDeadline,
+  type QuickJSWASMModule,
+} from "quickjs-emscripten";
 
 import type { ListAgentsByAgentGeneralWireRow } from "./f402_list_agents_by_agent.ts";
+
+const ORACLE_SANDBOX_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
+const ORACLE_SANDBOX_STACK_LIMIT_BYTES = 1024 * 1024;
+const ORACLE_SANDBOX_TIMEOUT_MS = 10_000;
+
+let quickJsModulePromise: Promise<QuickJSWASMModule> | undefined;
+
+function loadQuickJs(): Promise<QuickJSWASMModule> {
+  quickJsModulePromise ??= getQuickJS();
+  return quickJsModulePromise;
+}
 
 export interface PortalGeneralRow {
   AgentID: string;
@@ -81,10 +97,10 @@ async function loadBodies(): Promise<NonNullable<typeof bodiesCache>> {
   return bodiesCache;
 }
 
-function compileFromSlice(
+function buildSliceFunctionSource(
   sliced: string,
-  extraParams: string[] = [],
-): (...args: unknown[]) => unknown {
+  extraParams: readonly string[] = [],
+): string {
   let rest = sliced.trim();
   let paramList = "e";
   const amd = rest.match(/^[\w$]+:function\(([^)]*)\)/);
@@ -107,7 +123,7 @@ function compileFromSlice(
   const inner = rest.endsWith("}")
     ? rest.slice(open + 1, -1)
     : rest.slice(open + 1);
-  return new Function(...params, inner) as (...args: unknown[]) => unknown;
+  return `(function(${params.join(",")}){\n${inner}\n})`;
 }
 
 export function defaultPortalUtilStub(): PortalUtilStub {
@@ -128,52 +144,135 @@ export async function runPortalHierarchyOracle(
 ): Promise<BaseHeriarchyResult> {
   const bodies = await loadBodies();
   const util = options?.util ?? defaultPortalUtilStub();
-  const proto: Record<string, unknown> = {};
-  const host = Object.assign(Object.create(proto), {
-    MASTER_ID: options?.context?.MASTER_ID ?? "MASTER1",
-    accountInfo: { Login: options?.context?.accountInfo?.Login ?? "MASTER1" },
-    type: options?.context?.type ?? "M",
-    isClassicSkin: options?.context?.isClassicSkin ?? (() => true),
-    completeHeriarchyLength: 0,
-    completeHeriarchyTree: null,
-    callSearchComponentByAttr: () => undefined,
-    setDisplayingAgents: () => undefined,
-    searchComponent: () => undefined,
-  }) as Record<string, unknown>;
-
-  host.buildTree = compileFromSlice(bodies.buildTree).bind(host);
-  host.findInTree = compileFromSlice(bodies.findInTree).bind(host);
-
-  const baseHeriarchy = compileFromSlice(bodies.baseHeriarchy, ["n"]).bind(
-    host,
-  );
-  host.baseHeriarchy = (payload: { data: PortalGeneralRow[] }) =>
-    baseHeriarchy(payload, util);
-  const nested = normalizeNested(baseHeriarchy({ data: [...general] }, util));
-  let completeHeriarchy: unknown = nested;
-
-  if (options?.runSetComplete === true) {
-    const setComplete = compileFromSlice(bodies.setCompleteHeriarchy, [
-      "n",
-      "$",
-      "require",
-      "r",
-    ]).bind(host);
-    const $stub = (): unknown => {
-      const chain = (): unknown => chain;
-      return chain;
-    };
-    const require = (): void => undefined;
-    const r = { write: (): void => undefined };
-    setComplete({ data: [...general] }, util, $stub, require, r);
-    completeHeriarchy = normalizeNested(proto.completeHeriarchy ?? nested);
-  }
-
-  return {
-    nested,
-    completeHeriarchy,
-    completeHeriarchyLength: general.length,
+  const guestPayload = {
+    general: [...general],
+    util: {
+      isGotamSkin: util.isGotamSkin(),
+      isOnlyMobile: util.isOnlyMobile(),
+      typeAgentMaster: util.typeAgent.MASTER,
+    },
+    context: {
+      MASTER_ID: options?.context?.MASTER_ID ?? "MASTER1",
+      accountLogin: options?.context?.accountInfo?.Login ?? "MASTER1",
+      type: options?.context?.type ?? "M",
+      isClassicSkin:
+        options?.context?.isClassicSkin !== undefined
+          ? options.context.isClassicSkin()
+          : true,
+    },
+    runSetComplete: options?.runSetComplete === true,
   };
+
+  const buildTreeSrc = buildSliceFunctionSource(bodies.buildTree);
+  const findInTreeSrc = buildSliceFunctionSource(bodies.findInTree);
+  const baseHeriarchySrc = buildSliceFunctionSource(bodies.baseHeriarchy, [
+    "n",
+  ]);
+  const setCompleteSrc = buildSliceFunctionSource(bodies.setCompleteHeriarchy, [
+    "n",
+    "$",
+    "require",
+    "r",
+  ]);
+
+  const QuickJS = await loadQuickJs();
+  const runtime = QuickJS.newRuntime();
+  runtime.setMemoryLimit(ORACLE_SANDBOX_MEMORY_LIMIT_BYTES);
+  runtime.setMaxStackSize(ORACLE_SANDBOX_STACK_LIMIT_BYTES);
+  runtime.setInterruptHandler(
+    shouldInterruptAfterDeadline(Date.now() + ORACLE_SANDBOX_TIMEOUT_MS),
+  );
+  const ctx = runtime.newContext();
+  try {
+    const payloadHandle = ctx.newString(JSON.stringify(guestPayload));
+    ctx.setProp(ctx.global, "__oracle_payload__", payloadHandle);
+    payloadHandle.dispose();
+
+    const guestScript = `(function() {
+      const payload = JSON.parse(globalThis.__oracle_payload__);
+      delete globalThis.__oracle_payload__;
+      const normalize = (raw) => {
+        if (raw === null || typeof raw !== "object") return raw;
+        const out = {};
+        for (const [key, value] of Object.entries(raw)) {
+          out[key] = normalize(value);
+        }
+        return out;
+      };
+      const util = {
+        isGotamSkin: () => payload.util.isGotamSkin,
+        isOnlyMobile: () => payload.util.isOnlyMobile,
+        typeAgent: { MASTER: payload.util.typeAgentMaster },
+      };
+      const proto = {};
+      const host = Object.assign(Object.create(proto), {
+        MASTER_ID: payload.context.MASTER_ID,
+        accountInfo: { Login: payload.context.accountLogin },
+        type: payload.context.type,
+        isClassicSkin: () => payload.context.isClassicSkin,
+        completeHeriarchyLength: 0,
+        completeHeriarchyTree: null,
+        callSearchComponentByAttr: () => undefined,
+        setDisplayingAgents: () => undefined,
+        searchComponent: () => undefined,
+      });
+      host.buildTree = (${buildTreeSrc}).bind(host);
+      host.findInTree = (${findInTreeSrc}).bind(host);
+      const baseHeriarchy = (${baseHeriarchySrc}).bind(host);
+      host.baseHeriarchy = (arg) => baseHeriarchy(arg, util);
+
+      const nested = normalize(
+        baseHeriarchy({ data: payload.general.map((row) => ({ ...row })) }, util),
+      );
+      let completeHeriarchy = nested;
+      if (payload.runSetComplete) {
+        const setComplete = (${setCompleteSrc}).bind(host);
+        const $stub = () => {
+          const chain = () => chain;
+          return chain;
+        };
+        const reqStub = () => undefined;
+        const rStub = { write: () => undefined };
+        setComplete(
+          { data: payload.general.map((row) => ({ ...row })) },
+          util,
+          $stub,
+          reqStub,
+          rStub,
+        );
+        completeHeriarchy = normalize(proto.completeHeriarchy ?? nested);
+      }
+      return JSON.stringify({ nested, completeHeriarchy });
+    })()`;
+
+    const evalResult = ctx.evalCode(guestScript, "portal-hierarchy-oracle.js");
+    if (evalResult.error) {
+      const errVal = ctx.dump(evalResult.error) as
+        { message?: unknown } | string | undefined;
+      evalResult.error.dispose();
+      const msg =
+        typeof errVal === "object" &&
+        errVal !== null &&
+        typeof errVal.message === "string"
+          ? errVal.message
+          : String(errVal);
+      throw new Error(`portal hierarchy oracle sandbox failed: ${msg}`);
+    }
+    const serialized = ctx.getString(evalResult.value);
+    evalResult.value.dispose();
+    const parsed = JSON.parse(serialized) as {
+      nested: unknown;
+      completeHeriarchy: unknown;
+    };
+    return {
+      nested: parsed.nested,
+      completeHeriarchy: parsed.completeHeriarchy,
+      completeHeriarchyLength: general.length,
+    };
+  } finally {
+    ctx.dispose();
+    runtime.dispose();
+  }
 }
 
 export async function expectOracleThrows(

@@ -123,12 +123,7 @@ const HAZARDS: readonly Hazard[] = [
   { label: "plugin contents return", detect: hasPluginContentsReturn },
 ];
 
-const ALLOWED = new Map<string, string>([
-  [
-    "lib/f402_portal_hierarchy_oracle.ts :: new Function/new AsyncFunction",
-    "Extracted portal method parser uses Function; verification tooling only, not in a strict compiled entrypoint.",
-  ],
-]);
+const ALLOWED = new Map<string, string>([]);
 
 function isProductionSource(path: string): boolean {
   if (!/\.(?:ts|tsx|js|mjs|cjs)$/.test(path)) return false;

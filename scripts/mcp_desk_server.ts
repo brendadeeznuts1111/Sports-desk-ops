@@ -120,8 +120,9 @@ const SPORTSDESK_SEARCH_INPUT_SHAPE = {
     .number()
     .int()
     .min(0)
+    .max(10_000)
     .optional()
-    .describe("Zero-based pagination offset (default 0)."),
+    .describe("Zero-based pagination offset (0..10000, default 0)."),
   query: z
     .string()
     .max(200)
@@ -174,10 +175,10 @@ const SPORTSDESK_SEARCH_OUTPUT_SHAPE = {
 } as const;
 
 const SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA = z.union([
-  z.string(),
-  z.number(),
+  z.string().max(512),
+  z.number().finite(),
   z.boolean(),
-  z.array(z.string()),
+  z.array(z.string().max(256)).max(32),
 ]);
 
 const SPORTSDESK_MACRO_INPUT_SHAPE = {
@@ -199,10 +200,14 @@ const SPORTSDESK_MACRO_INPUT_SHAPE = {
       "Required when action='run': name of the registered read-only command macro to execute.",
     ),
   params: z
-    .record(z.string(), SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA)
+    .record(z.string().min(1).max(64), SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA)
+    .refine(
+      (record) => Object.keys(record).length <= 32,
+      "params may contain at most 32 keys",
+    )
     .optional()
     .describe(
-      "Optional typed parameters validated against the target macro's strict Zod schema.",
+      "Optional typed parameters validated against the target macro's strict Zod schema (max 32 keys).",
     ),
 } as const;
 
@@ -519,7 +524,9 @@ if (import.meta.main) {
   try {
     await createDeskMcpServer().connect(new StdioServerTransport());
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = McpToolHandler.redactErrorText(
+      error instanceof Error ? error.message : String(error),
+    );
     console.error(`sportsdesk-desk MCP failed to start: ${message}`);
     process.exit(1);
   }
