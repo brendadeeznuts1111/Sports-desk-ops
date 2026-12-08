@@ -11,6 +11,7 @@
 import { parseArgs } from "node:util";
 import type { Server } from "bun";
 import { LoopbackAddress } from "../lib/loopback.ts";
+import { McpToolHandler } from "../lib/mcp_tool_handler.ts";
 import {
   SPORTSDESK_MCP_SERVER_NAME,
   SPORTSDESK_MCP_SERVER_VERSION,
@@ -272,7 +273,9 @@ if (import.meta.main) {
   try {
     config = parseSportsdeskMcpCliArgs(process.argv.slice(2));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = McpToolHandler.redactErrorText(
+      error instanceof Error ? error.message : String(error),
+    );
     console.error(`[sportsdesk-mcp] ${message}`);
     process.exit(EXIT_USAGE);
   }
@@ -320,7 +323,10 @@ if (import.meta.main) {
     handle
       .stop(true)
       .catch((err: unknown) => {
-        console.error("[sportsdesk-mcp] shutdown error:", err);
+        const message = McpToolHandler.redactErrorText(
+          err instanceof Error ? err.message : String(err),
+        );
+        console.error(`[sportsdesk-mcp] shutdown error: ${message}`);
       })
       .finally(() => {
         process.exit(EXIT_OK);

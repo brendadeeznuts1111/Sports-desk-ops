@@ -39,7 +39,10 @@ const SHOT_HANDLER_TIMEOUT_BUFFER_MS = 15_000;
 export const DX_MCP_TOOL_NAMES = ["shot"] as const;
 
 export const SHOT_INPUT = {
-  url: z.url({ protocol: /^https?$/ }).describe("The http(s) page to capture"),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .describe("The http(s) page to capture"),
   backend: z
     .enum(["webkit", "chrome"])
     .optional()
@@ -50,6 +53,7 @@ export const SHOT_INPUT = {
   waitSelector: z
     .string()
     .min(1)
+    .max(512)
     .optional()
     .describe("Wait for this CSS selector before the screenshot"),
   thumb: z
@@ -170,6 +174,14 @@ export async function runShotTool(
     }
     if (error instanceof McpToolTimeoutError) {
       return McpToolHandler.errorResult(error, error.errorCode);
+    }
+    if (error instanceof Error) {
+      const scrubbed = McpToolHandler.redactErrorText(error.message);
+      if (scrubbed !== error.message) {
+        const redacted = new Error(scrubbed);
+        redacted.name = error.name;
+        throw redacted;
+      }
     }
     throw error;
   }
