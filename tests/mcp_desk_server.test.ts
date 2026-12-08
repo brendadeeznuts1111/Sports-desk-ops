@@ -294,6 +294,66 @@ describe("sportsdesk-desk MCP server", () => {
     expect(jsonObject(missing).errorCode).toBe("ERR_AGENT_INDEX_MISSING");
   });
 
+  test("sportsdesk_macro lists typed codemode declarations and runs read-only macros over MCP", async () => {
+    const client = await connectedClient({ wagersArtifact: MISSING_WAGERS });
+    try {
+      const listed = await client.callTool({
+        name: "sportsdesk_macro",
+        arguments: { action: "list", includeTypes: true },
+      });
+      expect(listed.isError).not.toBe(true);
+      const listBody = jsonObject(listed);
+      expect(listBody.ok).toBe(true);
+      expect(listBody.schemaVersion).toBe(1);
+      expect(typeof listBody.types).toBe("string");
+      expect(String(listBody.types)).toContain("declare const codemode:");
+      expect(String(listBody.types)).toContain("sportsdesk_search");
+      expect(String(listBody.types)).not.toContain("sportsdesk_dev");
+
+      const runSearchSurface = await client.callTool({
+        name: "sportsdesk_macro",
+        arguments: {
+          action: "run",
+          macro: "search_and_inspect_surface",
+          params: { query: "weblog", endpointReport: "summary", limit: 3 },
+        },
+      });
+      expect(runSearchSurface.isError).not.toBe(true);
+      const surfaceBody = jsonObject(runSearchSurface);
+      expect(surfaceBody.ok).toBe(true);
+      expect(surfaceBody.macro).toBe("search_and_inspect_surface");
+      expect(surfaceBody.toolCalls).toBe(2);
+      expect(surfaceBody.outputBytes).toBeGreaterThan(0);
+
+      const runTriage = await client.callTool({
+        name: "sportsdesk_macro",
+        arguments: {
+          action: "run",
+          macro: "desk_triage_brief",
+          params: { includeService: false, wagersReport: "summary" },
+        },
+      });
+      expect(runTriage.isError).not.toBe(true);
+      const triageBody = jsonObject(runTriage);
+      expect(triageBody.ok).toBe(true);
+      expect(triageBody.toolCalls).toBe(3);
+      const triageResult = triageBody.result as {
+        wagers?: { available?: boolean; reason?: string };
+      };
+      expect(triageResult.wagers?.available).toBe(false);
+      expect(triageResult.wagers?.reason).toBe("artifact_missing");
+
+      const missingMacro = await client.callTool({
+        name: "sportsdesk_macro",
+        arguments: { action: "run" },
+      });
+      expect(missingMacro.isError).toBe(true);
+      expect(jsonObject(missingMacro).errorCode).toBe("ERR_MCP_INVALID_INPUT");
+    } finally {
+      await client.close();
+    }
+  });
+
   test("requireDeskTools fails closed when an allowlisted name is absent", () => {
     expect(() => requireDeskTools([{ name: "sportsdesk_status" }])).toThrow(
       /sportsdesk_wagers/,
