@@ -691,6 +691,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "data",
     heading: "Bun.ImportKind (type)",
     evidence: [
+      "test:tests/bun_catalog_url.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bun_shapes_types.test-d.ts",
       "test:tests/bun_urls.test.ts",
@@ -881,7 +882,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:S3Client",
       "test:scripts/r2_manifest_cas_promote.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_s3_error_contract.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {
@@ -1392,7 +1393,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:lib/preflight.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_dns_contract.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {
@@ -1520,7 +1521,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bench_server.test.ts",
       "test:tests/blob_and_live_bets_server.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {

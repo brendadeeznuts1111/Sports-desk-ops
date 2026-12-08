@@ -11,13 +11,25 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BunModuleBindings } from "../lib/bun_module_bindings.ts";
 import {
+  assertCanonicalReferencePathname,
+  CatalogUrlError,
+} from "../lib/bun_catalog_url.ts";
+import {
   BunMarkdownCallbacks,
   BunReferenceAnchors,
 } from "../lib/bun_reference_anchors.ts";
+import { canonicalBunUrl } from "../lib/bun_urls.ts";
 import { scanBunShapeSource } from "../lib/bun_shapes.ts";
 import { scanEnvReads } from "../lib/secret_audit.ts";
 
 const ROOT = path.join(import.meta.dir, "..");
+/** Reference scopes that must spell a canonical `/reference/...` pathname. */
+const REFERENCE_SCOPES: ReadonlySet<string> = new Set([
+  "module",
+  "global",
+  "submodule",
+  "node",
+]);
 
 describe('Bun 1.4.5: the "bun" module mirrors the Bun global', () => {
   test("named, default and namespace imports are the global's own objects", async () => {
@@ -357,6 +369,7 @@ describe("BunReferenceAnchors", () => {
     const known = new Set(rows.map((row) => row.name));
     const scopes = new Set<string>();
     const unresolved: string[] = [];
+    const nonCanonical: string[] = [];
     for (const file of files) {
       const text = await Bun.file(path.join(ROOT, file)).text();
       for (const ref of BunReferenceAnchors.extract(text)) {
@@ -364,11 +377,52 @@ describe("BunReferenceAnchors", () => {
         if (!BunReferenceAnchors.resolves(ref, known)) {
           unresolved.push(`${file}: ${ref.url}`);
         }
+        if (!REFERENCE_SCOPES.has(ref.scope)) continue;
+        // `extract` keeps trailing prose punctuation; strip it before canonicalizing the link.
+        const canonical = canonicalBunUrl(ref.url.replace(/[.:]+$/u, ""));
+        // A page-data URL is not a human reference link; a non-Bun URL is not ours to police.
+        if (canonical === null || canonical.endsWith(".props.json")) continue;
+        try {
+          assertCanonicalReferencePathname(new URL(canonical).pathname);
+        } catch (error) {
+          nonCanonical.push(
+            `${file}: ${ref.url} (${
+              error instanceof CatalogUrlError ? error.code : String(error)
+            })`,
+          );
+        }
       }
     }
     expect(unresolved).toEqual([]);
+    expect(nonCanonical).toEqual([]);
     expect(scopes.has("module")).toBe(true);
     expect(scopes.has("global")).toBe(true);
+  });
+
+  test("the canonical pathname guard is not vacuous", () => {
+    // A tracked link with the legacy uppercase spelling must fail the validator the contract runs.
+    // Build it at runtime so this file does not itself carry an unresolved tracked URL.
+    const badUrl = [
+      "https://bun.com",
+      "reference",
+      "globals",
+      "Bun",
+      "WhichOptions",
+      "PATH",
+    ].join("/");
+    const canonical = canonicalBunUrl(badUrl);
+    expect(canonical).not.toBeNull();
+    expect(() =>
+      assertCanonicalReferencePathname(new URL(canonical!).pathname),
+    ).toThrow(CatalogUrlError);
+    // And a clean canonical link passes the same guard.
+    const clean = canonicalBunUrl(
+      "https://bun.com/reference/bun/Image/ErrorCode",
+    );
+    expect(clean).not.toBeNull();
+    expect(assertCanonicalReferencePathname(new URL(clean!).pathname)).toBe(
+      "/reference/bun/Image/ErrorCode",
+    );
   });
 });
 
