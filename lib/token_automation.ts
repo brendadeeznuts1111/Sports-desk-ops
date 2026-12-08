@@ -48,10 +48,8 @@ export interface GeneratedProfileBundle {
   readonly generatedTsModule: string;
 }
 
+/** GFM tables/strikethrough/tasklists are native defaults on the pin; only autolinks is opted in. */
 const GFM_PARSER_OPTS = {
-  tables: true,
-  strikethrough: true,
-  tasklists: true,
   autolinks: true,
 } as const;
 

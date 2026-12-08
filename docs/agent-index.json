@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 23,
-    "script": 431,
+    "script": 429,
     "skill": 11
   },
   "entries": [
@@ -8300,27 +8300,6 @@
       "summary": "bun run scripts/check_closing_keywords.ts"
     },
     {
-      "id": "script:check:dead-code",
-      "keywords": [
-        "baseline",
-        "bun",
-        "check",
-        "check:dead-code",
-        "check_knip_baseline",
-        "code",
-        "dead",
-        "knip",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "check:dead-code",
-      "path": "package.json",
-      "summary": "bun run scripts/check_knip_baseline.ts"
-    },
-    {
       "id": "script:check:derived-contracts",
       "keywords": [
         "bun",
@@ -10955,14 +10934,6 @@
       "name": "ingestion:replay-xml-golden-gate",
       "path": "package.json",
       "summary": "bun run scripts/ingestion_replay_xml_golden_gate.ts"
-    },
-    {
-      "id": "script:knip",
-      "keywords": ["bun", "knip", "knip-bun", "run", "script"],
-      "kind": "script",
-      "name": "knip",
-      "path": "package.json",
-      "summary": "knip-bun"
     },
     {
       "id": "script:layoff:risk",
@@ -15576,5 +15547,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 685
+  "totalEntries": 683
 }

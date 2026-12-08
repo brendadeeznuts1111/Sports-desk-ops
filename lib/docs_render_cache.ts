@@ -21,11 +21,11 @@ export const MAX_MARKDOWN_BYTES = 1_000_000;
  * Options for documentation output: trusted content, so `noHtml*` is belt and braces rather than
  * the primary boundary, and `tagFilter` is left on for GFM compatibility. `headings` carries both
  * fields because the type requires them; `true` would also autolink every heading.
+ *
+ * GFM `tables` / `strikethrough` / `tasklists` are native defaults on the pin (measured on
+ * 1.4.5+a7733435c), so they are not re-sent here.
  */
 export const DOCS_RENDER_OPTIONS = {
-  tables: true,
-  strikethrough: true,
-  tasklists: true,
   autolinks: true,
   tagFilter: true,
   noHtmlBlocks: true,
