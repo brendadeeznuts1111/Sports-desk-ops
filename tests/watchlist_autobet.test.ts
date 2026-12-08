@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -13,6 +13,14 @@ import {
 import { join } from "node:path";
 
 import { syntheticWatchlistEnv } from "./helpers/synthetic_watchlist.ts";
+
+/**
+ * These CLI-contract tests spawn a fresh `bun` subprocess per command, so the 5 s per-test default
+ * is too tight for a loaded CI runner. Measured on main 2026-12-08: the end-to-end lifecycle
+ * passed at 3288 ms in one run and timed out at 5027 ms in the next; the --help sweep took 2483 ms.
+ * 20 s is 4x the slowest observed pass and still bounds a genuinely hung CLI.
+ */
+setDefaultTimeout(20_000);
 
 import {
   arrayValue,
