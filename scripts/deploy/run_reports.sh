@@ -12,7 +12,7 @@
 #   7. All-time biggest lifetime losers / highest gross hold
 #
 # Usage:
-#   ./run_reports.sh [--format table|json|csv] [--dir custom/path] [--sync-r2] [--help]
+#   ./scripts/deploy/run_reports.sh [--format table|json|csv] [--dir custom/path] [--sync-r2] [--help]
 # ==============================================================================
 
 set -euo pipefail
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --help|-h)
       echo "SportsDesk Operations Reporting Pipeline"
-      echo "Usage: ./run_reports.sh [options]"
+      echo "Usage: ./scripts/deploy/run_reports.sh [options]"
       echo ""
       echo "Options:"
       echo "  --format, -f <table|json|csv>  Output format (default: table)"

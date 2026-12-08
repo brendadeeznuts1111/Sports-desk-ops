@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { resolveCitation } from "../lib/ledger_consistency.ts";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { countLines } from "../lib/text_count.ts";
 import { loadManifestIndex } from "./apply_captures.ts";
 import { isRecord } from "../lib/shared_primitives.ts";
 export { isRecord };
@@ -197,7 +198,7 @@ function locateLine(rawText: string | undefined, needle: string): string {
   if (rawText === undefined) return "";
   const needleIndex = rawText.indexOf(needle);
   if (needleIndex === -1) return "";
-  const line = rawText.slice(0, needleIndex).split("\n").length;
+  const line = countLines(rawText.slice(0, needleIndex));
   return ` at line ${line}`;
 }
 

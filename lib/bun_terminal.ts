@@ -167,18 +167,15 @@ export function terminalInputByteLength(data: TerminalInputData): number {
 
 /** Narrow `proc.terminal` after `Bun.spawn({ terminal })` — boundary guard. */
 export function requireSubprocessTerminal(proc: {
-  readonly terminal?: unknown;
-}): { write: (data: TerminalInputData) => number; close: () => void } {
+  readonly terminal?: Bun.Terminal | undefined;
+}): Bun.Terminal {
   const terminal = proc.terminal;
   if (terminal === undefined || terminal === null) {
     throw new Error(
       "Subprocess has no terminal handle; pass terminal to Bun.spawn",
     );
   }
-  return terminal as {
-    write: (data: TerminalInputData) => number;
-    close: () => void;
-  };
+  return terminal;
 }
 
 /**

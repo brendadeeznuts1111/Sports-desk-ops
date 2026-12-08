@@ -104,7 +104,7 @@
   },
   "runtime": {
     "bun": "1.4.5",
-    "diff": "Bun.diff.arrays is feature-detected; absent on 1.4.5+a7733435c (stable) and 1.4.5-canary.1+ed4363334, so mismatch evidence uses the deterministic LCS fallback. Evidence only, never authority.",
+    "diff": "Bun.diff.arrays is feature-detected; the documented namespace (bun.com/reference/bun/diff) is absent on the pinned 1.4.5+a7733435c (measured 2026-12-07) and present on the 1.4.6 canary, so mismatch evidence falls back to a deterministic LCS when absent. Both engines render `  keep` / `- expected` / `+ actual`. Evidence only, never authority.",
     "invocation": "bun --no-env-file scripts/check-metadata.ts --check"
   },
   "schema": "metadata-policy/v1",

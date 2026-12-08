@@ -1,0 +1,26 @@
+# Single-owner review gates for shared SSOT hotspots, bet-path files, and CI/agent contracts.
+# Enforced against tracked repository files by `bun run check:hotspot-ssot`.
+
+# Shared design token and domain brand hotspots (keep feature-local thresholds in feature modules)
+/design/tokens.toml @bw496915-cmyk
+/design/domain-branded-types.ts @bw496915-cmyk
+/lib/gen_tokens/ @bw496915-cmyk
+/scripts/generate_tokens.ts @bw496915-cmyk
+
+# Bet-path files (never modify silently in unrelated feature PRs)
+/lib/live_bets.ts @bw496915-cmyk
+/src/live_bets/ @bw496915-cmyk
+/lib/watchlist_autobet.ts @bw496915-cmyk
+/lib/autobet_kalshi.ts @bw496915-cmyk
+/lib/bet_flags.ts @bw496915-cmyk
+/lib/layoff_risk_engine.ts @bw496915-cmyk
+/cli/watchlist_autobet_cli.ts @bw496915-cmyk
+/config/watchlist-autobet.json @bw496915-cmyk
+/dsh-plugin-watchlist-autobet/ @bw496915-cmyk
+/services/blob_and_live_bets_server.ts @bw496915-cmyk
+/services/live_bets_typed_server.ts @bw496915-cmyk
+/src/contracts/live_bets.v2.ts @bw496915-cmyk
+
+# CI workflow and agent contract roots
+/.github/workflows/ @bw496915-cmyk
+/AGENTS.md @bw496915-cmyk

@@ -1,3 +1,4 @@
+import { countLines } from "../lib/text_count.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ describe("countFileLines", () => {
       for (const [idx, text] of cases.entries()) {
         const path = `${dir}/case-${idx}.txt`;
         writeFileSync(path, text);
-        expect(countFileLines(path)).toBe(text.split("\n").length);
+        expect(countFileLines(path)).toBe(countLines(text));
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -137,6 +137,8 @@ describe("import.meta contract", () => {
       "lib/bun_globals_contract.ts",
       "scripts/diff-bun-globals.ts",
       "tests/bun_globals_contract.test.ts",
+      "tests/bun_build_target_contract.test.ts",
+      "tests/bun_repl_contract.test.ts",
     ]);
     const offenders: string[] = [];
     for (const path of trackedSourceFiles()) {

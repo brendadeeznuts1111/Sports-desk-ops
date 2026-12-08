@@ -3403,8 +3403,15 @@ export function apply(ctx, config) {
   const staleAfterMinutes = settings.staleAfterMinutes;
   /** Disposers from ctx.tools.register, returned as this plugin's cleanup. */
   const disposers = [];
+  /**
+   * Collected read-only definitions, keyed by their historical tool name. They are NOT
+   * registered one by one: `sportsdesk` below is the single tool, and a `view` selects one of
+   * these definitions. Registering thirteen schemas cost ~21 KB of tool definitions per model
+   * request for a surface that is called a handful of times a day.
+   */
+  const registered = new Map();
   const register = (definition) => {
-    disposers.push(ctx.tools.register(definition));
+    registered.set(definition.name, definition);
   };
 
   /**
@@ -4365,7 +4372,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------------------
   // sportsdesk_customer — counts and rankings DERIVED from the customer book
   // ---------------------------------------------------------------------------
-  ctx.tools.register(
+  register(
     defineReadTool({
       name: "sportsdesk_customer",
       description:
@@ -5303,7 +5310,7 @@ export function apply(ctx, config) {
     marketIds: "--market",
   };
 
-  ctx.tools.register(
+  register(
     defineReadTool({
       name: "sportsdesk_links",
       description:
@@ -5613,7 +5620,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------------------
   // sportsdesk_markets — staged combo / CLV / cross-domain reports
   // ---------------------------------------------------------------------------
-  ctx.tools.register(
+  register(
     defineReadTool({
       name: "sportsdesk_markets",
       description:
@@ -5816,7 +5823,7 @@ export function apply(ctx, config) {
   // ---------------------------------------------------------------------------
   // sportsdesk_ticker — the live bet ticker and pending report, derived
   // ---------------------------------------------------------------------------
-  ctx.tools.register(
+  register(
     defineReadTool({
       name: "sportsdesk_ticker",
       description:
@@ -7608,6 +7615,278 @@ export function apply(ctx, config) {
     }),
   );
 
+  // ---------------------------------------------------------------------------
+  // sportsdesk — one tool over the fifteen read-only views above
+  //
+  // Thirteen schemas cost ~21 KB of tool definitions in every model request. The views keep
+  // their own definitions and argument checks; this wrapper only chooses one by `view`.
+  // ---------------------------------------------------------------------------
+  const VIEWS = [
+    "status",
+    "data",
+    "downline",
+    "wagers",
+    "customer",
+    "links",
+    "markets",
+    "ticker",
+    "endpoints",
+    "security",
+    "sharp",
+    "weblogs",
+    "dev",
+    "console_depth",
+    "terminal_profile",
+  ];
+  const byView = new Map(
+    VIEWS.map((view) => [view, registered.get(`sportsdesk_${view}`)]),
+  );
+  disposers.push(
+    ctx.tools.register(
+      defineReadTool({
+        name: "sportsdesk",
+        description:
+          "One read-only question about the local SportsDesk desk, selected by `view`. " +
+          "Every answer is derived from the checkout's files and git state at call time; a " +
+          "missing file is MISSING, never zero. Views: " +
+          "status (is the desk stack alive, current and clean; probes the webview service " +
+          "unless service:false). " +
+          "data (dataset inventory and freshness; report inventory|capture, dataset to inline one). " +
+          "downline (checked-in downline snapshot; subcommand summary|agent|top, agentId, sortBy, limit). " +
+          "wagers (v2 wager table by GSLive state; report summary|states|quality|automation|trends; state, limit). " +
+          "customer (enriched customer book: derived ranks, sharp/churn, integrity, wagers review; " +
+          "report summary|top|lookup|search|sharp|agent|subsport|profile|signals|compare|integrity|wagers, " +
+          "plus customerId/customerIds/agentId/q/sortBy/window/minSharp/dimension/limit). " +
+          "links (canonical GSLive Manager deep links for one customer; customerId, state, windowDays, date, filters). " +
+          "markets (staged dist/ artifacts; report combo-uniqueness|bridge|backtest; limit, agentId, verdict, sport). " +
+          "ticker (captured bet ticker; report pending|wagers|reconcile; agentId, sport, subSport, limit). " +
+          "endpoints (endpoint evidence scan; report summary|list|gaps|surfaces|service; q, tier, captured, limit). " +
+          "security (secrets, capture redaction and identifier scan; report summary|secrets|captures|identifiers; limit). " +
+          "sharp (sharp-money scan over the book; minSharp, dimension, limit). " +
+          "weblogs (getWebLog IP-tracker evidence; no parameters). " +
+          'dev (verification gates; every gate is not_run unless run names it — run:["ci"] replays ' +
+          "CI locally and takes minutes). " +
+          "console_depth (the console-depth chain the terminal resolves; no parameters). " +
+          "terminal_profile (persisted terminal profile store; db, profile; read-only, a missing " +
+          "database is reported as db.exists=false). " +
+          "Arguments a view does not declare are refused or ignored; pass only what its clause names.",
+        parameters: {
+          type: "object",
+          properties: {
+            view: {
+              type: "string",
+              enum: VIEWS,
+              description:
+                "Which read-only view to run. Each view keeps the arguments it had as its own tool.",
+            },
+            report: {
+              type: "string",
+              description:
+                "View-specific report. data: inventory|capture. wagers: summary|states|quality|automation|trends. " +
+                "customer: summary|top|lookup|search|sharp|agent|subsport|profile|signals|compare|integrity|wagers. " +
+                "markets: combo-uniqueness|bridge|backtest. ticker: pending|wagers|reconcile. " +
+                "endpoints: summary|list|gaps|surfaces|service. security: summary|secrets|captures|identifiers. " +
+                "status, downline (subcommand instead), links, sharp, weblogs, dev, console_depth and terminal_profile take none.",
+            },
+            service: {
+              type: "boolean",
+              description:
+                "status: probe the local webview service. Defaults to true; false keeps the call to git + filesystem only.",
+            },
+            dataset: {
+              type: "string",
+              description:
+                "data: one dataset to inline: downline, customers, agent-index, agent-tree, live-bets, " +
+                "live-wagers, contests, scoreboard, analysis-cp-baseball, customer-profiles, " +
+                "game-admin-board, evidence-ledger, openapi.",
+            },
+            subcommand: {
+              type: "string",
+              description: "downline: summary, agent or top.",
+            },
+            agentId: {
+              type: "string",
+              description:
+                "downline/customer/markets/ticker: filter to one agent id; customer uses it for report agent.",
+            },
+            sortBy: {
+              type: "string",
+              description:
+                "downline: net (default), volume, accounts. customer: net (default), volume, clv, sharp, churn.",
+            },
+            limit: {
+              type: "number",
+              description:
+                "Rows per returned list (1-100; default 10, or 20 for endpoints) — downline, customer, markets, ticker, wagers, endpoints, security and sharp.",
+            },
+            state: {
+              type: "string",
+              description:
+                "wagers: one observed GSLive wager state (case-insensitive), e.g. pending. " +
+                'links: SPA state filter for the bet-history links, "" (all) or pending, win, lose, ' +
+                "action, canceled, rejected, bad-credit, payment-failed, eco, unknown.",
+            },
+            q: {
+              type: "string",
+              description:
+                "customer: substring for report search. endpoints: for list, case-insensitive substring of path, tag or operationId.",
+            },
+            customerId: {
+              type: "string",
+              description:
+                "customer: for lookup and profile, and the customer login for wagers. links: customer login, e.g. CCC107.",
+            },
+            customerIds: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "customer: 2-5 ids for report compare; missing ids are reported, not thrown.",
+            },
+            window: {
+              type: "string",
+              description:
+                "customer: for top, lifetime (default) or 7d; the 7d window ranks net and volume only.",
+            },
+            minSharp: {
+              type: "number",
+              description:
+                "customer/sharp: sharp_score cutoff 0-100. Omit for the cohort p90 — the same cutoff the " +
+                "customer signals report calls sharp money; positive CLV also qualifies.",
+            },
+            dimension: {
+              type: "string",
+              description:
+                "customer/sharp: subsport or ticket breakdown dimension, league (default) or market.",
+            },
+            windowDays: {
+              type: "number",
+              description:
+                "links: desk days in the per-player bet-history window, 1-31 (default 1).",
+            },
+            date: {
+              type: "string",
+              description:
+                "links: desk date (YYYY-MM-DD, America/Chicago) the window ends on; defaults to today.",
+            },
+            verdict: {
+              type: "string",
+              description:
+                "markets: filter bridge leads by verdict, e.g. POLY_ONLY_UP.",
+            },
+            sport: {
+              type: "string",
+              description:
+                "markets: filter the backtest combo families by sport, e.g. CFB. ticker: filter pending games to one sport.",
+            },
+            subSport: {
+              type: "string",
+              description: "ticker: filter pending games to one sub-sport.",
+            },
+            tier: {
+              type: "string",
+              description:
+                "endpoints: for list, one evidence tier — A, B, C, D or E.",
+            },
+            captured: {
+              type: "boolean",
+              description:
+                "endpoints: for list, true keeps operations with a capture file, false keeps those without one.",
+            },
+            run: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                'dev: gates to EXECUTE, e.g. ["secrets","typecheck"]. Omit for a fast report: all gates are not_run.',
+            },
+            filters: {
+              type: "object",
+              description:
+                "links: URL-expressible Filters-panel values for the #/events/bet-history links. The grid's own " +
+                'Filters panel is AG Grid state and is not accepted here; "Bet price" is a hidden grid column, not a query parameter.',
+              additionalProperties: false,
+              properties: {
+                agent: { type: "string", description: "Agent login filter." },
+                betId: {
+                  type: "string",
+                  description:
+                    'Bet ids, e.g. "b123 b456" or "123,456"; the leading b is stripped by the SPA.',
+                },
+                betGroupId: {
+                  type: "string",
+                  description:
+                    'Bet-group ids, e.g. "g777"; the leading g is stripped by the SPA.',
+                },
+                freeBetId: {
+                  type: "string",
+                  description: "Free-bet id filter.",
+                },
+                kind: {
+                  type: "string",
+                  description:
+                    "Group Kind: player, agent, custom, or line-type.",
+                },
+                groupName: {
+                  type: "string",
+                  description: "Group name filter.",
+                },
+                period: {
+                  type: "string",
+                  description:
+                    'Period code (h1/h2/ht/s1-s10) or a console label such as "3rd Quarter"; a label requires sportId and is resolved against the captured sportPeriods vocabulary.',
+                },
+                sportId: {
+                  type: "string",
+                  description: 'Sport id (sId); "-1" means all sports.',
+                },
+                marketIds: {
+                  type: "string",
+                  description:
+                    'Market ids, e.g. "m1,m2"; the SPA comma-joins them.',
+                },
+              },
+            },
+            db: {
+              type: "string",
+              description:
+                "terminal_profile: profile store path; defaults to scratch/theme-tokens.sqlite.",
+            },
+            profile: {
+              type: "string",
+              description: "terminal_profile: only report this profile id.",
+            },
+          },
+          required: ["view"],
+          additionalProperties: false,
+        },
+        output: {
+          ...TEXT_OUTPUT,
+          presentationMeta: (args, value) => {
+            const definition = byView.get(args?.view);
+            return typeof definition?.output?.presentationMeta === "function"
+              ? definition.output.presentationMeta(args, value)
+              : value;
+          },
+        },
+        isConcurrencySafe: (args) =>
+          byView.get(args?.view)?.isConcurrencySafe?.(args) === true,
+        async execute(args, exec) {
+          if (typeof args !== "object" || args === null) {
+            return invalidArguments("arguments must be an object");
+          }
+          const { view, ...rest } = args;
+          const definition =
+            typeof view === "string" ? byView.get(view) : undefined;
+          if (definition === undefined) {
+            return invalidArguments(`view must be one of: ${VIEWS.join(", ")}`);
+          }
+          return definition.execute(rest, exec);
+        },
+      }),
+    ),
+  );
+
+  ctx.collectToolDefinitions?.([...registered.values()]);
+
   return () => {
     for (const dispose of disposers) dispose();
   };
@@ -7651,4 +7930,34 @@ export function loadDeskTools(config) {
   };
   apply(ctx, config);
   return tools;
+}
+
+/**
+ * Collect the individual desk view definitions, without a Harness host.
+ *
+ * `apply` registers one multiplexed `sportsdesk` tool; the Cursor stdio
+ * server needs the underlying views, filtered by its own allowlist.
+ *
+ * @param {unknown} [config]
+ * @returns {ReturnType<typeof loadDeskToolDefinitions>}
+ */
+export function loadDeskToolDefinitions(config) {
+  /** @type {ReturnType<typeof loadDeskToolDefinitions>} */
+  const definitions = [];
+  const ctx = {
+    tools: {
+      /** @returns {() => void} */
+      register() {
+        return () => {};
+      },
+    },
+    /**
+     * @param {ReturnType<typeof loadDeskToolDefinitions>} views
+     */
+    collectToolDefinitions(views) {
+      definitions.push(...views);
+    },
+  };
+  apply(ctx, config);
+  return definitions;
 }

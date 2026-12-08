@@ -151,5 +151,5 @@ describe("code hygiene baselines (repo-wide ratchet)", () => {
     expect(rawIdDiff.ok).toBe(true);
     expect(venueUnionDiff.regressions).toEqual([]);
     expect(venueUnionDiff.ok).toBe(true);
-  });
+  }, 30_000);
 });

@@ -1,0 +1,3 @@
+# Large captured fixtures and HAR dumps (bypass with rg -u)
+tests/fixtures/f402-general-oracle-production.json
+docs/evidence/captures/har/

@@ -83,6 +83,10 @@ options = { sortImports = true }
 # only lifecycle script in this workspace is `packages/contracts`' `prepack`.
 [install]
 exact = true
+hoist = false
+
+[install.security]
+scanner = "./scripts/bun_security_scanner.ts"
 
 # Native Bun lint config (canary / 1.5+; ignored by stable 1.4.5). Pointing `config` at an
 # oxlint JSON file uses oxlint defaults (123 rules) whereas omitting it falls back to Bun's broader
@@ -130,6 +134,10 @@ pathIgnorePatterns = [
   # One-off OpenAPI authoring script (`*_spec.mjs` otherwise matches Bun's test glob):
   "scripts/author_openapi_spec.mjs",
 ]
+
+# Tests never read the real keychain: Bun.secrets and the keychain CLIs throw in every test
+# process and its children (lib/keychain_guard.ts, proven by tests/keychain_guard.test.ts).
+preload = ["./tests/support/keychain_guard_preload.ts"]
 
 # Only applies with `--coverage` (no CI job passes it today): console text table plus
 # coverage/lcov.info.

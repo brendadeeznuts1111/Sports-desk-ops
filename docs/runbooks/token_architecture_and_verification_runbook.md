@@ -38,7 +38,7 @@ Design tokens span three distinct rendering surfaces compiled synchronously by `
      ```typescript
      const escape = Bun.color(hex, "ansi-16m"); // "\x1b[38;2;245;158;11m" for #f59e0b
      ```
-   - Guarantees identical photometric rendering between terminal outputs (`bun sportsdesk_cli.ts -N`) and web interfaces.
+   - Guarantees identical photometric rendering between terminal outputs (`bun cli/sportsdesk_cli.ts -N`) and web interfaces.
 
 2. **DOM / Webview Surface (CSS Houdini `@property` Typed Tokens)**:
    - Every token in `tokens.toml` generates an explicit CSS Houdini `@property` registration in both production dashboards, `customer-churn-simulation-dashboard.html` and `telegram-miniapp-dashboard.html`:
@@ -70,7 +70,7 @@ Design tokens span three distinct rendering surfaces compiled synchronously by `
      Because the prototype is outside `gen:tokens` and CI (`tests/prototype_boundary.test.ts`), the ΔE00 gate currently does not evaluate any of the 8 — that is a boundary exclusion, not a pass.
    - `test_assert_every_registered_sd_property_initial_value_equals_root_value` asserts `initial-value` ↔ `:root` equality for every registered `--sd-*` in both dashboards, in the same 18-test run — this is tested, not out of scope.
    - The prototype `docs/prototypes/sportsdesk-surveillance-dashboard.html` is excluded by design. It lives in the dotfiles repo, where `tests/prototype_boundary.test.ts` keeps it outside `gen:tokens`.
-   - `validation/token_validator.ts` checks that every token has a unique packed integer, a $\Delta E_{00} \ge 7.0$ separation floor and WCAG 2.1 contrast. Its `hexToRgb` parses through `Bun.color(_, "{rgb}")` and throws on unparseable input.
+   - `lib/validation/token_validator.ts` checks that every token has a unique packed integer, a $\Delta E_{00} \ge 7.0$ separation floor and WCAG 2.1 contrast. Its `hexToRgb` parses through `Bun.color(_, "{rgb}")` and throws on unparseable input.
 
 ### 1.3 Copies, CI scope & pinned evidence
 
@@ -147,7 +147,7 @@ That run covers exactly the 18 `tokens.toml` tokens in both production dashboard
 
 ## 2. Perceptual Distance & Contrast Gates
 
-All color assignments must satisfy automated mathematical validation in `validation/token_validator.ts`:
+All color assignments must satisfy automated mathematical validation in `lib/validation/token_validator.ts`:
 
 - **CIEDE2000 Separation Floor:** $\Delta E_{00} \ge 7.0$ across all token pairs to guarantee distinct perceptual legibility on DirectColor terminals and OLED displays.
 - **WCAG 2.1 Relative Luminance & Contrast Standards:**

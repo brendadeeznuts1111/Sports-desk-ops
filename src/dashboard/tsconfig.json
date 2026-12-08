@@ -6,6 +6,9 @@
   "include": [
     "./**/*.ts",
     "./**/*.tsx",
+    "../../tests/quick_search_wire.test.ts",
+    "../../tests/search_index_hydrator.test.ts",
+    "../../tests/search_index_hash.test.ts",
     "../../types/bundle.d.ts",
     "../../types/assets.d.ts"
   ],

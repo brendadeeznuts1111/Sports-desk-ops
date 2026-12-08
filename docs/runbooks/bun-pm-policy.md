@@ -29,7 +29,7 @@ Reference: [pm/cli/install](https://bun.com/docs/pm/cli/install).
 | Linker / supply chain | `hoisted` vs `isolated`; monorepos default toward isolated via lock `configVersion`                                                                                                                             | `pm:doctor` expects **isolated** linker on the machine config                                                               |
 | Release age           | `minimumReleaseAge` in bunfig or `--minimum-release-age`                                                                                                                                                        | Machine gate (typically 3 days); `pm:doctor` "release age gate"                                                             |
 | Lockfile on disk      | Commit `bun.lock`; Yarn/pnpm/`bun.lockb` migration when no `bun.lock`                                                                                                                                           | Only `bun.lock` in git; foreign lockfiles fail policy tests                                                                 |
-| Trusted scripts       | Three modes ([lifecycle](https://bun.com/docs/pm/lifecycle#behavior-of-the-trusteddependencies-field))                                                                                                          | **`[]`** — replaces default list entirely (`tests/bun_config_policy.test.ts`)                                               |
+| Trusted scripts       | Three modes ([lifecycle](https://bun.com/docs/pm/lifecycle#behavior-of-the-trusteddependencies-field))                                                                                                          | **`[]`** — replaces default list entirely; no root/workspace install hooks (`tests/bun_config_policy.test.ts`)              |
 
 Workspaces, `--filter`, overrides, `packageExtensions`, offline/prefer-offline, and isolated layout: [workspaces](https://bun.com/docs/pm/workspaces), [filter](https://bun.com/docs/pm/filter), [overrides](https://bun.com/docs/pm/overrides), [isolated installs](https://bun.com/docs/pm/isolated-installs), [global cache](https://bun.com/docs/pm/global-cache).
 
@@ -99,7 +99,15 @@ Also avoid duplicating scoped registries in bunfig; Bun reads **`~/.npmrc`** for
 | **Explicit array**                           | **Only** listed names; default list ignored                                                                                                    |
 | **`[]` (this repo)**                         | **No** dependency lifecycle scripts, including none from the default list                                                                      |
 
-Root `package.json` `{pre|post}install` / `{pre|post}prepare` still run on install unless `--ignore-scripts`. This repo defines **no** root or workspace lifecycle scripts, so an install runs no project code at all; `bun pm untrusted` reports 0 packages with scripts, so `[]` blocks nothing that would otherwise run. That combination is what makes `bun ci --production` on the VPS execute only resolution and linking — adding a root `postinstall` would make it run repository code on the server, which is a deliberate decision, not a convenience. This repo pins `trustedDependencies` to `[]` and mirrors it in `bun.lock` so lockfile-only drift is visible. **Oxlint** ships platform `@oxlint/binding-*` optional packages as prebuilt tarballs (lockfile lists `os` / `cpu` / `libc`); there are no `patchedDependencies` / `overrides` on the root manifest today.
+Root/workspace `preinstall` / `install` / `postinstall` / `prepare` still run on install unless `--ignore-scripts`. This repo defines **no install-time** root or workspace lifecycle scripts (`packages/contracts` has only the publish-time `prepack`), so an install runs no project code at all; `bun pm untrusted` reports 0 packages with scripts, so `[]` blocks nothing that would otherwise run. That combination is what makes `bun ci --production` on the VPS execute only resolution and linking — adding a root `postinstall` would make it run repository code on the server, which is a deliberate decision, not a convenience. This repo pins `trustedDependencies` to `[]` and mirrors it in `bun.lock` so lockfile-only drift is visible. **Oxlint** ships platform `@oxlint/binding-*` optional packages as prebuilt tarballs (lockfile lists `os` / `cpu` / `libc`); there are no `patchedDependencies` / `overrides` on the root manifest today.
+
+**Measured on 1.4.5 (2026-11-24).**
+
+- `[]` blocks dependency scripts only; root/workspace install hooks still run unless `--ignore-scripts`. This repo has none, and `tests/bun_config_policy.test.ts` now enforces that absence.
+- The default allow list is npm-only: a `file:` package named `esbuild` was blocked with the field omitted and ran with `["esbuild"]`. An **`npm:` alias** is trusted by package name, not alias; a **`file:`/`link:` alias** is trusted by the dependency key.
+- Frozen/`ci` skip trusted **registry** scripts already in `node_modules` (a removed esbuild binary stayed missing). Local `file:` deps are relinked each install, so their trusted postinstall reran even under `--frozen-lockfile`/`bun ci`; project hooks reran too.
+- Disable with `--ignore-scripts`, `[install] ignoreScripts = true`, `.npmrc ignore-scripts=true`, or `NPM_CONFIG_IGNORE_SCRIPTS=true`. `false`/`0` do not undo a config, and the variable is not read from `.env`. Root `ignoreScripts: ["pkg"]` is an array that skips named packages even if trusted; a boolean is not the field.
+- Script env includes `npm_lifecycle_event`, `npm_lifecycle_script`, `npm_package_name` / `version` / `json`, `npm_package_config_*`, `npm_config_local_prefix`, and `INIT_CWD`.
 
 ### `bun.lock` shape here
 
@@ -169,14 +177,14 @@ Implementation: `scripts/pm_doctor.ts`. Exit **1** if any selected check has sta
 
 ### Verification layers (who catches drift)
 
-| Layer                                         | Runs when                     | Proves                                                                                                                                                |
-| --------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CI** `bun ci --no-env-file`                 | GitHub / `ci:local --install` | Manifest dependency graph matches committed lock for **registry** adds/removes/versions; no machine bunfig assumed                                    |
-| **`bun install --frozen-lockfile --dry-run`** | Manual                        | Same class of errors as CI without touching `node_modules`                                                                                            |
-| **`tests/bun_config_policy.test.ts`**         | `bun test`                    | No foreign lockfiles; no machine keys in project bunfig; `trustedDependencies: []`; lock workspace **names/versions** and **patches** match manifests |
-| **`tests/pm_policy_workspaces.test.ts`**      | `bun test`                    | `resolveWorkspaces()` matches the lock Bun writes for synthetic fixtures (glob / `!` / literal-path edge cases)                                       |
-| **`pm:doctor` / `dx deps check`**             | Maintainer machine            | Everything above **plus** global bunfig, isolated tree, `bun-deps` wiring, optional registry ping                                                     |
-| **`bun run probe:bun`**                       | After Bun upgrade             | Runtime one-liner behavior vs `tests/bun_baseline.json` (not PM, but paired with pin checks)                                                          |
+| Layer                                         | Runs when                     | Proves                                                                                                                                                                                  |
+| --------------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CI** `bun ci --no-env-file`                 | GitHub / `ci:local --install` | Manifest dependency graph matches committed lock for **registry** adds/removes/versions; no machine bunfig assumed                                                                      |
+| **`bun install --frozen-lockfile --dry-run`** | Manual                        | Same class of errors as CI without touching `node_modules`                                                                                                                              |
+| **`tests/bun_config_policy.test.ts`**         | `bun test`                    | No foreign lockfiles; no machine keys in project bunfig; `trustedDependencies: []` and no install-time project hooks; lock workspace **names/versions** and **patches** match manifests |
+| **`tests/pm_policy_workspaces.test.ts`**      | `bun test`                    | `resolveWorkspaces()` matches the lock Bun writes for synthetic fixtures (glob / `!` / literal-path edge cases)                                                                         |
+| **`pm:doctor` / `dx deps check`**             | Maintainer machine            | Everything above **plus** global bunfig, isolated tree, `bun-deps` wiring, optional registry ping                                                                                       |
+| **`bun run probe:bun`**                       | After Bun upgrade             | Runtime one-liner behavior vs `tests/bun_baseline.json` (not PM, but paired with pin checks)                                                                                            |
 
 ### Parity: frozen install vs doctor vs tests
 
@@ -237,12 +245,15 @@ bun test tests/bun_config_policy.test.ts
 **B. Add or bump a root dependency** (from repo root; graph lives on the root workspace)
 
 ```sh
+bun pm diff oxlint --stat              # inspect file & supply-chain delta (scripts, built-ins, eval/fetch) before bumping
 bun-deps add -d oxlint@1.90.0          # example: exact pin matches house style
 # or: bun-deps update oxlint
 bun run pm:doctor --only lock
 bun test tests/bun_config_policy.test.ts
 git add package.json bun.lock
 ```
+
+For a targeted review, pass two versions or a `:path` filter (`bun pm diff <pkg>@<old> <new> --json`, or `bun pm diff <pkg> :lib --stat`); piped output or `NO_COLOR=1` emits a plain unified patch suitable for `git apply`.
 
 If resolution fails with **minimum release age**, the version was published inside the machine window — wait, pick an older version, or (dotfiles-only) add an exclude for that package ([install → minimum release age](https://bun.com/docs/pm/cli/install#minimum-release-age)). `@types/bun`, `typescript`, etc. are typically pre-excluded on maintainer configs.
 
@@ -330,6 +341,32 @@ a package name nor a path Bun resolves. A matched package without the script fai
 the glob can include a package that does not declare it. Measured on the 1.4.4 runtime, 2026-11-18; the
 `./packages/…` forms re-measured 2026-11-19.
 
+#### Filter scope, catalogs, and `--cwd`
+
+- **One root lock.** `bun install`/`update --filter` still writes the one `bun.lock` for the whole
+  workspace graph. An edit in an unselected package appears in the lock, and
+  `--frozen-lockfile` validates all of it. A filtered update can move a shared transitive for an
+  unselected package (measured: `bun update --filter pkg-a` moved `ms 2.1.2 -> 2.1.3` while
+  `pkg-e`'s manifest stayed `^4.3.4`). `--filter` narrows manifests/links, not resolution.
+- **Catalogs are root-owned.** `bun add <pkg> --filter <ws>` writes `catalog:` when the root
+  catalog lists the package; `--catalog` adds a missing entry to the root catalog and writes
+  `catalog:`. `bun update --filter` leaves the root catalog and `catalog:` refs alone, but can move
+  the lock resolution inside the catalog range; `bun update` (no names) can rewrite a **ranged**
+  root catalog entry. The desk catalog is exact-pinned (`react`, `@types/bun`, …), so filtered
+  updates do not widen it.
+- **`--cwd` moves only the path/brace base.** Names and relations still resolve the root graph;
+  package-manager commands still write the root lock/catalog. `bun --cwd=<dir> run …` and
+  `bun run --cwd <dir> …` work; the space form `bun --cwd <dir> run …` prints the `bun run` usage.
+  `bunx --cwd` is a different tool cwd (and its env file resolves after it).
+- **`--elide-lines` is TTY-only.** The desk `schema:workspaces` / `schema:parallel` scripts pass
+  `--elide-lines 10`: CI/piped logs keep every line; a local terminal shows the last 10 per
+  script. `--elide-lines=0` disables.
+- **Selectors available for desk-wide runs:** `bun run --filter '@sportsdesk-ops/api...' build`
+  (api + workspace deps), `bun run --filter '...@sportsdesk-ops/contracts' typecheck` (dependents:
+  api, backend, ui), `bun run --filter '{packages}' …` (all `packages/*`), and
+  `bun run --cwd packages/api --filter '{.}' …` (api subtree). Relation edges include
+  devDependencies; peers do not.
+
 **Workspace Dev Control CLI (`scripts/dx_workspaces.ts` / `./bin/dx workspaces`):**
 
 ```sh
@@ -391,7 +428,7 @@ registry = { url = "https://registry.myorg.com/", token = "$npm_token" }  # glob
 
 Workspace packages are **private by default**, and `scripts/check_workspace_packs.ts` enforces it: a package without `"private": true` must opt in explicitly with `publishConfig { access: "public", registry: "https://…" }`. Loopback or plain-http registries never qualify (measured 2026-11-14).
 
-`@sportsdesk-ops/contracts` is the pilot: `private` removed, `publishConfig.access: "public"` against npmjs, `repository.directory` set. Exports are conditional — `types`/`bun` resolve the TypeScript source, `default` resolves `dist/<name>.js` — and `prepack` runs `scripts/build.ts`, so a packed tarball always carries the dist. `dist/` is gitignored; it is built during `bun pm pack`/`bun publish`, not committed.
+`@sportsdesk-ops/contracts` is the pilot: `private` removed, `publishConfig.access: "public"` against npmjs, `repository.directory` set. Exports are conditional — `types`/`bun` resolve the TypeScript source, `default` resolves `dist/<name>.js` — and `prepack` runs `scripts/build.ts`. `dist/` is gitignored, and `bun pm pack`/`bun publish` did not run `prepack` in probes on 1.4.4 or 1.4.5 (measured 2026-12-04), so `check:pack` and the publish workflow run it explicitly before packing; the workflow's tarball guard then rejects a missing dist.
 
 Verified 2026-11-14 by installing the packed tarball into a throwaway project: Bun imports the source condition (59 exports, 5 features) and Node imports the dist (59 exports, 5 features). Node cannot load the TypeScript source at all (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), so the dist leg is what makes the package usable outside Bun. `tests/contracts_pack_consumer.test.ts` keeps that true.
 
@@ -428,6 +465,8 @@ Other workspace packages are not publishable yet: `api`, `backend` and `ui` depe
 | ----------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Bun version             | `.bun-version` + `oven-sh/setup-bun@v2` `bun-version-file` | Same pin as `engines.bun`                                                                                                                                                                       |
 | Repo install            | `bun ci --no-env-file`                                     | Does **not** run `pm:doctor`                                                                                                                                                                    |
+| Registry retry          | Workflow `env` (`BUN_CONFIG_HTTP_RETRY_BACKOFF=250`)       | Covers a ~3s registry outage; `Retry-After` is honored up to 60s                                                                                                                                |
+| Bun cache               | `actions/cache` on `~/.bun/install/cache`                  | Keyed by `.bun-version` + `bun.lock` as separate hash segments (the restore prefix is the version segment); a Bun upgrade never restores a cache from the old runtime                           |
 | Platform policy tree    | Second frozen install under `$RUNNER_TEMP/platform`        | Checked out under `platform/` then **`mv` to `$RUNNER_TEMP/platform`** so Bun does not treat `brendadeeznuts1111/platform` as another member of `packages/*` and merge its graph into this lock |
 | Local CI replay         | `bun run ci:local`                                         | Omits the install step (`bun ci`) unless `--install`                                                                                                                                            |
 | Policy gate before push | Maintainer                                                 | `bun run pm:doctor` (or `./bin/dx deps check`)                                                                                                                                                  |
@@ -461,13 +500,21 @@ GitHub Actions cannot start on this private repo; the local chain in `AGENTS.md`
 
 Cross-repo Bun baseline (`bbase` / `~/dotfiles/bun/baseline`) is **not** enrolled for this repository; in-repo tests + doctor are the gate.
 
-### Future: root catalog
+### Root catalog (in use)
 
-When the root manifest gains `workspaces.catalog` / `workspaces.catalogs` ([workspaces](https://bun.com/docs/pm/workspaces)):
+The root `package.json` defines `catalog` (exact pins for `react`, `@types/bun`, …); workspaces
+reference `catalog:` / `catalog:group` ([workspaces](https://bun.com/docs/pm/workspaces)).
 
-- Record shared versions once in the root catalog; workspace packages reference `catalog:` / `catalog:group` specifiers.
-- `bun-deps add --catalog[=<name>]` (from a workspace cwd) updates that workspace’s `package.json` and the root lock/catalog — same cwd rules as ordinary adds.
-- After hand-editing catalog entries, run **`bun-deps install`**; frozen CI still will not refresh the lock for you.
+- `bun add <pkg> --filter <ws>` writes `catalog:` when the root catalog lists the package;
+  `--catalog` adds a missing entry to the **root** catalog and writes `catalog:` in the selected
+  workspace. `--cwd packages/ws` still resolves the root catalog and root lock.
+- `bun update` (no names) can rewrite a **ranged** root catalog entry; exact pins stay unless
+  `--latest`. `bun update --filter` leaves the root catalog and `catalog:` refs alone, but can move
+  the lock resolution inside a range; the desk's exact pins do not move under a filtered update.
+- `bun-deps add --catalog[=<name>]` (from a workspace cwd) updates that workspace’s
+  `package.json` and the root lock/catalog — same cwd rules as ordinary adds.
+- After hand-editing catalog entries, run **`bun-deps install`**; frozen CI still will not refresh
+  the lock for you.
 
 ### Appendix: reference snippets (machine; not in repo)
 
@@ -513,6 +560,24 @@ What CI and tests enforce without a maintainer machine bunfig.
 | every declared patch in lock and on disk               | `patchState` declared = locked, files exist                                                                                                     |
 | global bunfig path XDG rule                            | `globalBunfigPath()` unit cases                                                                                                                 |
 | no committed loopback registry or token                | `.npmrc` (if present) and root `publishConfig` reject `127.0.0.1` / `localhost` and `_authToken`                                                |
+| path `link:` specs use `./` or `../`                   | No bare `link:name` in the root or any `packages/*/package.json` dependency group                                                               |
+
+### `tests/build_hardening.test.ts` and `tests/peer_resolution.test.ts`
+
+`bun run test:hardening`; `verify-changed` runs it before `test:changed`.
+
+| Test                      | Asserts                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| compiled strict control   | a non-strict binary runs `new Function`                                                                                                                                                    |
+| compiled strict exec-argv | `--compile-exec-argv=--disallow-code-generation-from-strings=strict` blocks `new Function`, `vm.runInNewContext`, and a non-literal dynamic import; a statically bundled import still runs |
+| build-script form         | no `package.json` build script uses the direct flag; `points:shadow-price:build/analyze` use the exec-argv form                                                                            |
+| express peer, root 4      | root express 4.20.0 satisfies `peer4` and leaves sdk's nested express 5.3.0                                                                                                                |
+| express peer, root 5      | `collectPeerProblems` names `peer4@1.0.0 -> express@5.3.0 outside "^4.20.0"`                                                                                                               |
+| frozen `--verbose`        | a completed lockfile emits no peer warning; the static walk is the gate                                                                                                                    |
+
+### `scripts/bun-1.4.5-delta-probe.sh`
+
+Hermetic and registry-free; scheduled by `.github/workflows/bun-probes.yml` after the 1.4.4 probe. Run it with **`bun run probe:bun:pm-delta`**. Seventeen probes: compiled strict exec-argv vs the direct flag, root express 4/5 layout, the static peer gate vs frozen `--verbose`, `bunx --env-file` resolution after `--cwd`, workspace `!(...)` extglob, `link:./dir` symlink vs bare `link:name`, `bun pm ls --depth` only 0, `bun pm diff --json` supply-chain/Trojan Source notes + path filtering, `bun pm cache rm`/`prune --dry-run`, `bun pm --help` CLI surface, `bun pm hash` vs `hash-print` on text `bun.lock`, `bun pm why` + `licenses --prod --json`, `bun pm trust --all --dry-run` (direct vs transitive `file:`), and `bun pm pkg` CRUD.
 
 ### `tests/pm_policy_workspaces.test.ts`
 
@@ -561,7 +626,7 @@ node_modules/
   links/                   # global store backing symlinks (do not `rm -rf` casually)
 ```
 
-`pm:doctor` **`installed tree`** checks for `node_modules/.bun`. **`bun pm cache rm`** wipes cache **and** `links/` — every project using `globalStore` needs reinstall ([global cache](https://bun.com/docs/pm/global-cache)).
+`pm:doctor` **`installed tree`** checks for `node_modules/.bun`. **`bun pm cache rm`** wipes cache **and** `links/` — every project using `globalStore` needs reinstall ([global cache](https://bun.com/docs/pm/global-cache)). Preview cache eviction safely first with **`bun pm cache rm --dry-run`** or **`bun pm cache prune --max-age <days> --dry-run`** (default `30` days; trims stale entries without wiping active `links/`).
 
 **Native linting on this repo:** linting uses Bun canary's native `bun lint` (reading `config/oxlintrc*.json` via `bunfig.toml` `[lint].config`), so there is no npm `oxlint` devDependency in `package.json` or `bun.lock`. macOS dev and Linux CI validate the same lockfile for all remaining optional native dependencies ([optionalDependencies](https://bun.com/docs/pm/cli/install#platform-specific-dependencies)).
 
@@ -608,9 +673,10 @@ When moving off **1.4.5** ( deliberate repo event):
 
 1. Update `.bun-version`, `engines.bun`, `packageManager`, `@types/bun` together.
 2. **`./bin/dx bun --strict`** and **`bun run probe:bun`** vs `tests/bun_baseline.json`.
-3. **`bun-deps install`** (refresh lock under new resolver).
-4. Full **`bun run ci:local --install`** and **`bun run pm:doctor`**.
-5. Re-read [bun-upstream-reference.md](../bun-upstream-reference.md) upstream pins section.
+3. **`bun run test:hardening`** and **`bun run probe:bun:pm-delta`**.
+4. **`bun-deps install`** (refresh lock under new resolver).
+5. Full **`bun run ci:local --install`** and **`bun run pm:doctor`**.
+6. Re-read [bun-upstream-reference.md](../bun-upstream-reference.md) upstream pins section.
 
 ## VPS / production deploy (non-parity)
 
@@ -625,6 +691,36 @@ When moving off **1.4.5** ( deliberate repo event):
 | `trustedDependencies` omitted | Default allow list     | Repo uses **`[]`** — no default list                                                                           |
 | Project + global bunfig       | Project overrides      | Repo **forbids** project `[install]` overrides for machine keys                                                |
 | CI frozen                     | Sometimes `bun ci`     | Workflows run explicit **`bun ci --no-env-file`**; README keeps the `bun install --frozen-lockfile` equivalent |
+
+## Known 1.4.5 behavior vs upstream docs (build/peer)
+
+Measured 2026-11-23 on 1.4.5 (`a7733435c`). The 1.4.4-canary build behaves differently for the build flag.
+
+| Topic                   | Docs/plan often say                                                                  | Measured here                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Compiled strict mode    | `bun build --compile --disallow-code-generation-from-strings=strict` embeds the gate | **Silently ignored** on 1.4.5, as is the `Bun.build` option; only `--compile-exec-argv=--disallow-code-generation-from-strings=strict` blocks. Guard: `tests/build_hardening.test.ts`                                                                                                                                                                                                                                                                       |
+| Peer layout             | root express@4 unifies every consumer                                                | A root declaration wins only for **peers**. A dependent's own express@5 stays nested; expect two copies. Guard: `tests/peer_resolution.test.ts`                                                                                                                                                                                                                                                                                                             |
+| Peer CI signal          | `bun install --frozen-lockfile --verbose` warns about out-of-range peers             | A frozen install does not re-resolve, so it stays silent. Use `collectPeerProblems` (`tests/peer_satisfaction.test.ts`, `peer_resolution.test.ts`)                                                                                                                                                                                                                                                                                                          |
+| `bunx --env-file`       | path is relative to the invocation directory                                         | Resolved **after** `--cwd`: `--env-file app/env --cwd app` looks for `app/app/env` and is silently ignored. Use an absolute or target-relative path                                                                                                                                                                                                                                                                                                         |
+| `bun pm ls --depth`     | depth accepts a tree depth                                                           | Only **0** (the default); `--depth=2` exits 1. Names only, not `@scope/`; outside a project only `-g` works                                                                                                                                                                                                                                                                                                                                                 |
+| `bun update --depth 0`  | leaves transitive versions pinned                                                    | Only 0 is accepted; direct ranges churn; updating a direct dependency can re-resolve its own subtree. Not a transitive freeze                                                                                                                                                                                                                                                                                                                               |
+| `--libc`                | lockfile lacks `libc` until packages are updated                                     | A normal install already writes `libc`; the flag filters `optionalDependencies`; cross-building also needs `--os` / `--cpu`                                                                                                                                                                                                                                                                                                                                 |
+| Trust store             | install trusts a 200+ root store                                                     | 118 bundled roots on 1.4.5; `--use-system-ca` is accepted; `tls.getCACertificates("system")` works without it (2 roots on this Mac)                                                                                                                                                                                                                                                                                                                         |
+| Retry backoff           | default 50ms, ~1.5s window                                                           | Measured `bun install` 1.503s / `bun ci` 1.55s default; 250ms gives ~8.3s / ~7.1s (6 requests); `Retry-After` is honored up to 60s                                                                                                                                                                                                                                                                                                                          |
+| Age gate                | 3 days is the full wait                                                              | `3d` is a floor; the 1.4.4 stability check may skip ~7 more days for fast-moving packages; exact exclusions bypass both; locked versions are unaffected                                                                                                                                                                                                                                                                                                     |
+| `bun pm cache pack`     | portable cache file                                                                  | Per-OS, re-pack after a Bun upgrade; unpack trusts the pack (checksums detect damage, not tampering). This repo caches `~/.bun/install/cache` directly with a `.bun-version` key                                                                                                                                                                                                                                                                            |
+| `bun pm diff`           | pre-upgrade package diff ([pm/cli/pm#diff](https://bun.com/docs/pm/cli/pm#diff))     | Live on 1.4.5: `--json` returns `{ from, to, files, notes, totals }` and flags new `postinstall`, Node built-ins (`child_process`, etc.), `eval()`/`fetch()`/`process.env`, `+x` files, ANSI escapes, and `U+202E` Trojan Source bidi controls; path filters excluding `package.json` omit manifest notes; under `NO_COLOR=1`/piped `--json`, `formattingOnly` stays `0` even with `--minify`, and plain identical-dir diff still prints a 0-changed header |
+| `bun pm hash-print`     | prints the hash stored in the current lockfile                                       | On text `bun.lock` (v2), exits `0` and prints all zeros (`0000000000000000-...`) while `bun pm hash` computes the real 4-part digest; use `bun pm hash` for text lockfiles                                                                                                                                                                                                                                                                                  |
+| `bun pm trust --dry`    | previews untrusted lifecycle scripts without executing or saving                     | Direct `file:` deps exit `0` and preview scripts without running them or editing `package.json`; transitive `file:` deps exit `1` (`cannot trust by name`); `bun pm default-trusted` lists `368` npm packages on `1.4.5`                                                                                                                                                                                                                                    |
+| `bun pm why` / `pkg`    | inspect dependency chains, prod licenses, and `package.json` fields                  | Offline `bun pm why <pkg>` traces `file:` chains; `bun pm licenses --prod --json` excludes `devDependencies`; `bun pm pkg get\|set\|delete\|fix` round-trips cleanly. Guard: `scripts/bun-1.4.5-delta-probe.sh`                                                                                                                                                                                                                                             |
+| `bun pm cache` dry-run  | cache eviction preview (`rm` / `prune`)                                              | Both `bun pm cache rm --dry-run` and `bun pm cache prune --max-age <days> --dry-run` (default `30`) exit `0` without deleting cached files. Guard: `scripts/bun-1.4.5-delta-probe.sh`                                                                                                                                                                                                                                                                       |
+| `bun pm` CLI vs `pm.md` | subcommands match `pm/cli/pm.md` headings                                            | `1.4.5` `bun pm --help` also exposes `bun pm scan`, `bun pm why <pkg>`, and `bun pm view` (directing to `bun info`), which lack top-level sections in `pm.md`; `bun pm <subcmd> --help` prints parent `bun pm` usage                                                                                                                                                                                                                                        |
+| npm-isms                | flags with no Bun equivalent will fail                                               | `--no-package-lock` / `--network-timeout 100000` are ignored with the value; unknown-to-all flags (typos) fail; `--ignore-scripts=false` fails; `--production=true` is accepted despite the docs                                                                                                                                                                                                                                                            |
+
+The age gate is a delay, not a guarantee: it only affects new resolution, and the stability
+check can extend the wait. The compiled-binary strict flag closes code-from-strings, not package
+contents; a cache pack is as trusted as the cache directory, so never restore a pack from an
+untrusted PR or fork.
 
 ## Workspace Publishing (`bun publish --filter` vs `bun --filter ... publish`)
 

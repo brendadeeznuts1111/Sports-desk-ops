@@ -196,6 +196,8 @@ The gate never writes CSS and never sorts generated token CSS. After a reviewed 
 prefixes (nothing else). For a generated sheet, regenerate it from its source instead
 (`bun run gen:tokens`); the manifest drift message says so.
 
-Mismatch evidence uses `Bun.diff.arrays` when the runtime has it. Bun `1.4.5+a7733435c` (stable)
-and `1.4.5-canary.1+ed4363334` do not ship `Bun.diff`, so the gate feature-detects it and falls
-back to a deterministic LCS diff. Diff output is evidence only, never merge authority.
+Mismatch evidence uses `Bun.diff.arrays` when the runtime has it
+([`Bun.diff` docs](https://bun.com/reference/bun/diff)). The pinned stable `1.4.5+a7733435c` does
+not ship `Bun.diff` (measured 2026-12-07), so the gate feature-detects it and falls back to a
+deterministic LCS diff; the 1.4.6 canary build has the documented namespace. Both engines render the
+same `  keep` / `- expected` / `+ actual` lines. Diff output is evidence only, never merge authority.

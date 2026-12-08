@@ -1,3 +1,4 @@
+import { countLines } from "../lib/text_count.ts";
 import { describe, expect, test } from "bun:test";
 import {
   decodeEntities,
@@ -58,7 +59,7 @@ describe("ticket html", () => {
     expect(text).toContain("Amount: 40 & fee $2");
     expect(text).toContain("Risk");
     expect(text).toContain("$4,000");
-    expect(text.split("\n").length).toBeGreaterThan(3);
+    expect(countLines(text)).toBeGreaterThan(3);
     expect(text).not.toContain("not-content");
   });
 

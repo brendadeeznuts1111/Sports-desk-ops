@@ -7,6 +7,7 @@
  * this module is a name/count/redacted-header view.
  */
 
+import { countOccurrences } from "../../lib/text_count.ts";
 import { isPlainObject } from "./json.ts";
 import { REDACTED } from "./redact.ts";
 
@@ -95,7 +96,7 @@ function stripPort(host: string): string {
   }
   // A bare IPv6 literal (`::1`, `2001:db8::1`) has more than one colon, so
   // stripping a trailing `:digits` would corrupt it into a fragment.
-  const colons = trimmed.split(":").length - 1;
+  const colons = countOccurrences(trimmed, ":");
   return colons === 1 ? trimmed.replace(/:\d+$/, "") : trimmed;
 }
 

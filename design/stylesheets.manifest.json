@@ -28,12 +28,12 @@
     },
     {
       "brandScope": "unified",
-      "bytes": 9626,
+      "bytes": 12121,
       "generated": false,
       "lvhaStatus": "pass",
       "path": "src/dashboard/dashboard.css",
       "role": "components",
-      "sha256": "6e4a5f7ba607e4f94ed0bffaf5668f8619ea5dac9162770dc3581a3f8d64a8c7",
+      "sha256": "90f4e61395174c8f8e7fa5f42cc4121817086b500b0a317ec6c0e771bd5fe6d0",
       "source": "hand-written",
       "tokenPrefixes": ["--sd-*"]
     },

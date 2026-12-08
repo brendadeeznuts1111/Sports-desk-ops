@@ -124,27 +124,32 @@ export function normalizeRuleName(rule: string): string {
 
 /**
  * Extract canonical rule names from `bun lint --no-script --rules -f json`.
- * Supports string arrays, `{ name }` / `{ rule }`, and oxlint `{ scope, value }` entries.
+ * Supports string arrays, `{ name }` / `{ rule }` / `{ id, aliases }` metadata objects,
+ * and oxlint `{ scope, value }` entries.
  */
 export function extractCatalogRuleNames(catalogRaw: unknown): Set<string> {
   const valid = new Set<string>();
   if (!Array.isArray(catalogRaw)) return valid;
+  const add = (rule: string): void => {
+    const norm = normalizeRuleName(rule);
+    if (norm !== "") valid.add(norm);
+  };
   for (const entry of catalogRaw) {
     if (typeof entry === "string") {
-      const norm = normalizeRuleName(entry);
-      if (norm !== "") valid.add(norm);
+      add(entry);
       continue;
     }
     if (typeof entry !== "object" || entry === null) continue;
     const rec = entry as Record<string, unknown>;
-    const direct =
-      typeof rec.name === "string"
-        ? rec.name
-        : typeof rec.rule === "string"
-          ? rec.rule
-          : null;
-    if (direct !== null && direct.trim() !== "") {
-      valid.add(normalizeRuleName(direct));
+    for (const key of ["name", "rule", "id"] as const) {
+      const name = rec[key];
+      if (typeof name === "string" && name.trim() !== "") add(name);
+    }
+    // The live catalog carries `id` plus zero or more legacy `aliases` (e.g. the
+    // `@typescript-eslint/` spelling); a configured rule may use either one.
+    const aliases = Array.isArray(rec.aliases) ? rec.aliases : [];
+    for (const alias of aliases) {
+      if (typeof alias === "string" && alias.trim() !== "") add(alias);
     }
     const scope = typeof rec.scope === "string" ? rec.scope.trim() : "";
     const value = typeof rec.value === "string" ? rec.value.trim() : "";

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { loadDeskTools } from "../dsh-plugin/index.js";
+import { loadDeskToolDefinitions } from "../dsh-plugin/index.js";
 import {
   DESK_MCP_CLOSED_TOOLS,
   DESK_MCP_RELATIVE_SCRIPT,
@@ -71,7 +71,9 @@ describe("sportsdesk-desk MCP server", () => {
       expect(tool.annotations?.destructiveHint).toBe(false);
     }
 
-    const defined = loadDeskTools({ repoPath: ROOT }) as DeskToolShape[];
+    const defined = loadDeskToolDefinitions({
+      repoPath: ROOT,
+    }) as DeskToolShape[];
     for (const name of DESK_MCP_TOOL_NAMES) {
       const fromDesk = defined.find((tool) => tool.name === name);
       const listed = tools.find((tool) => tool.name === name);

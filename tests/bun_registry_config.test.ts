@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -59,6 +59,11 @@ async function install(scenario: Scenario): Promise<Observed> {
     };
     delete env.PROBE_TOKEN;
     delete env.GLOBAL_TOKEN;
+    delete env.BUN_CONFIG_REGISTRY;
+    // The operator's global bunfig sets `env = false`; isolate this fixture from it.
+    const configHome = join(dir, ".config");
+    mkdirSync(configHome, { recursive: true });
+    env.XDG_CONFIG_HOME = configHome;
     // `bun test` itself runs with NODE_ENV=test; without clearing it, every child
     // install would load .env.test and the production-order cases would be false
     // positives. Scenario env re-adds the mode explicitly where it matters.

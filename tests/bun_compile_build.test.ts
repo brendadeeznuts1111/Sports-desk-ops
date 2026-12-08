@@ -91,6 +91,14 @@ describe("compileBuild() allow-list (stable Bun only)", () => {
     expect(errorOf(() => assertCompileBuildRuntime("1.4.4")).code).toBe(
       "ERR_COMPILE_RUNTIME_UNSUPPORTED",
     );
+    for (const newer of ["1.4.6-canary.3", "1.4.5+a7733435c", "1.5.0"]) {
+      expect(() => assertCompileBuildRuntime(newer)).not.toThrow();
+    }
+    for (const rejected of ["1.4.5-canary.1", "1.4", "garbage"]) {
+      expect(errorOf(() => assertCompileBuildRuntime(rejected)).code).toBe(
+        "ERR_COMPILE_RUNTIME_UNSUPPORTED",
+      );
+    }
   });
 
   test("every canary/upstream-only AOT key is refused by name", () => {
