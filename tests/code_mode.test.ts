@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { WagerSoAMetrics } from "../lib/bridge_3c_reader.ts";
 import {
   CodeModeRunner,
   createSportsdeskCodeModeRunner,
@@ -315,7 +316,7 @@ describe("CodeModeRunner", () => {
     expect(consoleAndFreeze.logs[2]).toContain("[REDACTED_PATH]");
 
     const desk = createSportsdeskCodeModeRunner();
-    const metrics = await desk.execute<{ count: number }>(`
+    const metrics = await desk.execute<WagerSoAMetrics>(`
       return await tools.compute_wager_metrics({
         spreads: [-3, 7],
         totals: [45, 52],
@@ -323,6 +324,9 @@ describe("CodeModeRunner", () => {
       });
     `);
     expect(metrics.success).toBe(true);
-    expect(metrics.result?.count).toBe(2);
+    expect(metrics.result?.rowCount).toBe(2);
+    expect(metrics.result?.minSpread).toBe(-3);
+    expect(metrics.result?.maxSpread).toBe(7);
+    expect(metrics.result?.avgSpread).toBe(2);
   });
 });

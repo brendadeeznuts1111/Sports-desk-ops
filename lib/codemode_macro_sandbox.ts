@@ -311,9 +311,6 @@ function normalizeGuestArgs(raw: unknown): Readonly<Record<string, unknown>> {
   return isRecord(cloned) ? cloned : {};
 }
 
-type SettledGuestPromise =
-  { readonly value: QuickJSHandle } | { readonly error: QuickJSHandle };
-
 /** Static-only `@cloudflare/codemode`-pattern sandbox and type generator backed by QuickJS WASM. */
 export class CodemodeMacroSandbox {
   private constructor() {}
@@ -597,24 +594,15 @@ export class CodemodeMacroSandbox {
         throw new CodemodeSandboxError(extractErrorCodeFromMessage(msg), msg);
       }
 
-      const outcomes: SettledGuestPromise[] = [];
-      const settling = ctx.resolvePromise(evalResult.value);
-      settling.then(
-        (outcome) => {
-          outcomes.push(outcome);
-        },
-        () => {
-          // Expected if runtime is disposed after timeout.
-        },
-      );
-
+      let rawValue: unknown;
+      let settledOk = false;
       try {
         await McpToolHandler.withTimeout(
           "codemode_macro",
           timeoutMs,
           async () => {
             const deadline = Date.now() + timeoutMs;
-            while (outcomes.length === 0) {
+            while (!settledOk) {
               const jobs = runtime.executePendingJobs();
               if ("error" in jobs && jobs.error !== undefined) {
                 const msg = describeGuestError(ctx, jobs.error);
@@ -624,7 +612,24 @@ export class CodemodeMacroSandbox {
                   msg,
                 );
               }
-              if (outcomes.length > 0) break;
+              const state = ctx.getPromiseState(evalResult.value);
+              if (state.type === "fulfilled") {
+                try {
+                  rawValue = ctx.dump(state.value);
+                } finally {
+                  if (!state.notAPromise) state.value.dispose();
+                }
+                settledOk = true;
+                break;
+              }
+              if (state.type === "rejected") {
+                const msg = describeGuestError(ctx, state.error);
+                state.error.dispose();
+                throw new CodemodeSandboxError(
+                  extractErrorCodeFromMessage(msg),
+                  msg,
+                );
+              }
               if (Date.now() > deadline) {
                 throw new CodemodeSandboxError(
                   "ERR_CODEMODE_TIMEOUT",
@@ -645,24 +650,11 @@ export class CodemodeMacroSandbox {
         evalResult.value.dispose();
       }
 
-      const settled = outcomes[0];
-      if (settled === undefined) {
+      if (!settledOk) {
         throw new CodemodeSandboxError(
           "ERR_CODEMODE_TIMEOUT",
           `Macro sandbox promise did not settle within ${timeoutMs}ms`,
         );
-      }
-      if ("error" in settled) {
-        const msg = describeGuestError(ctx, settled.error);
-        settled.error.dispose();
-        throw new CodemodeSandboxError(extractErrorCodeFromMessage(msg), msg);
-      }
-
-      let rawValue: unknown;
-      try {
-        rawValue = ctx.dump(settled.value);
-      } finally {
-        settled.value.dispose();
       }
 
       if (typeof rawValue === "function" || typeof rawValue === "symbol") {
@@ -991,21 +983,12 @@ export class CodemodeMacroSandbox {
         throw new CodemodeSandboxError(extractErrorCodeFromMessage(msg), msg);
       }
 
-      const outcomes: SettledGuestPromise[] = [];
-      const settling = ctx.resolvePromise(evalResult.value);
-      settling.then(
-        (outcome) => {
-          outcomes.push(outcome);
-        },
-        () => {
-          // Expected if runtime is disposed after timeout/abort.
-        },
-      );
-
+      let rawValue: unknown;
+      let settledOk = false;
       try {
         await McpToolHandler.withTimeout("code_mode", timeoutMs, async () => {
           const deadline = Date.now() + timeoutMs;
-          while (outcomes.length === 0) {
+          while (!settledOk) {
             if (signal?.aborted) {
               throw new CodemodeSandboxError(
                 "ERR_CODE_MODE_ABORTED",
@@ -1027,7 +1010,34 @@ export class CodemodeMacroSandbox {
                 msg,
               );
             }
-            if (outcomes.length > 0) break;
+            const state = ctx.getPromiseState(evalResult.value);
+            if (state.type === "fulfilled") {
+              try {
+                rawValue = ctx.dump(state.value);
+              } finally {
+                if (!state.notAPromise) state.value.dispose();
+              }
+              settledOk = true;
+              break;
+            }
+            if (state.type === "rejected") {
+              const msg = describeGuestError(ctx, state.error);
+              state.error.dispose();
+              if (
+                msg.includes("ERR_MCP_TOOL_TIMEOUT") ||
+                msg.includes("timed out") ||
+                msg.includes("interrupted")
+              ) {
+                throw new CodemodeSandboxError(
+                  "ERR_CODE_MODE_TIMEOUT",
+                  `ERR_CODE_MODE_TIMEOUT: Execution exceeded timeout limit of ${timeoutMs}ms.`,
+                );
+              }
+              throw new CodemodeSandboxError(
+                extractErrorCodeFromMessage(msg),
+                msg,
+              );
+            }
             if (Date.now() > deadline) {
               throw new CodemodeSandboxError(
                 "ERR_CODE_MODE_TIMEOUT",
@@ -1057,34 +1067,11 @@ export class CodemodeMacroSandbox {
         evalResult.value.dispose();
       }
 
-      const settled = outcomes[0];
-      if (settled === undefined) {
+      if (!settledOk) {
         throw new CodemodeSandboxError(
           "ERR_CODE_MODE_TIMEOUT",
           `ERR_CODE_MODE_TIMEOUT: Execution exceeded timeout limit of ${timeoutMs}ms.`,
         );
-      }
-      if ("error" in settled) {
-        const msg = describeGuestError(ctx, settled.error);
-        settled.error.dispose();
-        if (
-          msg.includes("ERR_MCP_TOOL_TIMEOUT") ||
-          msg.includes("timed out") ||
-          msg.includes("interrupted")
-        ) {
-          throw new CodemodeSandboxError(
-            "ERR_CODE_MODE_TIMEOUT",
-            `ERR_CODE_MODE_TIMEOUT: Execution exceeded timeout limit of ${timeoutMs}ms.`,
-          );
-        }
-        throw new CodemodeSandboxError(extractErrorCodeFromMessage(msg), msg);
-      }
-
-      let rawValue: unknown;
-      try {
-        rawValue = ctx.dump(settled.value);
-      } finally {
-        settled.value.dispose();
       }
 
       if (rawValue === undefined) {
