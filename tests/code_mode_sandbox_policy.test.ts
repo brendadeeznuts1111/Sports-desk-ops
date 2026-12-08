@@ -30,13 +30,11 @@ const DYNAMIC_CONSTRUCTOR_NAMES = new Set([
 ]);
 
 /**
- * Sole non-guest verification parser allowlisted to parse extracted portal
- * method definitions. Guest/code-mode modules (`lib/code_mode.ts`,
- * `lib/code_mode_host.ts`, etc.) may NEVER appear here.
+ * Zero production modules are permitted to perform host-realm string codegen
+ * (`eval`, `new Function`, `AsyncFunction`, `node:vm`). All dynamic guest/oracle
+ * execution runs inside the isolated QuickJS WASM sandbox.
  */
-const HOST_REALM_CODEGEN_ALLOWLIST = new Set<string>([
-  "lib/f402_portal_hierarchy_oracle.ts",
-]);
+const HOST_REALM_CODEGEN_ALLOWLIST = new Set<string>([]);
 
 const PRODUCTION_ROOTS = [
   "lib",
@@ -107,6 +105,29 @@ function findHostRealmEvalViolations(
       violations.push(`${relPath}: ${node.expression.text}(...)`);
     }
     if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      (node.moduleSpecifier.text === "node:vm" ||
+        node.moduleSpecifier.text === "vm")
+    ) {
+      violations.push(
+        `${relPath}: import from '${node.moduleSpecifier.text}' host-realm vm`,
+      );
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "require" &&
+      node.arguments.length === 1 &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      (node.arguments[0].text === "node:vm" || node.arguments[0].text === "vm")
+    ) {
+      violations.push(
+        `${relPath}: require('${node.arguments[0].text}') host-realm vm`,
+      );
+    }
+    if (
       ts.isPropertyAccessExpression(node) &&
       node.name.text === "constructor" &&
       ts.isCallExpression(node.expression) &&
@@ -128,7 +149,7 @@ function findHostRealmEvalViolations(
 }
 
 describe("code-mode sandbox & host-realm eval repo policy", () => {
-  test("production modules ban AsyncFunction/Function/eval host-realm execution outside the reviewed non-guest parser", () => {
+  test("production modules ban AsyncFunction/Function/eval/node:vm host-realm execution with zero allowlisted files", () => {
     const proc = Bun.spawnSync(["git", "ls-files"], {
       cwd: REPO_ROOT,
       stdout: "pipe",
@@ -150,11 +171,8 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
       violations.push(...findHostRealmEvalViolations(relPath, sourceText));
     }
 
-    // Explicitly guarantee code_mode modules are never allowlisted and clean.
-    expect(HOST_REALM_CODEGEN_ALLOWLIST.has("lib/code_mode.ts")).toBe(false);
-    expect(HOST_REALM_CODEGEN_ALLOWLIST.has("lib/code_mode_host.ts")).toBe(
-      false,
-    );
+    // Zero production modules may be allowlisted for host-realm codegen.
+    expect(HOST_REALM_CODEGEN_ALLOWLIST.size).toBe(0);
     expect(violations).toEqual([]);
   }, 30_000);
 
