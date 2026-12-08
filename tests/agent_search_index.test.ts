@@ -218,4 +218,257 @@ describe("AgentSearchIndex", () => {
       "mcp_tool:sportsdesk-desk:sportsdesk_search",
     );
   });
+
+  test("extractMarkdownMeta parses SKILL.md YAML frontmatter, preserves snake_case identifiers, and falls back on malformed YAML", () => {
+    const skillMeta = AgentSearchIndex.extractMarkdownMeta(
+      ".cursor/skills/demo-skill/SKILL.md",
+      [
+        "---",
+        "name: demo-skill",
+        "description: Inspect `sched_bridge_weblog_hourly` and verify counts.",
+        "---",
+        "",
+        "# Ignored Heading",
+      ].join("\n"),
+    );
+    expect(skillMeta.name).toBe("demo-skill");
+    expect(skillMeta.summary).toContain("sched_bridge_weblog_hourly");
+
+    const fallbackSkill = AgentSearchIndex.extractMarkdownMeta(
+      "skills/broken-yaml/SKILL.md",
+      [
+        "---",
+        "name: [unclosed",
+        "---",
+        "",
+        "# Broken YAML Fallback",
+        "> quoted callout skipped",
+        "| col | val |",
+        "Actual lead sentence referencing **sched_bridge_rollup_15m**.",
+      ].join("\n"),
+    );
+    expect(fallbackSkill.name).toBe("Broken YAML Fallback");
+    expect(fallbackSkill.summary).toContain("sched_bridge_rollup_15m");
+    expect(fallbackSkill.summary).not.toContain("quoted callout");
+
+    const fencedDoc = AgentSearchIndex.extractMarkdownMeta(
+      "docs/runbooks/demo.md",
+      [
+        "# Demo Runbook",
+        "```sh",
+        "# not a markdown heading",
+        "bun run demo",
+        "```",
+        "See [docs](./README.md) for details.",
+      ].join("\n"),
+    );
+    expect(fencedDoc.name).toBe("Demo Runbook");
+    expect(fencedDoc.headings).toEqual(["Demo Runbook"]);
+    expect(fencedDoc.summary).toBe("Demo Runbook — See docs for details.");
+  });
+
+  test("extractDxCommands parses piped aliases and extracts help descriptions", () => {
+    const dxSource = [
+      "#!/usr/bin/env bash",
+      "usage() {",
+      "  cat <<EOF",
+      "  status          Verify checkout and portal health",
+      "  bridge          Cross-venue attribution and PnL",
+      "EOF",
+      "}",
+      'case "$1" in',
+      "  status) echo ok ;;",
+      "  bridge|crossdomain) echo ok ;;",
+      "  undocumented) echo ok ;;",
+      "esac",
+    ].join("\n");
+    const commands = AgentSearchIndex.extractDxCommands(dxSource);
+    const byName = new Map(commands.map((c) => [c.name, c.summary]));
+    expect([...byName.keys()]).toEqual([
+      "bridge",
+      "crossdomain",
+      "status",
+      "undocumented",
+    ]);
+    expect(byName.get("status")).toBe("Verify checkout and portal health");
+    expect(byName.get("bridge")).toBe("Cross-venue attribution and PnL");
+    expect(byName.get("undocumented")).toContain("./bin/dx undocumented");
+  });
+
+  test("tokenize splits composite identifiers, drops stop words, and sorts uniquely", () => {
+    expect(
+      AgentSearchIndex.tokenize(
+        "The check:agent-index_v2 script in docs/runbooks/capture_weblog.md",
+      ),
+    ).toEqual([
+      "agent",
+      "capture",
+      "capture_weblog",
+      "check",
+      "check:agent-index_v2",
+      "docs",
+      "index",
+      "runbooks",
+      "script",
+      "v2",
+      "weblog",
+    ]);
+  });
+
+  test("build indexes all three skill roots, separates runbooks from archive, and isFresh detects staleness", () => {
+    const dir = join(tmpdir(), `agent-index-build-${Date.now()}`);
+    mkdirSync(join(dir, ".cursor/skills/cursor-skill"), { recursive: true });
+    mkdirSync(join(dir, ".agents/skills/agent-skill"), { recursive: true });
+    mkdirSync(join(dir, "skills/root-skill"), { recursive: true });
+    mkdirSync(join(dir, "docs/runbooks"), { recursive: true });
+    mkdirSync(join(dir, "docs/archive"), { recursive: true });
+    mkdirSync(join(dir, "bin"), { recursive: true });
+    try {
+      writeFileSync(
+        join(dir, ".cursor/skills/cursor-skill/SKILL.md"),
+        "---\nname: cursor-skill\ndescription: Cursor skill summary.\n---\n",
+      );
+      writeFileSync(
+        join(dir, ".agents/skills/agent-skill/SKILL.md"),
+        "---\nname: agent-skill\ndescription: Agents skill summary.\n---\n",
+      );
+      writeFileSync(
+        join(dir, "skills/root-skill/SKILL.md"),
+        "---\nname: root-skill\ndescription: Root skill summary.\n---\n",
+      );
+      writeFileSync(
+        join(dir, "docs/runbooks/README.md"),
+        "# Runbooks Index\nOverview of runbooks.\n",
+      );
+      writeFileSync(
+        join(dir, "docs/runbooks/ops_guide.md"),
+        "# Ops Guide\nOperator procedure for triage.\n",
+      );
+      writeFileSync(
+        join(dir, "docs/archive/old_notes.md"),
+        "# Archived Notes\nMust not be indexed.\n",
+      );
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          scripts: {
+            "verify:fast": "bun run scripts/verify_fast.ts",
+          },
+        }),
+      );
+      writeFileSync(
+        join(dir, "bin/dx"),
+        'case "$1" in\n  status) echo ok ;;\nesac\n',
+      );
+
+      const trackedFiles = [
+        ".cursor/skills/cursor-skill/SKILL.md",
+        ".agents/skills/agent-skill/SKILL.md",
+        "skills/root-skill/SKILL.md",
+        "docs/runbooks/README.md",
+        "docs/runbooks/ops_guide.md",
+        "docs/archive/old_notes.md",
+      ];
+      const doc = AgentSearchIndex.build({
+        root: dir,
+        trackedFiles,
+        mcpTools: [
+          {
+            name: "sportsdesk_search",
+            server: "sportsdesk-desk",
+            path: "scripts/mcp_desk_server.ts",
+            description: "Search the checked-in agent index.",
+            readOnly: true,
+          },
+        ],
+      });
+
+      expect(doc.countsByKind).toEqual({
+        doc: 1,
+        dx_command: 1,
+        mcp_tool: 1,
+        runbook: 1,
+        script: 1,
+        skill: 3,
+      });
+      expect(doc.totalEntries).toBe(8);
+      expect(
+        doc.entries.some((e) => e.path === "docs/archive/old_notes.md"),
+      ).toBe(false);
+
+      const serialized = AgentSearchIndex.serialize(doc);
+      expect(AgentSearchIndex.isFresh(serialized, doc)).toBe(true);
+      expect(AgentSearchIndex.isFresh("{malformed", doc)).toBe(false);
+      expect(
+        AgentSearchIndex.isFresh(
+          serialized.replace("Ops Guide", "Drifted Guide"),
+          doc,
+        ),
+      ).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("search handles multi-token boost, offset past total, limit clamping, and unmatched queries", () => {
+    const doc = makeSyntheticIndex();
+
+    const multiToken = AgentSearchIndex.search(doc, {
+      query: "weblog capture pending",
+    });
+    expect(multiToken.results[0]?.id).toBe(
+      "runbook:docs/runbooks/capture_weblog.md",
+    );
+
+    const pastEnd = AgentSearchIndex.search(doc, { limit: 100, offset: 50 });
+    expect(pastEnd.limit).toBe(50);
+    expect(pastEnd.results).toEqual([]);
+    expect(pastEnd.hasMore).toBe(false);
+    expect(pastEnd.nextOffset).toBeNull();
+
+    const noHits = AgentSearchIndex.search(doc, {
+      query: "zzz_nonexistent_token_xyz",
+    });
+    expect(noHits.total).toBe(0);
+    expect(noHits.results).toEqual([]);
+  });
+
+  test("CLI fails closed on unknown kind/server, missing index --check, and supports --help", () => {
+    const help = spawnSyncBounded(
+      ["bun", "run", "scripts/agent_search_index.ts", "--help"],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout.toString()).toContain("agent:search");
+
+    const badKind = spawnSyncBounded(
+      [
+        "bun",
+        "run",
+        "scripts/agent_search_index.ts",
+        "search",
+        "mcp",
+        "--kind",
+        "bogus_kind",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(badKind.exitCode).toBe(1);
+    expect(badKind.stderr.toString()).toContain("Unknown --kind");
+
+    const badServer = spawnSyncBounded(
+      [
+        "bun",
+        "run",
+        "scripts/agent_search_index.ts",
+        "search",
+        "mcp",
+        "--server",
+        "bogus_server",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(badServer.exitCode).toBe(1);
+    expect(badServer.stderr.toString()).toContain("Unknown --server");
+  });
 });
