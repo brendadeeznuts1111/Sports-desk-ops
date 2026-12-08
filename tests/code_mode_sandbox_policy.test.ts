@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import ts from "typescript";
 import {
   CodeModeRunner,
   createSportsdeskCodeModeHostRunner,
 } from "../lib/code_mode.ts";
+import { createDeskMcpServer } from "../scripts/mcp_desk_server.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
@@ -234,7 +244,8 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
     expect(hung.success).toBe(false);
     expect(hung.error?.message).toContain("ERR_CODE_MODE_TIMEOUT");
 
-    // read_json_file confinement on desk host runner.
+    // read_json_file confinement on desk host runner (including secret filenames
+    // and non-existent leaves under symlinked parent directories).
     const deskRunner = createSportsdeskCodeModeHostRunner();
     for (const badPath of [
       "../package.json",
@@ -244,12 +255,66 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
       "package.json",
       "docs/engineering-standards.md",
       "data/secret-token.json",
+      "data/auth.json",
+      "data/cookies.json",
+      "data/session.json",
+      "data/id_rsa.json",
     ]) {
       const res = await deskRunner.execute(
         `return await tools.read_json_file({ path: ${JSON.stringify(badPath)} });`,
       );
       expect(res.success).toBe(false);
       expect(res.error?.message).toContain("ERR_CODE_MODE_PATH_FORBIDDEN");
+    }
+
+    // Symlink parent escape for a non-existent file must fail closed on both
+    // read_json_file and sportsdesk_terminal_profile.
+    const externalTmp = mkdtempSync(join(tmpdir(), "path-guard-escape-"));
+    const scratchDir = resolve(REPO_ROOT, "scratch");
+    mkdirSync(scratchDir, { recursive: true });
+    const symlinkName = `.tmp-escape-link-${process.pid}-${Date.now()}`;
+    const symlinkPath = join(scratchDir, symlinkName);
+    symlinkSync(externalTmp, symlinkPath);
+    const client = new Client({
+      name: "path-guard-policy-test",
+      version: "1.0.0",
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const deskServer = createDeskMcpServer();
+    await Promise.all([
+      deskServer.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const symlinkJson = await deskRunner.execute(
+        `return await tools.read_json_file({ path: ${JSON.stringify(`scratch/${symlinkName}/missing.json`)} });`,
+      );
+      expect(symlinkJson.success).toBe(false);
+      expect(symlinkJson.error?.message).toContain(
+        "ERR_CODE_MODE_PATH_FORBIDDEN",
+      );
+
+      for (const badDb of [
+        "/etc/passwd",
+        "/Users/operator/secret.sqlite",
+        "../package.json",
+        "package.json",
+        "scratch/secret-token.sqlite",
+        "scratch/auth.sqlite",
+        `scratch/${symlinkName}/missing.sqlite`,
+      ]) {
+        const res = await client.callTool({
+          name: "sportsdesk_terminal_profile",
+          arguments: { db: badDb },
+        });
+        expect(res.isError, `db=${badDb} should fail closed`).toBe(true);
+        expect(JSON.stringify(res)).toContain("ERR_MCP_PATH_FORBIDDEN");
+      }
+    } finally {
+      await client.close();
+      rmSync(symlinkPath, { force: true });
+      rmSync(externalTmp, { recursive: true, force: true });
     }
   }, 30_000);
 });

@@ -4,8 +4,7 @@
  * via `CodeModeRunner` with zero network/fs/env globals. Profile snapshot tools live in
  * the dedicated profile guest path (`lib/quickjs_code_mode.ts`), not here.
  */
-import { existsSync, realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { z } from "zod";
 import {
   runCheckSorSlippageTool,
@@ -23,6 +22,7 @@ import {
 } from "./bridge_3c_reader.ts";
 import { CodeModeRunner } from "./code_mode.ts";
 import { McpToolHandler } from "./mcp_tool_handler.ts";
+import { WorkspacePathGuard } from "./workspace_path_guard.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const MAX_HOST_JSON_FILE_BYTES = 2 * 1024 * 1024;
@@ -41,84 +41,17 @@ const CODE_MODE_HOST_ALLOWED_JSON_DIRS = [
   "dist",
 ] as const;
 
-const FORBIDDEN_JSON_FILENAME_PATTERN =
-  /(?:^|\/)(?:\.env(?:\.|$)|cloudflare\.env$|.*(?:secret|token|credential|password|keychain).*)/iu;
-
-function isInsideAllowedDir(relPosixPath: string): boolean {
-  return CODE_MODE_HOST_ALLOWED_JSON_DIRS.some(
-    (dir) => relPosixPath === dir || relPosixPath.startsWith(`${dir}/`),
-  );
-}
-
-/**
- * Validate and resolve a `read_json_file` path against the explicit
- * allowlisted workspace directories. Fails closed on path traversal,
- * symlink escape, non-JSON extensions, and credential-shaped filenames.
- */
 function resolveAllowlistedJsonPath(
   rawPath: string,
   repoRoot: string = REPO_ROOT,
 ): string {
-  const trimmed = rawPath.trim();
-  if (
-    trimmed === "" ||
-    trimmed.includes("\0") ||
-    /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed)
-  ) {
-    throw new Error(
-      "ERR_CODE_MODE_PATH_FORBIDDEN: Invalid JSON file path supplied to read_json_file.",
-    );
-  }
-  const normalizedSegments = trimmed.replaceAll("\\", "/").split("/");
-  if (normalizedSegments.includes("..")) {
-    throw new Error(
-      "ERR_CODE_MODE_PATH_FORBIDDEN: Path traversal ('..') is forbidden in read_json_file.",
-    );
-  }
-  if (!trimmed.toLowerCase().endsWith(".json")) {
-    throw new Error(
-      "ERR_CODE_MODE_PATH_FORBIDDEN: read_json_file only permits .json files.",
-    );
-  }
-  if (FORBIDDEN_JSON_FILENAME_PATTERN.test(trimmed.replaceAll("\\", "/"))) {
-    throw new Error(
-      "ERR_CODE_MODE_PATH_FORBIDDEN: Credential- or secret-named paths are forbidden in read_json_file.",
-    );
-  }
-
-  const rootReal = realpathSync(repoRoot);
-  const candidate = isAbsolute(trimmed)
-    ? resolve(trimmed)
-    : resolve(rootReal, trimmed);
-  const relCandidate = relative(rootReal, candidate).replaceAll("\\", "/");
-  if (
-    relCandidate === "" ||
-    relCandidate.startsWith("..") ||
-    isAbsolute(relCandidate) ||
-    !isInsideAllowedDir(relCandidate)
-  ) {
-    throw new Error(
-      `ERR_CODE_MODE_PATH_FORBIDDEN: Path must resolve inside allowlisted directories (${CODE_MODE_HOST_ALLOWED_JSON_DIRS.join(", ")}).`,
-    );
-  }
-
-  if (existsSync(candidate)) {
-    const resolvedReal = realpathSync(candidate);
-    const relReal = relative(rootReal, resolvedReal).replaceAll("\\", "/");
-    if (
-      relReal.startsWith("..") ||
-      isAbsolute(relReal) ||
-      !isInsideAllowedDir(relReal) ||
-      FORBIDDEN_JSON_FILENAME_PATTERN.test(relReal)
-    ) {
-      throw new Error(
-        "ERR_CODE_MODE_PATH_FORBIDDEN: Symlink target escapes allowlisted JSON directories.",
-      );
-    }
-    return resolvedReal;
-  }
-
-  return candidate;
+  return WorkspacePathGuard.resolveAllowlistedPath(rawPath, {
+    repoRoot,
+    allowedDirs: CODE_MODE_HOST_ALLOWED_JSON_DIRS,
+    allowedExtensions: [".json"],
+    bindingName: "read_json_file",
+    errorCode: "ERR_CODE_MODE_PATH_FORBIDDEN",
+  });
 }
 
 /**
