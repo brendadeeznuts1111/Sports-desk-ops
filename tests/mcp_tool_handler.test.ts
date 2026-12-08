@@ -21,16 +21,16 @@ describe("McpToolHandler", () => {
       "Authorization: Bearer super-secret-jwt.payload.sig",
       "https://operator:pa55word@internal.example.com/api",
       "token=deadbeef0123456789abcdef0123456789abcdef012345",
-      "file:///Users/alice/secrets/.env",
-      "open /home/ubuntu/.config/f402/session.json failed",
+      "file:///Users/someone/secrets/.env",
+      "open /home/example/.config/f402/session.json failed",
     ].join(" | ");
     const scrubbed = McpToolHandler.redactErrorText(raw);
 
     expect(scrubbed).not.toContain("super-secret-jwt");
     expect(scrubbed).not.toContain("pa55word");
     expect(scrubbed).not.toContain("deadbeef0123456789");
-    expect(scrubbed).not.toContain("/Users/alice");
-    expect(scrubbed).not.toContain("/home/ubuntu");
+    expect(scrubbed).not.toContain("/Users/someone");
+    expect(scrubbed).not.toContain("/home/example");
     expect(scrubbed).toContain("Bearer [REDACTED]");
     expect(scrubbed).toContain("https://[REDACTED]@internal.example.com/api");
     expect(scrubbed).toContain("[REDACTED_HEX]");
@@ -39,7 +39,7 @@ describe("McpToolHandler", () => {
 
   test("errorResult redacts message and exposes uniform JSON error envelope", () => {
     const result = McpToolHandler.errorResult(
-      new Error("failed with Bearer abc123xyz at /Users/bob/key.pem"),
+      new Error("failed with Bearer abc123xyz at /Users/me/key.pem"),
       "ERR_DEMO",
     );
     expect(result.isError).toBe(true);
@@ -53,7 +53,7 @@ describe("McpToolHandler", () => {
     });
 
     const plain = McpToolHandler.errorResult(new Error("unused"), "ERR_DEMO", {
-      plainText: "denied Bearer topsecret99999 at /home/alice/x",
+      plainText: "denied Bearer topsecret99999 at /home/user/x",
     });
     expect(plain.isError).toBe(true);
     expect(plain.content).toEqual([
