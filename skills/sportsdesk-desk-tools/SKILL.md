@@ -38,6 +38,11 @@ questions.
 - `sportsdesk_console_depth` — the console-depth chain the terminal resolves.
 - `sportsdesk_terminal_profile` — the persisted terminal profile store. A
   missing database is `db.exists=false`, never zero profiles.
+- `sportsdesk_search` — ranked, paginated, read-only search over the checked-in
+  agent discovery index (`docs/agent-index.json`): skills, runbooks, docs,
+  `package.json` scripts, `./bin/dx` subcommands, and all local/Bun MCP tools.
+  Supports `query`, `kinds`, `server`, `limit` (`1..50`), and `offset`; fails
+  closed (`ERR_AGENT_INDEX_MISSING`) if the index is absent.
 
 ## Closed
 
