@@ -108,8 +108,18 @@ export class UnresolvedImports {
   ): UnresolvedImportScanResult {
     const skipPrefixes = options?.skipPrefixes ?? DEFAULT_SKIP_PREFIXES;
     const violations: UnresolvedImportViolation[] = [];
+    const resolutionCache = new Map<string, boolean>();
     let scannedFiles = 0;
     let checkedSpecifiers = 0;
+
+    const resolveCached = (specifier: string, fromDir: string): boolean => {
+      const key = `${fromDir}\0${specifier}`;
+      const cached = resolutionCache.get(key);
+      if (cached !== undefined) return cached;
+      const ok = canResolveSpecifier(specifier, fromDir);
+      resolutionCache.set(key, ok);
+      return ok;
+    };
 
     for (const rawFile of repoRelFiles) {
       const file = rawFile.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -140,13 +150,20 @@ export class UnresolvedImports {
       if (skipPrefixes.some((prefix) => file.startsWith(prefix))) continue;
 
       scannedFiles++;
-      const realDir = path.dirname(realpathSync(abs));
       const source = readFileSync(abs, "utf8");
+      if (
+        !source.includes("import") &&
+        !source.includes("export") &&
+        !source.includes("require")
+      ) {
+        continue;
+      }
+      const realDir = path.dirname(realpathSync(abs));
       const sf = ts.createSourceFile(
         file,
         source,
         ts.ScriptTarget.Latest,
-        true,
+        false,
       );
       const isTestFile = TEST_FILE_RE.test(file);
 
@@ -157,7 +174,7 @@ export class UnresolvedImports {
       ): void => {
         if (specifier === "" || isVirtualOrBuiltin(specifier)) return;
         checkedSpecifiers++;
-        if (!canResolveSpecifier(specifier, realDir)) {
+        if (!resolveCached(specifier, realDir)) {
           const line =
             sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
           violations.push({ path: file, line, kind, specifier });

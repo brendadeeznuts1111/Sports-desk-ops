@@ -26,14 +26,41 @@ import p118MarkSvg from "./assets/brands/p118-mark.svg";
 import p118WordmarkSvg from "./assets/brands/p118-wordmark.svg";
 import polyMarkSvg from "./assets/brands/poly-mark.svg";
 import polyWordmarkSvg from "./assets/brands/poly-wordmark.svg";
+import { CANONICAL_TOKENS } from "./tokens.registry.generated.ts";
 
 export type BrandEntityScope = "VENDOR" | "VENUE";
 export type BrandKey = `${BrandEntityScope}:${number}`;
 
+function resolveGeneratedPaletteHex(tokenName: string): `#${string}` {
+  const entry = CANONICAL_TOKENS.find((token) => token.token === tokenName);
+  if (entry === undefined) {
+    throw new Error(`Missing generated palette token: ${tokenName}`);
+  }
+  return entry.hex.toUpperCase() as `#${string}`;
+}
+
+function withHexAlpha(hex: `#${string}`, alphaHex: string): `#${string}` {
+  return `${hex}${alphaHex}` as `#${string}`;
+}
+
+const SURFACE_TINT_ALPHA_HEX = "1A";
+
 /** Neutral placeholder palette for entities whose official brand colors await owner input. */
-export const PLACEHOLDER_NEUTRAL_ACCENT_HEX = "#64748B" as const;
-export const PLACEHOLDER_NEUTRAL_SURFACE_HEX = "#64748B1A" as const;
+export const PLACEHOLDER_NEUTRAL_ACCENT_HEX: `#${string}` =
+  resolveGeneratedPaletteHex("--sd-palette-slate-500");
+export const PLACEHOLDER_NEUTRAL_SURFACE_HEX: `#${string}` = withHexAlpha(
+  PLACEHOLDER_NEUTRAL_ACCENT_HEX,
+  SURFACE_TINT_ALPHA_HEX,
+);
 export const PLACEHOLDER_NEUTRAL_ACCENT_RGBA32 = 0x64748bff as const;
+
+const KALSHI_ACCENT_HEX: `#${string}` = resolveGeneratedPaletteHex(
+  "--sd-palette-kalshi-emerald",
+);
+const KALSHI_SURFACE_HEX: `#${string}` = withHexAlpha(
+  KALSHI_ACCENT_HEX,
+  SURFACE_TINT_ALPHA_HEX,
+);
 
 export interface BrandAssetRecord {
   /** uint16 primary key matching `t_vendorId`/`b_vendorId` (VENDOR) or `t_venueId`/`b_venueId` (VENUE). */
@@ -134,9 +161,9 @@ export const BRAND_ASSET_REGISTRY: readonly BrandAssetRecord[] = Object.freeze([
     logoMarkUrl: kalMarkSvg,
     wordmarkUrl: kalWordmarkSvg,
     logoDarkUrl: null,
-    accentHex: "#00D285",
-    surfaceHex: "#00D2851A",
-    accentRgba32: 0x00d285ff,
+    accentHex: KALSHI_ACCENT_HEX,
+    surfaceHex: KALSHI_SURFACE_HEX,
+    accentRgba32: packHexToRgba32(KALSHI_ACCENT_HEX, 0xff),
     assetHash: BRAND_ASSET_HASHES["VENUE:10"],
   }),
   Object.freeze({

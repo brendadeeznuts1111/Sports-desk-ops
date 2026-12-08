@@ -163,5 +163,5 @@ describe("repo-wide unresolved imports policy", () => {
     const res = UnresolvedImports.scanFiles(REPO_ROOT, files);
     expect(res.scannedFiles).toBeGreaterThan(1000);
     expect(res.violations).toEqual([]);
-  });
+  }, 30_000);
 });

@@ -513,6 +513,12 @@
   initial-value: #10b981;
 }
 
+@property --sd-palette-kalshi-emerald {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #00d285;
+}
+
 @property --sd-palette-sky-100 {
   syntax: "<color>";
   inherits: true;
@@ -911,6 +917,7 @@
   --sd-palette-emerald-300: #6ee7b7;
   --sd-palette-emerald-400: #34d399;
   --sd-palette-emerald-500: #10b981;
+  --sd-palette-kalshi-emerald: #00d285;
   --sd-palette-sky-100: #e0f2fe;
   --sd-palette-sky-200: #bae6fd;
   --sd-palette-sky-300: #7dd3fc;
