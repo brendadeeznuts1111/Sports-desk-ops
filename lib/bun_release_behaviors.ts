@@ -225,6 +225,11 @@ const BEHAVIOR_METADATA: Readonly<Record<string, BehaviorMetadata>> = {
     docsPage: "/reference/bun/FileBlob",
     shapes: ["Image"],
   },
+  "bundler-dynamic-import-tree-shaking": {
+    title: "Bundler tree-shakes string-literal import()/require() results",
+    docsPage: "/docs/bundler/index",
+    shapes: [],
+  },
 };
 
 const DOC_PATH = "docs/bun-upstream-reference.md";
