@@ -1,6 +1,6 @@
 # 📊 SportsDesk & Fantasy402 Real-Time Surveillance Dashboard
 
-> Live Risk Telemetry · Real-time Bettor Profiling & Sharp Rating · Desk Hotline: [Demodev Desk](https://t.me/demodevdeskbot)
+> Live Risk Telemetry · Real-time Bettor Profiling & Sharp Rating · Desk Hotline: [Desk OPS](https://t.me/DeskByOps_bot)
 
 ---
 
@@ -83,12 +83,12 @@
 
 > Resolver Backend: `system` (macOS non-blocking system API) · Cache: `256 entries` (30s TTL) · Auto-warmed via `dns.prefetch`
 
-| Endpoint Host                                 | Port  | Service Component                  | Pre-warm Status |
-| :-------------------------------------------- | :---: | :--------------------------------- | :-------------: |
-| `fantasy402.com`                              | `443` | Fantasy402 Manager Portal          | 🟢 `PREFETCHED` |
-| `pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` | `443` | Cloudflare R2 Public Gateway       | 🟢 `PREFETCHED` |
-| `api.telegram.org`                            | `443` | Telegram Bot API (@demodevdeskbot) | 🟢 `PREFETCHED` |
-| `clob.polymarket.com`                         | `443` | Polymarket CLOB Trading API        | 🟢 `PREFETCHED` |
+| Endpoint Host                                 | Port  | Service Component                 | Pre-warm Status |
+| :-------------------------------------------- | :---: | :-------------------------------- | :-------------: |
+| `fantasy402.com`                              | `443` | Fantasy402 Manager Portal         | 🟢 `PREFETCHED` |
+| `pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` | `443` | Cloudflare R2 Public Gateway      | 🟢 `PREFETCHED` |
+| `api.telegram.org`                            | `443` | Telegram Bot API (@DeskByOps_bot) | 🟢 `PREFETCHED` |
+| `clob.polymarket.com`                         | `443` | Polymarket CLOB Trading API       | 🟢 `PREFETCHED` |
 
 ---
 

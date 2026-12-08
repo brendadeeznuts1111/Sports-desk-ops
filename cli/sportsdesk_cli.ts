@@ -177,7 +177,7 @@ function loadDownlineData(): DownlinePayload {
 export function printHelp(): void {
   const helpMd = `
 # SportsDesk & Fantasy402 Operations & Intelligence CLI (Bun v1.4+)
-> Grounded in [Sports-desk-ops](https://github.com/bw496915-cmyk/Sports-desk-ops) • [Official API Reference](https://fantasy402-docs-4ay.pages.dev) • [Telegram Bot](https://t.me/demodevdeskbot)
+> Grounded in [Sports-desk-ops](https://github.com/bw496915-cmyk/Sports-desk-ops) • [Official API Reference](https://fantasy402-docs-4ay.pages.dev) • [Telegram Bot](https://t.me/DeskByOps_bot)
 
 Usage: \`bun cli/sportsdesk_cli.ts [command|option] [parameters...]\`
 
