@@ -29,7 +29,7 @@ PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:
 `gen:tokens:gate`, `test:docs`, `f402_har_redaction_proof_verify.test.ts`),
 `check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
 gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:repo-policies`, `test:changed`,
-`check:dead-code`, `test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
+`test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
 `test-changed-nsh` — not the full `main`-branch test suite. `tests/ci_agents_parity.test.ts` pins
 this list against `.github/workflows/ci.yml`. Never run the whole suite (`bun test` /
 `bun test tests/`) on iterative edits; use **`bun run verify:fast`**:
@@ -122,7 +122,6 @@ bash scripts/ci/install-nsh.sh && bun run nsh:doctor && bun run nsh:verify
 CI=true bun run schema:gate
 bun run test:market-index                       # CI: Validate market index (REQUIRE_MARKET_INDEX=1)
 bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
-bun run check:dead-code
 bun run test:db
 bun run test:colocated
 bun test --timings=config/test-timings.json      # local convenience: full suite + all colocated tests
