@@ -234,6 +234,7 @@ export function extractGfmTaskLedger(
     },
   };
 
+  // trusted-markdown: the render() output is discarded; only heading/listItem metadata is consumed.
   markdown.render(input, callbacks, options.parserOptions ?? DESK_GFM_OPTIONS);
 
   for (const [depth, orphans] of pendingByDepth) {
