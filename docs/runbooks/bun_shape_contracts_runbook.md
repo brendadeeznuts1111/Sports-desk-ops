@@ -487,7 +487,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/ImportKind)
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `scripts/nsh_desk_cli.ts`
-- **Evidence:** `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_shapes_types.test-d.ts`, `test:tests/bun_urls.test.ts`
+- **Evidence:** `test:tests/bun_catalog_url.test.ts`, `test:tests/bun_shapes_manifest.test.ts`, `test:tests/bun_shapes_types.test-d.ts`, `test:tests/bun_urls.test.ts`
 
 #### Bun.indexOfLine
 
@@ -622,7 +622,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Members (9):** `delete`, `exists`, `file`, `list`, `presign`, `size`, `stat`, `unlink`, `write`
 - **Instance members (9):** `delete`, `exists`, `file`, `list`, `presign`, `size`, `stat`, `unlink`, `write`
 - **Here:** `scripts/verify-gslive-tickets.ts`, `bench/s3/error-handling.ts`
-- **Evidence:** `surface:S3Client`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_s3_error_contract.test.ts`
+- **Evidence:** `surface:S3Client`, `test:scripts/r2_manifest_cas_promote.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_catalog_url.test.ts`
 
 #### Bun.S3File (type)
 
@@ -1001,7 +1001,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Shape:** value: `object` · writable false · enumerable true
 - **Members (21):** snapshot in tests/bun_shape_members.json
 - **Here:** `lib/preflight.ts`, `scripts/verify-gslive-tickets.ts`
-- **Evidence:** `test:lib/preflight.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_dns_contract.test.ts`
+- **Evidence:** `test:lib/preflight.test.ts`, `test:tests/audit_bun_glob_scan.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_catalog_url.test.ts`
 
 #### Bun.EventSource (type, declared-only)
 
@@ -1083,7 +1083,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/Server)
 - **Shape:** type-only: declared, no runtime value
 - **Here:** `services/sportsdesk_webview_server.ts`, `services/blob_and_live_bets_server.ts`
-- **Evidence:** `test:tests/bench_server.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_shapes_manifest.test.ts` · deep dive: [§2](./bun_server_runtime_shapes_runbook.md)
+- **Evidence:** `test:tests/bench_server.test.ts`, `test:tests/blob_and_live_bets_server.test.ts`, `test:tests/bun_capabilities.test.ts`, `test:tests/bun_catalog_url.test.ts` · deep dive: [§2](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.ServerWebSocket (type)
 
