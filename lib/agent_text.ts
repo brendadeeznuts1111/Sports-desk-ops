@@ -120,7 +120,7 @@ export class AgentText {
     return { path, bytes, surface, loading, gated: AgentText.isGated(surface) };
   }
 
-  /** Backticked or linked repo paths, `bun run <script>` and `./bin/dx <command>` that do not resolve. */
+  /** Backticked, fenced, or linked repo paths, `bun run <script|path>` and `./bin/dx <command>` that do not resolve. */
   static references(
     path: string,
     text: string,
@@ -131,47 +131,133 @@ export class AgentText {
       ? path.slice(0, path.lastIndexOf("/") + 1)
       : "";
     const lines = text.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i] ?? "";
-      const candidates: { ref: string; relative: boolean }[] = [];
-      for (const m of line.matchAll(/`([^`\s]+)`/g))
-        candidates.push({ ref: m[1] ?? "", relative: false });
-      for (const m of line.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g))
-        candidates.push({ ref: m[1] ?? "", relative: true });
-      for (const { ref, relative } of candidates) {
-        if (/^[a-z]+:/.test(ref) || /[*<>{}$…|]/.test(ref)) continue;
-        let p = ref
-          .replace(/:\d+(?:-\d+)?$/, "")
-          .replace(/#.*$/, "")
-          .replace(/\/$/, "");
-        if (relative && !p.startsWith("/")) {
-          p = AgentText.normalize(`${baseDir}${p}`);
-        } else {
-          p = p.replace(/^\.\//, "");
-        }
-        if (!REPO_TOP.test(`${p}/`) && !REPO_TOP.test(p) && !TOP_FILE.test(p))
-          continue;
-        if (!repo.isTracked(p) && !repo.isIgnored(p)) {
-          issues.push({ path, line: i + 1, kind: "dead-path", detail: ref });
+    let inFence = false;
+    let fenceLang = "";
+
+    const checkRepoPath = (
+      lineNum: number,
+      rawRef: string,
+      relative: boolean,
+      seenOnLine: Set<string>,
+    ): void => {
+      if (rawRef === "" || /^[a-z]+:/.test(rawRef) || /[*<>{}$…|]/.test(rawRef))
+        return;
+      let p = rawRef
+        .replace(/:\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/, "")
+        .replace(/#.*$/, "")
+        .replace(/[.,;:)\]]+$/, "")
+        .replace(/\/$/, "");
+      if (p === "") return;
+      if (relative && !p.startsWith("/")) {
+        p = AgentText.normalize(`${baseDir}${p}`);
+      } else {
+        p = p.replace(/^\.\//, "");
+      }
+      if (!REPO_TOP.test(`${p}/`) && !REPO_TOP.test(p) && !TOP_FILE.test(p))
+        return;
+      if (seenOnLine.has(p)) return;
+      seenOnLine.add(p);
+      if (
+        TOP_FILE.test(p) &&
+        baseDir !== "" &&
+        repo.isTracked(`${baseDir}${p}`)
+      ) {
+        return;
+      }
+      if (!repo.isTracked(p) && !repo.isIgnored(p)) {
+        issues.push({
+          path,
+          line: lineNum,
+          kind: "dead-path",
+          detail: rawRef,
+        });
+      }
+    };
+
+    const extractCommandTokens = (
+      snippet: string,
+      lineNum: number,
+      seenOnLine: Set<string>,
+    ): void => {
+      const tokens = snippet.split(/\s+/);
+      for (const rawTok of tokens) {
+        const tok = rawTok.replace(/^["'(]+/, "").replace(/["'),;]+$/, "");
+        if (tok === "" || tok.startsWith("-")) continue;
+        if (tok.startsWith("../")) {
+          checkRepoPath(lineNum, tok, true, seenOnLine);
+        } else if (tok.startsWith("./") && REPO_TOP.test(tok.slice(2))) {
+          checkRepoPath(lineNum, tok, false, seenOnLine);
+        } else if (REPO_TOP.test(tok)) {
+          checkRepoPath(lineNum, tok, false, seenOnLine);
         }
       }
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? "";
+      const lineNum = i + 1;
+      const fenceMatch = /^\s*```(\S*)/.exec(line);
+      if (fenceMatch !== null) {
+        if (!inFence) {
+          inFence = true;
+          fenceLang = (fenceMatch[1] ?? "").toLowerCase();
+        } else {
+          inFence = false;
+          fenceLang = "";
+        }
+        continue;
+      }
+
+      const seenOnLine = new Set<string>();
+      if (inFence) {
+        if (
+          fenceLang === "" ||
+          fenceLang === "sh" ||
+          fenceLang === "bash" ||
+          fenceLang === "zsh" ||
+          fenceLang === "shell"
+        ) {
+          const codePart = line.replace(/\s+#.*$/, "").trim();
+          if (codePart !== "" && !codePart.startsWith("#")) {
+            extractCommandTokens(codePart, lineNum, seenOnLine);
+          }
+        }
+      } else {
+        for (const m of line.matchAll(/`([^`]+)`/g)) {
+          const span = (m[1] ?? "").trim();
+          if (!/\s/.test(span)) {
+            checkRepoPath(lineNum, span, span.startsWith("../"), seenOnLine);
+          } else {
+            extractCommandTokens(span, lineNum, seenOnLine);
+          }
+        }
+        for (const m of line.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
+          checkRepoPath(lineNum, m[1] ?? "", true, seenOnLine);
+        }
+      }
+
       for (const m of line.matchAll(
-        /\bbun run ((?:--?[\w-]+(?:=\S+)?\s+)*)([\w:./-]+)/g,
+        /\bbun run ((?:--?[\w-]+(?:=\S+)?\s+)*)([\w:./*-]+)/g,
       )) {
         const flags = m[1] ?? "";
-        const name = m[2] ?? "";
+        const rawName = m[2] ?? "";
+        const name = rawName.replace(/[.,;:]+$/, "");
         if (
+          name === "" ||
+          name.includes("*") ||
           /--(?:filter|cwd)/.test(flags) ||
-          name.startsWith("-") ||
-          name.includes("/") ||
-          /\.[cm]?[jt]sx?$/.test(name)
+          name.startsWith("-")
         ) {
+          continue;
+        }
+        if (name.includes("/") || /\.[cm]?[jt]sx?$/.test(name)) {
+          checkRepoPath(lineNum, name, name.startsWith("../"), seenOnLine);
           continue;
         }
         if (!repo.scripts.has(name)) {
           issues.push({
             path,
-            line: i + 1,
+            line: lineNum,
             kind: "unknown-script",
             detail: `bun run ${name}`,
           });
@@ -182,7 +268,7 @@ export class AgentText {
         if (!repo.dxCommands.has(command)) {
           issues.push({
             path,
-            line: i + 1,
+            line: lineNum,
             kind: "unknown-dx-command",
             detail: `./bin/dx ${command}`,
           });

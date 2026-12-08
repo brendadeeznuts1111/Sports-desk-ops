@@ -15,6 +15,12 @@
  * parsed at this boundary and `null` when unparseable. Everything downstream sees numbers or null.
  */
 
+import {
+  contractCount,
+  contractPriceCentsFromDollars,
+  type ContractCount,
+  type ContractPriceCents,
+} from "./brand.ts";
 import { isRecordValue } from "./zod_guards.ts";
 
 export const KALSHI_DEFAULT_BASE_URL =
@@ -72,6 +78,40 @@ export interface KalshiLevel {
 export interface KalshiOrderbook {
   readonly yes: readonly KalshiLevel[];
   readonly no: readonly KalshiLevel[];
+}
+
+/** Read-only cents-denominated Kalshi resting bid level (`1..99¢` + non-negative contract count). */
+export interface KalshiLevelCents {
+  readonly priceCents: ContractPriceCents;
+  readonly size: ContractCount;
+}
+
+/** Read-only cents-denominated view of a Kalshi public order book. */
+export interface KalshiOrderbookCents {
+  readonly yes: readonly KalshiLevelCents[];
+  readonly no: readonly KalshiLevelCents[];
+}
+
+/** Convert a dollar-denominated Kalshi order book into branded cents + contract-count levels. */
+export function toKalshiOrderbookCents(
+  book: KalshiOrderbook,
+): KalshiOrderbookCents {
+  const convert = (
+    levels: readonly KalshiLevel[],
+  ): readonly KalshiLevelCents[] => {
+    const out: KalshiLevelCents[] = [];
+    for (const level of levels) {
+      const priceCents = contractPriceCentsFromDollars(level.price);
+      if (priceCents === null || !Number.isFinite(level.size) || level.size < 0)
+        continue;
+      out.push({ priceCents, size: contractCount(level.size) });
+    }
+    return out;
+  };
+  return {
+    yes: convert(book.yes),
+    no: convert(book.no),
+  };
 }
 
 export type KalshiResult<T> =

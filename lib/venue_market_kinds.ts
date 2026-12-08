@@ -19,8 +19,9 @@
 
 import { classifyMarketLabel } from "./market_type_registry.ts";
 import type { MarketKind } from "./leg_taxonomy.ts";
+import type { ClobVenueId } from "./domain_venue_registry.ts";
 
-export type Venue = "polymarket" | "kalshi" | "f402";
+export type Venue = ClobVenueId | "f402";
 
 /** Canonical kinds a combo leg may be made of. Was the literal {"moneyline","spreads","totals"}. */
 export const ELIGIBLE_LEG_KINDS: readonly MarketKind[] = [

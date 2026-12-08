@@ -7,6 +7,12 @@
  * name both teams. A closed or mismatched market is `{available:false, reason}` — never a guessed
  * token — because an execution decision built on the wrong market is worse than no venue offer.
  */
+import {
+  contractCount,
+  contractPriceCentsFromDollars,
+  type ContractCount,
+  type ContractPriceCents,
+} from "./brand.ts";
 import { isRecordValue } from "./zod_guards.ts";
 import type { KalshiClient } from "./kalshi_client.ts";
 import { getUnifiedTeamRegistry } from "./unified_team_registry.ts";
@@ -177,6 +183,40 @@ function parseBookLevels(value: unknown): readonly PolymarketLevel[] | null {
 export interface ParsedPolymarketBook {
   readonly bids: readonly PolymarketLevel[];
   readonly asks: readonly PolymarketLevel[];
+}
+
+/** Read-only cents-denominated CLOB level (`1..99¢` + non-negative contract count). */
+export interface PolymarketLevelCents {
+  readonly priceCents: ContractPriceCents;
+  readonly size: ContractCount;
+}
+
+/** Read-only cents-denominated view of a parsed Polymarket CLOB book. */
+export interface PolymarketBookCents {
+  readonly bids: readonly PolymarketLevelCents[];
+  readonly asks: readonly PolymarketLevelCents[];
+}
+
+/** Convert a parsed dollar-denominated Polymarket book into branded cents + contract-count levels. */
+export function toPolymarketBookCents(
+  book: ParsedPolymarketBook,
+): PolymarketBookCents {
+  const convert = (
+    levels: readonly PolymarketLevel[],
+  ): readonly PolymarketLevelCents[] => {
+    const out: PolymarketLevelCents[] = [];
+    for (const level of levels) {
+      const priceCents = contractPriceCentsFromDollars(level.price);
+      if (priceCents === null || !Number.isFinite(level.size) || level.size < 0)
+        continue;
+      out.push({ priceCents, size: contractCount(level.size) });
+    }
+    return out;
+  };
+  return {
+    bids: convert(book.bids),
+    asks: convert(book.asks),
+  };
 }
 
 /** `{bids:[{price,size}],asks:[...]}` from the CLOB book endpoint. */

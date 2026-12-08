@@ -6,6 +6,7 @@ import {
   VENUE_REGISTRY,
   WRITER_LANES_BY_ORIGIN,
   WRITER_LANE_REGISTRY,
+  describeVenueEntryType,
   isOriginDomainId,
   isSentinelChannelId,
   isTradeableVenue,
@@ -18,10 +19,17 @@ import {
   resolveWriterLaneId,
   sentinelChannelEntryFor,
   venueEntry,
+  venueKindForType,
   writerLaneEntryForChannel,
+  type BrokerAggregatorEntry,
+  type ClobVenueId,
   type OriginDomainId,
+  type P2pExchangeEntry,
   type SentinelChannelId,
+  type SportsbookVenueId,
+  type VenueEntry,
   type VenueId,
+  type VenueType,
   type WriterLaneId,
 } from "../lib/domain_venue_registry.ts";
 import {
@@ -82,11 +90,104 @@ describe("venue registry", () => {
     expect(isTradeableVenue(VENUE_REGISTRY.f402)).toBe(true);
   });
 
-  test("kinds are stated per venue", () => {
+  test("kinds are stated per venue and derived from finer venueType", () => {
     expect(VENUE_REGISTRY.f402.kind).toBe("sportsbook");
+    expect(VENUE_REGISTRY.f402.venueType).toBe("house_banked_sportsbook");
+    expect(VENUE_REGISTRY.f402.bookModel).toBe("ticket_driven");
+
     expect(VENUE_REGISTRY.gslive_partner118.kind).toBe("sportsbook");
+    expect(VENUE_REGISTRY.gslive_partner118.venueType).toBe(
+      "house_banked_sportsbook",
+    );
+    expect(VENUE_REGISTRY.gslive_partner118.bookModel).toBe("ticket_driven");
+
     expect(VENUE_REGISTRY.polymarket.kind).toBe("exchange");
+    expect(VENUE_REGISTRY.polymarket.venueType).toBe("clob_prediction_market");
+    expect(VENUE_REGISTRY.polymarket.tickSizeCents).toBe(1);
+    expect(VENUE_REGISTRY.polymarket.feeModel.kind).toBe("bps");
+
     expect(VENUE_REGISTRY.kalshi.kind).toBe("exchange");
+    expect(VENUE_REGISTRY.kalshi.venueType).toBe("clob_prediction_market");
+    expect(VENUE_REGISTRY.kalshi.tickSizeCents).toBe(1);
+    expect(VENUE_REGISTRY.kalshi.feeModel.kind).toBe("parabolic");
+
+    expect(VENUE_REGISTRY.desk.venueType).toBe("internal");
+    expect(VENUE_REGISTRY.lakehouse.venueType).toBe("internal");
+
+    for (const id of Object.keys(VENUE_REGISTRY) as VenueId[]) {
+      const entry = VENUE_REGISTRY[id];
+      expect(venueKindForType(entry.venueType)).toBe(entry.kind);
+    }
+  });
+
+  test("discriminated VenueEntry union covers all four tradeable types plus internal exhaustively", () => {
+    const p2pSample: P2pExchangeEntry = {
+      venueId: "polymarket",
+      displayLabel: "Synthetic P2P Sample",
+      brandColorHex: "#38bdf8",
+      originDomainIds: ["ORIGIN_EXCHANGE_POLYMARKET_CTF"],
+      kind: "exchange",
+      venueType: "p2p_exchange",
+      settlement: "token_position",
+      ladderSides: ["back", "lay"],
+      commissionOnNetWinningsBps: 200,
+    };
+    const brokerSample: BrokerAggregatorEntry = {
+      venueId: "kalshi",
+      displayLabel: "Synthetic Broker Sample",
+      brandColorHex: "#10b981",
+      originDomainIds: ["ORIGIN_EXCHANGE_KALSHI_REGULATED"],
+      kind: "exchange",
+      venueType: "broker_aggregator",
+      settlement: "token_position",
+      supportsSmartOrderRouting: true,
+      supportsSplitFills: true,
+      subVenues: ["kalshi", "polymarket"],
+    };
+
+    const allVariants: readonly VenueEntry[] = [
+      VENUE_REGISTRY.f402,
+      VENUE_REGISTRY.polymarket,
+      p2pSample,
+      brokerSample,
+      VENUE_REGISTRY.desk,
+    ];
+    const seenTypes: VenueType[] = allVariants.map((v) => v.venueType);
+    expect(seenTypes).toEqual([
+      "house_banked_sportsbook",
+      "clob_prediction_market",
+      "p2p_exchange",
+      "broker_aggregator",
+      "internal",
+    ]);
+
+    expect(describeVenueEntryType(VENUE_REGISTRY.f402)).toBe(
+      "house_banked_sportsbook(ticket_driven)",
+    );
+    expect(describeVenueEntryType(VENUE_REGISTRY.polymarket)).toBe(
+      "clob_prediction_market(tick=1c,fee=bps)",
+    );
+    expect(describeVenueEntryType(VENUE_REGISTRY.kalshi)).toBe(
+      "clob_prediction_market(tick=1c,fee=parabolic)",
+    );
+    expect(describeVenueEntryType(p2pSample)).toBe(
+      "p2p_exchange(commission=200bps)",
+    );
+    expect(describeVenueEntryType(brokerSample)).toBe(
+      "broker_aggregator(subVenues=2,sor=true,split=true)",
+    );
+    expect(describeVenueEntryType(VENUE_REGISTRY.desk)).toBe(
+      "internal(non_settling)",
+    );
+
+    // Derived narrowed venue ID subtypes agree with the registry entries.
+    const clobIds: readonly ClobVenueId[] = ["polymarket", "kalshi"];
+    const sportsbookIds: readonly SportsbookVenueId[] = [
+      "f402",
+      "gslive_partner118",
+    ];
+    expect(clobIds).toHaveLength(2);
+    expect(sportsbookIds).toHaveLength(2);
   });
 });
 
