@@ -455,6 +455,32 @@ describe("Bun reference symbol matching", () => {
       expect(canonicalBunUrl(url)).toBe(url);
   });
 
+  test("structural fallback resolves documented module-qualified names", () => {
+    // The inventories are snapshots; the catalog rules are structural. Qualified names resolve
+    // even when the registry has not learned the surface yet (see lib/bun_catalog_url.ts).
+    expect(resolveBunSymbolReferenceUrl("Bun")).toBe(
+      "https://bun.com/reference/bun",
+    );
+    expect(resolveBunSymbolReferenceUrl("Bun.diff")).toBe(
+      "https://bun.com/reference/bun/diff",
+    );
+    expect(resolveBunSymbolReferenceUrl("Bun.dns.getCacheStats")).toBe(
+      "https://bun.com/reference/bun/dns/getCacheStats",
+    );
+    expect(resolveBunSymbolReferenceUrl("bun:sqlite.Database.query")).toBe(
+      "https://bun.com/reference/bun/sqlite/Database/query",
+    );
+    expect(resolveBunSymbolReferenceUrl("bun:test")).toBe(
+      "https://bun.com/reference/bun/test",
+    );
+    // Unsafe or unqualified names stay unresolved: no module context, no guessed link.
+    expect(resolveBunSymbolReferenceUrl("Bun.Not..valid")).toBeNull();
+    expect(resolveBunSymbolReferenceUrl("Bun.bad/segment")).toBeNull();
+    expect(
+      resolveBunSymbolReferenceUrl("unknown_nonexistent_symbol"),
+    ).toBeNull();
+  });
+
   test("findBunReferenceSymbolsInText extracts symbols present in text", () => {
     const text =
       "Use `AnsiTheme` with Bun.markdown.ansi, `Bun.markdown.Options`, Bun.markdown.html, Bun.markdown.render, Bun.markdown.react, Bun.markdown.ListItemMeta, Bun.Archive.extract, `Bun.$`, bun:sqlite, and Bun.serve to build CLI tools.";

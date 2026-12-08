@@ -11,6 +11,11 @@
  * @see https://bun.com/reference/bun/ImportKind
  */
 
+import {
+  catalogDescriptorForSymbol,
+  resolveCatalogReference,
+} from "./bun_catalog_url.ts";
+
 export const BUN_ORIGIN = "https://bun.com" as const;
 
 /** Hosts that serve bun.com's paths; {@link canonicalBunUrl} maps all of them to {@link BUN_ORIGIN}. */
@@ -476,6 +481,12 @@ const LINKIFY_REFERENCE_SYMBOLS_REGEX = new RegExp(
  * Resolves a Bun symbol name (e.g. `"AnsiTheme"`, `"Bun.markdown.ansi"`, `"bun/markdown/AnsiTheme"`,
  * `"globals/bun/markdown/AnsiTheme"` (legacy), or `"https://bun.com/reference/bun/markdown/AnsiTheme"`)
  * to its canonical Bun reference URL.
+ *
+ * Known symbols resolve from the inventories below first. A module-qualified name that the
+ * inventories have not learned yet (`Bun.diff`, `Bun.ArchiveOptions.format`,
+ * `bun:sqlite.Database.query`) falls back to the structural catalog rules in `bun_catalog_url.ts`.
+ * A bare identifier stays unresolved: without a module there is no provable page, and guessing
+ * would turn typos into links.
  */
 export function resolveBunSymbolReferenceUrl(symbol: string): BunUrl | null {
   const trimmed = symbol.trim().replace(/^`|`$/g, "");
@@ -518,6 +529,19 @@ export function resolveBunSymbolReferenceUrl(symbol: string): BunUrl | null {
       return bunReferenceUrl(directPath);
     } catch {
       // ignore: non-reference direct path returns null
+      return null;
+    }
+  }
+
+  // Structural fallback for documented, module-qualified surfaces the inventories have not
+  // caught up with. The catalog rules only accept the canonical path shapes and fail closed on
+  // uppercase globals, lane mismatches and unsafe segments, so a typo cannot become a link.
+  const descriptor = catalogDescriptorForSymbol(trimmed);
+  if (descriptor !== null) {
+    try {
+      return resolveCatalogReference(descriptor).url as BunUrl;
+    } catch {
+      // ignore: unsafe or unsupported qualified name stays unresolved
       return null;
     }
   }
