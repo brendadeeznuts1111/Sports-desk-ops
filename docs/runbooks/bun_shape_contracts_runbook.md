@@ -360,7 +360,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/color)
 - **Shape:** value: `function` · writable true · enumerable true
 - **Here:** `lib/token_automation.ts`, `cli/sportsdesk_cli.ts`
-- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/token_automation.test.ts`, `test:tests/token_theme_registry.test.ts`, `test:tests/token_watch_theme_store.test.ts`
+- **Evidence:** `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/markdown_task_ledger.test.ts`, `test:tests/token_automation.test.ts`, `test:tests/token_theme_registry.test.ts`
 
 #### Bun.ColorInput (type)
 
@@ -396,7 +396,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/markdown)
 - **Shape:** value: `object` · writable true · enumerable true
 - **Members (4):** `ansi`, `html`, `react`, `render`
-- **Here:** `lib/token_automation.ts`, `lib/bun_reference_anchors.ts`
+- **Here:** `lib/markdown_task_ledger.ts`, `lib/token_automation.ts`
 - **Evidence:** `surface:markdown`, `test:examples/bun-profiled-terminal/bun-profiled-terminal.test.ts`, `test:scripts/diff-bun-docs-vs-types.test.ts`, `test:tests/ansi_markdown_theme.test.ts` · deep dive: [§12](./bun_server_runtime_shapes_runbook.md)
 
 #### Bun.sliceAnsi
