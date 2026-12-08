@@ -16,8 +16,9 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 ### Inner loop — during development
 
 Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
-(canary: `lint:native`, `lint:native:type-aware`, `lint:floating-promises:baseline`,
-`lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
+(canary: `verify:lint-surface`, `lint:native`, `lint:native:type-aware`,
+`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and
+(on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
 `audit:deps`, `typecheck`, `check:agent-guards`, `check:agent-text`, `check:closing-keywords`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
@@ -188,10 +189,12 @@ with `bun run audit:tool-calls`.
 
 - **Linting is native `bun lint` on canary only.** Stable 1.4.5 has no native linter (`bun lint`
   runs the package `"lint"` script). `lint:check` / `lint:canary` / `lint:bun` resolve `BUN_LINT_BIN`
-  or `bun-canary` and exit 2 if absent; CI's required `lint-native` job runs `lint:native`
-  (`config/oxlintrc.json` via `bunfig.toml`) and `lint:native:type-aware`
-  (`config/oxlintrc.type-aware.json`, after `bun run nsh:check`). Pin stays exact across
-  `.bun-version`, `engines.bun`, `packageManager`, and `@types/bun`.
+  or `bun-canary` and exit 2 if absent (`bun run lint:native:doctor` prints candidate probes). CI's
+  required `lint-native` job runs `lint:native` (`config/oxlintrc.json` via `bunfig.toml`, carrying
+  Bun-only `bun/*` and `bun:test/*` rules) and `lint:native:type-aware`
+  (`config/oxlintrc.type-aware.json`, after `bun run nsh:check`). `config/oxlintrc.oxlint.json` is
+  the derived stock-oxlint projection (`bun run lint:portable` / `bun run lint:portable:write`). Pin
+  stays exact across `.bun-version`, `engines.bun`, `packageManager`, and `@types/bun`.
 - **`bun:bundle` AST constraint:** `feature()` from `"bun:bundle"` may appear only directly inside an
   `if` condition or ternary (enforced by `tests/feature_bundle_ast.test.ts`); test `--feature=FLAG`
   via subprocess (`Bun.spawnSync`).

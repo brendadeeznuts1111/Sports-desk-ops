@@ -29,7 +29,7 @@ import {
   renderAnsiMarkdown,
   type AnsiTheme,
 } from "./canonical_osc8_links.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import type {
   NormalizedObservationTicket,
   WagerTiming,
@@ -116,7 +116,7 @@ export interface CustomerRating {
   readonly summary: string;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
@@ -146,7 +146,7 @@ export interface RatedIncomingWager {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
@@ -553,10 +553,7 @@ export function rateCustomerFromObservations(
     recommendedAction,
     autoExecute: false,
     summary,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatCustomerRating(this, depth, options);
     },
     toString(): string {
@@ -629,10 +626,7 @@ export function rateCustomerFromTickets(
     recommendedAction: "ACCEPT",
     autoExecute: false,
     summary: `Customer ${normId}: UNRATED (0 tickets)`,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatCustomerRating(this, depth, options);
     },
     toString(): string {
@@ -984,10 +978,7 @@ export function rateIncomingWager(
     message,
     wagerKelly,
     autoExecute: false,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatRatedIncomingWager(this, depth, options);
     },
     toString(): string {

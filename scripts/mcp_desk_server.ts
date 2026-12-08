@@ -19,7 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { loadDeskTools } from "../dsh-plugin/index.js";
+import { loadDeskToolDefinitions } from "../dsh-plugin/index.js";
 import { isRecord } from "../lib/shared_primitives.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
@@ -28,8 +28,9 @@ const REPO_ROOT = join(import.meta.dir, "..");
 export const DESK_MCP_RELATIVE_SCRIPT = "scripts/mcp_desk_server.ts";
 
 /**
- * Read-only desk tools on the wire. `loadDeskTools` also returns tools that
- * execute gates or read the customer book; those stay in DESK_MCP_CLOSED_TOOLS.
+ * Read-only desk tools on the wire. `loadDeskToolDefinitions` also returns
+ * tools that execute gates or read the customer book; those stay in
+ * DESK_MCP_CLOSED_TOOLS.
  */
 export const DESK_MCP_TOOL_NAMES = [
   "sportsdesk_status",
@@ -146,7 +147,7 @@ export function createDeskMcpServer(
   if (options.wagersArtifact !== undefined) {
     config.wagersArtifact = options.wagersArtifact;
   }
-  const loaded = loadDeskTools(config) as DeskToolDefinition[];
+  const loaded = loadDeskToolDefinitions(config) as DeskToolDefinition[];
   requireDeskTools(loaded);
   const selected = DESK_MCP_TOOL_NAMES.map((name) => {
     const tool = loaded.find((candidate) => candidate.name === name);

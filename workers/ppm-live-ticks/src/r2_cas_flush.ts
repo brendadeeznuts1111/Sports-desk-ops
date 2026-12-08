@@ -179,7 +179,7 @@ export async function flushTicksBatchToR2(
 
   let minTsMs = Number.POSITIVE_INFINITY;
   let maxTsMs = Number.NEGATIVE_INFINITY;
-  const lines = Array.from<string>({ length: ticks.length });
+  const lines: string[] = Array.from<string>({ length: ticks.length });
   for (let i = 0; i < ticks.length; i += 1) {
     const t = ticks[i]!;
     if (t.ts_ms < minTsMs) minTsMs = t.ts_ms;
@@ -190,6 +190,7 @@ export async function flushTicksBatchToR2(
       partnerId: taxonomy.partnerId,
       endpoint: taxonomy.endpoint,
       provenance: taxonomy.provenance,
+      id: `${t.event_id}:${t.ts_ms}`,
       event_id: t.event_id,
       ts_ms: t.ts_ms,
       sport_id: t.sport_id,
@@ -198,8 +199,8 @@ export async function flushTicksBatchToR2(
       away_score: t.away_score,
       period: t.period,
       clock_sec: t.clock_sec,
-      is_blocked: t.is_blocked,
-      score_changed: t.score_changed,
+      is_blocked: t.is_blocked === 1,
+      score_changed: t.score_changed === 1,
       source_topic: t.source_topic,
       raw_sha256: t.raw_sha256,
     });
@@ -393,7 +394,7 @@ export async function flushLineTicksBatchToR2(
 
   let minTsMs = Number.POSITIVE_INFINITY;
   let maxTsMs = Number.NEGATIVE_INFINITY;
-  const lines = Array.from<string>({ length: ticks.length });
+  const lines: string[] = Array.from<string>({ length: ticks.length });
   for (let i = 0; i < ticks.length; i += 1) {
     const t = ticks[i]!;
     if (t.ts_ms < minTsMs) minTsMs = t.ts_ms;
@@ -404,6 +405,7 @@ export async function flushLineTicksBatchToR2(
       partnerId: taxonomy.partnerId,
       endpoint: taxonomy.endpoint,
       provenance: taxonomy.provenance,
+      id: `${t.event_id}:${t.market_id}:${t.period_kind}:${t.ts_ms}:${t.is_closing}`,
       event_id: t.event_id,
       ts_ms: t.ts_ms,
       line_set: t.line_set,
@@ -416,7 +418,7 @@ export async function flushLineTicksBatchToR2(
       line: t.line,
       odds_a: t.odds_a,
       odds_b: t.odds_b,
-      is_closing: t.is_closing,
+      is_closing: t.is_closing === 1,
       source_topic: t.source_topic,
       raw_sha256: t.raw_sha256,
     });

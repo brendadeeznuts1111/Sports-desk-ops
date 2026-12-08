@@ -23,7 +23,7 @@ import type {
 } from "./agent_downline.ts";
 import { portalIso } from "./bet_flags.ts";
 import { competitionFamilyFromDirectory } from "./candidate_match_evaluation.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import { normalizeCanonicalPeriod } from "./combo_identity.ts";
 import {
   enrichTicketWithBuyPoints,
@@ -201,7 +201,14 @@ function xmlText(v: unknown): string | null {
   return String(v).trim() || null;
 }
 
-/** Map a customer-profile XML document onto a CustomerRow (best-effort, field names are loose). */
+/**
+ * Map a customer-profile XML document onto a CustomerRow (best-effort named fields).
+ *
+ * `Bun.XML.parse`'s compact shape drops sibling order, mixed text/child layout, comments and
+ * processing instructions. Only named fields are recoverable here; a caller that needs order or
+ * mixed content must parse with `{ compact: false }` and walk the Node tree. Scalar text is
+ * trimmed by `xmlText`, so whitespace-only values become absent rather than `" "`.
+ */
 export function customerRowFromXml(input: string | Uint8Array): CustomerRow {
   const doc = parseXmlDocument(input) as Record<string, unknown>;
   // Accept <profile>, <customer>, or a bare root.
@@ -217,31 +224,25 @@ export function customerRowFromXml(input: string | Uint8Array): CustomerRow {
     const n = Number(t);
     return Number.isFinite(n) ? n : undefined;
   };
+  const agentId = get("agent_id") ?? get("agentId");
+  const masterAgent = get("master_agent") ?? get("masterAgent");
+  const status = get("status");
+  const wagerLimit = numAttr("wager_limit_usd") ?? numAttr("wagerLimit");
+  const lifetimeVolume = numAttr("lifetime_volume_usd") ?? numAttr("volume");
+  const lifetimeNet = numAttr("lifetime_net_usd") ?? numAttr("net");
+  const holdPct = numAttr("hold_pct") ?? numAttr("holdPct");
   return {
     customer_id: get("customer_id") ?? get("id") ?? get("customerId") ?? "",
-    ...((get("agent_id") ?? get("agentId"))
-      ? { agent_id: get("agent_id") ?? get("agentId") ?? undefined }
+    ...(agentId !== null ? { agent_id: agentId } : {}),
+    ...(masterAgent !== null ? { master_agent: masterAgent } : {}),
+    ...(status !== null ? { status } : {}),
+    ...(wagerLimit !== undefined ? { wager_limit_usd: wagerLimit } : {}),
+    ...(lifetimeVolume !== undefined
+      ? { lifetime_volume_usd: lifetimeVolume }
       : {}),
-    ...((get("master_agent") ?? get("masterAgent"))
-      ? { master_agent: get("master_agent") ?? get("masterAgent") ?? undefined }
-      : {}),
-    ...(get("status") ? { status: get("status") ?? undefined } : {}),
-    ...((numAttr("wager_limit_usd") ?? numAttr("wagerLimit"))
-      ? { wager_limit_usd: numAttr("wager_limit_usd") ?? numAttr("wagerLimit") }
-      : {}),
-    ...((numAttr("lifetime_volume_usd") ?? numAttr("volume"))
-      ? {
-          lifetime_volume_usd:
-            numAttr("lifetime_volume_usd") ?? numAttr("volume"),
-        }
-      : {}),
-    ...((numAttr("lifetime_net_usd") ?? numAttr("net"))
-      ? { lifetime_net_usd: numAttr("lifetime_net_usd") ?? numAttr("net") }
-      : {}),
-    ...((numAttr("hold_pct") ?? numAttr("holdPct"))
-      ? { hold_pct: numAttr("hold_pct") ?? numAttr("holdPct") }
-      : {}),
-  } as CustomerRow;
+    ...(lifetimeNet !== undefined ? { lifetime_net_usd: lifetimeNet } : {}),
+    ...(holdPct !== undefined ? { hold_pct: holdPct } : {}),
+  };
 }
 
 export interface TicketRow {
@@ -903,7 +904,7 @@ export class CustomerObservations {
     }
   }
 
-  [Bun.inspect.custom](depth: number = 0, options?: BunInspectOptions): string {
+  [Bun.inspect.custom](depth: number = 0, options: CliInspectContext): string {
     const c = options?.colors === true;
     const bold = (s: string) => (c ? `\x1b[1m${s}\x1b[22m` : s);
     const dim = (s: string) => (c ? `\x1b[2m${s}\x1b[22m` : s);
@@ -1809,7 +1810,7 @@ export interface CustomerBehavioralProfile {
   readonly confidence: number;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -1848,10 +1849,7 @@ export function createCustomerBehavioralProfile(
 ): CustomerBehavioralProfile {
   return {
     ...data,
-    [Bun.inspect.custom](
-      _depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](_depth: number, options: CliInspectContext): string {
       return formatCustomerBehavioralProfile(this, options);
     },
     toString(): string {
@@ -1945,7 +1943,7 @@ export interface ProfileAlert {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -2130,8 +2128,8 @@ export function evaluateTicketForProfileAlert(
         riskUsd: ticket.amountWageredUsd,
         autoExecute: false,
         [Bun.inspect.custom](
-          depth: number = 0,
-          options: BunInspectOptions = {},
+          depth: number,
+          options: CliInspectContext,
         ): string {
           return formatProfileAlert(this, depth, options);
         },

@@ -52,6 +52,8 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
+import { countLines } from "../lib/text_count.ts";
+
 import { captureRecordDigest } from "./apply_captures.ts";
 import { checkLedger, checkOpenApi } from "./verify_docs.ts";
 import type { CheckOutcome } from "./verify_docs.ts";
@@ -585,7 +587,7 @@ interface ParsedType {
 }
 
 function lineAt(text: string, index: number): number {
-  return text.slice(0, index).split("\n").length;
+  return countLines(text.slice(0, index));
 }
 
 /** Skip over strings and comments while scanning a type body. */

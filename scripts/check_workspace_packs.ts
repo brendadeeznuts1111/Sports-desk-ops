@@ -10,7 +10,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { inspectWorkspaces } from "../lib/pm_policy.ts";
+import { hasGlobMeta, inspectWorkspaces } from "../lib/pm_policy.ts";
 
 export const WORKSPACE_PACK_DIRS = [
   "packages/contracts",
@@ -89,7 +89,7 @@ export function isPackedFileAllowed(
   }
 
   const matches = (entry: string): boolean => {
-    if (/[*?[\]{}()!]/.test(entry)) return new Bun.Glob(entry).match(file);
+    if (hasGlobMeta(entry)) return new Bun.Glob(entry).match(file);
     return file === entry || file.startsWith(`${entry}/`);
   };
 

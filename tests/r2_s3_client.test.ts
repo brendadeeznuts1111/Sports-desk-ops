@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  assertNoProxyEnvVars,
+  assertR2S3Endpoint,
+  createBulkR2FetchSession,
   isS3Error,
   isS3ErrorCode,
   R2S3Client,
+  R2S3EndpointError,
   R2_SECRETS_SERVICE,
   resolveR2CredentialsAsync,
   secretSetOptions,
@@ -269,6 +273,10 @@ describe("R2S3Client uploads", () => {
     );
     expect(captured?.headers.get("x-amz-meta-surface")).toBe("blob");
     expect(captured?.headers.get("x-amz-meta-author")).toBe("desk");
+    expect(captured?.headers.get("x-amz-meta-write-id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(captured?.headers.get("cache-control")).toBe("no-store");
     expect(captured?.headers.get("content-type")).toBe("image/webp");
   });
 
@@ -580,5 +588,108 @@ describe("R2 CAS identity representation", () => {
         ),
       }),
     ).rejects.toThrow("weak ETag");
+  });
+});
+
+describe("R2 S3 endpoint validation", () => {
+  const options = (endpoint: string) => ({
+    bucket: "bucket",
+    endpoint,
+    accessKeyId: "a",
+    secretAccessKey: "s",
+    publicBase: "https://pub.test",
+  });
+
+  test.each([
+    "https://acct.r2.cloudflarestorage.com",
+    "http://127.0.0.1:8787",
+    "https://r2.test/prefix",
+    "https://r2.test/",
+  ])("accepts %s", (endpoint) => {
+    expect(() => assertR2S3Endpoint(endpoint)).not.toThrow();
+    expect(() =>
+      R2S3Client.fromOptions(options(endpoint), new FakeBackend()),
+    ).not.toThrow();
+  });
+
+  test.each([
+    "",
+    " not-a-url ",
+    "not-a-url",
+    "ftp://r2.test",
+    "https://r2.test:99999",
+    "https://user:pass@r2.test",
+    "https://r2.test?x=1",
+    "https://r2.test#h",
+  ])("rejects %j before a client is built", (endpoint) => {
+    expect(() => assertR2S3Endpoint(endpoint)).toThrow(R2S3EndpointError);
+    expect(() =>
+      R2S3Client.fromOptions(options(endpoint), new FakeBackend()),
+    ).toThrow(R2S3EndpointError);
+  });
+
+  test("the rejection carries Bun's documented endpoint code", () => {
+    let caught: unknown;
+    try {
+      R2S3Client.fromOptions(options("not-a-url"), new FakeBackend());
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(R2S3EndpointError);
+    if (!(caught instanceof R2S3EndpointError)) return;
+    expect(caught.code).toBe("ERR_S3_INVALID_ENDPOINT");
+    expect(isS3ErrorCode(caught.code)).toBe(true);
+    expect(isS3Error(caught)).toBe(true);
+    expect(caught.message).toContain("not-a-url");
+  });
+});
+
+describe("R2 retry & proxy safety", () => {
+  test("writeWithMetadata re-signs and retries once on 403 SignatureDoesNotMatch", async () => {
+    const client = R2S3Client.fromOptions(
+      resolveR2S3Options(openaiEnv)!,
+      new FakeBackend(),
+    );
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      if (calls === 1) {
+        return new Response(
+          "<Error><Code>SignatureDoesNotMatch</Code></Error>",
+          { status: 403 },
+        );
+      }
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await expect(
+      client.writeWithMetadata("k.json", new Uint8Array([123, 125]), {
+        type: "application/json",
+        metadata: { source: "test" },
+        retry: 1,
+        retryDelayMs: 0,
+        fetchImpl,
+      }),
+    ).resolves.toBe(2);
+    expect(calls).toBe(2);
+  });
+
+  test("assertNoProxyEnvVars blocks ambient proxy vars unless R2_ALLOW_PROXY=1", () => {
+    expect(() =>
+      assertNoProxyEnvVars({ HTTP_PROXY: "http://127.0.0.1:8080" }),
+    ).toThrow(/ambient proxy env var/);
+    expect(() =>
+      assertNoProxyEnvVars({
+        HTTP_PROXY: "http://127.0.0.1:8080",
+        R2_ALLOW_PROXY: "1",
+      }),
+    ).not.toThrow();
+    expect(() => assertNoProxyEnvVars({})).not.toThrow();
+  });
+
+  test("createBulkR2FetchSession constructs a Bun.FetchSession", () => {
+    const session = createBulkR2FetchSession(30);
+    expect(session).toBeInstanceOf(Bun.FetchSession);
+    session.close();
   });
 });

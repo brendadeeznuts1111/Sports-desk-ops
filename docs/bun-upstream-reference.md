@@ -39,6 +39,20 @@ Do not hardcode member counts. `./bin/dx bun` reports the runtime surface and do
 - **`dns-resolve`**: the installed [`dns` namespace](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L2503) declares `lookup`, `prefetch`, and `getCacheStats`. On Bun 1.4.5 the own runtime functions that declaration omits are `getServers`, `lookupService`, `resolve`, `resolveAny`, `resolveCaa`, `resolveCname`, `resolveMx`, `resolveNaptr`, `resolveNs`, `resolvePtr`, `resolveSoa`, `resolveSrv`, `resolveTxt`, `reverse`, and `setServers`. `resolve4` and `resolve6` are not own functions. `types/bun_dns.d.ts` declares those 15 functions locally; `./bin/dx bun` still reads the installed declaration and reports the gap.
 - **`websocket-global`**: [`WebSocket`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L5178) and [`Worker`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L714) are filed under the `bun` module page, but `Bun.WebSocket` and `Bun.Worker` are `undefined` at runtime — the constructors live on `globalThis`.
 
+## `Bun.diff` — documented namespace, absent from the pin (measured 2026-12-07)
+
+[`Bun.diff`](https://bun.com/reference/bun/diff#:~:text=namespace%20diff,array%20for%20arrays) is a documented namespace: `lines`, `words`, `chars` and `arrays` return `Change` runs; `hunks` groups them into unified-diff hunks; `createPatch`, `parsePatch` and `applyPatch` move unified diffs in and out. In a `Change` run the `value` is the joined text for the text functions and the token **array** for `arrays`, `added`/`removed` say which side the run belongs to, `count` is its token count, and `maxEditLength` returns `undefined` past the budget.
+
+The reference page is generated from upstream docs, not from this pin: it shows `1.4.5` in the install selector, yet the pinned `1.4.5+a7733435c` binary does not expose `Bun.diff`. Measured 2026-12-07:
+
+| Check                | `1.4.5+a7733435c` (pin)   | `1.4.6` (canary)                                                                        |
+| :------------------- | :------------------------ | :-------------------------------------------------------------------------------------- |
+| `typeof Bun.diff`    | `"undefined"`             | `"object"`                                                                              |
+| `Bun.diff` functions | absent                    | `applyPatch`, `arrays`, `chars`, `createPatch`, `hunks`, `lines`, `parsePatch`, `words` |
+| `@types/bun@1.4.5`   | no `Bun.diff` declaration | — (no canary `@types/bun`)                                                              |
+
+Do not migrate gate evidence to `Bun.diff` on this pin. [`lib/metadata_gate.ts`](../lib/metadata_gate.ts) feature-detects `Bun.diff.arrays` and renders its documented `Change` runs as the same `  keep` / `- expected` / `+ actual` lines as the deterministic LCS fallback; an over-budget or malformed native result falls back too. Diff output is evidence only, never merge authority.
+
 ## `Bun.XML`, `bun x` and package catalogs (measured 2026-11-18)
 
 Three Bun 1.4.4 surfaces that a `Bun.*` shape row cannot express on its own. Local claims were
@@ -609,6 +623,24 @@ projects with `bunfig.toml` / CLI coverage options and isolated git worktrees:
 | Class `% Funcs` accounting                                             | Class with implicit constructor, field initializers, `static {}`, `async`, and generator methods     | Counts only explicit methods (`FNF:2`/`FNH:2` for 2 methods, `FNF:1`/`FNH:1` for 1 method), reporting `100.00%` `% Funcs`                   |
 | `lcov.info` `DA:` execution counts                                     | Multi-op single-shot line (`once.ts`), inline `.map()` line (`complex_hit.ts`), and 4x `for` loop    | Single-execution multi-op line records `DA:2,1`; loop body records `DA:5,4`; inline 3-element `.map()` callback records `DA:2,3`            |
 | `coverageThreshold` enforcement & defaults                             | Numeric `0.5`/`0.51`, `{ lines = 0.5 }`/`0.8`, typo `{ line = 0.8 }`, and partial `{ functions }`    | Enforces exact bounds (`0.5` pass / `0.51` fail), silently ignores unknown keys (`line`), and defaults omitted keys in a table to `0.90`    |
+
+<!-- bun-behavior: bun-test-isolate -->
+
+## `bun test --isolate` file isolation (measured 2026-11-23)
+
+A file that sets `process.env.TZ` or leaves `monitorEventLoopDelay()` enabled must not affect the
+next file. Measured on the 1.4.5 pin with two throwaway files: file A set
+`TZ=Pacific/Kiritimati` and started a monitor without disabling it, file B asserted
+`process.env.TZ === undefined` and that A's sentinel file existed.
+
+| Invocation                                     | Measured                                  |
+| :--------------------------------------------- | :---------------------------------------- |
+| `bun test --isolate 01-a.test.ts 02-b.test.ts` | 2 pass, exit 0, no hang                   |
+| `bun test 01-a.test.ts 02-b.test.ts` (no flag) | 2 pass; the leak is also gone on this pin |
+
+Only the documented `--isolate` run is pinned: the repo runs `bun test --parallel`, which implies
+`--isolate`, so a regression would leak state between unrelated suites. `tests/bun_test_isolation.test.ts`
+owns the row.
 
 <!-- bun-behavior: bunx-minimum-release-age -->
 

@@ -26,7 +26,11 @@ import {
   checkDesignRegistry,
   checkStylesheetsManifest,
 } from "../scripts/check_design_registry.ts";
-import { lvhaStatus } from "../lib/metadata_gate.ts";
+import {
+  lvhaStatus,
+  renderDiffChanges,
+  type BunDiffChange,
+} from "../lib/metadata_gate.ts";
 import {
   stylesheetFacts,
   type StylesheetManifest,
@@ -314,7 +318,50 @@ describe("diff evidence (Bun.diff feature detection)", () => {
       ["desk", "tokens", "variants"],
     );
     expect(a).toEqual(b);
+    for (const line of a.text.split("\n"))
+      expect(line).toMatch(/^ {2}|^[-+] /u);
     if (!hasDiff) expect(a.text).toBe("+ desk\n  tokens\n- desk\n  variants");
+  });
+
+  test("renders documented Bun.diff runs as the deterministic line format", () => {
+    const changes: readonly BunDiffChange[] = [
+      { value: ["tokens"], added: false, removed: false, count: 1 },
+      { value: ["desk", "variants"], added: false, removed: true, count: 2 },
+      { value: ["shards"], added: true, removed: false, count: 1 },
+    ];
+    expect(renderDiffChanges(changes)).toBe(
+      "  tokens\n- desk\n- variants\n+ shards",
+    );
+    expect(renderDiffChanges([])).toBe("");
+  });
+
+  test("native runs, over-budget results and malformed runs keep the evidence shape", () => {
+    const bun = Bun as unknown as { diff?: unknown };
+    const original = bun.diff;
+    try {
+      bun.diff = {
+        arrays: () => [
+          { value: ["desk"], added: true, removed: false, count: 1 },
+        ],
+      };
+      expect(diffEvidence(["tokens", "desk"], ["desk"])).toEqual({
+        engine: "Bun.diff.arrays",
+        text: "+ desk",
+      });
+      bun.diff = { arrays: () => undefined };
+      expect(diffEvidence(["tokens", "desk"], ["desk"])).toEqual({
+        engine: "lcs-fallback",
+        text: "- tokens\n  desk",
+      });
+      bun.diff = { arrays: () => "not a documented Change[]" };
+      expect(diffEvidence(["tokens", "desk"], ["desk"])).toEqual({
+        engine: "lcs-fallback",
+        text: "- tokens\n  desk",
+      });
+    } finally {
+      if (original === undefined) delete bun.diff;
+      else bun.diff = original;
+    }
   });
 });
 

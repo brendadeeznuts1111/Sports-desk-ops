@@ -7,6 +7,8 @@
  * `@import`, `<link>`, LVHA, JSON Schema `enum`/`anyOf` and load lists are semantic order.
  */
 
+import { countLines } from "./text_count.ts";
+
 export interface Finding {
   readonly file: string;
   readonly rule: string;
@@ -755,7 +757,7 @@ export function checkHeaderLiterals(text: string, file: string): Finding[] {
     const name = m[1]!.toLowerCase();
     const value = isHeadersFile ? m[2]! : m[3]!;
     if (value.includes("${")) continue; // dynamic: not statically checkable
-    const line = text.slice(0, m.index).split("\n").length;
+    const line = countLines(text.slice(0, m.index));
     if (name === "cache-control") {
       const bad = checkCacheControl(value);
       if (bad)
@@ -792,7 +794,7 @@ export function checkHeaderLiterals(text: string, file: string): Finding[] {
 export function checkMcpSchemas(text: string, file: string): Finding[] {
   const findings: Finding[] = [];
   const js = !file.endsWith(".json");
-  const lineOf = (pos: number): number => text.slice(0, pos).split("\n").length;
+  const lineOf = (pos: number): number => countLines(text.slice(0, pos));
   const constStart = (name: string): number | undefined => {
     const m = new RegExp(
       `(?:^|\\n)\\s*(?:export\\s+)?const\\s+${name}\\b[^=\\n]*=\\s*(?:z\\.object\\(\\s*)?(?=\\{)`,
@@ -923,39 +925,101 @@ export function checkFrontmatter(
 // ---------------------------------------------------------------------------
 // Diff evidence: Bun.diff when the runtime has it, a deterministic LCS otherwise
 // ---------------------------------------------------------------------------
+//
+// `Bun.diff` is a documented upstream namespace (https://bun.com/reference/bun/diff):
+// `lines`, `words`, `chars`, `arrays`, `hunks`, `createPatch`, `parsePatch` and `applyPatch`.
+// The pinned stable runtime `1.4.5+a7733435c` does not ship it — `typeof Bun.diff` is
+// `undefined`, measured 2026-12-07 — so the gate feature-detects `arrays` and falls back to a
+// deterministic LCS. The 1.4.6 canary build exposes the documented namespace; canary is out of
+// scope for the pinned gates, but both engines render the same `  keep` / `- expected` /
+// `+ actual` lines, so recorded evidence does not depend on which engine produced it.
 
+/**
+ * One documented `Bun.diff` change run. `value` is the joined text for the text functions and
+ * the token array for `arrays`; a run is kept, removed or added, never both.
+ *
+ * @see https://bun.com/reference/bun/diff
+ */
+export interface BunDiffChange {
+  readonly value: readonly string[];
+  readonly added: boolean;
+  readonly removed: boolean;
+  readonly count: number;
+}
+
+/** `Bun.diff.arrays`: the documented runs, or `undefined` once edits exceed `maxEditLength`. */
 type BunDiffArrays = (
-  a: readonly string[],
-  b: readonly string[],
-  o?: { maxEditLength?: number },
-) => unknown;
+  oldArray: readonly string[],
+  newArray: readonly string[],
+  options?: { readonly maxEditLength?: number },
+) => readonly BunDiffChange[] | undefined;
+
+function bunDiffArrays(): unknown {
+  return (Bun as unknown as { readonly diff?: { readonly arrays?: unknown } })
+    .diff?.arrays;
+}
 
 /** Which engine `diffEvidence` will use on this runtime (feature-detected, never assumed). */
 export function diffEngine(): "Bun.diff.arrays" | "lcs-fallback" {
-  const d = (Bun as unknown as { diff?: { arrays?: unknown } }).diff;
-  return typeof d?.arrays === "function" ? "Bun.diff.arrays" : "lcs-fallback";
+  return typeof bunDiffArrays() === "function"
+    ? "Bun.diff.arrays"
+    : "lcs-fallback";
+}
+
+/** Exactly the runs the docs describe plus the call's bounded `maxEditLength` result shape. */
+function isBunDiffChanges(value: unknown): value is readonly BunDiffChange[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (run) =>
+        isObject(run) &&
+        Array.isArray(run.value) &&
+        run.value.every((token) => typeof token === "string") &&
+        typeof run.added === "boolean" &&
+        typeof run.removed === "boolean" &&
+        typeof run.count === "number" &&
+        !(run.added && run.removed),
+    )
+  );
 }
 
 /**
- * Evidence (never authority) for an ordered-list mismatch. Uses `Bun.diff.arrays` with a
- * bounded `maxEditLength` when present; Bun 1.4.5 stable (and 1.4.5-canary.1) do not ship
- * `Bun.diff`, so the fallback is a deterministic LCS rendered as `  keep` / `- expected` / `+ actual`.
+ * Renders documented `Bun.diff` runs the way the LCS fallback renders its output: one line per
+ * token, prefixed `  ` (kept), `- ` (expected only) or `+ ` (actual only).
  */
-export function diffEvidence(
+export function renderDiffChanges(changes: readonly BunDiffChange[]): string {
+  const lines: string[] = [];
+  for (const change of changes) {
+    const prefix = change.removed ? "- " : change.added ? "+ " : "  ";
+    for (const token of change.value) lines.push(`${prefix}${token}`);
+  }
+  return lines.join("\n");
+}
+
+/** `null` when the runtime has no usable `Bun.diff.arrays` result; the caller then falls back. */
+function bunDiffEvidence(
   expected: readonly string[],
   actual: readonly string[],
-): { engine: string; text: string } {
-  const engine = diffEngine();
-  if (engine === "Bun.diff.arrays") {
-    try {
-      const fn = (Bun as unknown as { diff: { arrays: BunDiffArrays } }).diff
-        .arrays;
-      const r = fn(expected, actual, { maxEditLength: 4096 });
-      return { engine, text: typeof r === "string" ? r : JSON.stringify(r) };
-    } catch {
-      // ignore: optional Bun.diff.arrays fallback prevents gate crash on runtime shape change
-    }
+): string | null {
+  const arrays = bunDiffArrays();
+  if (typeof arrays !== "function") return null;
+  try {
+    const changes = (arrays as BunDiffArrays)(expected, actual, {
+      maxEditLength: 4096,
+    });
+    // `undefined` is the documented over-budget result; a malformed run is a runtime shape
+    // change. Both fall back rather than emit evidence the caller cannot read.
+    return isBunDiffChanges(changes) ? renderDiffChanges(changes) : null;
+  } catch {
+    return null; // ignore: optional Bun.diff shape change falls back to the LCS, never crashes the gate
   }
+}
+
+/** Deterministic LCS line diff, the same `  keep` / `- expected` / `+ actual` shape. */
+function lcsDiffEvidence(
+  expected: readonly string[],
+  actual: readonly string[],
+): string {
   const n = expected.length;
   const m = actual.length;
   const dp = Array.from({ length: n + 1 }, () =>
@@ -978,5 +1042,24 @@ export function diffEvidence(
       lines.push(`+ ${actual[j++]}`);
     else lines.push(`- ${expected[i++]}`);
   }
-  return { engine: "lcs-fallback", text: lines.join("\n") };
+  return lines.join("\n");
+}
+
+/**
+ * Evidence (never authority) for an ordered-list mismatch. Uses the documented `Bun.diff.arrays`
+ * runs when the runtime ships `Bun.diff`; otherwise, when the native call returns `undefined`
+ * past `maxEditLength`, or when a run no longer matches the documented shape, it falls back to a
+ * deterministic LCS. Both engines render `  keep` / `- expected` / `+ actual`, so a recorded
+ * mismatch reads the same on either.
+ *
+ * @see https://bun.com/reference/bun/diff
+ */
+export function diffEvidence(
+  expected: readonly string[],
+  actual: readonly string[],
+): { engine: string; text: string } {
+  const nativeText = bunDiffEvidence(expected, actual);
+  if (nativeText !== null)
+    return { engine: "Bun.diff.arrays", text: nativeText };
+  return { engine: "lcs-fallback", text: lcsDiffEvidence(expected, actual) };
 }

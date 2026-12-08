@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { hasGlobMeta } from "../lib/pm_policy.ts";
 import {
   checkWorkspacePacks,
   isPackedFileAllowed,
@@ -10,6 +13,31 @@ import {
 import { buildWorkspaceRunPlan } from "../scripts/dx_workspaces.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
+
+function exportTargets(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") {
+    if (value.startsWith("./")) out.push(value.slice(2));
+  } else if (Array.isArray(value)) {
+    for (const item of value) exportTargets(item, out);
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) exportTargets(item, out);
+  }
+  return out;
+}
+
+async function sourceAssets(packageDir: string): Promise<string[]> {
+  const sourceRoot = path.join(ROOT, packageDir, "src");
+  const files: string[] = [];
+  for await (const rel of new Bun.Glob("**/*").scan({
+    cwd: sourceRoot,
+    onlyFiles: true,
+    dot: true,
+  })) {
+    if (/\.(test|spec)\.[^/]+$/.test(rel)) continue;
+    files.push(`src/${rel.replaceAll("\\", "/")}`);
+  }
+  return files.sort();
+}
 
 describe("publish opt-in", () => {
   test("private is the default and never publishable", () => {
@@ -90,6 +118,33 @@ describe("pack allowlist", () => {
     expect(isPackedFileAllowed("a.ts", ["**/*.ts"])).toBe(true);
   });
 
+  test("bare parens are literal", () => {
+    expect(hasGlobMeta("app/(marketing)/page.tsx")).toBe(false);
+    expect(hasGlobMeta("@scope/pkg")).toBe(false);
+    expect(
+      isPackedFileAllowed("app/(marketing)/page.tsx", ["app/(marketing)"]),
+    ).toBe(true);
+    expect(
+      isPackedFileAllowed("app/(marketing)/page.tsx", [
+        "app",
+        "!app/(marketing)",
+      ]),
+    ).toBe(false);
+  });
+
+  test("extglob parens are glob", () => {
+    expect(hasGlobMeta("!(x)")).toBe(true);
+    expect(hasGlobMeta("!(x).min")).toBe(true);
+    expect(hasGlobMeta("@(ui|api)")).toBe(true);
+    expect(hasGlobMeta("+(a)")).toBe(true);
+    expect(hasGlobMeta("app/(marketing)/*")).toBe(true);
+  });
+
+  test("negation stripped, extglob negation kept", () => {
+    expect(hasGlobMeta("!*.min")).toBe(true);
+    expect(hasGlobMeta("!(x)")).toBe(true);
+  });
+
   test("negated entries exclude", () => {
     expect(
       isPackedFileAllowed("src/nested/b.ts", ["src", "!src/nested/**"]),
@@ -130,6 +185,86 @@ describe("workspace pack boundaries", () => {
       expect(entry.packedFiles).toContain("src/index.ts");
     }
   });
+
+  test("files globs preserve every non-test source asset", async () => {
+    const report = await checkWorkspacePacks(ROOT);
+    for (const entry of report.entries) {
+      for (const file of await sourceAssets(entry.dir)) {
+        expect(entry.packedFiles, `${entry.dir} dropped ${file}`).toContain(
+          file,
+        );
+      }
+      for (const file of entry.packedFiles) {
+        expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+      }
+    }
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "actual tarballs contain the same preserved assets and no tests",
+    async () => {
+      const report = await checkWorkspacePacks(ROOT);
+      for (const entry of report.entries) {
+        const destination = mkdtempSync(path.join(tmpdir(), "pack-tarball-"));
+        try {
+          const pack = Bun.spawnSync(
+            [
+              process.execPath,
+              "pm",
+              "pack",
+              "--ignore-scripts",
+              "--destination",
+              destination,
+            ],
+            {
+              cwd: path.join(ROOT, entry.dir),
+              stdout: "pipe",
+              stderr: "pipe",
+            },
+          );
+          expect(pack.exitCode, pack.stderr.toString()).toBe(0);
+          const tarball = readdirSync(destination).find((name) =>
+            name.endsWith(".tgz"),
+          );
+          expect(tarball).toBeDefined();
+          const listing = Bun.spawnSync(
+            ["tar", "-tzf", path.join(destination, tarball!)],
+            { stdout: "pipe", stderr: "pipe" },
+          );
+          expect(listing.exitCode).toBe(0);
+          const packed = new Set(
+            listing.stdout
+              .toString()
+              .split("\n")
+              .map((line) => line.trim())
+              .filter(
+                (line) => line.startsWith("package/") && !line.endsWith("/"),
+              )
+              .map((line) => line.slice("package/".length)),
+          );
+          for (const file of await sourceAssets(entry.dir)) {
+            expect(packed, `${entry.dir} tarball dropped ${file}`).toContain(
+              file,
+            );
+          }
+          for (const file of packed) {
+            expect(file).not.toMatch(/\.(test|spec)\.[^/]+$/);
+          }
+          expect(packed).toContain("package.json");
+          const manifest = (await Bun.file(
+            path.join(ROOT, entry.dir, "package.json"),
+          ).json()) as { exports?: unknown };
+          for (const target of exportTargets(manifest.exports)) {
+            expect(packed, `${entry.dir} export missing ${target}`).toContain(
+              target,
+            );
+          }
+        } finally {
+          rmSync(destination, { recursive: true, force: true });
+        }
+      }
+    },
+  );
 
   test("all @sportsdesk-ops workspace packages expose typecheck, lint, test scripts and resolve topological waves", async () => {
     for (const dir of WORKSPACE_PACK_DIRS) {

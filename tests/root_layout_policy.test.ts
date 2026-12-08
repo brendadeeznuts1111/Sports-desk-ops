@@ -45,13 +45,17 @@ export const ROOT_ENTRY_ALLOWLIST: Readonly<Record<string, string>> = {
   ".gitignore": "Git ignore rules read implicitly by git and Bun tooling.",
   ".mailmap":
     "Author identity canonicalization read implicitly by git shortlog/log and GitHub.",
+  ".rgignore":
+    "Ripgrep ignore rules read implicitly by ripgrep and the agent tooling.",
   "AGENTS.md":
     "Standing repository engineering and verification instructions read implicitly by coding agents.",
   "CONTRIBUTING.md":
     "GitHub-discovered contributor guide covering upstream Bun PR verification.",
+  LICENSE: "Repository license text (MIT).",
   "README.md": "GitHub-discovered repository orientation and runbook index.",
   "ROOT_LAYOUT.md":
     "Human-readable root layout map and Bun CLI flag semantics reference linked from README.md.",
+  bench: "Benchmark harnesses and reference probes.",
   bin: "Operator entrypoints (bin/dx, bin/wrangler), seed/image/XML CLIs, and CI AST gates.",
   "bun.lock": "Bun text lockfile read implicitly by bun install and bun ci.",
   "bunfig.toml":
@@ -198,7 +202,6 @@ describe("root layout policy", () => {
     const actualSet = new Set(trackedRootEntries());
     expect(actualSet.has("skills-lock.json")).toBe(false);
     expect(actualSet.has("seed-profiles.sql")).toBe(false);
-    expect(actualSet.has("bench")).toBe(false);
     expect(actualSet.has(".oxlintrc.json")).toBe(false);
     expect(actualSet.has(".oxlintrc.type-aware.json")).toBe(false);
   });
