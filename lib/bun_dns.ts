@@ -42,7 +42,7 @@ export const SPORTSDESK_CORE_HOSTS: readonly HostTarget[] = [
   {
     hostname: "api.telegram.org",
     port: 443,
-    serviceName: "Telegram Bot API (@demodevdeskbot)",
+    serviceName: "Telegram Bot API (@DeskByOps_bot)",
   },
   {
     hostname: "desk.bookdeskops.com",

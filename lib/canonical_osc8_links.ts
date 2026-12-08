@@ -6,7 +6,7 @@
  *  - Fantasy402 Customer Accounts & Manager Portals
  *  - SportsDesk Sub-Agents & Downline Nodes
  *  - Official OpenAPI 3.1 Documentation & Scalar Portals
- *  - Telegram Bot (@demodevdeskbot) & Telegram Mini App (TMA)
+ *  - Telegram Bot (@DeskByOps_bot) & Telegram Mini App (TMA)
  *  - Cloudflare R2 Public Gateways
  */
 
@@ -27,8 +27,8 @@ export const CANONICAL_DOMAINS = {
   DOCS_PORTAL: "https://fantasy402-docs-4ay.pages.dev",
   CUSTOM_DOCS_DOMAIN: "https://docs.bookdeskops.com",
   R2_PUBLIC_GATEWAY: "https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev",
-  TELEGRAM_BOT: "https://t.me/demodevdeskbot",
-  TELEGRAM_MINIAPP: "https://t.me/demodevdeskbot/app",
+  TELEGRAM_BOT: "https://t.me/DeskByOps_bot",
+  TELEGRAM_MINIAPP: "https://t.me/DeskByOps_bot/app",
   GITHUB_REPO: "https://github.com/bw496915-cmyk/Sports-desk-ops",
 } as const;
 

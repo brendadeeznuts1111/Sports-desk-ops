@@ -6483,11 +6483,12 @@
         "1-step",
         "app",
         "automated",
-        "betto",
+        "bettor",
         "bot",
         "daemon",
-        "demodevdeskbot",
         "deployment",
+        "deskbyops",
+        "deskbyops_bot",
         "details",
         "diagnostics",
         "docs",
@@ -6502,13 +6503,12 @@
         "runbooks",
         "setup",
         "sportsdesk",
-        "step",
-        "telegram"
+        "step"
       ],
       "kind": "runbook",
       "name": "SportsDesk & Fantasy402 Production VPS & Domain Deployment Runbook",
       "path": "docs/runbooks/vps_domain_setup_runbook.md",
-      "summary": "SportsDesk & Fantasy402 Production VPS & Domain Deployment Runbook — This guide details the deployment of the SportsDesk & Fantasy402 Ops Daemon, Telegram Bot (@demodevdeskbot), Telegram Mini App (TMA), and Live Betto...",
+      "summary": "SportsDesk & Fantasy402 Production VPS & Domain Deployment Runbook — This guide details the deployment of the SportsDesk & Fantasy402 Ops Daemon, Telegram Bot (@DeskByOps_bot), Telegram Mini App (TMA), and Live Bettor...",
       "surface": "runbook"
     },
     {

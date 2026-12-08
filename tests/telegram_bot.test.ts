@@ -100,7 +100,7 @@ describe("Telegram bot commands", () => {
 
   test("test_assert_bot_suffix_and_unknown_report_handled", async () => {
     await makeBot().handleUpdate(
-      message(Number(AUTHORIZED), "/report@demodevdeskbot NOPE"),
+      message(Number(AUTHORIZED), "/report@DeskByOps_bot NOPE"),
     );
     expect(calls[0]!.body.text).toContain("Unknown report");
   });

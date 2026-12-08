@@ -34,6 +34,9 @@ fi
 # Gather configuration parameters
 DOMAIN="${1:-}"
 BOT_TOKEN="${2:-${TELEGRAM_BOT_TOKEN:-}}"
+# Public bot handle; override for a fork or a rename. The .env is upserted below so a
+# redeploy cannot leave a stale handle in front of operators.
+BOT_USERNAME="${TELEGRAM_BOT_USERNAME:-DeskByOps_bot}"
 WEBHOOK_SECRET="${3:-deskops_secure_secret_token_$(date +%s)}"
 
 if [ -z "$DOMAIN" ]; then
@@ -143,7 +146,7 @@ R2_PUBLIC_URL=\${R2_PUBLIC_URL:-https://pub-d061f943df0e4477ba7ff200721eddb1.r2.
 
 # Telegram Bot Integration
 TELEGRAM_BOT_TOKEN=\${BOT_TOKEN}
-TELEGRAM_BOT_USERNAME=demodevdeskbot
+TELEGRAM_BOT_USERNAME=${BOT_USERNAME}
 TELEGRAM_MINIAPP_URL=https://\${DOMAIN}/miniapp
 TELEGRAM_WEBHOOK_URL=https://\${DOMAIN}/telegram/webhook
 TELEGRAM_WEBHOOK_SECRET=\${WEBHOOK_SECRET}
@@ -152,6 +155,15 @@ EOF
 fi
 
 chmod 600 "$APP_DIR/.env"
+
+# Keep an existing .env's bot identity current: a rename must not leave the deployed
+# username (and the links derived from it) pointing at the old bot.
+if grep -qE '^TELEGRAM_BOT_USERNAME=' "$APP_DIR/.env"; then
+  sed -i.bak -E "s|^TELEGRAM_BOT_USERNAME=.*|TELEGRAM_BOT_USERNAME=${BOT_USERNAME}|" "$APP_DIR/.env"
+  rm -f "$APP_DIR/.env.bak"
+else
+  printf '\nTELEGRAM_BOT_USERNAME=%s\n' "$BOT_USERNAME" >> "$APP_DIR/.env"
+fi
 
 # The dashboard reads /api/* through Nginx, where the daemon cannot see a loopback peer, so it
 # needs the admin token. Generate one when the copied .env does not carry one and print it once.
@@ -323,5 +335,5 @@ echo -e "• ${BOLD}Telegram MiniApp${NC} : https://${DOMAIN}/miniapp"
 echo -e "• ${BOLD}Telegram Webhook${NC} : https://${DOMAIN}/telegram/webhook"
 echo -e "• ${BOLD}Healthcheck${NC}      : https://${DOMAIN}/health"
 echo -e "• ${BOLD}Service Logs${NC}     : journalctl -u ${SERVICE_NAME} -f"
-echo -e "• ${BOLD}Telegram Bot${NC}     : https://t.me/demodevdeskbot"
+echo -e "• ${BOLD}Telegram Bot${NC}     : https://t.me/${BOT_USERNAME}"
 echo -e "${CYAN}==============================================================================${NC}"
