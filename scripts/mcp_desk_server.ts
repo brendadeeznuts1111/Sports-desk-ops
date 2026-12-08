@@ -45,8 +45,33 @@ import {
   McpToolHandler,
   type JsonSchemaPropertySpec,
 } from "../lib/mcp_tool_handler.ts";
+import { WorkspacePathGuard } from "../lib/workspace_path_guard.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
+const TERMINAL_PROFILE_ALLOWED_DIRS = [
+  "scratch",
+  "data",
+  "tests/fixtures",
+] as const;
+
+function validateDeskToolPathArgs(
+  toolName: string,
+  validated: Readonly<Record<string, unknown>>,
+  repoPath: string,
+): void {
+  if (
+    toolName === "sportsdesk_terminal_profile" &&
+    typeof validated.db === "string"
+  ) {
+    WorkspacePathGuard.resolveAllowlistedPath(validated.db, {
+      repoRoot: repoPath,
+      allowedDirs: TERMINAL_PROFILE_ALLOWED_DIRS,
+      allowedExtensions: [".sqlite", ".db"],
+      bindingName: "sportsdesk_terminal_profile",
+      errorCode: "ERR_MCP_PATH_FORBIDDEN",
+    });
+  }
+}
 
 /** Path of this server, relative to the checkout. Both MCP configs end with it. */
 export const DESK_MCP_RELATIVE_SCRIPT = "scripts/mcp_desk_server.ts";
@@ -95,8 +120,9 @@ const SPORTSDESK_SEARCH_INPUT_SHAPE = {
     .number()
     .int()
     .min(0)
+    .max(10_000)
     .optional()
-    .describe("Zero-based pagination offset (default 0)."),
+    .describe("Zero-based pagination offset (0..10000, default 0)."),
   query: z
     .string()
     .max(200)
@@ -149,10 +175,10 @@ const SPORTSDESK_SEARCH_OUTPUT_SHAPE = {
 } as const;
 
 const SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA = z.union([
-  z.string(),
-  z.number(),
+  z.string().max(512),
+  z.number().finite(),
   z.boolean(),
-  z.array(z.string()),
+  z.array(z.string().max(256)).max(32),
 ]);
 
 const SPORTSDESK_MACRO_INPUT_SHAPE = {
@@ -174,10 +200,14 @@ const SPORTSDESK_MACRO_INPUT_SHAPE = {
       "Required when action='run': name of the registered read-only command macro to execute.",
     ),
   params: z
-    .record(z.string(), SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA)
+    .record(z.string().min(1).max(64), SPORTSDESK_MACRO_PARAM_VALUE_SCHEMA)
+    .refine(
+      (record) => Object.keys(record).length <= 32,
+      "params may contain at most 32 keys",
+    )
     .optional()
     .describe(
-      "Optional typed parameters validated against the target macro's strict Zod schema.",
+      "Optional typed parameters validated against the target macro's strict Zod schema (max 32 keys).",
     ),
 } as const;
 
@@ -269,6 +299,7 @@ export function runDeskTool(
   tool: DeskToolDefinition,
   args: Readonly<Record<string, unknown>>,
   timeoutMs: number = DEFAULT_MCP_TOOL_TIMEOUT_MS,
+  repoPath: string = REPO_ROOT,
 ): Promise<CallToolResult> {
   return McpToolHandler.execute<Readonly<Record<string, unknown>>>(
     {
@@ -277,7 +308,10 @@ export function runDeskTool(
       fallbackErrorCode: "ERR_DESK_TOOL_FAILED",
       timeoutMs,
       strictInput: tool.parameters.additionalProperties === false,
-      handler: (validated) => tool.execute(validated),
+      handler: (validated) => {
+        validateDeskToolPathArgs(tool.name, validated, repoPath);
+        return tool.execute(validated);
+      },
     },
     args,
   );
@@ -351,6 +385,7 @@ function buildDeskMacroContext(
           `Invalid arguments for '${tool.name}': ${parsed.error.message}`,
         );
       }
+      validateDeskToolPathArgs(tool.name, parsed.data, repoPath);
       return tool.execute(parsed.data);
     };
   }
@@ -441,7 +476,7 @@ export function createDeskMcpServer(
           openWorldHint: OPEN_WORLD_TOOLS.has(tool.name),
         },
       },
-      (args) => runDeskTool(tool, args, toolTimeoutMs),
+      (args) => runDeskTool(tool, args, toolTimeoutMs, repoPath),
     );
   }
 
@@ -489,7 +524,9 @@ if (import.meta.main) {
   try {
     await createDeskMcpServer().connect(new StdioServerTransport());
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = McpToolHandler.redactErrorText(
+      error instanceof Error ? error.message : String(error),
+    );
     console.error(`sportsdesk-desk MCP failed to start: ${message}`);
     process.exit(1);
   }

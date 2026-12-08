@@ -50,10 +50,18 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import {
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 
 export const name = "sportsdesk-ops";
 
@@ -5590,8 +5598,65 @@ export function apply(ctx, config) {
         }
 
         const argv = ["cli/terminal_profile.ts", "--json"];
-        if (typeof request.db === "string")
-          argv.push("--db", request.db.trim());
+        if (typeof request.db === "string") {
+          const trimmedDb = request.db.trim();
+          const posixDb = trimmedDb.replaceAll("\\", "/");
+          const forbiddenSecret =
+            /(?:^|\/)(?:\.env(?:\.|$)|cloudflare\.env$|\.npmrc$|\.netrc$|id_rsa(?:\.|$)|id_ed25519(?:\.|$)|.*(?:secret|token|credential|password|keychain|cookie|session|service[-_]?account|auth).*|.*\.(?:pem|key|p12|pfx)$)/iu;
+          const allowedDirs = ["scratch", "data", "tests/fixtures"];
+          const inAllowed = (rel) =>
+            allowedDirs.some((dir) => rel === dir || rel.startsWith(`${dir}/`));
+          if (
+            trimmedDb.includes("\0") ||
+            /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmedDb) ||
+            posixDb.split("/").includes("..") ||
+            !/\.(?:sqlite|db)$/iu.test(posixDb) ||
+            forbiddenSecret.test(posixDb)
+          ) {
+            return invalidArguments(
+              "ERR_MCP_PATH_FORBIDDEN: db must be a .sqlite/.db path inside scratch/, data/, or tests/fixtures/ without traversal or secret-named segments.",
+            );
+          }
+          const rootReal = realpathSync(repoPath);
+          const candidate = isAbsolute(trimmedDb)
+            ? resolve(trimmedDb)
+            : resolve(rootReal, trimmedDb);
+          const relCandidate = relative(rootReal, candidate).replaceAll(
+            "\\",
+            "/",
+          );
+          if (
+            relCandidate === "" ||
+            relCandidate.startsWith("..") ||
+            isAbsolute(relCandidate) ||
+            !inAllowed(relCandidate)
+          ) {
+            return invalidArguments(
+              "ERR_MCP_PATH_FORBIDDEN: db must resolve inside scratch/, data/, or tests/fixtures/.",
+            );
+          }
+          let probe = existsSync(candidate) ? candidate : dirname(candidate);
+          while (!existsSync(probe) && dirname(probe) !== probe) {
+            probe = dirname(probe);
+          }
+          if (existsSync(probe)) {
+            const relReal = relative(rootReal, realpathSync(probe)).replaceAll(
+              "\\",
+              "/",
+            );
+            if (
+              relReal.startsWith("..") ||
+              isAbsolute(relReal) ||
+              (relReal !== "" && !inAllowed(relReal)) ||
+              forbiddenSecret.test(relReal)
+            ) {
+              return invalidArguments(
+                "ERR_MCP_PATH_FORBIDDEN: db symlink target escapes allowlisted directories.",
+              );
+            }
+          }
+          argv.push("--db", trimmedDb);
+        }
         if (typeof request.profile === "string") {
           argv.push("--profile", request.profile.trim());
         }

@@ -750,38 +750,9 @@ export function runGetChannelProvenanceTool(
     };
   } catch (error) {
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    const errorCode =
-      error instanceof SportsdeskMcpWireError
-        ? error.errorCode
-        : "invalid_provenance_query";
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode,
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "invalid_provenance_query");
   }
 }
 
@@ -1122,41 +1093,16 @@ export function runGetBridgeChannelCatalogTool(
               errorCode: `GATE_0${error.gate}_${error.section}`,
               gate: error.gate,
               section: error.section,
-              message: error.message,
+              message: McpToolHandler.redactErrorText(error.message),
             }),
           },
         ],
       };
     }
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "bridge_catalog_error",
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "bridge_catalog_error");
   }
 }
 
@@ -1304,19 +1250,10 @@ function quantizeSlippageBpsFailClosed(rawBps: number): number {
 }
 
 function slippagePolicyValidationError(message: string): CallToolResult {
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          ok: false,
-          errorCode: "invalid_slippage_policy",
-          message,
-        }),
-      },
-    ],
-  };
+  return McpToolHandler.errorResult(
+    new Error(message),
+    "invalid_slippage_policy",
+  );
 }
 
 export function runCheckSorSlippageTool(
@@ -1480,20 +1417,12 @@ export function runCheckSorSlippageTool(
       };
     }
   } else if (observedSlippageBps === null) {
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "missing_slippage_input",
-            message:
-              "Provide either slippageBps or asks (with optional budgetUsd) to evaluate SOR-1 slippage.",
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(
+      new Error(
+        "Provide either slippageBps or asks (with optional budgetUsd) to evaluate SOR-1 slippage.",
+      ),
+      "missing_slippage_input",
+    );
   }
 
   let blockReason: string | null = walkBlockReason;
@@ -1694,19 +1623,12 @@ export function runDecodeNshFrameTool(
   try {
     const bytes = decodeWirePayloadToBytes(input.payload, input.encoding);
     if (bytes.byteLength > NSH_FRAME_BYTE_LENGTH) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: "oversized_frame",
-              message: `NSH frame must be exactly ${NSH_FRAME_BYTE_LENGTH} bytes (got ${bytes.byteLength})`,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(
+        new Error(
+          `NSH frame must be exactly ${NSH_FRAME_BYTE_LENGTH} bytes (got ${bytes.byteLength})`,
+        ),
+        "oversized_frame",
+      );
     }
 
     const frame = readNshBinaryFrame(bytes);
@@ -1796,49 +1718,9 @@ export function runDecodeNshFrameTool(
     };
   } catch (error) {
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    if (error instanceof SportsdeskMcpWireError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.errorCode,
-              message: error.message,
-            }),
-          },
-        ],
-      };
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "invalid_encoding",
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "invalid_encoding");
   }
 }
 

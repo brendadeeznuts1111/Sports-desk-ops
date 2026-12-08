@@ -1,12 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import ts from "typescript";
 import {
   CodeModeRunner,
   createSportsdeskCodeModeHostRunner,
 } from "../lib/code_mode.ts";
 import { runGuestCell } from "../lib/quickjs_code_mode.ts";
+import { createDeskMcpServer } from "../scripts/mcp_desk_server.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
@@ -31,13 +41,11 @@ const DYNAMIC_CONSTRUCTOR_NAMES = new Set([
 ]);
 
 /**
- * Sole non-guest verification parser allowlisted to parse extracted portal
- * method definitions. Guest/code-mode modules (`lib/code_mode.ts`,
- * `lib/code_mode_host.ts`, etc.) may NEVER appear here.
+ * Zero production modules are permitted to perform host-realm string codegen
+ * (`eval`, `new Function`, `AsyncFunction`, `node:vm`). All dynamic guest/oracle
+ * execution runs inside the isolated QuickJS WASM sandbox.
  */
-const HOST_REALM_CODEGEN_ALLOWLIST = new Set<string>([
-  "lib/f402_portal_hierarchy_oracle.ts",
-]);
+const HOST_REALM_CODEGEN_ALLOWLIST = new Set<string>([]);
 
 const PRODUCTION_ROOTS = [
   "lib",
@@ -108,6 +116,29 @@ function findHostRealmEvalViolations(
       violations.push(`${relPath}: ${node.expression.text}(...)`);
     }
     if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      (node.moduleSpecifier.text === "node:vm" ||
+        node.moduleSpecifier.text === "vm")
+    ) {
+      violations.push(
+        `${relPath}: import from '${node.moduleSpecifier.text}' host-realm vm`,
+      );
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "require" &&
+      node.arguments.length === 1 &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      (node.arguments[0].text === "node:vm" || node.arguments[0].text === "vm")
+    ) {
+      violations.push(
+        `${relPath}: require('${node.arguments[0].text}') host-realm vm`,
+      );
+    }
+    if (
       ts.isPropertyAccessExpression(node) &&
       node.name.text === "constructor" &&
       ts.isCallExpression(node.expression) &&
@@ -129,7 +160,7 @@ function findHostRealmEvalViolations(
 }
 
 describe("code-mode sandbox & host-realm eval repo policy", () => {
-  test("production modules ban AsyncFunction/Function/eval host-realm execution outside the reviewed non-guest parser", () => {
+  test("production modules ban AsyncFunction/Function/eval/node:vm host-realm execution with zero allowlisted files", () => {
     const proc = Bun.spawnSync(["git", "ls-files"], {
       cwd: REPO_ROOT,
       stdout: "pipe",
@@ -151,11 +182,8 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
       violations.push(...findHostRealmEvalViolations(relPath, sourceText));
     }
 
-    // Explicitly guarantee code_mode modules are never allowlisted and clean.
-    expect(HOST_REALM_CODEGEN_ALLOWLIST.has("lib/code_mode.ts")).toBe(false);
-    expect(HOST_REALM_CODEGEN_ALLOWLIST.has("lib/code_mode_host.ts")).toBe(
-      false,
-    );
+    // Zero production modules may be allowlisted for host-realm codegen.
+    expect(HOST_REALM_CODEGEN_ALLOWLIST.size).toBe(0);
     expect(violations).toEqual([]);
   }, 30_000);
 
@@ -235,7 +263,8 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
     expect(hung.success).toBe(false);
     expect(hung.error?.message).toContain("ERR_CODE_MODE_TIMEOUT");
 
-    // read_json_file confinement on desk host runner.
+    // read_json_file confinement on desk host runner (including secret filenames
+    // and non-existent leaves under symlinked parent directories).
     const deskRunner = createSportsdeskCodeModeHostRunner();
     for (const badPath of [
       "../package.json",
@@ -245,12 +274,66 @@ describe("code-mode sandbox & host-realm eval repo policy", () => {
       "package.json",
       "docs/engineering-standards.md",
       "data/secret-token.json",
+      "data/auth.json",
+      "data/cookies.json",
+      "data/session.json",
+      "data/id_rsa.json",
     ]) {
       const res = await deskRunner.execute(
         `return await tools.read_json_file({ path: ${JSON.stringify(badPath)} });`,
       );
       expect(res.success).toBe(false);
       expect(res.error?.message).toContain("ERR_CODE_MODE_PATH_FORBIDDEN");
+    }
+
+    // Symlink parent escape for a non-existent file must fail closed on both
+    // read_json_file and sportsdesk_terminal_profile.
+    const externalTmp = mkdtempSync(join(tmpdir(), "path-guard-escape-"));
+    const scratchDir = resolve(REPO_ROOT, "scratch");
+    mkdirSync(scratchDir, { recursive: true });
+    const symlinkName = `.tmp-escape-link-${process.pid}-${Date.now()}`;
+    const symlinkPath = join(scratchDir, symlinkName);
+    symlinkSync(externalTmp, symlinkPath);
+    const client = new Client({
+      name: "path-guard-policy-test",
+      version: "1.0.0",
+    });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    const deskServer = createDeskMcpServer();
+    await Promise.all([
+      deskServer.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+    try {
+      const symlinkJson = await deskRunner.execute(
+        `return await tools.read_json_file({ path: ${JSON.stringify(`scratch/${symlinkName}/missing.json`)} });`,
+      );
+      expect(symlinkJson.success).toBe(false);
+      expect(symlinkJson.error?.message).toContain(
+        "ERR_CODE_MODE_PATH_FORBIDDEN",
+      );
+
+      for (const badDb of [
+        "/etc/passwd",
+        "/Users/operator/secret.sqlite",
+        "../package.json",
+        "package.json",
+        "scratch/secret-token.sqlite",
+        "scratch/auth.sqlite",
+        `scratch/${symlinkName}/missing.sqlite`,
+      ]) {
+        const res = await client.callTool({
+          name: "sportsdesk_terminal_profile",
+          arguments: { db: badDb },
+        });
+        expect(res.isError, `db=${badDb} should fail closed`).toBe(true);
+        expect(JSON.stringify(res)).toContain("ERR_MCP_PATH_FORBIDDEN");
+      }
+    } finally {
+      await client.close();
+      rmSync(symlinkPath, { force: true });
+      rmSync(externalTmp, { recursive: true, force: true });
     }
   }, 30_000);
 
