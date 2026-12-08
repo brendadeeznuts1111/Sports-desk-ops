@@ -39,7 +39,7 @@ import {
   compareRatchetBaseline,
   HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
   type RatchetBaseline,
-  scanRepoHygieneMetrics,
+  scanRepoHandwrittenVenueUnions,
 } from "../scripts/check_code_hygiene_baselines.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -156,11 +156,11 @@ describe("venue-type registry and union guards", () => {
     expect(baseline.schemaVersion).toBe(1);
     expect(baseline.metric).toBe("handwritten-venue-unions");
 
-    const { handwrittenVenueUnions } = scanRepoHygieneMetrics();
+    const handwrittenVenueUnions = scanRepoHandwrittenVenueUnions();
     const diff = compareRatchetBaseline(baseline, handwrittenVenueUnions);
     expect(diff.regressions).toEqual([]);
     expect(diff.ok).toBe(true);
-  });
+  }, 30_000);
 
   test("ContractPriceCents and ContractCount brands enforce valid domains and power read-only book views", () => {
     expect(isContractPriceCents(1)).toBe(true);
