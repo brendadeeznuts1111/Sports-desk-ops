@@ -1,17 +1,27 @@
 import { z } from "zod";
+import {
+  CodemodeMacroSandbox,
+  CodemodeSandboxError,
+  DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES,
+  type CodemodeToolBinding,
+} from "./codemode_macro_sandbox.ts";
+import { McpToolHandler } from "./mcp_tool_handler.ts";
 
 /**
  * @file lib/code_mode.ts
- * @description Native Bun Code Mode engine for programmatic tool orchestration.
+ * @description Sandboxed Bun Code Mode engine for programmatic tool orchestration.
  *
- * Implements Claude Code's Code Mode paradigm (https://code.claude.com/docs/en/code-mode):
- * Instead of iterative single-tool calling across conversational turns, the agent writes
- * TypeScript/JavaScript that orchestrates multiple tools, filters large data payloads in-memory,
- * and returns concise structured projections, saving up to 90%+ context window tokens.
+ * Guest TypeScript/JavaScript is stripped with `Bun.Transpiler` on the host and
+ * executed inside an isolated QuickJS WASM sandbox (`lib/codemode_macro_sandbox.ts`)
+ * with zero network, filesystem, or environment globals (`fetch`, `Bun`, `process`,
+ * `require`, `module`, `fs`, `env` are all absent). Guest code can only invoke
+ * explicitly registered `tools.*` and `mcp.<server>.*` host bindings under bounded
+ * timeouts, tool-call budgets, output size caps, and error/log redaction.
  */
 
 /**
- * Host factories: `lib/code_mode_host.ts`. Profile cells: `lib/code_mode_profile.ts` + `quickjs_code_mode.ts`.
+ * Sandboxed desk-spine factory: `lib/code_mode_host.ts`.
+ * Profile cells: `lib/code_mode_profile.ts` + `lib/quickjs_code_mode.ts`.
  */
 export {
   createSportsdeskCodeModeHostRunner,
@@ -60,16 +70,15 @@ export interface CodeModeExecutionResult<T = unknown> {
 export interface CodeModeOptions {
   /** Maximum execution duration before timing out (default 30,000ms). */
   readonly timeoutMs?: number;
+  /** Maximum duration for a single tool invocation (default min(timeoutMs, 10,000ms)). */
+  readonly perCallTimeoutMs?: number;
   /** Maximum tool invocations allowed within one script (default 100). */
   readonly maxToolCalls?: number;
+  /** Maximum serialized JSON return size in bytes (default 256,000). */
+  readonly maxOutputBytes?: number;
   /** Cancellation signal. */
   readonly signal?: AbortSignal;
 }
-
-const AsyncFunction = Object.getPrototypeOf(async function () {})
-  .constructor as new (
-  ...args: string[]
-) => (...args: unknown[]) => Promise<unknown>;
 
 export class CodeModeRunner {
   private readonly tools = new Map<string, CodeModeTool>();
@@ -146,7 +155,8 @@ export class CodeModeRunner {
   }
 
   /**
-   * Executes a TypeScript/JavaScript script with injected `tools` and `mcp` proxies.
+   * Executes a TypeScript/JavaScript script inside an isolated QuickJS WASM
+   * sandbox with injected read-only `tools` and `mcp` proxies.
    */
   public async execute<T = unknown>(
     code: string,
@@ -154,162 +164,17 @@ export class CodeModeRunner {
   ): Promise<CodeModeExecutionResult<T>> {
     const startTime = performance.now();
     const timeoutMs = options.timeoutMs ?? 30_000;
+    const perCallTimeoutMs =
+      options.perCallTimeoutMs ?? Math.min(timeoutMs, 10_000);
     const maxToolCalls = options.maxToolCalls ?? 100;
-    const logs: string[] = [];
+    const maxOutputBytes =
+      options.maxOutputBytes ?? DEFAULT_CODE_MODE_MAX_OUTPUT_BYTES;
     const toolCalls: ToolCallTelemetry[] = [];
-
     let totalRawToolBytes = 0;
-    let callCount = 0;
-
-    // Build tools proxy
-    const toolsProxy = new Proxy(
-      {},
-      {
-        get: (_target, prop: string | symbol) => {
-          if (typeof prop !== "string") return undefined;
-          const tool = this.tools.get(prop);
-          if (!tool) {
-            return () => {
-              throw new Error(
-                `ERR_CODE_MODE_TOOL_NOT_FOUND: Tool 'tools.${prop}' is not registered.`,
-              );
-            };
-          }
-
-          return async (args: Record<string, unknown> = {}) => {
-            if (options.signal?.aborted) {
-              throw (
-                options.signal.reason ??
-                new Error("ERR_CODE_MODE_ABORTED: Script execution aborted.")
-              );
-            }
-            if (++callCount > maxToolCalls) {
-              throw new Error(
-                `ERR_CODE_MODE_MAX_CALLS_EXCEEDED: Script exceeded maximum permitted tool calls (${maxToolCalls}).`,
-              );
-            }
-
-            const toolStart = performance.now();
-            let success = false;
-            let rawBytes = 0;
-            try {
-              if (tool.parameters instanceof z.ZodType) {
-                tool.parameters.parse(args);
-              }
-              const output = await tool.handler(args);
-              success = true;
-              try {
-                rawBytes = JSON.stringify(output)?.length ?? 0;
-              } catch {
-                rawBytes = 0;
-              }
-              totalRawToolBytes += rawBytes;
-              return output;
-            } finally {
-              const toolDuration = performance.now() - toolStart;
-              toolCalls.push({
-                tool: `tools.${tool.name}`,
-                args,
-                durationMs: toolDuration,
-                success,
-                rawBytes,
-              });
-            }
-          };
-        },
-      },
-    );
-
-    // Build mcp proxy
-    const mcpProxy = new Proxy(
-      {},
-      {
-        get: (_target, serverName: string | symbol) => {
-          if (typeof serverName !== "string") return undefined;
-          const server = this.mcpServers.get(serverName);
-          if (!server) {
-            return undefined;
-          }
-
-          return new Proxy(
-            {},
-            {
-              get: (_subTarget, toolName: string | symbol) => {
-                if (typeof toolName !== "string") return undefined;
-                const tool = server.get(toolName);
-                if (!tool) {
-                  return () => {
-                    throw new Error(
-                      `ERR_CODE_MODE_TOOL_NOT_FOUND: Tool 'mcp.${serverName}.${toolName}' is not registered.`,
-                    );
-                  };
-                }
-
-                return async (args: Record<string, unknown> = {}) => {
-                  if (options.signal?.aborted) {
-                    throw (
-                      options.signal.reason ??
-                      new Error(
-                        "ERR_CODE_MODE_ABORTED: Script execution aborted.",
-                      )
-                    );
-                  }
-                  if (++callCount > maxToolCalls) {
-                    throw new Error(
-                      `ERR_CODE_MODE_MAX_CALLS_EXCEEDED: Script exceeded maximum permitted tool calls (${maxToolCalls}).`,
-                    );
-                  }
-
-                  const toolStart = performance.now();
-                  let success = false;
-                  let rawBytes = 0;
-                  try {
-                    const output = await tool.handler(args);
-                    success = true;
-                    try {
-                      rawBytes = JSON.stringify(output)?.length ?? 0;
-                    } catch {
-                      rawBytes = 0;
-                    }
-                    totalRawToolBytes += rawBytes;
-                    return output;
-                  } finally {
-                    const toolDuration = performance.now() - toolStart;
-                    toolCalls.push({
-                      tool: `mcp.${serverName}.${tool.name}`,
-                      args,
-                      durationMs: toolDuration,
-                      success,
-                      rawBytes,
-                    });
-                  }
-                };
-              },
-            },
-          );
-        },
-      },
-    );
-
-    // Console logger capture
-    const consoleCapture = {
-      log: (...args: unknown[]) =>
-        logs.push(
-          args
-            .map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a)))
-            .join(" "),
-        ),
-      warn: (...args: unknown[]) =>
-        logs.push(`[WARN] ${args.map((a) => String(a)).join(" ")}`),
-      error: (...args: unknown[]) =>
-        logs.push(`[ERROR] ${args.map((a) => String(a)).join(" ")}`),
-      info: (...args: unknown[]) =>
-        logs.push(args.map((a) => String(a)).join(" ")),
-    };
 
     let transformedBody: string;
     try {
-      const wrapped = `export const __code_mode_entry = async (tools, mcp, console) => {\n${code}\n};`;
+      const wrapped = `export const __code_mode_entry = async () => {\n${code}\n};`;
       const transformedModule = this.transpiler.transformSync(wrapped);
       const start = transformedModule.indexOf("{");
       const end = transformedModule.lastIndexOf("}");
@@ -321,13 +186,16 @@ export class CodeModeRunner {
       transformedBody = transformedModule.slice(start + 1, end);
     } catch (err) {
       const durationMs = performance.now() - startTime;
+      const rawMessage = err instanceof Error ? err.message : String(err);
       return {
         success: false,
         error: {
-          message: `ERR_CODE_MODE_TRANSPILE: ${err instanceof Error ? err.message : String(err)}`,
-          stack: err instanceof Error ? err.stack : undefined,
+          code: "ERR_CODE_MODE_TRANSPILE",
+          message: McpToolHandler.redactErrorText(
+            `ERR_CODE_MODE_TRANSPILE: ${rawMessage}`,
+          ),
         },
-        logs,
+        logs: [],
         telemetry: {
           durationMs,
           toolCalls,
@@ -339,39 +207,74 @@ export class CodeModeRunner {
       };
     }
 
-    // Execute with timeout and cancellation
-    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutTimer = setTimeout(() => {
-        reject(
-          new Error(
-            `ERR_CODE_MODE_TIMEOUT: Execution exceeded timeout limit of ${timeoutMs}ms.`,
-          ),
-        );
-      }, timeoutMs);
-    });
+    const wrapToolBinding = (
+      label: string,
+      tool: CodeModeTool,
+      validateZod: boolean,
+    ): CodemodeToolBinding => {
+      return async (args: Readonly<Record<string, unknown>>) => {
+        const toolStart = performance.now();
+        let success = false;
+        let rawBytes = 0;
+        try {
+          if (validateZod && tool.parameters instanceof z.ZodType) {
+            tool.parameters.parse(args);
+          }
+          const output = await tool.handler(args as Record<string, unknown>);
+          success = true;
+          try {
+            rawBytes = JSON.stringify(output)?.length ?? 0;
+          } catch {
+            // Non-JSON-serializable intermediate return reports 0 raw bytes before sandbox marshaling rejects it.
+            rawBytes = 0;
+          }
+          totalRawToolBytes += rawBytes;
+          return output;
+        } finally {
+          const toolDuration = performance.now() - toolStart;
+          toolCalls.push({
+            tool: label,
+            args,
+            durationMs: toolDuration,
+            success,
+            rawBytes,
+          });
+        }
+      };
+    };
 
-    const executionPromise = (async () => {
-      const runnerFn = new AsyncFunction(
-        "tools",
-        "mcp",
-        "console",
-        transformedBody,
-      );
-      return (await runnerFn(toolsProxy, mcpProxy, consoleCapture)) as T;
-    })();
+    const toolBindings: Record<string, CodemodeToolBinding> = {};
+    for (const [name, tool] of this.tools.entries()) {
+      toolBindings[name] = wrapToolBinding(`tools.${name}`, tool, true);
+    }
+
+    const mcpBindings: Record<string, Record<string, CodemodeToolBinding>> = {};
+    for (const [serverName, serverTools] of this.mcpServers.entries()) {
+      const boundServer: Record<string, CodemodeToolBinding> = {};
+      for (const [toolName, tool] of serverTools.entries()) {
+        boundServer[toolName] = wrapToolBinding(
+          `mcp.${serverName}.${toolName}`,
+          tool,
+          false,
+        );
+      }
+      mcpBindings[serverName] = boundServer;
+    }
 
     try {
-      const result = await Promise.race([executionPromise, timeoutPromise]);
+      const execution = await CodemodeMacroSandbox.executeCodeMode(
+        transformedBody,
+        { tools: toolBindings, mcp: mcpBindings },
+        {
+          timeoutMs,
+          perCallTimeoutMs,
+          maxToolCalls,
+          maxOutputBytes,
+          signal: options.signal,
+        },
+      );
       const durationMs = performance.now() - startTime;
-
-      let outputBytes = 0;
-      try {
-        outputBytes = JSON.stringify(result)?.length ?? 0;
-      } catch {
-        outputBytes = 0;
-      }
-
+      const outputBytes = execution.outputBytes;
       const tokenSavingsRatio =
         totalRawToolBytes > 0 && outputBytes > 0
           ? Number((totalRawToolBytes / outputBytes).toFixed(2))
@@ -379,8 +282,8 @@ export class CodeModeRunner {
 
       return {
         success: true,
-        result,
-        logs,
+        result: execution.result as T,
+        logs: execution.logs,
         telemetry: {
           durationMs,
           toolCalls,
@@ -392,13 +295,16 @@ export class CodeModeRunner {
       };
     } catch (err) {
       const durationMs = performance.now() - startTime;
+      const codeName =
+        err instanceof CodemodeSandboxError ? err.errorCode : undefined;
+      const rawMessage = err instanceof Error ? err.message : String(err);
       return {
         success: false,
         error: {
-          message: err instanceof Error ? err.message : String(err),
-          stack: err instanceof Error ? err.stack : undefined,
+          ...(codeName !== undefined ? { code: codeName } : {}),
+          message: McpToolHandler.redactErrorText(rawMessage),
         },
-        logs,
+        logs: [],
         telemetry: {
           durationMs,
           toolCalls,
@@ -408,10 +314,6 @@ export class CodeModeRunner {
           tokenSavingsRatio: 1,
         },
       };
-    } finally {
-      if (timeoutTimer !== undefined) {
-        clearTimeout(timeoutTimer);
-      }
     }
   }
 }

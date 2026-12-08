@@ -125,10 +125,6 @@ const HAZARDS: readonly Hazard[] = [
 
 const ALLOWED = new Map<string, string>([
   [
-    "lib/code_mode.ts :: new Function/new AsyncFunction",
-    "Code Mode intentionally evaluates guest-adjacent cells with AsyncFunction; it is not in a strict compiled entrypoint.",
-  ],
-  [
     "lib/f402_portal_hierarchy_oracle.ts :: new Function/new AsyncFunction",
     "Extracted portal method parser uses Function; verification tooling only, not in a strict compiled entrypoint.",
   ],

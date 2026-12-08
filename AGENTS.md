@@ -68,8 +68,10 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
   suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, repo-wide
   unresolved imports (`bun run check:unresolved-imports`), MCP handler/schema/doc/test parity
   (`tests/mcp_handler_policy.test.ts`), checked-in agent discovery index freshness/coverage
-  (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`), and read-only codemode
-  command-macro sandbox & allowlist enforcement (`tests/mcp_command_macros_policy.test.ts`).
+  (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`), read-only codemode
+  command-macro sandbox & allowlist enforcement (`tests/mcp_command_macros_policy.test.ts`), and
+  host-realm `AsyncFunction`/`Function`/`eval` code-mode sandbox enforcement
+  (`tests/code_mode_sandbox_policy.test.ts`).
 - **Agent text, guards & closing keywords:** enforced by `bun run check:agent-text`,
   `bun run check:agent-guards`, and `bun run check:closing-keywords`.
 - **Shape runbook regen:** after changing `Bun.*` API usage, stage first, then run
