@@ -176,4 +176,153 @@ describe("CodeModeRunner", () => {
     expect(result.success).toBe(true);
     expect(result.result).toBe("Whale Sizing Anomaly & In-Play Live Move");
   });
+
+  test("isolates guest scripts from Bun/process/fetch/fs/env and redacts console logs", async () => {
+    const runner = new CodeModeRunner();
+    const script = `
+      console.log("Bearer secret-console-token-77777 at /home/ci/private.env");
+      return {
+        bun: typeof globalThis.Bun,
+        process: typeof globalThis.process,
+        fetch: typeof globalThis.fetch,
+        require: typeof globalThis.require,
+        fs: typeof globalThis.fs,
+        env: typeof globalThis.env,
+      };
+    `;
+    const result = await runner.execute<Record<string, string>>(script);
+    expect(result.success).toBe(true);
+    expect(result.result).toEqual({
+      bun: "undefined",
+      process: "undefined",
+      fetch: "undefined",
+      require: "undefined",
+      fs: "undefined",
+      env: "undefined",
+    });
+    expect(result.logs[0]).not.toContain("secret-console-token-77777");
+    expect(result.logs[0]).not.toContain("/home/ci/private.env");
+    expect(result.logs[0]).toContain("Bearer [REDACTED]");
+    expect(result.logs[0]).toContain("[REDACTED_PATH]");
+  });
+
+  test("executes namespaced mcp.<server>.<tool> calls and fails closed on unknown tools", async () => {
+    const runner = new CodeModeRunner();
+    runner.registerMcpServer("desk", [
+      {
+        name: "echo",
+        description: "Echo input message",
+        handler: (args) => ({ echoed: args.msg }),
+      },
+    ]);
+
+    const ok = await runner.execute(
+      `return await mcp.desk.echo({ msg: "hello" });`,
+    );
+    expect(ok.success).toBe(true);
+    expect(ok.result).toEqual({ echoed: "hello" });
+    expect(ok.telemetry.totalToolCalls).toBe(1);
+    expect(ok.telemetry.toolCalls[0]?.tool).toBe("mcp.desk.echo");
+
+    const missing = await runner.execute(`return await mcp.desk.nope({});`);
+    expect(missing.success).toBe(false);
+    expect(missing.error?.message).toContain("ERR_CODE_MODE_TOOL_NOT_FOUND");
+  });
+
+  test("supports AbortSignal cancellation and enforces maxOutputBytes", async () => {
+    const runner = new CodeModeRunner();
+    runner.registerTool({
+      name: "ping",
+      description: "Ping",
+      handler: () => ({ ok: true }),
+    });
+
+    const controller = new AbortController();
+    controller.abort("cancelled by operator");
+    const aborted = await runner.execute(`return await tools.ping();`, {
+      signal: controller.signal,
+    });
+    expect(aborted.success).toBe(false);
+    expect(aborted.error?.code).toBe("ERR_CODE_MODE_ABORTED");
+
+    const oversized = await runner.execute(
+      `return { payload: "z".repeat(1024) };`,
+      { maxOutputBytes: 128 },
+    );
+    expect(oversized.success).toBe(false);
+    expect(oversized.error?.code).toBe("ERR_CODE_MODE_OUTPUT_TOO_LARGE");
+  });
+
+  test("read_json_file host binding reads allowlisted JSON and blocks path escape", async () => {
+    const runner = createSportsdeskCodeModeRunner();
+    const ok = await runner.execute<{ schemaVersion: number }>(`
+      const idx = await tools.read_json_file({ path: "docs/agent-index.json" });
+      return { schemaVersion: idx.schemaVersion };
+    `);
+    expect(ok.success).toBe(true);
+    expect(ok.result?.schemaVersion).toBe(1);
+
+    const blocked = await runner.execute(`
+      return await tools.read_json_file({ path: "../package.json" });
+    `);
+    expect(blocked.success).toBe(false);
+    expect(blocked.error?.message).toContain("ERR_CODE_MODE_PATH_FORBIDDEN");
+  });
+
+  test("handles transpile errors, perCallTimeoutMs, console levels, read-only namespaces, and compute_wager_metrics", async () => {
+    const runner = new CodeModeRunner();
+    runner.registerTool({
+      name: "slow_call",
+      description: "Hangs past per-call timeout",
+      handler: () => new Promise(() => {}),
+    });
+
+    const syntaxErr = await runner.execute(`const broken = (((;`);
+    expect(syntaxErr.success).toBe(false);
+    expect(syntaxErr.error?.code).toBe("ERR_CODE_MODE_TRANSPILE");
+
+    const perCallTimedOut = await runner.execute(
+      `return await tools.slow_call();`,
+      { timeoutMs: 2_000, perCallTimeoutMs: 40 },
+    );
+    expect(perCallTimedOut.success).toBe(false);
+    expect(perCallTimedOut.error?.code).toBe("ERR_CODE_MODE_TIMEOUT");
+
+    const consoleAndFreeze = await runner.execute<{
+      unknownMcp: string;
+      toolsFrozen: boolean;
+      mcpFrozen: boolean;
+    }>(`
+      console.info("info msg");
+      console.warn("warn Bearer secret-warn-token-11111");
+      console.error("err /Users/operator/secret.key");
+      let toolsFrozen = false;
+      try { tools.injected = () => {}; } catch (_e) { toolsFrozen = true; }
+      let mcpFrozen = false;
+      try { mcp.injected = {}; } catch (_e) { mcpFrozen = true; }
+      return { unknownMcp: typeof mcp.nonexistent, toolsFrozen, mcpFrozen };
+    `);
+    expect(consoleAndFreeze.success).toBe(true);
+    expect(consoleAndFreeze.result).toEqual({
+      unknownMcp: "undefined",
+      toolsFrozen: true,
+      mcpFrozen: true,
+    });
+    expect(consoleAndFreeze.logs[0]).toBe("info msg");
+    expect(consoleAndFreeze.logs[1]).toContain("[WARN]");
+    expect(consoleAndFreeze.logs[1]).toContain("Bearer [REDACTED]");
+    expect(consoleAndFreeze.logs[2]).toContain("[ERROR]");
+    expect(consoleAndFreeze.logs[2]).toContain("[REDACTED_PATH]");
+
+    const desk = createSportsdeskCodeModeRunner();
+    const metrics = await desk.execute<{ count: number }>(`
+      return await tools.compute_wager_metrics({
+        spreads: [-3, 7],
+        totals: [45, 52],
+        odds: [-110, -105],
+      });
+    `);
+    expect(metrics.success).toBe(true);
+    expect(metrics.result?.count).toBe(2);
+  });
 });

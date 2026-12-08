@@ -91,10 +91,10 @@ async function main(): Promise<void> {
       hostRealm: {
         path: "lib/code_mode_host.ts",
         mechanism:
-          "Bun.Transpiler + AsyncFunction in host realm (MCP spine only)",
+          "Bun.Transpiler + QuickJS WASM sandbox via lib/codemode_macro_sandbox.ts (MCP spine only)",
         trimNote:
-          "Pulls full Bun runtime; --trim keeps APIs the import graph proves unused",
-        binaryFit: "trim / jit compile for MCP spine; not a WASM guest",
+          "Pulls full Bun runtime for host bindings; guest cells run inside QuickJS WASM",
+        binaryFit: "trim / jit compile for MCP spine with WASM guest isolation",
       },
       guestRealm: {
         path: "lib/quickjs_code_mode.ts",
