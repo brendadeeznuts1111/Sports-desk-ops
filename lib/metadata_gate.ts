@@ -8,6 +8,7 @@
  */
 
 import { countLines } from "./text_count.ts";
+import { compareAscii as compareCodeUnits } from "./canonical_json.ts";
 
 export interface Finding {
   readonly file: string;
@@ -21,8 +22,7 @@ type Json = unknown;
 type JsonObject = Record<string, Json>;
 
 /** UTF-16 code-unit comparator: deterministic across locales and runtimes. */
-export const compareCodeUnits = (a: string, b: string): number =>
-  a < b ? -1 : a > b ? 1 : 0;
+export { compareCodeUnits };
 
 /** `null` when `keys` is sorted, else `"<key>@<index> (expected <key>)"` for the first drift. */
 export function firstKeyDrift(
