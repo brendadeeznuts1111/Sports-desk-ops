@@ -76,7 +76,7 @@ for (let offset = 0; offset < candidates.length; offset += SCAN_BATCH_SIZE) {
         .bytes()
         .catch(() => null);
       if (bytes === null || looksBinary(bytes)) return null;
-      return { path, matches: scanText(UTF8_DECODER.decode(bytes)) };
+      return { path, matches: scanText(UTF8_DECODER.decode(bytes), path) };
     }),
   );
   for (const item of batchResults) {
