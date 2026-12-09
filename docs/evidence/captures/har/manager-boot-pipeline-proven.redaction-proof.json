@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "spec": "docs/evidence/manager-boot-har-redaction.md",
   "harPath": "docs/evidence/captures/har/manager-boot-pipeline-proven.redacted.har.json",
-  "harSha256": "ea597465a77bcd807911edadc679d3ce49307569a730076ed75a3afc37df03ad",
+  "harSha256": "a063825e89c2f7b7ae335db2fd4026ce73c66b5ba85e6da1a5dc0263a4060a91",
   "capturedAt": "2026-11-01T16:32:20.155Z",
   "entryCount": 18,
   "managerApiEntries": 9,
