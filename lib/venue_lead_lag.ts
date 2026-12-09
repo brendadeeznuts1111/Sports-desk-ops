@@ -6,6 +6,7 @@ import type {
   ComboFirstSeenRow,
   ComboVenueStore,
 } from "./combo_venue_store.ts";
+import { median } from "./number_math.ts";
 
 /** Below this |delta| both venue clocks are undecidable (internal ~10ms vs Polygon ~2s). */
 export const VENUE_CLOCK_NOISE_MS = 500;
@@ -35,15 +36,6 @@ export type VenueLeadLagSummary = {
 
 function parseMs(iso: string): number {
   return Date.parse(iso);
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[mid]!
-    : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
 export function classifyLeadLagDelta(
