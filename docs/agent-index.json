@@ -3,8 +3,8 @@
     "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 22,
-    "script": 414,
+    "runbook": 23,
+    "script": 416,
     "skill": 11
   },
   "entries": [
@@ -5875,6 +5875,39 @@
       "surface": "runbook"
     },
     {
+      "id": "runbook:docs/runbooks/desk_credential_registry.md",
+      "keywords": [
+        "config",
+        "covered",
+        "credential",
+        "credentials",
+        "desk",
+        "desk-credential-registry",
+        "desk_credential_registry",
+        "docs",
+        "found",
+        "json",
+        "keys",
+        "list",
+        "names",
+        "names-only",
+        "only",
+        "owns",
+        "registry",
+        "repos",
+        "runbook",
+        "runbooks",
+        "stores",
+        "what",
+        "who"
+      ],
+      "kind": "runbook",
+      "name": "Desk credential registry",
+      "path": "docs/runbooks/desk_credential_registry.md",
+      "summary": "Desk credential registry — `config/desk-credential-registry.json` is a names-only list of the keys and credentials found in",
+      "surface": "runbook"
+    },
+    {
       "id": "runbook:docs/runbooks/external-view-canary.md",
       "keywords": [
         "branch",
@@ -8039,6 +8072,25 @@
       "summary": "bun run scripts/check_closing_keywords.ts"
     },
     {
+      "id": "script:check:credential-registry",
+      "keywords": [
+        "bun",
+        "check",
+        "check:credential-registry",
+        "check_credential_registry",
+        "credential",
+        "registry",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:credential-registry",
+      "path": "package.json",
+      "summary": "bun run scripts/check_credential_registry.ts"
+    },
+    {
       "id": "script:check:derived-contracts",
       "keywords": [
         "bun",
@@ -8075,6 +8127,25 @@
       "name": "check:design-registry",
       "path": "package.json",
       "summary": "bun run scripts/check_design_registry.ts"
+    },
+    {
+      "id": "script:check:env-refs",
+      "keywords": [
+        "bun",
+        "check",
+        "check:env-refs",
+        "check_env_refs",
+        "env",
+        "refs",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:env-refs",
+      "path": "package.json",
+      "summary": "bun run scripts/check_env_refs.ts"
     },
     {
       "id": "script:check:features",
@@ -15039,5 +15110,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 662
+  "totalEntries": 665
 }

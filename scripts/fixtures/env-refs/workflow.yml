@@ -1,0 +1,6 @@
+jobs:
+  example:
+    steps:
+      - env:
+          A: ${{ secrets.FIXTURE_WORKFLOW_SECRET }}
+          B: ${{ env.FIXTURE_WORKFLOW_ENV }}
