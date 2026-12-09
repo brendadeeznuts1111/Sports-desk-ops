@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
 /**
  * @file scripts/bun_shape_contracts.ts
- * @description Render or verify docs/runbooks/bun_shape_contracts_runbook.md from the
+ * @description Render docs/runbooks/bun_shape_contracts_runbook.md (gitignored, generated on demand) from the
  * committed shape data: the manifest (`lib/bun_shapes.ts`), the member snapshot
  * (`tests/bun_shape_members.json`), and the permalink statuses
  * (`tests/bun_shape_links.json`).
  *
- *   bun scripts/bun_shape_contracts.ts --write          # rewrite the catalog (offline)
- *   bun scripts/bun_shape_contracts.ts --check          # verify committed catalog is fresh (offline)
+ *   bun scripts/bun_shape_contracts.ts --write          # render the catalog (offline)
+ *   bun scripts/bun_shape_contracts.ts --render-only    # render without writing (CI GC trace)
  *   bun scripts/bun_shape_contracts.ts --refresh-links  # re-check permalinks (network)
  *
  * The links file is the only network-derived input, refreshed deliberately, so the
- * catalog can be regenerated or verified from a clean checkout without touching bun.com.
+ * catalog can be rendered from a clean checkout without touching bun.com.
  */
 import { writeSync } from "node:fs";
 import path from "node:path";
@@ -429,7 +429,7 @@ if (import.meta.main) {
   const root = process.cwd();
   const args = new Set(process.argv.slice(2));
   const unknown = [...args].filter(
-    (a) => a !== "--write" && a !== "--check" && a !== "--refresh-links",
+    (a) => a !== "--write" && a !== "--render-only" && a !== "--refresh-links",
   );
   if (unknown.length > 0) {
     console.error(`unknown option(s): ${unknown.join(", ")}`);
@@ -453,24 +453,12 @@ if (import.meta.main) {
   }
 
   const { markdown, okLinks } = await renderBunShapeContractsCatalog(root);
-  const catalogFile = Bun.file(path.join(root, SHAPE_CATALOG_PATH));
-
-  if (args.has("--check")) {
-    const existing = (await catalogFile.exists())
-      ? await catalogFile.text()
-      : "";
-    if (existing !== markdown) {
-      console.error(
-        `${SHAPE_CATALOG_PATH} is out of date; run \`bun scripts/bun_shape_contracts.ts --write\``,
-      );
-      process.exit(1);
-    }
+  if (args.has("--render-only")) {
     console.log(
-      `catalog fresh: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
+      `rendered catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
     );
     process.exit(0);
   }
-
   await Bun.write(path.join(root, SHAPE_CATALOG_PATH), markdown);
   console.log(
     `wrote catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,

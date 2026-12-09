@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 23,
-    "script": 414,
+    "script": 416,
     "skill": 11
   },
   "entries": [
@@ -5780,40 +5780,6 @@
       "surface": "runbook"
     },
     {
-      "id": "runbook:docs/runbooks/bun_shape_contracts_runbook.md",
-      "keywords": [
-        "149",
-        "bun",
-        "bun-types",
-        "bun_shape_contracts_runbook",
-        "calls",
-        "come",
-        "contracts",
-        "declarations",
-        "docs",
-        "filesystem",
-        "here",
-        "layered",
-        "nothing",
-        "process",
-        "reference",
-        "ren",
-        "repository",
-        "restates",
-        "runbook",
-        "runbooks",
-        "shape",
-        "shapes",
-        "shell",
-        "single"
-      ],
-      "kind": "runbook",
-      "name": "Bun shape contracts — the 149 shapes this repository calls",
-      "path": "docs/runbooks/bun_shape_contracts_runbook.md",
-      "summary": "Bun shape contracts — the 149 shapes this repository calls — The single source of truth is layered, and nothing here restates upstream text: declarations come from `bun-types@1.4.5` (the surface the reference site ren...",
-      "surface": "runbook"
-    },
-    {
       "id": "runbook:docs/runbooks/capture_weblog.md",
       "keywords": [
         "07",
@@ -5906,6 +5872,39 @@
       "name": "SportsDesk Cloudflare API & R2 Storage Runbook",
       "path": "docs/runbooks/cloudflare_r2_and_api_runbook.md",
       "summary": "SportsDesk Cloudflare API & R2 Storage Runbook — This guide details the integration of your Cloudflare Account, Scoped API Token, S3-Compatible Object Storage, and Public R2 Access Subdomain (`r2.dev`) with the Sports...",
+      "surface": "runbook"
+    },
+    {
+      "id": "runbook:docs/runbooks/desk_credential_registry.md",
+      "keywords": [
+        "config",
+        "covered",
+        "credential",
+        "credentials",
+        "desk",
+        "desk-credential-registry",
+        "desk_credential_registry",
+        "docs",
+        "found",
+        "json",
+        "keys",
+        "list",
+        "names",
+        "names-only",
+        "only",
+        "owns",
+        "registry",
+        "repos",
+        "runbook",
+        "runbooks",
+        "stores",
+        "what",
+        "who"
+      ],
+      "kind": "runbook",
+      "name": "Desk credential registry",
+      "path": "docs/runbooks/desk_credential_registry.md",
+      "summary": "Desk credential registry — `config/desk-credential-registry.json` is a names-only list of the keys and credentials found in",
       "surface": "runbook"
     },
     {
@@ -8073,6 +8072,25 @@
       "summary": "bun run scripts/check_closing_keywords.ts"
     },
     {
+      "id": "script:check:credential-registry",
+      "keywords": [
+        "bun",
+        "check",
+        "check:credential-registry",
+        "check_credential_registry",
+        "credential",
+        "registry",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:credential-registry",
+      "path": "package.json",
+      "summary": "bun run scripts/check_credential_registry.ts"
+    },
+    {
       "id": "script:check:derived-contracts",
       "keywords": [
         "bun",
@@ -8109,6 +8127,25 @@
       "name": "check:design-registry",
       "path": "package.json",
       "summary": "bun run scripts/check_design_registry.ts"
+    },
+    {
+      "id": "script:check:env-refs",
+      "keywords": [
+        "bun",
+        "check",
+        "check:env-refs",
+        "check_env_refs",
+        "env",
+        "refs",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:env-refs",
+      "path": "package.json",
+      "summary": "bun run scripts/check_env_refs.ts"
     },
     {
       "id": "script:check:features",
@@ -15073,5 +15110,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 663
+  "totalEntries": 665
 }

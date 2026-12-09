@@ -88,7 +88,7 @@ export function diffSsotAgainstRegistry(): SsotRegistryDrift[] {
         });
         continue;
       }
-      const regCols = regKey.columns.map((c) => String(c)).join(", ");
+      const regCols = regKey.columns.map(String).join(", ");
       const ssotCols = idxSpec.columns.join(", ");
       if (regCols !== ssotCols) {
         drifts.push({

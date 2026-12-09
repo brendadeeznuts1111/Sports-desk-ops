@@ -31,7 +31,7 @@ fi
 if [[ "$shared_full_suite" == true ]]; then
   echo "test-changed-plugins: shared dependency paths changed; running full plugin bundle suite"
   export CI=true
-  bun test tests/plugin_bundles.test.ts
+  bun test --only-failures tests/plugin_bundles.test.ts
   exit 0
 fi
 
@@ -49,7 +49,7 @@ fi
 echo "test-changed-plugins: ${BUNDLES[*]}"
 export CI=true
 export VERIFY_LOAD_FIXTURES=tests/fixtures/verify-load
-bun test tests/plugin_bundles.test.ts
+bun test --only-failures tests/plugin_bundles.test.ts
 
 for bundle in "${BUNDLES[@]}"; do
   if [[ -f "$bundle/verify-load.mjs" ]]; then

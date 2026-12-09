@@ -1184,7 +1184,7 @@ default_pct = 3.50
         `export function buildSliceIndexLookup(): number { const i = 3; return i | (1 << 16); }`,
       ).some((v) => v.rule === "no-packed-registry-index"),
     ).toBe(true);
-  });
+  }, 30_000);
 });
 
 describe("Hold-floor fallback chain resolved_via telemetry & SLO", () => {

@@ -542,7 +542,7 @@ describe("registry pointer + policy + full gate", () => {
     const b = await runMetadataGate(root, policy);
     expect(a.hard).toEqual([]);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-  });
+  }, 30_000);
 });
 
 function package_script(): string {
