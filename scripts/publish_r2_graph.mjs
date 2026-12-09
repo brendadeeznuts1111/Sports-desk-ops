@@ -351,9 +351,13 @@ for (const line of publishedLines) {
 }
 
 const [verifyRes, feedRes, metaRes] = await Promise.all([
-  fetch(`${publicBase}/graph.html`),
-  fetch(`${publicBase}/graph-live-feed.json`),
-  fetch(`${publicBase}/assets/pipeline-artifacts-metadata.json`),
+  fetch(`${publicBase}/graph.html`, { signal: AbortSignal.timeout(15_000) }),
+  fetch(`${publicBase}/graph-live-feed.json`, {
+    signal: AbortSignal.timeout(15_000),
+  }),
+  fetch(`${publicBase}/assets/pipeline-artifacts-metadata.json`, {
+    signal: AbortSignal.timeout(15_000),
+  }),
 ]);
 const [verifyBuf, feedJson] = await Promise.all([
   verifyRes.arrayBuffer(),
