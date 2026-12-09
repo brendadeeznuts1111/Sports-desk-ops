@@ -12,7 +12,6 @@ import {
   parsePositionsEnvelope,
   type PolymarketPosition,
 } from "./polymarket_ingest.ts";
-import { round2 } from "./number_math.ts";
 
 /** Retired (HTTP 410). Kept only so callers can recognise stale references. */
 export const LB_API = "https://lb-api.polymarket.com";
@@ -568,6 +567,10 @@ export function auditActivityPnl(
         ? "ACTIVITY_TRUNCATED: pagination stopped early, cashflow PnL withheld"
         : "NO_ACTIVITY_ROWS: nothing to replay",
   };
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 function chooseStrategy(
