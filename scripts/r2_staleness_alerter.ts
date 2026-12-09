@@ -31,6 +31,7 @@
 
 import { appendFile } from "node:fs/promises";
 
+import { DEFAULT_TELEGRAM_TIMEOUT_MS } from "../lib/threshold_alert_engine.ts";
 import {
   resolveR2ProbeTransport,
   type R2ProbeFetcher,
@@ -122,7 +123,7 @@ async function probeAll(
  * outcome (network, non-200, parse_mode rejection). The caller decides what to do with
  * failure; we never throw.
  */
-async function sendTelegram(
+export async function sendTelegram(
   botToken: string,
   chatId: string,
   text: string,
@@ -139,6 +140,9 @@ async function sendTelegram(
           parse_mode: "HTML",
           disable_web_page_preview: true,
         }),
+        // A hung Telegram connection must not stall the alerter; the abort error's message is
+        // logged below, never the error object (its `.path` carries the bot token).
+        signal: AbortSignal.timeout(DEFAULT_TELEGRAM_TIMEOUT_MS),
       },
     );
     let body: { ok?: boolean; description?: string } = {};
