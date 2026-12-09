@@ -11,8 +11,8 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 /** First byte of schema.manifest.bin — bump when layout or kind map breaks compat. */
-export const MANIFEST_VERSION = 1;
-export const SUPPORTED_MANIFEST_VERSION = MANIFEST_VERSION;
+const MANIFEST_VERSION = 1;
+const SUPPORTED_MANIFEST_VERSION = MANIFEST_VERSION;
 
 // Reserved manifest kind codes (byte per column after name):
 //   1 = integer_pk   — never reuse; v1 manifests exist in the wild
@@ -26,7 +26,7 @@ export const SUPPORTED_MANIFEST_VERSION = MANIFEST_VERSION;
 //   9 = (reserved)
 //  10 = (reserved)
 
-export const KIND_CODES: Record<SqliteStorageKind, number> = {
+const KIND_CODES: Record<SqliteStorageKind, number> = {
   integer_pk: 1,
   integer: 8,
   text: 2,
@@ -48,41 +48,6 @@ const CODE_TO_KIND: Record<number, SqliteStorageKind> = {
   8: "integer",
 };
 
-export type BinaryJsonColumn = {
-  table: string;
-  column: string;
-  encoding: "gzip" | "zstd";
-  sha256Column: string | null;
-};
-
-/** Optional BLOB storage mode for large JSON columns (hex sha256 sidecar unchanged). */
-export const BINARY_JSON_COLUMNS: readonly BinaryJsonColumn[] = [
-  {
-    table: "match_evaluations",
-    column: "evaluation_json",
-    encoding: "gzip",
-    sha256Column: "evaluation_json_sha256",
-  },
-  {
-    table: "match_evaluations",
-    column: "replay_input_json",
-    encoding: "zstd",
-    sha256Column: null,
-  },
-  {
-    table: "wager_settlement_observations",
-    column: "payload_json",
-    encoding: "gzip",
-    sha256Column: "payload_sha256",
-  },
-  {
-    table: "combo_legs",
-    column: "leg_json",
-    encoding: "gzip",
-    sha256Column: null,
-  },
-];
-
 export async function readDbHeaderBytes(path: string): Promise<Uint8Array> {
   const file = Bun.file(path);
   if (!(await file.exists())) throw new Error(`missing: ${path}`);
@@ -98,19 +63,8 @@ export function isSqliteFileHeader(bytes: Uint8Array): boolean {
   return true;
 }
 
-export async function readSnapshotArrayBuffer(
-  path: string,
-): Promise<ArrayBuffer> {
-  return Bun.file(path).arrayBuffer();
-}
-
 export function sha256Bytes(bytes: Uint8Array): Sha256Hex {
   return sha256FromDigest(Bun.CryptoHasher.hash("sha256", bytes, "hex"));
-}
-
-export function sha256Json(value: unknown): Sha256Hex {
-  const bytes = textEncoder.encode(JSON.stringify(value));
-  return sha256Bytes(bytes);
 }
 
 export function sha256CanonicalJson(value: unknown): Sha256Hex {
@@ -118,21 +72,13 @@ export function sha256CanonicalJson(value: unknown): Sha256Hex {
   return sha256Bytes(bytes);
 }
 
-export type JsonPackAlgo = "gzip" | "zstd";
+type JsonPackAlgo = "gzip" | "zstd";
 
 export function packJson(
   value: unknown,
   algo: JsonPackAlgo = "gzip",
 ): Uint8Array {
   const raw = textEncoder.encode(JSON.stringify(value));
-  return algo === "zstd" ? Bun.zstdCompressSync(raw) : Bun.gzipSync(raw);
-}
-
-export function packJsonCanonical(
-  value: unknown,
-  algo: JsonPackAlgo = "gzip",
-): Uint8Array {
-  const raw = textEncoder.encode(canonicalJsonString(value));
   return algo === "zstd" ? Bun.zstdCompressSync(raw) : Bun.gzipSync(raw);
 }
 
@@ -191,7 +137,7 @@ export function encodeManifest(report: SqliteSchemaReport): Uint8Array {
   return new Uint8Array(buf, 0, o);
 }
 
-export type DecodedManifestColumn = {
+type DecodedManifestColumn = {
   column: string;
   kind: SqliteStorageKind;
   nullable: boolean;
@@ -262,7 +208,7 @@ export function decodeManifest(bytes: Uint8Array): DecodedManifestTable[] {
 }
 
 /** Expected decode shape for a report (round-trip gate). */
-export function decodedManifestFromReport(
+function decodedManifestFromReport(
   report: SqliteSchemaReport,
 ): DecodedManifestTable[] {
   return report.summary.map((t) => ({
@@ -293,36 +239,7 @@ export function mergeManifests(chunks: Uint8Array[]): Uint8Array {
   return new Uint8Array(merged);
 }
 
-export function buildSnapshotStreaming(
-  reports: SqliteSchemaReport[],
-): Uint8Array {
-  const sink = new Bun.ArrayBufferSink();
-  // `highWaterMark` preallocates the sink's internal buffer; it is not a backpressure
-  // or flush threshold. This builder emits many small writes (version byte, 2-byte
-  // lengths, manifest chunks). `stream: true` would only be needed for chunked
-  // `flush()` while writes continue.
-  sink.start({ asUint8Array: true, highWaterMark: 64 * 1024 });
-  sink.write(new Uint8Array([MANIFEST_VERSION]));
-  for (const report of reports) {
-    const chunk = encodeManifest(report);
-    const len = new Uint8Array(2);
-    new DataView(len.buffer).setUint16(0, chunk.byteLength, true);
-    sink.write(len);
-    sink.write(chunk);
-  }
-  return sink.end() as Uint8Array;
-}
-
-export async function writeBinarySnapshot(
-  destination: string | URL,
-  bytes: Uint8Array,
-): Promise<number> {
-  return Bun.write(destination, bytes);
-}
-
-export type SchemaReportJsonWithBinary = ReturnType<
-  SqliteSchemaReport["toJSON"]
-> & {
+type SchemaReportJsonWithBinary = ReturnType<SqliteSchemaReport["toJSON"]> & {
   manifestBase64: string;
   manifestHex: string;
   manifestByteLength: number;
@@ -338,29 +255,4 @@ export function reportToJsonWithBinary(
     manifestHex: manifest.toHex(),
     manifestByteLength: manifest.byteLength,
   };
-}
-
-/** Zero-copy DataView over a SQLite BLOB column. */
-export function dataViewOverBlob(blob: Uint8Array): DataView {
-  return new DataView(blob.buffer, blob.byteOffset, blob.byteLength);
-}
-
-export function decodeEvaluationBlobHeader(blob: Uint8Array): {
-  version: number;
-  runAtMs: number;
-} {
-  const dv = dataViewOverBlob(blob);
-  return {
-    version: dv.getUint8(0),
-    runAtMs: dv.getFloat64(1, true),
-  };
-}
-
-export function findBinaryJsonColumn(
-  table: string,
-  column: string,
-): BinaryJsonColumn | undefined {
-  return BINARY_JSON_COLUMNS.find(
-    (c) => c.table === table && c.column === column,
-  );
 }

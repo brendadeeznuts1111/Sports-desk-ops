@@ -1000,6 +1000,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.ArrayBufferSink",
+    status: "declared-only",
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
