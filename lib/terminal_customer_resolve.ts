@@ -17,6 +17,7 @@ import {
 } from "../scripts/batch_rank_all_players.ts";
 import type { PlayerRankingRecord } from "../scripts/batch_rank_all_players.ts";
 import type { TerminalCustomerRecord } from "./terminal_emulator.ts";
+import { finiteNumberOrNull as finiteNumber } from "./number_math.ts";
 
 type JsonRow = Record<string, unknown>;
 
@@ -63,9 +64,6 @@ async function allLiveWagerRows(): Promise<readonly JsonRow[]> {
   }
   return _liveWagersCache;
 }
-
-const finiteNumber = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
 
 const nonEmptyText = (value: unknown): string | null => {
   if (typeof value !== "string") return null;

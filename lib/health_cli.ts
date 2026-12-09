@@ -13,6 +13,7 @@ import type {
   NormalizedAlertMetrics,
 } from "../packages/backend/src/health.ts";
 import { asRecord } from "./json_fetch.ts";
+import { finiteNumberOrNull as numOrNull } from "./number_math.ts";
 
 export interface HealthCliFlags {
   readonly port: number;
@@ -197,10 +198,6 @@ Examples:
 
 function strOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
-}
-
-function numOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function boolOr(value: unknown, fallback: boolean): boolean {

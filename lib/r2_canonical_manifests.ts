@@ -29,6 +29,7 @@ import {
   type StalenessState,
 } from "./r2_staleness.ts";
 import { isRecord } from "./shared_primitives.ts";
+import { finiteNumberOrNull as readEpochMs } from "./number_math.ts";
 
 /** Canonical sink ids in declaration order, so a consumer renders a stable list. */
 export const CANONICAL_MANIFEST_SINK_IDS: readonly CanonicalR2SinkId[] =
@@ -82,10 +83,6 @@ export function canonicalManifestPublicUrl(sinkId: CanonicalR2SinkId): string {
 
 function readText(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-function readEpochMs(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function readGeneration(body: CanonicalManifestRecord): number | null {

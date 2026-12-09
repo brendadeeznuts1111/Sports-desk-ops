@@ -1,4 +1,5 @@
 import { asRecord } from "./json_fetch.ts";
+import { finiteNumberOrNull as numberOrNull } from "./number_math.ts";
 /**
  * GSLive Manager Tools `users-report` control plane.
  *
@@ -477,10 +478,6 @@ export interface UsersReportControlView {
   } | null;
   readonly candidateCount: number;
   readonly note: string | null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function stringOrNull(value: unknown): string | null {

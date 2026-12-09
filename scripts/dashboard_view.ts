@@ -49,6 +49,7 @@ import {
   buildGovernanceReport,
 } from "../lib/rbac_governance.ts";
 import { asRecord as rec } from "../lib/json_fetch.ts";
+import { finiteNumberOrNull as numeric } from "../lib/number_math.ts";
 
 interface ApiResult {
   readonly path: string;
@@ -66,10 +67,6 @@ function arr(value: unknown): readonly unknown[] {
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-}
-
-function numeric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function money(cents: unknown): string {
