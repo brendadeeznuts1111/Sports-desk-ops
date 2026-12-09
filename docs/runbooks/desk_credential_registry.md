@@ -61,6 +61,16 @@ deepseek-chat and dotfiles were scanned through the GitHub contents API, names o
   was not scanned (`HOSTINGER_API_TOKEN` comes from an earlier search hit on it).
 - 4c-odds-integration, platform, sharp-crossref and turbo-cap-valley-lion were scanned once.
 - Cloudflare Worker and Secrets Store contents were not listed for any repo.
+- Sports-desk-ops repo links: a text search for names the registry lists under other repos found 14.
+  Sports-desk-ops was added for the three with real use: `F402_API_TOKEN` (env read in
+  `lib/f402_document_proxy_client.ts`), `F402_AUTH_JWT` (env and `Bun.secrets` in
+  `scripts/verify-gslive-tickets.ts`) and `GITHUB_TOKEN` (keychain entry `github-token` in
+  `lib/github_token.ts`). The other 11 are not counted as Sports-desk-ops use: `API_TOKEN` and
+  `F402_TOKEN` are local constants in a capture script and tests, `GH_TOKEN` appears only in usage
+  examples in `scripts/secrets_github.ts` comments, and `DOCS_UPSTREAM_COOKIE`, `F402_INITIAL_COOKIE`,
+  `F402_INITIAL_TOKEN`, `HOSTINGER_API_TOKEN`, `SYNC_TOKEN`, `TLS_KEY_PASSPHRASE`, `TOKEN_SIGNING_KEY`
+  and `surveillance-bot-token` are named in Sports-desk-ops only by this registry and this runbook.
+  The Sports-desk-ops entry under `coverage` lists them.
 
 ## Excluded candidates
 
