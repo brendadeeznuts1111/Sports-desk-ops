@@ -127,6 +127,15 @@ named `value`, `secret`, `token` or `password` appears. `bun run verify:fast` ru
 Adding a secret: add it to `lib/secret_manifest.ts` as AGENTS.md says, then add the same name here
 with its stores. Keep keys and lists sorted by code unit.
 
+## Env reference scan
+
+`bun run check:env-refs` (`scripts/check_env_refs.ts`) uses `Bun.Glob` to scan source files and
+compares the env names it finds with this registry. It is a static scan of file text and never reads
+a live environment value. It reports (a) credential-like names missing from the registry, which
+fails with `EnvRefUnregisteredError`, (b) registry names listed for this repo with no reference, and
+(c) `Bun.secrets` services that are not declared stores. `--json`, `--all`, `--root`, `--glob` and
+`--report-only` are supported. It is not wired into `verify:fast`.
+
 ## Open owner actions (Brenda only)
 
 These cannot be resolved in code.

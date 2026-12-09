@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 430,
+    "script": 431,
     "skill": 11
   },
   "entries": [
@@ -8390,6 +8390,25 @@
       "summary": "bun run scripts/check_design_registry.ts"
     },
     {
+      "id": "script:check:env-refs",
+      "keywords": [
+        "bun",
+        "check",
+        "check:env-refs",
+        "check_env_refs",
+        "env",
+        "refs",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:env-refs",
+      "path": "package.json",
+      "summary": "bun run scripts/check_env_refs.ts"
+    },
+    {
       "id": "script:check:features",
       "keywords": [
         "--",
@@ -15599,5 +15618,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 685
+  "totalEntries": 686
 }
