@@ -300,21 +300,22 @@ describe("execution API with an unreadable ledger", () => {
       ).toBe(true);
 
       // The paper path re-reads the ledger; the throw is answered by the server's error handler
-      // (JSON 500 naming the cause) instead of filling against an empty ledger or crashing.
+      // (named 503) instead of filling against an empty ledger or crashing.
       const run = await fetch(`${server.url}api/execution/run`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",
       });
-      expect(run.status).toBe(500);
+      expect(run.status).toBe(503);
       const runBody = (await run.json()) as {
         success?: unknown;
+        error?: unknown;
         message?: unknown;
       };
       expect(runBody.success).toBe(false);
-      expect(String(runBody.message)).toContain(
-        "execution ledger unreadable (EISDIR)",
-      );
+      expect(runBody.error).toBe("EXECUTION_LEDGER_UNREADABLE");
+      expect(runBody.message).toBe("execution ledger unreadable (EISDIR)");
+      expect(JSON.stringify(runBody)).not.toContain(ledgerRoot);
       // The server survives and keeps serving.
       expect((await fetch(`${server.url}api/execution/plan`)).status).toBe(200);
       expect(fixture.orderCalls).toEqual([]);
