@@ -212,6 +212,8 @@
     "check:staged": "bun run scripts/check_staged.ts",
     "check:secrets": "bun run bin/check-secrets.ts",
     "audit:secrets": "bun run scripts/audit_secrets.ts",
+    "check:credential-registry": "bun run scripts/check_credential_registry.ts",
+    "check:env-refs": "bun run scripts/check_env_refs.ts",
     "audit:data-handling": "bun run scripts/audit_data_handling.ts",
     "check:rotations": "bun run scripts/check_rotation_stability.ts",
     "hierarchy:load": "bun run scripts/hierarchy_load.ts",
