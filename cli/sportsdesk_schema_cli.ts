@@ -13,7 +13,7 @@
  *   bun --define=SCHEMA_STRICT:true run schema --table match_evaluations
  *   bun run schema:strict | schema:strict:match_evaluations
  *   bun sportsdesk_schema_cli.ts --json > schema.snapshot.json
- *   bun run schema:json:file > schema.snapshot.json
+ *   bun run schema:json > schema.snapshot.json
  *   (--drop=console removes console.log too — do not use for JSON capture)
  *   bun --tsconfig-override tsconfig.json run sportsdesk_schema_cli.ts
  *   bun --env-file=.env.ci --env-file=.env.shared run schema --json

@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 23,
-    "script": 429,
+    "script": 414,
     "skill": 11
   },
   "entries": [
@@ -7172,24 +7172,6 @@
       "summary": "bun run scripts/compile_binary.ts"
     },
     {
-      "id": "script:build:dashboard",
-      "keywords": [
-        "build",
-        "build:dashboard",
-        "build_dashboard",
-        "bun",
-        "dashboard",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "build:dashboard",
-      "path": "package.json",
-      "summary": "bun run scripts/build_dashboard.ts"
-    },
-    {
       "id": "script:build:docs",
       "keywords": [
         "build",
@@ -7281,25 +7263,6 @@
       "name": "build:tokens",
       "path": "package.json",
       "summary": "bun run gen:tokens"
-    },
-    {
-      "id": "script:build:ws",
-      "keywords": [
-        "build",
-        "build:ws",
-        "build_dashboard",
-        "bun",
-        "dashboard",
-        "run",
-        "script",
-        "scripts",
-        "ts",
-        "ws"
-      ],
-      "kind": "script",
-      "name": "build:ws",
-      "path": "package.json",
-      "summary": "bun run scripts/build_dashboard.ts"
     },
     {
       "id": "script:bun:docs-mcp",
@@ -7431,30 +7394,6 @@
       ],
       "kind": "script",
       "name": "capture:batch-pending-delete",
-      "path": "package.json",
-      "summary": "bun run scripts/capture/batch_pending_delete_session.ts"
-    },
-    {
-      "id": "script:capture:batch-probe-deleted-summary",
-      "keywords": [
-        "batch",
-        "batch_pending_delete_session",
-        "bun",
-        "capture",
-        "capture:batch-probe-deleted-summary",
-        "delete",
-        "deleted",
-        "pending",
-        "probe",
-        "run",
-        "script",
-        "scripts",
-        "session",
-        "summary",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "capture:batch-probe-deleted-summary",
       "path": "package.json",
       "summary": "bun run scripts/capture/batch_pending_delete_session.ts"
     },
@@ -8992,26 +8931,6 @@
       "summary": "bun run scripts/portal_tile_crawler.ts --offline"
     },
     {
-      "id": "script:customer:wagers",
-      "keywords": [
-        "bun",
-        "customer",
-        "customer:wagers",
-        "customer_wager_review",
-        "review",
-        "run",
-        "script",
-        "scripts",
-        "ts",
-        "wager",
-        "wagers"
-      ],
-      "kind": "script",
-      "name": "customer:wagers",
-      "path": "package.json",
-      "summary": "bun run scripts/customer_wager_review.ts"
-    },
-    {
       "id": "script:customers",
       "keywords": [
         "bun",
@@ -9136,25 +9055,6 @@
       "name": "dashboard:ansi",
       "path": "package.json",
       "summary": "bun run scripts/dashboard_view.ts ansi"
-    },
-    {
-      "id": "script:dashboard:edge",
-      "keywords": [
-        "bun",
-        "dashboard",
-        "dashboard:edge",
-        "edge",
-        "market",
-        "market_edge_dashboard",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "dashboard:edge",
-      "path": "package.json",
-      "summary": "bun run scripts/market_edge_dashboard.ts"
     },
     {
       "id": "script:dashboard:features",
@@ -9438,25 +9338,6 @@
       "name": "dev:api",
       "path": "package.json",
       "summary": "bun run scripts/dev_dashboard.ts --api-only"
-    },
-    {
-      "id": "script:dev:ui",
-      "keywords": [
-        "bun",
-        "dashboard",
-        "dev",
-        "dev:ui",
-        "dev_dashboard",
-        "run",
-        "script",
-        "scripts",
-        "ts",
-        "ui"
-      ],
-      "kind": "script",
-      "name": "dev:ui",
-      "path": "package.json",
-      "summary": "bun run scripts/dev_dashboard.ts"
     },
     {
       "id": "script:docs:audit:portal",
@@ -9881,24 +9762,6 @@
       "name": "f402:pull",
       "path": "package.json",
       "summary": "bun run scripts/f402_readonly_pull.ts"
-    },
-    {
-      "id": "script:fetch-bet-tally",
-      "keywords": [
-        "bet",
-        "bun",
-        "fetch",
-        "fetch-bet-tally",
-        "run",
-        "script",
-        "scripts",
-        "tally",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "fetch-bet-tally",
-      "path": "package.json",
-      "summary": "bun run scripts/fetch-bet-tally.ts"
     },
     {
       "id": "script:fetch-config",
@@ -10388,23 +10251,6 @@
       "name": "graph:agent:views",
       "path": "package.json",
       "summary": "bun run scripts/build_agent_graph_views.ts"
-    },
-    {
-      "id": "script:graph:deploy",
-      "keywords": [
-        "bin",
-        "bun",
-        "deploy",
-        "dx",
-        "graph",
-        "graph:deploy",
-        "run",
-        "script"
-      ],
-      "kind": "script",
-      "name": "graph:deploy",
-      "path": "package.json",
-      "summary": "./bin/dx deploy"
     },
     {
       "id": "script:graph:poll",
@@ -11050,79 +10896,6 @@
       "name": "lint:portable:write",
       "path": "package.json",
       "summary": "bun run scripts/render_oxlint_portable.ts --write"
-    },
-    {
-      "id": "script:lint:tables",
-      "keywords": [
-        "audit",
-        "bench",
-        "bun",
-        "check",
-        "check_tables",
-        "cloudflare",
-        "config",
-        "dod6",
-        "dod6-audit",
-        "gemini",
-        "lint",
-        "lint:tables",
-        "ops",
-        "plugins",
-        "readme",
-        "run",
-        "script",
-        "scripts"
-      ],
-      "kind": "script",
-      "name": "lint:tables",
-      "path": "package.json",
-      "summary": "bun ~/.gemini/config/plugins/sportsdesk-cloudflare-ops/scripts/check_tables.ts bench/README.md bench/dod6/DOD6-AUDIT.md"
-    },
-    {
-      "id": "script:lint:tables:fmt",
-      "keywords": [
-        "--fmt-check",
-        "audit",
-        "bench",
-        "bun",
-        "check",
-        "check_tables",
-        "cloudflare",
-        "config",
-        "dod6",
-        "dod6-audit",
-        "fmt",
-        "gemini",
-        "lint",
-        "lint:tables:fmt",
-        "ops",
-        "plugins",
-        "readme",
-        "run"
-      ],
-      "kind": "script",
-      "name": "lint:tables:fmt",
-      "path": "package.json",
-      "summary": "bun ~/.gemini/config/plugins/sportsdesk-cloudflare-ops/scripts/check_tables.ts --fmt-check bench/README.md bench/dod6/DOD6-AUDIT.md"
-    },
-    {
-      "id": "script:lint:verify-surface",
-      "keywords": [
-        "bun",
-        "lint",
-        "lint:verify-surface",
-        "run",
-        "script",
-        "scripts",
-        "surface",
-        "ts",
-        "verify",
-        "verify_lint_surface"
-      ],
-      "kind": "script",
-      "name": "lint:verify-surface",
-      "path": "package.json",
-      "summary": "bun run scripts/verify_lint_surface.ts"
     },
     {
       "id": "script:live:stream-signals",
@@ -11924,25 +11697,6 @@
       "name": "pm:why",
       "path": "package.json",
       "summary": "bun --no-env-file why"
-    },
-    {
-      "id": "script:points:shadow-price",
-      "keywords": [
-        "bun",
-        "points",
-        "points:shadow-price",
-        "price",
-        "run",
-        "script",
-        "scripts",
-        "shadow",
-        "shadow_price",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "points:shadow-price",
-      "path": "package.json",
-      "summary": "bun run scripts/shadow_price.ts"
     },
     {
       "id": "script:points:shadow-price:analyze",
@@ -12854,27 +12608,6 @@
       ],
       "kind": "script",
       "name": "schema:json",
-      "path": "package.json",
-      "summary": "bun cli/sportsdesk_schema_cli.ts --json"
-    },
-    {
-      "id": "script:schema:json:file",
-      "keywords": [
-        "--json",
-        "bun",
-        "cli",
-        "file",
-        "json",
-        "run",
-        "schema",
-        "schema:json:file",
-        "script",
-        "sportsdesk",
-        "sportsdesk_schema_cli",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "schema:json:file",
       "path": "package.json",
       "summary": "bun cli/sportsdesk_schema_cli.ts --json"
     },
@@ -14268,47 +14001,6 @@
       "summary": "bun test tests/bun_cli_flags.test.ts"
     },
     {
-      "id": "script:verify:check-workshop",
-      "keywords": [
-        "--cwd",
-        "bun",
-        "check",
-        "cwd",
-        "run",
-        "scratch",
-        "script",
-        "verify",
-        "verify:check-workshop",
-        "workshop"
-      ],
-      "kind": "script",
-      "name": "verify:check-workshop",
-      "path": "package.json",
-      "summary": "bun run --cwd ../scratch verify:check-workshop"
-    },
-    {
-      "id": "script:verify:desk-lane",
-      "keywords": [
-        "--cwd",
-        "bun",
-        "compile",
-        "cwd",
-        "desk",
-        "desk_lane_skip_compile",
-        "lane",
-        "run",
-        "scratch",
-        "script",
-        "skip",
-        "verify",
-        "verify:desk-lane"
-      ],
-      "kind": "script",
-      "name": "verify:desk-lane",
-      "path": "package.json",
-      "summary": "DESK_LANE_SKIP_COMPILE=1 bun run --cwd ../scratch verify:desk-lane"
-    },
-    {
       "id": "script:verify:docs",
       "keywords": [
         "bun",
@@ -15381,5 +15073,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 678
+  "totalEntries": 663
 }
