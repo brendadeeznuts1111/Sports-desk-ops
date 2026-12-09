@@ -21,10 +21,10 @@
 export const USERS_REPORT_BASE_URL =
   "https://plive.sportswidgets.pro/manager-tools/reports/";
 export const USERS_REPORT_KIND = "users-report";
-const USERS_REPORT_PARTNER_ID = 118;
-const USERS_REPORT_STRING_HASH_HEX = 16;
+export const USERS_REPORT_PARTNER_ID = 118;
+export const USERS_REPORT_STRING_HASH_HEX = 16;
 
-type UsersReportErrorCode =
+export type UsersReportErrorCode =
   "auth_expired" | "http_error" | "report_error" | "invalid_response";
 
 export class UsersReportError extends Error {
@@ -43,7 +43,7 @@ export class UsersReportError extends Error {
   }
 }
 
-interface UsersReportRequest {
+export interface UsersReportRequest {
   readonly fromEpochSec: number;
   readonly toEpochSec: number;
   readonly partnerId?: number;
@@ -91,7 +91,7 @@ export function usersReportStringHash(value: string): string {
 
 type RedactedCell = number | boolean | null | string;
 
-interface RedactedUsersReport {
+export interface RedactedUsersReport {
   readonly rows: readonly Readonly<Record<string, RedactedCell>>[];
   readonly columns: readonly string[];
   readonly numericColumns: readonly string[];
@@ -99,7 +99,7 @@ interface RedactedUsersReport {
   readonly rowCount: number;
 }
 
-interface UsersReportCapture extends UsersReportRequest {
+export interface UsersReportCapture extends UsersReportRequest {
   readonly url: string;
   readonly partnerId: number;
   readonly capturedAt: string;
@@ -203,9 +203,12 @@ function parseReportRows(raw: unknown): {
 }
 
 /** Transport seam: same shape as `fetch`, without requiring Bun's extra fetch properties. */
-type UsersReportFetch = (url: string, init?: RequestInit) => Promise<Response>;
+export type UsersReportFetch = (
+  url: string,
+  init?: RequestInit,
+) => Promise<Response>;
 
-interface UsersReportFetchOptions extends UsersReportRequest {
+export interface UsersReportFetchOptions extends UsersReportRequest {
   readonly cookieHeader: string;
   readonly sessionSource?: string;
   readonly sessionGate?: string;
@@ -305,9 +308,10 @@ export async function captureUsersReport(
 /* Artifact provenance + freshness                                             */
 /* -------------------------------------------------------------------------- */
 
-type UsersReportArtifactStatus = "fresh" | "stale" | "unverified_provenance";
+export type UsersReportArtifactStatus =
+  "fresh" | "stale" | "unverified_provenance";
 
-interface UsersReportArtifactAssessment {
+export interface UsersReportArtifactAssessment {
   readonly artifact: UsersReportCapture;
   readonly capturedAtMs: number | null;
   readonly ageMinutes: number | null;
@@ -434,12 +438,12 @@ export function readUsersReportArtifact(
 
 export const USERS_REPORT_CONTROL_REL_PATH =
   "reports/security/users-report-control.json";
-const USERS_REPORT_CONTROL_KIND = "users-report-control";
-const USERS_REPORT_CONTROL_SCHEMA_VERSION = 1 as const;
+export const USERS_REPORT_CONTROL_KIND = "users-report-control";
+export const USERS_REPORT_CONTROL_SCHEMA_VERSION = 1 as const;
 /** Status treats a control older than this as stale (operators regenerate after a fresh capture). */
 export const USERS_REPORT_CONTROL_MAX_AGE_MINUTES = 24 * 60;
 
-type UsersReportControlStatus =
+export type UsersReportControlStatus =
   | "unavailable"
   | "ok"
   | "stale"
@@ -448,7 +452,7 @@ type UsersReportControlStatus =
   | "invalid"
   | "unverified_corpus";
 
-interface UsersReportControlView {
+export interface UsersReportControlView {
   readonly status: UsersReportControlStatus;
   readonly generatedAt: string | null;
   readonly ageMinutes: number | null;
@@ -681,7 +685,7 @@ export function readUsersReportControl(
 /* Control artifact builder                                                    */
 /* -------------------------------------------------------------------------- */
 
-interface UsersReportControlInput {
+export interface UsersReportControlInput {
   readonly status: "ok" | "scope_mismatch" | "no_join";
   readonly reportPath: string;
   readonly capture: UsersReportCapture;
@@ -741,13 +745,13 @@ export function buildUsersReportControlArtifact(
 /* Comparison scaffold                                                         */
 /* -------------------------------------------------------------------------- */
 
-interface TicketAggregate {
+export interface TicketAggregate {
   readonly stakeCents: number;
   readonly resultCents: number;
   readonly tickets: number;
 }
 
-interface CorpusAggregates {
+export interface CorpusAggregates {
   readonly byUserId: ReadonlyMap<string, TicketAggregate>;
   readonly byPartnerHash: ReadonlyMap<string, TicketAggregate>;
 }
@@ -857,7 +861,7 @@ export interface UsersReportMetricCandidate {
   readonly ticketDelta: number;
 }
 
-interface UsersReportComparison {
+export interface UsersReportComparison {
   readonly idColumn: string;
   readonly idKind: "userId" | "partnerHash";
   /** Report ids that resolve to a corpus account. */

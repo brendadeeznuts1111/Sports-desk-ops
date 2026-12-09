@@ -170,7 +170,7 @@ export class SportsdeskMcpWireError extends Error {
   }
 }
 
-const MCP_DEV_DEFAULT_CORS_ORIGINS = [
+export const MCP_DEV_DEFAULT_CORS_ORIGINS = [
   "dsh-app://app",
   "http://localhost:3080",
   "http://127.0.0.1:3080",
@@ -365,7 +365,7 @@ const BRIDGE_PROVENANCE_RESOLUTION_SCHEMA = z.object({
   packedRouteWord32: z.number().int().nullable(),
 });
 
-const GET_CHANNEL_PROVENANCE_INPUT = {
+export const GET_CHANNEL_PROVENANCE_INPUT = {
   channelOrdinal: z
     .number()
     .int()
@@ -767,7 +767,7 @@ const ROUTE_METADATA_SCHEMA = z.object({
   originBrandColorHex: z.string(),
 });
 
-const GET_BRIDGE_CHANNEL_CATALOG_INPUT = {
+export const GET_BRIDGE_CHANNEL_CATALOG_INPUT = {
   bridgeId: z
     .enum(TRANSPORT_BRIDGE_ENUM_VALUES)
     .optional()
@@ -1106,7 +1106,7 @@ export function runGetBridgeChannelCatalogTool(
   }
 }
 
-const CHECK_SOR_SLIPPAGE_INPUT = {
+export const CHECK_SOR_SLIPPAGE_INPUT = {
   league: z
     .string()
     .min(1)
@@ -1507,7 +1507,7 @@ export function runCheckSorSlippageTool(
   };
 }
 
-const DECODE_NSH_FRAME_INPUT = {
+export const DECODE_NSH_FRAME_INPUT = {
   payload: z
     .string()
     .min(1)
@@ -1797,7 +1797,7 @@ function mcpToolErrorResult(
   return McpToolHandler.errorResult(error, fallbackCode);
 }
 
-const GET_TRADING_DESK_KPIS_AND_SPORT_TREE_INPUT = {
+export const GET_TRADING_DESK_KPIS_AND_SPORT_TREE_INPUT = {
   sportFilter: z
     .string()
     .min(1)
@@ -2184,7 +2184,7 @@ export function runGetTradingDeskKpisAndSportTreeTool(
   }
 }
 
-const GET_LIVE_LINE_TRADING_BOARD_INPUT = {
+export const GET_LIVE_LINE_TRADING_BOARD_INPUT = {
   leagueFilter: z
     .string()
     .min(1)
@@ -2710,7 +2710,7 @@ const BLOTTER_HEDGE_STATUS_VALUES = [
   "not_applicable",
 ] as const;
 
-const GET_ACTIVE_BET_BLOTTER_INPUT = {
+export const GET_ACTIVE_BET_BLOTTER_INPUT = {
   statusFilter: z
     .enum(["all", "accepted", "auto", "flagged", "hedged", "hedge_pending"])
     .optional()
@@ -3166,7 +3166,7 @@ export function runGetActiveBetBlotterTool(
   }
 }
 
-const GET_LIABILITY_AND_POLYMARKET_LIQUIDITY_INPUT = {
+export const GET_LIABILITY_AND_POLYMARKET_LIQUIDITY_INPUT = {
   league: z
     .string()
     .min(1)
@@ -3523,7 +3523,7 @@ const PPM_FEED_ENVIRONMENT_VALUES = [
   "override",
 ] as const;
 
-const RESOLVE_PPM_FEED_ENDPOINT_INPUT = {
+export const RESOLVE_PPM_FEED_ENDPOINT_INPUT = {
   staging: z
     .boolean()
     .optional()
@@ -3550,7 +3550,7 @@ const RESOLVE_PPM_FEED_ENDPOINT_OUTPUT = {
   processEnvConsulted: z.literal(false),
 };
 
-const INSPECT_F402_SERVER_TIMESTAMP_INPUT = {
+export const INSPECT_F402_SERVER_TIMESTAMP_INPUT = {
   timestamp: z
     .string()
     .max(64)
@@ -3573,7 +3573,7 @@ const INSPECT_F402_SERVER_TIMESTAMP_OUTPUT = {
   isVip: z.boolean().nullable(),
 };
 
-const GET_R2_MANIFEST_CONTRACT_INPUT = {
+export const GET_R2_MANIFEST_CONTRACT_INPUT = {
   streamId: liveStreamIdSchema
     .optional()
     .describe("Optional live stream id to resolve concrete manifest keys for"),
@@ -3808,7 +3808,7 @@ export class SportsdeskMcpCoreHelperTools {
 // 2. MCP SERVER FACTORY
 // ============================================================================
 
-interface SportsdeskMcpServerOptions {
+export interface SportsdeskMcpServerOptions {
   readonly policyEnv?: Readonly<Record<string, string | undefined>> | undefined;
 }
 
@@ -4015,7 +4015,7 @@ export function createSportsdeskMcpServer(
 // 3. CONSTANT-TIME BEARER AUTHENTICATION & STREAMABLE HTTP TRANSPORT
 // ============================================================================
 
-type McpAuthVerificationResult =
+export type McpAuthVerificationResult =
   | { readonly ok: true }
   | {
       readonly ok: false;
@@ -4080,7 +4080,7 @@ export class SportsdeskMcpManifestError extends Error {
   }
 }
 
-interface SportsdeskMcpManifestTool {
+export interface SportsdeskMcpManifestTool {
   readonly name: string;
   readonly title: string | null;
   readonly description: string | null;
@@ -4089,7 +4089,7 @@ interface SportsdeskMcpManifestTool {
   readonly annotations: unknown;
 }
 
-interface SportsdeskMcpDiscoveryManifest {
+export interface SportsdeskMcpDiscoveryManifest {
   readonly schemaVersion: 1;
   readonly name: typeof SPORTSDESK_MCP_SERVER_NAME;
   readonly version: typeof SPORTSDESK_MCP_SERVER_VERSION;
@@ -4133,7 +4133,7 @@ interface SportsdeskMcpDiscoveryManifest {
   readonly tools: readonly SportsdeskMcpManifestTool[];
 }
 
-interface SportsdeskMcpDiscoveryOptions {
+export interface SportsdeskMcpDiscoveryOptions {
   /** Mirror the handler's `requireAuth` so the manifest never overstates the gate (default: true). */
   readonly authRequired?: boolean | undefined;
 }
@@ -4397,7 +4397,7 @@ export class SportsdeskMcpHttpPolicy {
   private constructor() {}
 }
 
-interface SportsdeskMcpHttpHandlerOptions {
+export interface SportsdeskMcpHttpHandlerOptions {
   /** Run without `Mcp-Session-Id` state; each request uses an isolated server/transport pair. */
   readonly stateless?: boolean | undefined;
   /** Return `application/json` bodies instead of `text/event-stream` on `POST /mcp`. */

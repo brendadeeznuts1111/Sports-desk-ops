@@ -13,18 +13,18 @@ import {
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { sha256Hex } from "./f402_bet_ticker_delta.ts";
 
-const F402_PENDING_KIND = "f402-pending";
-const F402_PENDING_SCHEMA_VERSION = 1;
-const F402_PENDING_K = 5;
-const F402_PENDING_MAX_BYTES = 64 * 1024;
+export const F402_PENDING_KIND = "f402-pending";
+export const F402_PENDING_SCHEMA_VERSION = 1;
+export const F402_PENDING_K = 5;
+export const F402_PENDING_MAX_BYTES = 64 * 1024;
 
-const PENDING_FLAG_AWAY = 1 << 0;
-const PENDING_FLAG_HOME = 1 << 1;
-const PENDING_FLAG_OVER = 1 << 2;
-const PENDING_FLAG_UNDER = 1 << 3;
+export const PENDING_FLAG_AWAY = 1 << 0;
+export const PENDING_FLAG_HOME = 1 << 1;
+export const PENDING_FLAG_OVER = 1 << 2;
+export const PENDING_FLAG_UNDER = 1 << 3;
 
-type PendingGate = GsliveTallyGate;
-interface PendingCell {
+export type PendingGate = GsliveTallyGate;
+export interface PendingCell {
   readonly rotation: number;
   readonly sport: string;
   readonly period: string;
@@ -120,7 +120,7 @@ export function effectiveLineHundredths(
 }
 
 /** Selected rotation: the chosen team's rot number, falling back to Team1. */
-function selectedRotation(row: Record<string, unknown>): number {
+export function selectedRotation(row: Record<string, unknown>): number {
   const chosen = String(row.ChosenTeamID ?? "");
   const useTeam2 = chosen !== "" && chosen === String(row.Team2ID ?? "");
   return normalizeRotation(useTeam2 ? row.Team2RotNum : row.Team1RotNum);
@@ -500,7 +500,7 @@ export class Bridge3bPendingColumnStore {
   }
 }
 
-function serializePendingCell(cell: PendingCell): string {
+export function serializePendingCell(cell: PendingCell): string {
   return (
     `{"definedLiabilityCents":${cell.definedLiabilityCents}` +
     `,"legCount":${cell.legCount}` +
@@ -514,7 +514,7 @@ function serializePendingCell(cell: PendingCell): string {
   );
 }
 
-function serializePendingGate(gate: PendingGate): string {
+export function serializePendingGate(gate: PendingGate): string {
   return (
     `{"detail":${JSON.stringify(gate.detail)}` +
     `,"gate":${gate.gate}` +
@@ -523,7 +523,7 @@ function serializePendingGate(gate: PendingGate): string {
   );
 }
 
-function serializePendingProvenance(
+export function serializePendingProvenance(
   p: F402PendingRollup["provenance"],
 ): string {
   return (
@@ -533,7 +533,7 @@ function serializePendingProvenance(
   );
 }
 
-function serializePendingSuppressed(
+export function serializePendingSuppressed(
   s: F402PendingRollup["suppressed"],
 ): string {
   return (
@@ -546,7 +546,7 @@ function serializePendingSuppressed(
   );
 }
 
-function serializePendingTotals(t: F402PendingRollup["totals"]): string {
+export function serializePendingTotals(t: F402PendingRollup["totals"]): string {
   return (
     `{"definedLiabilityCents":${t.definedLiabilityCents}` +
     `,"potentialPayoutCents":${t.potentialPayoutCents}` +
@@ -620,7 +620,7 @@ export function serializeF402PendingRollup(rollup: F402PendingRollup): string {
   );
 }
 
-interface PendingBuildOptions {
+export interface PendingBuildOptions {
   readonly sourceKind?: string;
   readonly source?: string;
   readonly live?: boolean;

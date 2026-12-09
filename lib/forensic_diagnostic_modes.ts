@@ -31,12 +31,12 @@ import {
 } from "./bet_ticker_ip_tracker_bridge.ts";
 import { buildGsLiveUsersReportDeepLink } from "./gslive_manager_deeplink_sidecar.ts";
 
-type DiagnosticDomain =
+export type DiagnosticDomain =
   "Identity & Network" | "Risk & Exposure" | "Cross-Market" | "Data Integrity";
 
 export type DiagnosticModeNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
-interface DiagnosticModeSpec {
+export interface DiagnosticModeSpec {
   readonly modeNumber: DiagnosticModeNumber;
   readonly modeLabel: string;
   readonly domain: DiagnosticDomain;
@@ -172,7 +172,7 @@ export const TEN_MODE_CATALOG: readonly DiagnosticModeSpec[] = [
 // ============================================================================
 // MODE 1 · CUSTOMER OVERVIEW (Risk & Exposure)
 // ============================================================================
-interface Mode1CustomerOverviewOutput {
+export interface Mode1CustomerOverviewOutput {
   readonly mode: 1;
   readonly domain: "Risk & Exposure";
   readonly customerId: string;
@@ -269,10 +269,10 @@ export function evaluateMode1CustomerOverview(input: {
 // ============================================================================
 // MODE 2 · ACCESS LOGS (Identity & Network)
 // ============================================================================
-type AccessActorRole =
+export type AccessActorRole =
   "SELF_PLAYER" | "OFFICE_AGENT" | "MASTER_MANAGER" | "SYSTEM_GATEWAY";
 
-interface Mode2AccessTimelineEvent {
+export interface Mode2AccessTimelineEvent {
   readonly eventId: string;
   readonly customerId: string;
   readonly actorId: string;
@@ -287,7 +287,7 @@ interface Mode2AccessTimelineEvent {
   readonly nextWagerDwellSeconds: number | null;
 }
 
-interface Mode2AccessLogsOutput {
+export interface Mode2AccessLogsOutput {
   readonly mode: 2;
   readonly domain: "Identity & Network";
   readonly customerId: string;
@@ -352,7 +352,7 @@ export function evaluateMode2AccessLogs(
 // ============================================================================
 // MODE 3 · SHARED-IP OVERVIEW (Identity & Network)
 // ============================================================================
-interface Mode3SharedIpAccountGroup {
+export interface Mode3SharedIpAccountGroup {
   readonly groupId: string;
   readonly normalizedIp: string;
   readonly subnetCidr: string;
@@ -366,7 +366,7 @@ interface Mode3SharedIpAccountGroup {
   readonly wireQueryParam: string;
 }
 
-interface Mode3SharedIpOverviewOutput {
+export interface Mode3SharedIpOverviewOutput {
   readonly mode: 3;
   readonly domain: "Identity & Network";
   readonly dateWindowStartMdy: string;
@@ -375,7 +375,7 @@ interface Mode3SharedIpOverviewOutput {
   readonly groups: readonly Mode3SharedIpAccountGroup[];
 }
 
-function normalizeIpv4Address(rawIp: string): {
+export function normalizeIpv4Address(rawIp: string): {
   normalizedIp: string;
   subnetCidr: string;
 } {
@@ -458,7 +458,7 @@ export function evaluateMode3SharedIpOverview(options?: {
 // ============================================================================
 // MODE 4 · CUSTOMER IP HISTORY (Identity & Network)
 // ============================================================================
-interface Mode4CustomerIpSpan {
+export interface Mode4CustomerIpSpan {
   readonly normalizedIp: string;
   readonly subnetCidr: string;
   readonly asnLabel: string;
@@ -470,7 +470,7 @@ interface Mode4CustomerIpSpan {
   readonly hasCollectionGapWarning: boolean;
 }
 
-interface Mode4CustomerIpHistoryOutput {
+export interface Mode4CustomerIpHistoryOutput {
   readonly mode: 4;
   readonly domain: "Identity & Network";
   readonly customerId: string;
@@ -565,7 +565,7 @@ export function evaluateMode4CustomerIpHistory(input: {
 // ============================================================================
 // MODE 5 · ACCOUNTS BY IP (Identity & Network)
 // ============================================================================
-interface Mode5ObservedAccountOnIp {
+export interface Mode5ObservedAccountOnIp {
   readonly accountId: string;
   readonly officeAgentId: string;
   readonly gsLivePlayerId: string;
@@ -575,7 +575,7 @@ interface Mode5ObservedAccountOnIp {
   readonly operationsObserved: readonly string[];
 }
 
-interface Mode5AccountsByIpOutput {
+export interface Mode5AccountsByIpOutput {
   readonly mode: 5;
   readonly domain: "Identity & Network";
   readonly selectedIp: string;
@@ -632,14 +632,14 @@ export function evaluateMode5AccountsByIp(input: {
 // ============================================================================
 // MODE 6 · ACTIVITY OVERLAP (Identity & Network)
 // ============================================================================
-type ActivityWindowKind =
+export type ActivityWindowKind =
   "BOUNDED_SESSION_INTERVAL" | "POINT_IN_TIME_EVENT_WINDOW";
-type OverlapDistinctionVerdict =
+export type OverlapDistinctionVerdict =
   | "CONFIRMED_CONCURRENT_SESSION_OVERLAP"
   | "NEARBY_POINT_EVENTS_WITHOUT_SESSION_OVERLAP"
   | "DISJOINT_NO_OVERLAP";
 
-interface Mode6ActivityWindow {
+export interface Mode6ActivityWindow {
   readonly accountId: string;
   readonly officeAgentId: string;
   readonly windowKind: ActivityWindowKind;
@@ -649,7 +649,7 @@ interface Mode6ActivityWindow {
   readonly actionSummary: string;
 }
 
-interface Mode6ActivityOverlapOutput {
+export interface Mode6ActivityOverlapOutput {
   readonly mode: 6;
   readonly domain: "Identity & Network";
   readonly primaryWindow: Mode6ActivityWindow;
@@ -715,7 +715,7 @@ export function evaluateMode6ActivityOverlap(
 // ============================================================================
 // MODE 7 · WAGER COMPARISON (Cross-Market: F402 vs Polymarket)
 // ============================================================================
-interface Mode7ComparableWagerInput {
+export interface Mode7ComparableWagerInput {
   readonly venue: "FANTASY402" | "POLYMARKET";
   readonly ticketOrOrderId: string;
   readonly accountOrWalletId: string;
@@ -732,7 +732,7 @@ interface Mode7ComparableWagerInput {
   readonly placedAtUtc: string;
 }
 
-interface Mode7WagerComparisonOutput {
+export interface Mode7WagerComparisonOutput {
   readonly mode: 7;
   readonly domain: "Cross-Market";
   readonly canonicalEventId: string;
@@ -777,7 +777,7 @@ export function computeEffectiveLineHundredths(input: {
 /**
  * Normalizes DGS Alternate Spread child rotation (`GameNum + 5000`) to parent board rotation.
  */
-function normalizeDgsRotationNumber(rot: number): {
+export function normalizeDgsRotationNumber(rot: number): {
   parentRot: number;
   wasAltChildRotation: boolean;
 } {
@@ -881,7 +881,7 @@ export function evaluateMode7WagerComparison(
 // ============================================================================
 // MODE 8 · SETTLED NET (Risk & Exposure)
 // ============================================================================
-interface Mode8SettledTicketInput {
+export interface Mode8SettledTicketInput {
   readonly ticketKey: string; // TicketNumber-WagerNumber
   readonly periodBucket: "24H" | "7D" | "4WK";
   readonly currency: "USD" | "USDC";
@@ -891,7 +891,7 @@ interface Mode8SettledTicketInput {
   readonly freePlayFlag: "Y" | "N";
 }
 
-interface Mode8AdjustmentInput {
+export interface Mode8AdjustmentInput {
   readonly adjustmentId: string;
   readonly periodBucket: "24H" | "7D" | "4WK";
   readonly currency: "USD" | "USDC";
@@ -899,7 +899,7 @@ interface Mode8AdjustmentInput {
   readonly reason: string;
 }
 
-interface Mode8SettledNetOutput {
+export interface Mode8SettledNetOutput {
   readonly mode: 8;
   readonly domain: "Risk & Exposure";
   readonly customerId: string;
@@ -1023,7 +1023,7 @@ export function evaluateMode8SettledNet(input: {
 // ============================================================================
 // MODE 9 · PENDING EXPOSURE (Risk & Exposure)
 // ============================================================================
-interface Mode9RawPendingRow {
+export interface Mode9RawPendingRow {
   readonly TicketNumber: number | string;
   readonly WagerNumber: number | string;
   readonly WagerType: "S" | "M" | "L" | "E" | "P" | "T" | "I" | "C" | "G" | "A";
@@ -1035,7 +1035,7 @@ interface Mode9RawPendingRow {
   readonly Description: string;
 }
 
-interface Mode9PendingExposureOutput {
+export interface Mode9PendingExposureOutput {
   readonly mode: 9;
   readonly domain: "Risk & Exposure";
   readonly customerId: string;
@@ -1143,7 +1143,7 @@ export function evaluateMode9PendingExposure(
 // ============================================================================
 // MODE 10 · RECONCILIATION (Data Integrity)
 // ============================================================================
-interface Mode10ExplainedDifference {
+export interface Mode10ExplainedDifference {
   readonly category:
     | "FREE_PLAY_PRINCIPAL_EXCLUSION"
     | "MANUAL_LEDGER_ADJUSTMENT"
@@ -1153,7 +1153,7 @@ interface Mode10ExplainedDifference {
   readonly explanation: string;
 }
 
-interface Mode10ReconciliationOutput {
+export interface Mode10ReconciliationOutput {
   readonly mode: 10;
   readonly domain: "Data Integrity";
   readonly customerId: string;

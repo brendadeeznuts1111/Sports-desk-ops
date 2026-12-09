@@ -59,12 +59,13 @@ import {
 import { freshness, STALE_AFTER_SECONDS, type KpiInput } from "./desk_kpis.ts";
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
 
-const LIVE_FEED_CACHE_STATES = [
+export const LIVE_FEED_CACHE_STATES = [
   "cold",
   "fetching",
   "fresh",
   "degraded",
 ] as const;
+export type LiveFeedCacheStateKind = (typeof LIVE_FEED_CACHE_STATES)[number];
 
 export const LIVE_FEED_CACHE_GRAPH = defineStateGraph(
   "DeskLiveFeedCache",
@@ -77,12 +78,14 @@ export const LIVE_FEED_CACHE_GRAPH = defineStateGraph(
   },
 );
 
-const LIVE_REFRESH_LOOP_STATES = [
+export const LIVE_REFRESH_LOOP_STATES = [
   "disabled",
   "idle",
   "in_flight",
   "stopped",
 ] as const;
+export type LiveRefreshLoopStateKind =
+  (typeof LIVE_REFRESH_LOOP_STATES)[number];
 
 export const LIVE_REFRESH_LOOP_GRAPH = defineStateGraph(
   "DeskLiveRefreshLoop",
@@ -95,9 +98,9 @@ export const LIVE_REFRESH_LOOP_GRAPH = defineStateGraph(
   },
 );
 
-type LiveSourceMode = "auto" | "live" | "file";
+export type LiveSourceMode = "auto" | "live" | "file";
 
-interface LiveDiagnosticBody {
+export interface LiveDiagnosticBody {
   readonly code: string;
   readonly message?: string;
   readonly hint?: string;
@@ -115,7 +118,7 @@ export interface LiveTickerStatusBody {
   readonly ttlMs: number;
 }
 
-type LivePendingScopeSource = "env" | "ticker" | "none";
+export type LivePendingScopeSource = "env" | "ticker" | "none";
 
 export interface LivePendingStatusBody extends LiveTickerStatusBody {
   /** Where the fan-out scope came from; `none` is the actionable 503 case. */
@@ -124,7 +127,7 @@ export interface LivePendingStatusBody extends LiveTickerStatusBody {
   readonly customersFailed: number;
 }
 
-interface LiveRefreshTelemetry {
+export interface LiveRefreshTelemetry {
   readonly enabled: boolean;
   readonly intervalMs: number;
   readonly ticks: number;
@@ -133,13 +136,13 @@ interface LiveRefreshTelemetry {
   readonly lastError: string | null;
 }
 
-interface LivePersistenceTelemetry {
+export interface LivePersistenceTelemetry {
   readonly enabled: boolean;
   readonly artifactRoot: "repo" | "custom";
   readonly throttleMs: number;
 }
 
-interface LiveStatusBlock {
+export interface LiveStatusBlock {
   readonly ticker: LiveTickerStatusBody | null;
   readonly pending: LivePendingStatusBody | null;
   readonly refresh: LiveRefreshTelemetry;
@@ -157,7 +160,7 @@ export interface LiveTickerServerOptions {
   readonly ttlMs?: number;
 }
 
-interface LivePendingPersistenceOptions {
+export interface LivePendingPersistenceOptions {
   readonly enabled?: boolean;
   readonly rootDir?: string;
   readonly throttleMs?: number;
@@ -183,7 +186,7 @@ export interface LiveRefreshOptions {
   readonly onStarted?: (stop: () => void) => void;
 }
 
-interface DeskLiveReadsOptions {
+export interface DeskLiveReadsOptions {
   readonly repoRoot: string;
   readonly liveBetsPath: string;
   readonly wagerListDir: string;
@@ -202,13 +205,13 @@ interface DeskLiveReadsOptions {
   }>;
 }
 
-interface LiveBetsServeResult {
+export interface LiveBetsServeResult {
   readonly httpStatus: number;
   readonly body: Record<string, unknown>;
   readonly etagParts?: string;
 }
 
-interface LiveWagersServeResult {
+export interface LiveWagersServeResult {
   readonly httpStatus: number;
   readonly body: Record<string, unknown>;
 }
@@ -1327,3 +1330,5 @@ export function createDeskLiveReads(options: DeskLiveReadsOptions) {
     },
   };
 }
+
+export type DeskLiveReads = ReturnType<typeof createDeskLiveReads>;

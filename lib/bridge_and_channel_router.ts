@@ -68,7 +68,7 @@ export const NULL_BRIDGE_CHANNEL_WORD32 = SLAB_SERVER.sentinels
   .null_bridge_channel_word32 as BridgeChannelPackedWord32;
 export const EMPTY_R2_OBJECT_KEY_SENTINEL = "" as const;
 
-interface DodGateFailureDetails {
+export interface DodGateFailureDetails {
   readonly gate: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
   readonly section: string;
   readonly rowIdx?: number | undefined;
@@ -115,7 +115,7 @@ export const asTransportBridgeBitMask32 = (
   v: number,
 ): TransportBridgeBitMask32 => (v >>> 0) as TransportBridgeBitMask32;
 
-function assertValidRotationNumber(
+export function assertValidRotationNumber(
   rawRotation: number,
   rowIdx?: number,
 ): RotationNumber {
@@ -390,11 +390,11 @@ export const TRANSPORT_BRIDGE_SPECIFICATION_TABLE: Readonly<
 // 4. AXIS 2 — SIGNAL CHANNEL POLICY SPECIFICATION (STAGE 1 & 1B ROUTING LAYER)
 // ============================================================================
 
-type Stage1DroppedChannelCode = "NON_SPORTS_DROP" | "BLOCKED";
+export type Stage1DroppedChannelCode = "NON_SPORTS_DROP" | "BLOCKED";
 
-type Stage1FastPathControlChannelCode = "GATEWAY";
+export type Stage1FastPathControlChannelCode = "GATEWAY";
 
-type Stage1bSportsbookGroupableChannelCode =
+export type Stage1bSportsbookGroupableChannelCode =
   | "ALERT"
   | "Internet"
   | "GSLIVE"
@@ -404,7 +404,7 @@ type Stage1bSportsbookGroupableChannelCode =
   | "PHONE"
   | "HOUSE_BOOK";
 
-type Stage1bCrossVenueGroupableChannelCode =
+export type Stage1bCrossVenueGroupableChannelCode =
   | "CROSS_VENUE_SHADOW_WALLET_LEAD"
   | "CROSS_VENUE_QUARANTINE_SCALP_EXIT"
   | "CROSS_VENUE_SYNDICATE_CLUSTER_CONFIRM"
@@ -417,7 +417,7 @@ export type ExtendedSignalChannelCode =
   | Stage1bSportsbookGroupableChannelCode
   | Stage1bCrossVenueGroupableChannelCode;
 
-type RoutablePolicyKind =
+export type RoutablePolicyKind =
   | "equilibrium_vig_sweep"
   | "source_alert_zero_volume"
   | "target_twin_min_stake_to_win"
@@ -433,16 +433,16 @@ type RoutablePolicyKind =
   | "cross_venue_rfq_combo_layoff"
   | "cross_venue_key_number_middle";
 
-type SignalPolicyKindDiscriminant =
+export type SignalPolicyKindDiscriminant =
   "non_sports_excluded" | "drop_before_grouping" | RoutablePolicyKind;
 
-type Stage1RoutingDisposition =
+export type Stage1RoutingDisposition =
   | "DISPOSITION_STAGE1_DROP"
   | "DISPOSITION_STAGE1_CONTROL_PLANE_FAST_PATH"
   | "DISPOSITION_STAGE1B_SPORTSBOOK_GROUPABLE"
   | "DISPOSITION_STAGE1B_CROSS_VENUE_GROUPABLE";
 
-type TreasuryCapitalSiloAllocation =
+export type TreasuryCapitalSiloAllocation =
   | "SILO_UNALLOCATED"
   | "SILO_1_MATCHED_BOOK_150K"
   | "SILO_2_PERIOD_AND_LIVE_RFQ_62K5"
@@ -451,11 +451,11 @@ type TreasuryCapitalSiloAllocation =
 /**
  * Bitwise flags stored in `channelBehaviorFlagsBitSet32` (zero boolean fields).
  */
-const CHANNEL_FLAG_ZERO_CANONICAL_VOLUME = 1 << 0; // 0x01
-const CHANNEL_FLAG_PROMOTES_TO_LIVE_ROTATION = 1 << 1; // 0x02
-const CHANNEL_FLAG_BYPASSES_STAGE1B_GROUPING = 1 << 2; // 0x04
-const CHANNEL_FLAG_STEER_ELIGIBLE_BUILDER = 1 << 3; // 0x08
-const CHANNEL_FLAG_QUARANTINE_180S_ELIGIBLE = 1 << 4; // 0x10
+export const CHANNEL_FLAG_ZERO_CANONICAL_VOLUME = 1 << 0; // 0x01
+export const CHANNEL_FLAG_PROMOTES_TO_LIVE_ROTATION = 1 << 1; // 0x02
+export const CHANNEL_FLAG_BYPASSES_STAGE1B_GROUPING = 1 << 2; // 0x04
+export const CHANNEL_FLAG_STEER_ELIGIBLE_BUILDER = 1 << 3; // 0x08
+export const CHANNEL_FLAG_QUARANTINE_180S_ELIGIBLE = 1 << 4; // 0x10
 
 export interface SignalChannelPolicySpecification {
   readonly channelCode: ExtendedSignalChannelCode;
@@ -873,7 +873,7 @@ export class BridgeChannelRouteColumnStore {
 
 export const INGEST_ROW_FLAG_TRACKED_SHADOW_WALLET = 1 << 0;
 export const INGEST_ROW_FLAG_RFQ_COMBO_LAYOFF = 1 << 1;
-const INGEST_ROW_FLAG_CROSSES_KEY_NUMBER = 1 << 2;
+export const INGEST_ROW_FLAG_CROSSES_KEY_NUMBER = 1 << 2;
 
 export interface RawWireIngestEnvelope {
   readonly transportBridgeId: TransportBridgeId;
@@ -944,7 +944,7 @@ export function resolveSeparatedBridgeAndChannelEnvelope(
   };
 }
 
-function classifySignalChannelCode(
+export function classifySignalChannelCode(
   envelope: RawWireIngestEnvelope,
   originDomain: TransportOriginDomain,
 ): ExtendedSignalChannelCode {

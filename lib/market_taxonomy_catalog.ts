@@ -145,11 +145,11 @@ export const REGIME_ID_LIVE_IN_PLAY = 1;
 // Integer constants for fast hot-loop branching
 export const SPORT_ID_FOOTBALL = 0;
 export const SPORT_ID_BASKETBALL = 1;
-const SPORT_ID_HOCKEY = 2;
-const SPORT_ID_BASEBALL = 3;
-const SPORT_ID_SOCCER = 4;
+export const SPORT_ID_HOCKEY = 2;
+export const SPORT_ID_BASEBALL = 3;
+export const SPORT_ID_SOCCER = 4;
 export const SPORT_ID_LIVE = 5;
-const SPORT_ID_OTHER = 6;
+export const SPORT_ID_OTHER = 6;
 
 export const SUB_ID_NFL = 0;
 export const SUB_ID_NCAAF = 1;
@@ -157,41 +157,41 @@ export const SUB_ID_NBA = 2;
 export const SUB_ID_NCAAB = 3;
 export const SUB_ID_WNBA = 4;
 export const SUB_ID_NHL = 5;
-const SUB_ID_HOCKEY_ALTER = 6;
+export const SUB_ID_HOCKEY_ALTER = 6;
 export const SUB_ID_MLB = 7;
-const SUB_ID_BASEBALL_SERIES = 8;
+export const SUB_ID_BASEBALL_SERIES = 8;
 export const SUB_ID_SOCCER_TOP = 9;
 export const SUB_ID_NFL_LIVE = 10;
-const SUB_ID_NCAAF_LIVE = 11;
-const SUB_ID_NBA_LIVE = 12;
-const SUB_ID_NHL_LIVE = 13;
-const SUB_ID_MLB_LIVE = 14;
+export const SUB_ID_NCAAF_LIVE = 11;
+export const SUB_ID_NBA_LIVE = 12;
+export const SUB_ID_NHL_LIVE = 13;
+export const SUB_ID_MLB_LIVE = 14;
 export const SUB_ID_TENNIS_TOUR = 15;
 export const SUB_ID_COMBAT_GOLF = 16;
-const SUB_ID_OTHER_GENERAL = 17;
+export const SUB_ID_OTHER_GENERAL = 17;
 
 export const PERIOD_ID_GAME = 0;
-const PERIOD_ID_1H = 1;
-const PERIOD_ID_2H = 2;
-const PERIOD_ID_1Q = 3;
-const PERIOD_ID_2Q = 4;
+export const PERIOD_ID_1H = 1;
+export const PERIOD_ID_2H = 2;
+export const PERIOD_ID_1Q = 3;
+export const PERIOD_ID_2Q = 4;
 export const PERIOD_ID_3Q = 5;
-const PERIOD_ID_4Q = 6;
-const PERIOD_ID_P1 = 7;
-const PERIOD_ID_P2 = 8;
-const PERIOD_ID_P3 = 9;
-const PERIOD_ID_REG = 10;
-const PERIOD_ID_F5 = 11;
-const PERIOD_ID_INNING = 12;
-const PERIOD_ID_SET = 13;
-const PERIOD_ID_ROUND = 14;
+export const PERIOD_ID_4Q = 6;
+export const PERIOD_ID_P1 = 7;
+export const PERIOD_ID_P2 = 8;
+export const PERIOD_ID_P3 = 9;
+export const PERIOD_ID_REG = 10;
+export const PERIOD_ID_F5 = 11;
+export const PERIOD_ID_INNING = 12;
+export const PERIOD_ID_SET = 13;
+export const PERIOD_ID_ROUND = 14;
 
 export const MARKET_ID_SPREAD = 0;
 export const MARKET_ID_TOTAL = 1;
 export const MARKET_ID_MONEYLINE = 2;
 export const MARKET_ID_TEAM_TOTAL = 3;
-const MARKET_ID_PLAYER_PROP = 4;
-const MARKET_ID_OTHER = 5;
+export const MARKET_ID_PLAYER_PROP = 4;
+export const MARKET_ID_OTHER = 5;
 
 const FB_BB_QUARTER_PERIODS: readonly SubSportPeriodSpec[] = [
   {
@@ -1285,7 +1285,7 @@ registerTeams(SUB_ID_NCAAF, [
   "georgia tech",
 ]);
 
-interface ClassifiedLegCoords {
+export interface ClassifiedLegCoords {
   readonly sportId: number;
   readonly subSportId: number;
   readonly periodId: number;

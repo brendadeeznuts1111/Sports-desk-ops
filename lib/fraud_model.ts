@@ -47,9 +47,9 @@ export type { FraudProxyLabel } from "./fraud_logs.ts";
 
 export const FRAUD_MODEL_REL_PATH = "reports/security/fraud-model.json";
 export const FRAUD_MODEL_KIND = "fraud-model" as const;
-const FRAUD_MODEL_SCHEMA_VERSION = 2 as const;
+export const FRAUD_MODEL_SCHEMA_VERSION = 2 as const;
 
-type FraudModelErrorCode =
+export type FraudModelErrorCode =
   | "insufficient_corpus"
   | "model_missing"
   | "invalid_model_artifact"
@@ -81,9 +81,9 @@ export const FRAUD_FEATURE_IDS = DEFAULT_FRAUD_CONFIG.features.map(
   (feature) => feature.id,
 );
 
-type FraudScoreBand = "low" | "medium" | "high" | "critical";
+export type FraudScoreBand = "low" | "medium" | "high" | "critical";
 
-interface FraudFeatureStats {
+export interface FraudFeatureStats {
   readonly mean: number;
   readonly std: number;
   readonly min: number;
@@ -97,7 +97,7 @@ interface FraudFeatureStats {
   readonly standardizedMeanShift: number;
 }
 
-interface FraudModelFeature {
+export interface FraudModelFeature {
   readonly id: string;
   readonly label: string;
   readonly kind: "snapshot" | "history";
@@ -106,7 +106,7 @@ interface FraudModelFeature {
   readonly stats: FraudFeatureStats;
 }
 
-interface FraudCalibrationBin {
+export interface FraudCalibrationBin {
   readonly lower: number;
   readonly upper: number;
   readonly count: number;
@@ -114,7 +114,7 @@ interface FraudCalibrationBin {
   readonly observedRate: number | null;
 }
 
-interface FraudLabelSupport {
+export interface FraudLabelSupport {
   readonly proxy: FraudProxyLabel;
   readonly trainPositives: number;
   readonly trainNegatives: number;
@@ -128,7 +128,7 @@ interface FraudLabelSupport {
   readonly holdoutBySignal: FraudLabelSignalCounts;
 }
 
-interface FraudMetricWindow {
+export interface FraudMetricWindow {
   readonly fromIso: string | null;
   readonly toIso: string | null;
 }
@@ -137,7 +137,7 @@ interface FraudMetricWindow {
  * One review batch of **bet rows** (not accounts, sports or markets): what an analyst sees after
  * reading the top `k` rows by model score.
  */
-interface FraudRowPrecisionAtK {
+export interface FraudRowPrecisionAtK {
   /** Requested review size in bet rows. */
   readonly k: number;
   /** Bet rows actually available: `min(k, scored rows)`. */
@@ -158,7 +158,7 @@ export const FRAUD_ROW_REVIEW_SIZES = [10, 20, 50, 100, 200, 500] as const;
 /** Headline review size for the metadata row; the full k-table stays in `metrics.rowPrecisionAtK`. */
 export const FRAUD_HEADLINE_K = 20;
 
-interface FraudClassificationMetrics {
+export interface FraudClassificationMetrics {
   readonly aucRoc: number | null;
   readonly averagePrecision: number | null;
   readonly precisionAt1Pct: number | null;
@@ -167,7 +167,7 @@ interface FraudClassificationMetrics {
   readonly brier: number | null;
 }
 
-interface FraudModelMetrics extends FraudClassificationMetrics {
+export interface FraudModelMetrics extends FraudClassificationMetrics {
   readonly calibrationBins: readonly FraudCalibrationBin[];
   readonly labelSupport: FraudLabelSupport;
   readonly trainWindow: FraudMetricWindow;
@@ -179,20 +179,20 @@ interface FraudModelMetrics extends FraudClassificationMetrics {
   readonly converged: boolean;
 }
 
-type FraudModelWarningCode =
+export type FraudModelWarningCode =
   | "not_converged"
   | "stability_delta_gt_0.10"
   | "drift_shift_gt_1.0"
   | "no_prior_bet_precision_gap"
   | "source_stale";
 
-interface FraudModelWarning {
+export interface FraudModelWarning {
   readonly code: FraudModelWarningCode;
   readonly message: string;
   readonly observed: number | string | null;
 }
 
-interface FraudStability {
+export interface FraudStability {
   readonly firstHalfAuc: number | null;
   readonly secondHalfAuc: number | null;
   readonly absDelta: number | null;
@@ -201,18 +201,18 @@ interface FraudStability {
 }
 
 /** Holdout **bet rows** whose account has no earlier bet in the corpus. */
-interface FraudNoPriorBetValidation {
+export interface FraudNoPriorBetValidation {
   readonly rows: number;
   readonly positives: number;
   readonly metrics: FraudClassificationMetrics;
 }
 
-interface FraudFeatureDrift {
+export interface FraudFeatureDrift {
   readonly feature: string;
   readonly standardizedMeanShift: number;
 }
 
-interface FraudModelValidation {
+export interface FraudModelValidation {
   readonly holdout: FraudClassificationMetrics;
   readonly noPriorBet: FraudNoPriorBetValidation | null;
   readonly stability: FraudStability;
@@ -224,19 +224,19 @@ interface FraudModelValidation {
   readonly warnings: readonly FraudModelWarning[];
 }
 
-interface FraudModelScoreMap {
+export interface FraudModelScoreMap {
   readonly size: number;
   /** Sorted in-sample (train) predicted probabilities; percentile mapping for score 0-100. */
   readonly quantiles: readonly number[];
 }
 
-interface FraudModelScoreBands {
+export interface FraudModelScoreBands {
   readonly lowMax: number;
   readonly mediumMax: number;
   readonly highMax: number;
 }
 
-type FraudModelProvenance = {
+export type FraudModelProvenance = {
   readonly corpusPath: string;
   readonly corpusSha256: string | null;
   readonly corpusRawRows: number;
@@ -332,7 +332,7 @@ export function fraudModelLimits(): readonly string[] {
 /* Leakage-safe feature extraction                                             */
 /* -------------------------------------------------------------------------- */
 
-interface FraudFeatureLabels {
+export interface FraudFeatureLabels {
   readonly deskFlag: boolean;
   readonly suspectedBot: boolean;
   readonly reversedCredit: boolean;
@@ -340,13 +340,13 @@ interface FraudFeatureLabels {
 }
 
 /** Holdout proxy-positive rows by source signal; the signals overlap, so counts need not sum. */
-interface FraudLabelSignalCounts {
+export interface FraudLabelSignalCounts {
   readonly suspectedBot: number;
   readonly reversedCredit: number;
   readonly manualLog: number;
 }
 
-interface FraudFeatureRow {
+export interface FraudFeatureRow {
   readonly betId: string;
   readonly placedAtMs: number;
   readonly accountId: string;
@@ -661,7 +661,10 @@ export function extractFraudFeatures(
 }
 
 /** Label bitset for a proxy over extracted rows. */
-function labelVector(matrix: FraudFeatureMatrix, proxy: FraudProxyLabel): Bits {
+export function labelVector(
+  matrix: FraudFeatureMatrix,
+  proxy: FraudProxyLabel,
+): Bits {
   const out = new Bits(matrix.rows.length);
   for (let i = 0; i < matrix.rows.length; i += 1) {
     const row = matrix.rows[i]!;
@@ -763,7 +766,7 @@ export function averagePrecision(
 }
 
 /** Precision among the top `fraction` of holdout rows by score (at least one row). */
-function precisionAtFraction(
+export function precisionAtFraction(
   scores: readonly number[],
   labels: Bits,
   fraction: number,
@@ -911,7 +914,7 @@ export interface FraudFitOptions {
   readonly scoreBands: FraudModelScoreBands;
 }
 
-interface FraudFitParams {
+export interface FraudFitParams {
   readonly corpus: FraudCorpus;
   /** Explicit CLI overrides; omitted fields fall back to `config.model`. */
   readonly options: Partial<FraudFitOptions>;
@@ -920,7 +923,7 @@ interface FraudFitParams {
   readonly sources?: readonly FraudSourceState[];
 }
 
-interface FraudFitResult {
+export interface FraudFitResult {
   readonly artifact: FraudModelArtifact;
   readonly extraction: {
     readonly rows: number;
@@ -1595,7 +1598,7 @@ function modelStateAbsent(path: string, reason: string): FraudModelState {
 }
 
 /** Absolute artifact path under the repo root. */
-function fraudModelPath(root: string): string {
+export function fraudModelPath(root: string): string {
   return join(root, FRAUD_MODEL_REL_PATH);
 }
 
@@ -1716,7 +1719,7 @@ export function fraudModelArtifactDigest(artifact: FraudModelArtifact): string {
 /* Scoring                                                                     */
 /* -------------------------------------------------------------------------- */
 
-interface FraudAccountContribution {
+export interface FraudAccountContribution {
   readonly feature: string;
   readonly weight: number;
   readonly contribution: number;
@@ -1877,7 +1880,7 @@ function roundClassificationMetrics(metrics: FraudClassificationMetrics) {
   };
 }
 
-interface ModelReportPayloadOptions {
+export interface ModelReportPayloadOptions {
   /**
    * Opt-in: include the full train-CDF quantile array (1001 floats, ~19 KB) in the payload.
    * The artifact always retains it; the default answer reports the shape only so an agent/tool
@@ -1887,7 +1890,7 @@ interface ModelReportPayloadOptions {
 }
 
 /** The reference-bearing fields a metric-metadata definition can carry. */
-interface MetricMetadataDefinition {
+export interface MetricMetadataDefinition {
   readonly unit?: string;
   readonly label?: string;
   readonly name: string;
@@ -1913,7 +1916,7 @@ interface MetricMetadataDefinition {
   readonly derivedFrom?: string;
 }
 
-interface MetricVocabulary {
+export interface MetricVocabulary {
   readonly unit?: Readonly<Record<string, string>>;
   readonly label?: Readonly<Record<string, string>>;
 }

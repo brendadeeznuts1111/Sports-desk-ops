@@ -65,10 +65,10 @@ import {
   readSecretCanonicalThenLegacy,
 } from "./secrets.ts";
 
-const REPORT_PLAYER_ANALYSIS_PATH =
+export const REPORT_PLAYER_ANALYSIS_PATH =
   "/cloud/api/Manager/getReportPlayerAnalysis" as const;
 
-const LINE_TYPES_PATH = "/cloud/api/Manager/getLineTypes" as const;
+export const LINE_TYPES_PATH = "/cloud/api/Manager/getLineTypes" as const;
 
 export const ANALYSIS_CUSTOMER_ID_PADDED_WIDTH = 10;
 export const ANALYSIS_AGENT_ID_PADDED_WIDTH = 10;
@@ -104,7 +104,7 @@ export const ANALYSIS_LINE_TYPES = {
  * Major `SPORTSUBTYPE` whitelist from `app/manager/module/customer-admin/analysis.js`;
  * any wager outside this set increments the portal's `Odd-Ball` counter.
  */
-const ANALYSIS_MAJOR_SPORT_SUBTYPES: ReadonlySet<string> = new Set([
+export const ANALYSIS_MAJOR_SPORT_SUBTYPES: ReadonlySet<string> = new Set([
   "NFL",
   "COLLEGE",
   "COLLEGE EXTRA",
@@ -126,11 +126,11 @@ const CHICAGO_YMD_FORMAT = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-class ReportPlayerAnalysisError extends Error {
+export class ReportPlayerAnalysisError extends Error {
   override readonly name = "ReportPlayerAnalysisError";
 }
 
-interface ReportPlayerAnalysisRequest {
+export interface ReportPlayerAnalysisRequest {
   readonly agentID: string;
   readonly agentOwner?: string;
   /** Empty string `""` (default in `manager.js:93668`) queries all customers under `agentID`. */
@@ -154,14 +154,14 @@ interface ReportPlayerAnalysisRequest {
   readonly rro?: number;
 }
 
-interface LineTypesRequest {
+export interface LineTypesRequest {
   readonly agentID: string;
   readonly agentOwner?: string;
   readonly sportType?: string;
   readonly rro?: number;
 }
 
-interface LineTypeOption {
+export interface LineTypeOption {
   readonly lineType: string;
   readonly displayLineType: string;
 }
@@ -198,20 +198,20 @@ export interface ReportPlayerAnalysisEnvelope {
   readonly LIST: readonly ReportPlayerAnalysisRowRaw[];
 }
 
-interface ParsedCloseLine {
+export interface ParsedCloseLine {
   readonly raw: string;
   readonly closePoints: number | null;
   readonly closeJuice: number | null;
   readonly isMoneyline: boolean;
 }
 
-interface BoughtPointsDetail {
+export interface BoughtPointsDetail {
   readonly hasBoughtPoints: boolean;
   readonly boughtPoints: number;
   readonly displayedJuice: number | null;
 }
 
-interface NormalizedPlayerAnalysisRow {
+export interface NormalizedPlayerAnalysisRow {
   readonly mode: "detail" | "summary";
   readonly customerId: string;
   readonly customerIdRawWidth: number;
@@ -263,7 +263,7 @@ interface NormalizedPlayerAnalysisRow {
 
 export type NormalizedReportPlayerAnalysisRow = NormalizedPlayerAnalysisRow;
 
-interface CustomerAnalysisRollup {
+export interface CustomerAnalysisRollup {
   readonly customerId: string;
   readonly playerLogin: string;
   readonly agentId: string;
@@ -316,7 +316,7 @@ interface CustomerAnalysisRollup {
   readonly unflaggedSharpSignal: boolean;
 }
 
-interface OfficeAnalysisRollup {
+export interface OfficeAnalysisRollup {
   readonly agentId: string;
   readonly customerCount: number;
   readonly wagerCount: number;
@@ -335,7 +335,7 @@ interface OfficeAnalysisRollup {
   readonly unflaggedSharpCustomerCount: number;
 }
 
-interface SubSportAnalysisRollup {
+export interface SubSportAnalysisRollup {
   readonly sportSubType: string;
   readonly wagerCount: number;
   readonly totalRiskCents: number;
@@ -346,7 +346,7 @@ interface SubSportAnalysisRollup {
   readonly meanPriceDelta: number | null;
 }
 
-interface InetTargetAnalysisRollup {
+export interface InetTargetAnalysisRollup {
   readonly inetTarget: string;
   readonly customerCount: number;
   readonly wagerCount: number;
@@ -359,7 +359,7 @@ interface InetTargetAnalysisRollup {
   readonly beatClosingPointsRate: number;
 }
 
-interface PortfolioAnalysisSummary {
+export interface PortfolioAnalysisSummary {
   readonly rowCount: number;
   readonly detailRowCount: number;
   readonly summaryRowCount: number;
@@ -471,7 +471,7 @@ export function buildReportPlayerAnalysisFormBody(
   return params.toString();
 }
 
-function buildLineTypesFormFields(
+export function buildLineTypesFormFields(
   request: LineTypesRequest,
 ): Record<string, string> {
   const agentID = request.agentID.trim();
@@ -497,7 +497,9 @@ export function buildLineTypesFormBody(request: LineTypesRequest): string {
   return params.toString();
 }
 
-function parseLineTypesEnvelope(raw: unknown): readonly LineTypeOption[] {
+export function parseLineTypesEnvelope(
+  raw: unknown,
+): readonly LineTypeOption[] {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new ReportPlayerAnalysisError(
       "getLineTypes envelope must be an object",
@@ -1543,7 +1545,7 @@ export function summarizeReportPlayerAnalysis(
   };
 }
 
-interface SuspectedBotCellProvenance {
+export interface SuspectedBotCellProvenance {
   readonly endpoint: string;
   readonly report_type: string;
   readonly as_of: string | null;
@@ -1551,7 +1553,7 @@ interface SuspectedBotCellProvenance {
   readonly classifier_version: string;
 }
 
-interface SummarizeSuspectedBotCohortOptions {
+export interface SummarizeSuspectedBotCohortOptions {
   readonly endpoint?: string;
   readonly reportType?: string;
   readonly asOf?: string;
@@ -1559,7 +1561,7 @@ interface SummarizeSuspectedBotCohortOptions {
   readonly classifierVersion?: string;
 }
 
-interface SuspectedBotSubSportStats {
+export interface SuspectedBotSubSportStats {
   readonly sportSubType: string;
   readonly parentSports: readonly string[];
   readonly wagerCount: number;
@@ -1580,7 +1582,7 @@ interface SuspectedBotSubSportStats {
   readonly provenance: SuspectedBotCellProvenance;
 }
 
-interface SuspectedBotCustomerProfile {
+export interface SuspectedBotCustomerProfile {
   readonly customerId: string;
   readonly playerLogin: string;
   readonly agentId: string;
@@ -1599,7 +1601,7 @@ interface SuspectedBotCustomerProfile {
   readonly provenance: SuspectedBotCellProvenance;
 }
 
-interface SuspectedBotCohortSummary {
+export interface SuspectedBotCohortSummary {
   readonly provenance: SuspectedBotCellProvenance;
   readonly suspectedBotCustomerCount: number;
   readonly byBotType: Readonly<Record<string, number>>;
@@ -1975,7 +1977,7 @@ export function summarizeSuspectedBotCohort(
   };
 }
 
-interface FetchReportPlayerAnalysisOptions {
+export interface FetchReportPlayerAnalysisOptions {
   readonly host?: string;
   readonly authorizationHeader?: string;
   readonly readSession?: typeof readF402Session;
@@ -2186,7 +2188,7 @@ export async function fetchLineTypes(
   return parseLineTypesEnvelope(parsed);
 }
 
-interface CombinedCustomerDetailAnalysis {
+export interface CombinedCustomerDetailAnalysis {
   readonly customerId: string;
   readonly pointsWagerCount: number;
   readonly priceWagerCount: number;

@@ -10,7 +10,7 @@
  *    disappears because it is old.
  */
 
-interface RunOperation {
+export interface RunOperation {
   readonly operation: string;
   readonly status: number;
 }
@@ -21,7 +21,7 @@ export interface ProbeRun {
   readonly operations: readonly RunOperation[];
 }
 
-interface RetentionPlan {
+export interface RetentionPlan {
   readonly keep: readonly string[];
   readonly remove: readonly string[];
 }
@@ -56,7 +56,7 @@ export function planRetention(
   };
 }
 
-type ScratchArtifactClassification =
+export type ScratchArtifactClassification =
   | "scratch-pii-backup"
   | "scratch-raw-har-dump"
   | "scratch-raw-dump"
@@ -64,7 +64,7 @@ type ScratchArtifactClassification =
   | "scratch-temp-extract"
   | "scratch-audit-working-set";
 
-interface ScratchPiiArtifactPolicy {
+export interface ScratchPiiArtifactPolicy {
   readonly path: string;
   readonly classification: ScratchArtifactClassification;
   readonly retentionDays: number;
@@ -126,12 +126,12 @@ export const SCRATCH_PII_ARTIFACT_POLICIES: readonly ScratchPiiArtifactPolicy[] 
     },
   ] as const;
 
-interface ObservedScratchArtifact {
+export interface ObservedScratchArtifact {
   readonly path: string;
   readonly mtimeMs: number;
 }
 
-interface ScratchPiiRetentionResult {
+export interface ScratchPiiRetentionResult {
   readonly deleteNow: readonly string[];
   readonly retainWithinWindow: readonly string[];
   readonly unclassifiedPaths: readonly string[];
@@ -217,7 +217,7 @@ export function countRenderedDataPassAttributes(content: string): number {
   return count;
 }
 
-interface AuthAdjacentScrubAuditInput {
+export interface AuthAdjacentScrubAuditInput {
   readonly scrubbedBeforeItem2Session: boolean;
   readonly item2SessionExecuted: boolean;
   readonly postSessionGrepped: boolean;
@@ -227,7 +227,7 @@ interface AuthAdjacentScrubAuditInput {
   readonly excludedFromBackups: boolean;
 }
 
-interface AuthAdjacentScrubAuditVerdict {
+export interface AuthAdjacentScrubAuditVerdict {
   readonly sequencingValid: boolean;
   readonly renderedDataPassCount: number;
   readonly readyToCloseIssue18: boolean;
@@ -271,7 +271,7 @@ export function auditAuthAdjacentProfileScrub(
   };
 }
 
-type PendingWrongAnswerCode =
+export type PendingWrongAnswerCode =
   | "N1_NEGATIVE_BALANCE_OR_RISK"
   | "N2_RECONCILIATION_MISMATCH"
   | "N3_UNRESOLVED_CUSTOMER_ID"
@@ -287,7 +287,7 @@ type PendingWrongAnswerCode =
   | "N13_NON_WAGER_ADJUSTMENT_INCLUDED"
   | "N14_DUPLICATE_TIMESTAMP_AMOUNT";
 
-interface PendingCountCandidateInput {
+export interface PendingCountCandidateInput {
   readonly sourceKind: "authoritative-server-log" | "display-capture-har";
   readonly captureAgeSeconds: number;
   readonly hasNegativeBalanceOrRisk: boolean;
@@ -374,7 +374,7 @@ export function verifyCustomerAccountBalanceInvariant(account: {
   return expected === account.availableBalanceCents;
 }
 
-const DEFENSE_PAUSE_EXPIRY_ISO = "2026-12-03T00:00:00.000Z";
+export const DEFENSE_PAUSE_EXPIRY_ISO = "2026-12-03T00:00:00.000Z";
 
 export const AUTHZ_MATRIX_SIX_OPERATIONS = [
   "getMasterSheet",
@@ -385,7 +385,7 @@ export const AUTHZ_MATRIX_SIX_OPERATIONS = [
   "updateDistribution",
 ] as const;
 
-interface BearerAndLedgerDecisionInput {
+export interface BearerAndLedgerDecisionInput {
   readonly nowIso: string;
   readonly lowPrivilegeTestAccountProvisioned: boolean;
   readonly writtenComplianceAndOperatorTamperAuth: boolean;
@@ -394,7 +394,7 @@ interface BearerAndLedgerDecisionInput {
   readonly verifiedOperations: readonly string[];
 }
 
-interface BearerAndLedgerDecisionVerdict {
+export interface BearerAndLedgerDecisionVerdict {
   readonly pauseExpired: boolean;
   readonly reopenAcceptanceDeliberately: boolean;
   readonly authorizationValid: boolean;

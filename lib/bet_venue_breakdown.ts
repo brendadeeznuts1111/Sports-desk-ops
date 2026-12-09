@@ -89,7 +89,7 @@ const MARKET_KIND: Readonly<Record<string, string>> = {
   team_total: "team_total",
 };
 
-interface BetVenueSignalMapping {
+export interface BetVenueSignalMapping {
   readonly signal: WatchlistSignal | null;
   /** Why no venue signal could be built (unsupported kind, missing teams, unknown league). */
   readonly refusal: string | null;
@@ -248,12 +248,12 @@ export function betToVenueSignal(
   return { signal, refusal: null, league, marketKind, teams, notes, combo };
 }
 
-interface VenueBookLevel {
+export interface VenueBookLevel {
   readonly price: number;
   readonly size: number;
 }
 
-interface KalshiVenueView {
+export interface KalshiVenueView {
   readonly available: boolean;
   readonly verdict: string;
   readonly reason: string | null;
@@ -280,7 +280,7 @@ interface KalshiVenueView {
   readonly rule: string | null;
 }
 
-interface PolymarketOutcomeView {
+export interface PolymarketOutcomeView {
   readonly name: string;
   readonly bestBid: number | null;
   readonly bestAsk: number | null;
@@ -290,7 +290,7 @@ interface PolymarketOutcomeView {
   readonly askDepthUsd: number | null;
 }
 
-interface PolymarketVenueView {
+export interface PolymarketVenueView {
   readonly available: boolean;
   readonly reason: string | null;
   readonly marketId: string | null;
@@ -302,19 +302,19 @@ interface PolymarketVenueView {
 }
 
 /** Boolean facts a resolution rule states, extracted by keyword. */
-interface SettlementFlags {
+export interface SettlementFlags {
   readonly overtime: boolean;
   readonly shootout: boolean;
   readonly extraInnings: boolean;
   readonly extraTime: boolean;
 }
 
-interface VenueSettlementView {
+export interface VenueSettlementView {
   readonly rule: string | null;
   readonly flags: SettlementFlags;
 }
 
-interface SettlementComparison {
+export interface SettlementComparison {
   readonly kalshi: VenueSettlementView | null;
   readonly polymarket: VenueSettlementView | null;
   /** `match`/`mismatch` only when BOTH rules are present; otherwise `unknown`. */
@@ -453,7 +453,7 @@ export function dimensionValue(
   }
 }
 
-interface VenueGroup {
+export interface VenueGroup {
   readonly dimension: BreakdownDimension;
   readonly value: string;
   readonly bets: number;
@@ -538,7 +538,7 @@ export function summarizeBetVenueBreakdowns(
   return groups;
 }
 
-interface VenueGroupNode {
+export interface VenueGroupNode {
   readonly dimension: BreakdownDimension;
   readonly value: string;
   readonly bets: number;
@@ -584,7 +584,7 @@ export function groupBetVenueBreakdowns(
   return nodes;
 }
 
-interface VenueBreakdownSeams {
+export interface VenueBreakdownSeams {
   readonly joinKalshi?: (
     signals: readonly WatchlistSignal[],
   ) => Promise<readonly JoinedSignal[]>;
@@ -593,7 +593,7 @@ interface VenueBreakdownSeams {
   ) => Promise<PolymarketQuote>;
 }
 
-interface VenueBreakdownOptions {
+export interface VenueBreakdownOptions {
   readonly venues?: readonly ClobVenueId[];
   readonly maxBets?: number;
   readonly leagueOverride?: League;
