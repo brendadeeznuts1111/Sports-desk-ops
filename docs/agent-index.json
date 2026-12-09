@@ -1,6 +1,6 @@
 {
   "countsByKind": {
-    "doc": 126,
+    "doc": 125,
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 23,
@@ -2899,40 +2899,6 @@
       "name": "2026-11-04 — Silent F402 bridge outage (14h49m), full recovery shipped",
       "path": "docs/incidents/2026-11-04-bridge-outage-recovery.md",
       "summary": "2026-11-04 — Silent F402 bridge outage (14h49m), full recovery shipped — Status: closed, with monitoring + auto-refresh in place.",
-      "surface": "doc"
-    },
-    {
-      "id": "doc:docs/issue-triage-2026-12-04.md",
-      "keywords": [
-        "04",
-        "12",
-        "17",
-        "2026",
-        "2026-12-04",
-        "227",
-        "297",
-        "393",
-        "act",
-        "cla",
-        "come",
-        "compared",
-        "dates",
-        "decide",
-        "doc",
-        "docs",
-        "e466130a",
-        "four",
-        "gh",
-        "issue",
-        "issue-triage-2026-12-04",
-        "issues",
-        "labels",
-        "list"
-      ],
-      "kind": "doc",
-      "name": "Open issue triage (2026-12-04)",
-      "path": "docs/issue-triage-2026-12-04.md",
-      "summary": "Open issue triage (2026-12-04) — Read from `origin/main` at `e466130a`. Titles, labels, and dates come from `gh issue list`. Four issues were opened and compared with this tree: #17, #227, #297, #393. The rest are cla...",
       "surface": "doc"
     },
     {
@@ -15547,5 +15513,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 683
+  "totalEntries": 682
 }
