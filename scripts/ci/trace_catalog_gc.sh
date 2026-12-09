@@ -46,12 +46,7 @@ docker run "${mounts[@]}" --cap-add PERFMON -e "BUILD_ID=$runtime_id" \
   export SPORTSDESK_TRACE_CATALOG=1 BUN_JSC_logGC=1 NO_COLOR=1
   exec perf record --clockid mono -c 1 -e cpu-clock/freq=499/u \
     -e "mem:$CONCURRENT:x" -e "mem:$TRANSITION:x" -e "mem:$VISIT:x" \
-    -o /trace/catalog.perf.data -- bun -e "
-      const { renderBunShapeContractsCatalog } = await import(\"./scripts/bun_shape_contracts.ts\");
-      const { okLinks } = await renderBunShapeContractsCatalog(process.cwd());
-      console.log(\"rendered catalog: \" + okLinks + \" live permalinks\");
-      process.exit(0);
-    "
+    -o /trace/catalog.perf.data -- bun scripts/bun_shape_contracts.ts --render-only
 ' > "$trace_dir/catalog.log" 2>&1 || { tail -30 "$trace_dir/catalog.log"; exit 1; }
 # Resolve addresses with the matching release symbols only after the measured process exits.
 docker run "${mounts[@]}" -v "$symbol_dir/bun-profile:/usr/local/bin/bun:ro" sportsdesk-catalog-trace -ec '
