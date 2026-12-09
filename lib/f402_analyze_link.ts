@@ -24,14 +24,7 @@ import {
 export const LINK_DISCLAIMER =
   "Links are evidence-scored guesses, not confirmed identities.";
 
-export const SHARED_IP_WINDOW_MS = 2 * 60 * 60_000;
-export const DEVICE_WINDOW_MS = 15 * 60_000;
-export const TRANSFER_WINDOW_MS = 2 * 60 * 60_000;
-export const CASH_MATCH_WINDOW_MS = 24 * 60 * 60_000;
 export const EDGE_SCORE_MIN = 0.2;
-export const PARLAY_WINDOW_MS = 60 * 60_000;
-export const STEAM_WINDOW_MS = 5 * 60_000;
-export const PARLAY_JACCARD_MIN = 0.8;
 
 export const GENERIC_ENTERED_BY: ReadonlySet<string> = new Set(
   DEFAULT_LINK_LISTS.genericEnteredBy,
@@ -54,7 +47,7 @@ export function isSharedInfraIp(
   return classes.has(classifyWeblogIpExtended(ip));
 }
 
-export type EvidenceType =
+type EvidenceType =
   | "shared_ip"
   | "same_device_timing"
   | "transfer"
@@ -68,7 +61,7 @@ export type EvidenceType =
   | "middling_arb"
   | "login_then_bet";
 
-export interface EvidenceItem {
+interface EvidenceItem {
   readonly type: EvidenceType;
   readonly score: number;
   readonly detail: string;
@@ -93,7 +86,7 @@ export interface AccountCluster {
   readonly edges: readonly AccountEdge[];
 }
 
-export interface WeblogBetLink {
+interface WeblogBetLink {
   readonly loginId: string;
   readonly ticket: string;
   readonly ipHash: string;
@@ -120,15 +113,15 @@ export interface LinkReport {
   };
 }
 
-export type IpHasher = (ip: string) => string;
+type IpHasher = (ip: string) => string;
 
-export interface LinkOptions {
+interface LinkOptions {
   readonly hashIp: IpHasher;
   readonly config?: AnalyzeConfig;
   readonly minEdgeScore?: number;
 }
 
-export type LinkThresholds = { readonly [K in LinkThresholdName]: number };
+type LinkThresholds = { readonly [K in LinkThresholdName]: number };
 
 function thresholdsFrom(options: LinkOptions): LinkThresholds {
   const resolved = resolvedLinkThresholds(options.config);
@@ -504,10 +497,7 @@ function ticketLegSet(rows: readonly WagerRow[]): Set<string> {
   return keys;
 }
 
-export function jaccard(
-  a: ReadonlySet<string>,
-  b: ReadonlySet<string>,
-): number {
+function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   if (a.size === 0 && b.size === 0) return 0;
   let inter = 0;
   for (const key of a) if (b.has(key)) inter += 1;
@@ -777,7 +767,7 @@ function numericLine(value: string | null): number | null {
 }
 
 /** Bettor beat the adjusted/close line when orig vs adj is present. */
-export function beatClosingLine(wager: WagerRow): boolean | null {
+function beatClosingLine(wager: WagerRow): boolean | null {
   const orig = numericLine(wager.origLine);
   const adj = numericLine(wager.adjLine);
   if (orig === null || adj === null || orig === adj) return null;

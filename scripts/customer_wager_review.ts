@@ -37,7 +37,6 @@ customer wager review — one login, reconciled across the local artifacts
 
 Usage:
   bun run wagers:review <customerId> [options]
-  bun run customer:wagers <customerId> [options]
 
 Options:
   --root <dir>    Checkout root the default artifact paths are relative to

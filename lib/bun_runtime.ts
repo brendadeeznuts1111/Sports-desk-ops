@@ -15,16 +15,11 @@ export const GIT = "git" as const;
 /** Immutable argv for `git rev-parse HEAD` — repo identity, not `Bun.revision`. */
 export const GIT_REV_PARSE_HEAD = [GIT, "rev-parse", "HEAD"] as const;
 
-export const GIT_SYMBOLIC_REF_HEAD = [
-  GIT,
-  "symbolic-ref",
-  "--short",
-  "HEAD",
-] as const;
+const GIT_SYMBOLIC_REF_HEAD = [GIT, "symbolic-ref", "--short", "HEAD"] as const;
 
-export const GIT_STATUS_PORCELAIN = [GIT, "status", "--porcelain"] as const;
+const GIT_STATUS_PORCELAIN = [GIT, "status", "--porcelain"] as const;
 
-export const GIT_WORKTREE_LIST_PORCELAIN = [
+const GIT_WORKTREE_LIST_PORCELAIN = [
   GIT,
   "worktree",
   "list",
@@ -34,13 +29,13 @@ export const GIT_WORKTREE_LIST_PORCELAIN = [
 /** Prefix for `git remote get-url <name>` — remote name is appended at runtime. */
 export const GIT_REMOTE_GET_URL = [GIT, "remote", "get-url"] as const;
 
-export type GitHubRepoRef = {
+type GitHubRepoRef = {
   readonly owner: string;
   readonly repository: string;
   readonly httpsBrowse: string;
 };
 
-export interface BunRuntimeIdentity {
+interface BunRuntimeIdentity {
   readonly version: string;
   readonly revision: string;
   readonly revisionShort: string;
@@ -49,7 +44,7 @@ export interface BunRuntimeIdentity {
   readonly execPath: string;
 }
 
-export interface RepoGitIdentity {
+interface RepoGitIdentity {
   readonly name: string;
   readonly path: string;
   readonly head?: string | undefined;
@@ -59,13 +54,13 @@ export interface RepoGitIdentity {
   readonly dirty?: boolean | undefined;
 }
 
-export interface BunOraclePinCheck {
+interface BunOraclePinCheck {
   readonly manifestPath: string;
   readonly ok: boolean;
   readonly mismatches: readonly string[];
 }
 
-export interface DeskProvenanceSnapshot {
+interface DeskProvenanceSnapshot {
   readonly capturedAt: string;
   readonly codeRoot: string;
   readonly bun: BunRuntimeIdentity;
@@ -76,7 +71,7 @@ export interface DeskProvenanceSnapshot {
 
 const SELF_REPO_ROOT = resolve(import.meta.dir, "..");
 
-export const DESK_REPO_NAMES = [
+const DESK_REPO_NAMES = [
   "sportsdesk-ops",
   "scratch",
   "dsh-ops",
@@ -84,11 +79,11 @@ export const DESK_REPO_NAMES = [
   "PPH-Opps",
 ] as const;
 
-export function isBunRuntime(): boolean {
+function isBunRuntime(): boolean {
   return typeof process.versions.bun === "string";
 }
 
-export function requireBunRuntime(caller = "this module"): void {
+function requireBunRuntime(caller = "this module"): void {
   if (!isBunRuntime()) {
     throw new Error(`${caller} requires Bun (process.versions.bun)`);
   }
@@ -179,20 +174,12 @@ export function parseGitHubRepoRef(url: string): GitHubRepoRef | null {
   return null;
 }
 
-export function gitRemoteGetUrl(
-  cwd: string,
-  remote = "origin",
-): string | undefined {
-  if (!existsSync(join(cwd, ".git"))) return undefined;
-  return gitStdout([...GIT_REMOTE_GET_URL, remote], cwd);
-}
-
 export function gitRepoHead(cwd = process.cwd()): string | undefined {
   requireBunRuntime();
   return gitStdout(GIT_REV_PARSE_HEAD, cwd);
 }
 
-export function gitRepoBranch(cwd: string): string | undefined {
+function gitRepoBranch(cwd: string): string | undefined {
   requireBunRuntime();
   return gitStdout(GIT_SYMBOLIC_REF_HEAD, cwd);
 }
@@ -259,7 +246,7 @@ export function deskRepoIdentities(
 }
 
 /** Parse `git worktree list --porcelain` for a host repo (e.g. deepseek-harness). */
-export function gitWorktreeIdentities(
+function gitWorktreeIdentities(
   hostRepoPath: string,
   namePrefix: string,
 ): RepoGitIdentity[] {
@@ -313,7 +300,7 @@ const DEFAULT_ORACLE_MANIFEST = join(
   "../verification/manager-boot-oracle/pinned/manifest.json",
 );
 
-export interface DeskProvenanceOptions {
+interface DeskProvenanceOptions {
   readonly codeRoot?: string | undefined;
   readonly includeWorktrees?: boolean | undefined;
   readonly oracleManifestPath?: string | false | undefined;

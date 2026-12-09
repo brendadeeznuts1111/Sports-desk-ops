@@ -17,7 +17,7 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 
 Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
 (canary: `verify:lint-surface`, `lint:native`, `lint:native:type-aware`,
-`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`, `lint:verify-surface`), and
+`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`), and
 (on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
 PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
 `check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
@@ -26,7 +26,7 @@ PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:
 `bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
 (`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
 `bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
-`gen:tokens:gate`, `test:docs`, `f402_har_redaction_proof_verify.test.ts`),
+`gen:tokens:gate`, `test:docs`),
 `check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
 gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:repo-policies`, `test:changed`,
 `test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
@@ -96,7 +96,6 @@ bun run verify:licenses
 bun run verify:manager-oracle-slices
 bun run check:hygiene-baselines
 bash scripts/ci/run-manager-oracle-gates.sh
-bun test lib/f402_har_redaction_proof_verify.test.ts
 bun run format:check
 bun run format:debug-check
 bun run typecheck
@@ -120,7 +119,6 @@ bun bin/check-innerhtml.ts --verbose
 bun bin/check-signal-honesty.ts --verbose
 bash scripts/ci/install-nsh.sh && bun run nsh:doctor && bun run nsh:verify
 CI=true bun run schema:gate
-bun run test:market-index                       # CI: Validate market index (REQUIRE_MARKET_INDEX=1)
 bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
 bun run test:db
 bun run test:colocated

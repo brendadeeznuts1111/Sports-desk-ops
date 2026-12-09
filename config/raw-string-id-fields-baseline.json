@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "metric": "raw-string-id-fields",
-  "total": 612,
+  "total": 611,
   "files": {
     "cli/flags.ts": 1,
     "cli/line.ts": 3,
@@ -106,7 +106,6 @@
     "lib/polymarket_ingest.ts": 2,
     "lib/polymarket_quote.ts": 3,
     "lib/ppm_bootstrap.ts": 1,
-    "lib/ppm_price_join.ts": 1,
     "lib/ppm_socket_feed.ts": 3,
     "lib/queue_rule_evidence.ts": 2,
     "lib/r2_manifest_cas.ts": 1,

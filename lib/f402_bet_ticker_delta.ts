@@ -46,11 +46,10 @@ export const F402_BET_TICKER_CHANNELS = [
   "NON_SPORTS_DROP",
 ] as const;
 
-export type F402BetTickerChannel =
-  (typeof F402_BET_TICKER_CHANNELS)[number] | "other";
+type F402BetTickerChannel = (typeof F402_BET_TICKER_CHANNELS)[number] | "other";
 
 /** The 8 bounded wager-type codes from the design note, plus the fail-closed `unknown`. */
-export const F402_BET_TICKER_WAGER_TYPES = [
+const F402_BET_TICKER_WAGER_TYPES = [
   "S",
   "M",
   "L",
@@ -87,16 +86,16 @@ export {
 
 export const ORD_CHANNEL_UNKNOWN = 0;
 export const ORD_CHANNEL_INTERNET = 1;
-export const ORD_CHANNEL_ALERT = 2;
-export const ORD_CHANNEL_GSLIVE = 3;
-export const ORD_CHANNEL_GSBUILDER = 4;
-export const ORD_CHANNEL_LIVE_CWS = 5;
-export const ORD_CHANNEL_CSLEVEL2 = 6;
-export const ORD_CHANNEL_PHONE = 7;
-export const ORD_CHANNEL_HOUSE_BOOK = 8;
-export const ORD_CHANNEL_GATEWAY = 9;
-export const ORD_CHANNEL_BLOCKED = 10;
-export const ORD_CHANNEL_NON_SPORTS_DROP = 11;
+const ORD_CHANNEL_ALERT = 2;
+const ORD_CHANNEL_GSLIVE = 3;
+const ORD_CHANNEL_GSBUILDER = 4;
+const ORD_CHANNEL_LIVE_CWS = 5;
+const ORD_CHANNEL_CSLEVEL2 = 6;
+const ORD_CHANNEL_PHONE = 7;
+const ORD_CHANNEL_HOUSE_BOOK = 8;
+const ORD_CHANNEL_GATEWAY = 9;
+const ORD_CHANNEL_BLOCKED = 10;
+const ORD_CHANNEL_NON_SPORTS_DROP = 11;
 
 export const CHANNEL_BY_ORDINAL: readonly F402BetTickerChannel[] = [
   "other",
@@ -117,15 +116,15 @@ export const CHANNEL_RANK_ORDINALS: readonly number[] = [
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0,
 ];
 
-export const ORD_WAGER_TYPE_UNKNOWN = 0;
-export const ORD_WAGER_TYPE_S = 1;
-export const ORD_WAGER_TYPE_M = 2;
-export const ORD_WAGER_TYPE_L = 3;
-export const ORD_WAGER_TYPE_E = 4;
-export const ORD_WAGER_TYPE_P = 5;
-export const ORD_WAGER_TYPE_T = 6;
-export const ORD_WAGER_TYPE_I = 7;
-export const ORD_WAGER_TYPE_G = 8;
+const ORD_WAGER_TYPE_UNKNOWN = 0;
+const ORD_WAGER_TYPE_S = 1;
+const ORD_WAGER_TYPE_M = 2;
+const ORD_WAGER_TYPE_L = 3;
+const ORD_WAGER_TYPE_E = 4;
+const ORD_WAGER_TYPE_P = 5;
+const ORD_WAGER_TYPE_T = 6;
+const ORD_WAGER_TYPE_I = 7;
+const ORD_WAGER_TYPE_G = 8;
 
 export const WAGER_TYPE_BY_ORDINAL: readonly F402BetTickerWagerType[] = [
   "unknown",
@@ -143,8 +142,8 @@ export const WAGER_TYPE_RANK_ORDINALS: readonly number[] = [
   1, 2, 3, 4, 5, 6, 7, 8, 0,
 ];
 
-export const CHANNEL_ORDINAL_COUNT = CHANNEL_BY_ORDINAL.length;
-export const WAGER_TYPE_ORDINAL_COUNT = WAGER_TYPE_BY_ORDINAL.length;
+const CHANNEL_ORDINAL_COUNT = CHANNEL_BY_ORDINAL.length;
+const WAGER_TYPE_ORDINAL_COUNT = WAGER_TYPE_BY_ORDINAL.length;
 
 if (
   CHANNEL_BY_ORDINAL.length !== CHANNEL_RANK_ORDINALS.length ||
@@ -309,14 +308,12 @@ export function canonicalToWinCents(row: F402TickerRow): number {
     : amountToCents(row.toWinAmount);
 }
 
-export const BRIDGE3A_FLAG_IS_ALERT = 1 << 0;
-export const BRIDGE3A_FLAG_IS_SENTINEL = 1 << 1;
-export const BRIDGE3A_FLAG_HAS_ALERT_TWIN = 1 << 2;
-export const BRIDGE3A_FLAG_IS_CONFIRMED = 1 << 3;
-export const BRIDGE3A_FLAG_IS_LATE = 1 << 4;
-export const BRIDGE3A_FLAG_IS_ORPHAN = 1 << 5;
+const BRIDGE3A_FLAG_IS_ALERT = 1 << 0;
+const BRIDGE3A_FLAG_IS_SENTINEL = 1 << 1;
+const BRIDGE3A_FLAG_HAS_ALERT_TWIN = 1 << 2;
+const BRIDGE3A_FLAG_IS_ORPHAN = 1 << 5;
 
-export function isSentinelChannelOrdinal(ordinal: number): boolean {
+function isSentinelChannelOrdinal(ordinal: number): boolean {
   return (
     ordinal === ORD_CHANNEL_ALERT ||
     ordinal === ORD_CHANNEL_BLOCKED ||
@@ -534,19 +531,17 @@ export class Bridge3aTicketColumnStore {
   }
 }
 
-export function serializeChannelAggregate(
-  agg: F402TickerChannelAggregate,
-): string {
+function serializeChannelAggregate(agg: F402TickerChannelAggregate): string {
   return `{"canonicalVolumeCents":${agg.canonicalVolumeCents},"channel":${JSON.stringify(agg.channel)},"legCount":${agg.legCount},"ticketCount":${agg.ticketCount}}`;
 }
 
-export function serializeWagerTypeAggregate(
+function serializeWagerTypeAggregate(
   agg: F402TickerWagerTypeAggregate,
 ): string {
   return `{"legCount":${agg.legCount},"ticketCount":${agg.ticketCount},"wagerType":${JSON.stringify(agg.wagerType)}}`;
 }
 
-export function serializeF402TickerDeltaPayload(
+function serializeF402TickerDeltaPayload(
   payload: Omit<F402TickerDeltaEvent, "sourceSha256">,
 ): string {
   let byChannelJson = "";
@@ -767,7 +762,7 @@ export interface F402TickerBatchDiagnostics {
  * Projects a delta event directly from populated column stores.
  * Shared between standard and diagnostic projection paths to avoid code duplication.
  */
-export function projectF402TickerDeltaFromStores(
+function projectF402TickerDeltaFromStores(
   beforeStore: Bridge3aTicketColumnStore,
   afterStore: Bridge3aTicketColumnStore,
   polledAt: string,
