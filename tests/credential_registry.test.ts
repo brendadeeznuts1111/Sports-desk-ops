@@ -83,6 +83,43 @@ describe("desk credential registry", () => {
     );
   });
 
+  test("a missing active repo or a false complete claim is named", async () => {
+    const registry = await loadCredentialRegistry();
+    const { "brendadeeznuts1111/dotfiles": _dropped, ...rest } =
+      registry.coverage.activeRepos;
+    expect(
+      credentialRegistryDrift({
+        ...registry,
+        coverage: { ...registry.coverage, activeRepos: rest },
+      }),
+    ).toContain(
+      "coverage.activeRepos is missing active repo brendadeeznuts1111/dotfiles",
+    );
+    expect(
+      credentialRegistryDrift({
+        ...registry,
+        coverage: { ...registry.coverage, status: "complete" },
+      }),
+    ).toContain("coverage.status is complete but a repo still lists gaps");
+  });
+
+  test("a repo outside the active set is named", async () => {
+    const registry = await loadCredentialRegistry();
+    const entry = registry.credentials.TELEGRAM_BOT_TOKEN;
+    if (entry === undefined) throw new Error("TELEGRAM_BOT_TOKEN missing");
+    const problems = credentialRegistryDrift({
+      ...registry,
+      credentials: {
+        ...registry.credentials,
+        TELEGRAM_BOT_TOKEN: {
+          ...entry,
+          repos: [...entry.repos, "z/not-active"],
+        },
+      },
+    });
+    expect(problems).toContain("repo z/not-active is not an active repo");
+  });
+
   test("an entry claiming the manifest without a manifest envName is named", async () => {
     const registry = await loadCredentialRegistry();
     const problems = credentialRegistryDrift(

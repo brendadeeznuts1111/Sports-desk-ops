@@ -23,6 +23,20 @@ export const MANIFEST_KEYCHAIN_STORES: readonly string[] = [
   "keychain:sportsdesk-ops",
 ];
 
+/** The repos the registry is meant to cover; each needs a `coverage.activeRepos` entry. */
+export const ACTIVE_REPOS: readonly string[] = [
+  "brendadeeznuts1111/4c-odds-integration",
+  "brendadeeznuts1111/bookdeskops",
+  "brendadeeznuts1111/deepseek-chat",
+  "brendadeeznuts1111/dotfiles",
+  "brendadeeznuts1111/platform",
+  "brendadeeznuts1111/sharp-crossref",
+  "brendadeeznuts1111/turbo-cap-valley-lion",
+  "bw496915-cmyk/Sports-desk-ops",
+  "bw496915-cmyk/document-proxy",
+  "bw496915-cmyk/sportsdesk-cloudflare-ops",
+];
+
 /** Property names that would mean a value slipped in; the registry must never carry one. */
 const FORBIDDEN_KEYS: readonly string[] = [
   "password",
@@ -52,7 +66,17 @@ export interface CredentialEntry {
   readonly secretManifest?: { readonly keychainName: string | null };
 }
 
+export interface RepoCoverage {
+  readonly method: string;
+  readonly gaps: readonly string[];
+}
+
 export interface CredentialRegistry {
+  /** `partial` until every active repo has been scanned completely; the runbook repeats it. */
+  readonly coverage: {
+    readonly status: "complete" | "partial";
+    readonly activeRepos: Readonly<Record<string, RepoCoverage>>;
+  };
   readonly owner: string;
   readonly policy: string;
   readonly schemaVersion: number;
@@ -206,8 +230,15 @@ export function parseCredentialRegistry(
     out.push("$: registry must be an object");
     return null;
   }
-  const { owner, policy, schemaVersion, browserSignIn, stores, credentials } =
-    raw;
+  const {
+    owner,
+    policy,
+    schemaVersion,
+    browserSignIn,
+    stores,
+    credentials,
+    coverage,
+  } = raw;
   if (
     typeof owner !== "string" ||
     typeof policy !== "string" ||
@@ -228,6 +259,28 @@ export function parseCredentialRegistry(
     out.push("$: stores and credentials must be objects");
     return null;
   }
+  if (
+    !isRecord(coverage) ||
+    (coverage.status !== "complete" && coverage.status !== "partial") ||
+    !isRecord(coverage.activeRepos)
+  ) {
+    out.push("$.coverage needs status (complete or partial) and activeRepos");
+    return null;
+  }
+  const activeRepos: Record<string, RepoCoverage> = {};
+  for (const [repo, item] of Object.entries(coverage.activeRepos)) {
+    if (
+      !isRecord(item) ||
+      typeof item.method !== "string" ||
+      !isStringArray(item.gaps)
+    ) {
+      out.push(
+        `$.coverage.activeRepos.${repo} needs a method string and a gaps string array`,
+      );
+      continue;
+    }
+    activeRepos[repo] = { method: item.method, gaps: item.gaps };
+  }
   const parsedStores: Record<string, { kind: string; description: string }> =
     {};
   for (const [id, store] of Object.entries(stores)) {
@@ -247,6 +300,7 @@ export function parseCredentialRegistry(
     if (parsed !== null) parsedCredentials[name] = parsed;
   }
   return {
+    coverage: { status: coverage.status, activeRepos },
     owner,
     policy,
     schemaVersion,
@@ -265,6 +319,25 @@ export function credentialRegistryDrift(
   manifest: readonly SecretDefinition[] = SECRET_MANIFEST,
 ): string[] {
   const problems: string[] = [];
+  for (const repo of ACTIVE_REPOS) {
+    if (registry.coverage.activeRepos[repo] === undefined) {
+      problems.push(`coverage.activeRepos is missing active repo ${repo}`);
+    }
+  }
+  const anyGaps = Object.values(registry.coverage.activeRepos).some(
+    (r) => r.gaps.length > 0,
+  );
+  if (registry.coverage.status === "complete" && anyGaps) {
+    problems.push("coverage.status is complete but a repo still lists gaps");
+  }
+  const usedRepos = new Set(
+    Object.values(registry.credentials).flatMap((entry) => entry.repos),
+  );
+  for (const repo of [...usedRepos].sort(compareCodeUnits)) {
+    if (!ACTIVE_REPOS.includes(repo)) {
+      problems.push(`repo ${repo} is not an active repo`);
+    }
+  }
   const storeIds = new Set(Object.keys(registry.stores));
   if (!storeIds.has(registry.browserSignIn.store)) {
     problems.push(
