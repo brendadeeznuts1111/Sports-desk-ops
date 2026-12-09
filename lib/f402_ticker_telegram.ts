@@ -247,12 +247,149 @@ export function sessionRefreshBackoffMs(consecutiveFailures: number): number {
   return Math.min(30_000 * 2 ** (consecutiveFailures - 1), 1_800_000);
 }
 
+export interface SessionBackoffProbeDeps<S> {
+  /** Current cached session, or `null` when none exists. */
+  readonly readSession: () => S | null;
+  /** Mint a fresh session (a portal login in production); throws on failure. */
+  readonly refreshSession: () => Promise<S>;
+  /** One ticker read with the given session. */
+  readonly runProbe: (session: S, wagerNumber: string) => Promise<F402Probe>;
+  /** Drop any transport state bound to the old session; called after a refresh on a 401. */
+  readonly resetTransport?: () => Promise<void>;
+  /** Clock seam for tests; defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+/** Drain-visible result while a session refresh is backing off; sends nothing, advances nothing. */
+function sessionBackoffProbeResult(nowMs: number): F402Probe {
+  return {
+    endpoint: "session-refresh-backoff",
+    httpStatus: 401,
+    rows: 0,
+    fields: [],
+    ticks: [],
+    durationMs: 0,
+    fetchedAtIso: new Date(nowMs).toISOString(),
+    error: "unauthorized: session refresh backing off",
+  };
+}
+
+/**
+ * Session-aware ticker probe with login backoff, extracted from the daemon so the
+ * state machine is unit-testable. Two failure streaks back off independently:
+ * refresh *attempts* that throw, and refreshes that succeed while the ticker still
+ * rejects the new session with 401 — the second streak is what stops a
+ * login-per-poll loop when the portal keeps rejecting a freshly minted session.
+ * A failed refresh is reported as an `unauthorized` probe result (never thrown), so
+ * a long-lived caller's in-memory schedule survives instead of crash-looping.
+ */
+export class SessionBackoffProbe<S> {
+  readonly #deps: SessionBackoffProbeDeps<S>;
+  #refreshFailures = 0;
+  #unauthorizedStreak = 0;
+  #nextRefreshAtMs = 0;
+
+  constructor(deps: SessionBackoffProbeDeps<S>) {
+    this.#deps = deps;
+  }
+
+  get refreshFailures(): number {
+    return this.#refreshFailures;
+  }
+
+  get unauthorizedStreak(): number {
+    return this.#unauthorizedStreak;
+  }
+
+  get nextRefreshAtMs(): number {
+    return this.#nextRefreshAtMs;
+  }
+
+  async probe(wagerNumber: string): Promise<F402Probe> {
+    const session = this.#deps.readSession();
+    if (session === null) {
+      const refreshed = await this.#refreshOrNull();
+      if (refreshed === null) {
+        return sessionBackoffProbeResult(this.#now());
+      }
+      const first = await this.#deps.runProbe(refreshed, wagerNumber);
+      if (first.error === "unauthorized") {
+        this.#noteUnauthorizedAfterRefresh();
+      } else {
+        this.#unauthorizedStreak = 0;
+      }
+      return first;
+    }
+
+    const first = await this.#deps.runProbe(session, wagerNumber);
+    if (first.error !== "unauthorized") {
+      this.#unauthorizedStreak = 0;
+      return first;
+    }
+    const refreshed = await this.#refreshOrNull();
+    if (refreshed === null) return first;
+    await this.#deps.resetTransport?.();
+    const second = await this.#deps.runProbe(refreshed, wagerNumber);
+    if (second.error === "unauthorized") {
+      this.#noteUnauthorizedAfterRefresh();
+    } else {
+      this.#unauthorizedStreak = 0;
+    }
+    return second;
+  }
+
+  /** One refresh attempt per backoff window; `null` while backing off or after a failure. */
+  async #refreshOrNull(): Promise<S | null> {
+    if (this.#now() < this.#nextRefreshAtMs) return null;
+    try {
+      const session = await this.#deps.refreshSession();
+      this.#refreshFailures = 0;
+      return session;
+    } catch {
+      this.#refreshFailures += 1;
+      this.#schedule(this.#refreshFailures);
+      return null;
+    }
+  }
+
+  /** A refresh succeeded but the ticker still rejected it: back off the *next* refresh. */
+  #noteUnauthorizedAfterRefresh(): void {
+    this.#unauthorizedStreak += 1;
+    this.#schedule(this.#unauthorizedStreak);
+  }
+
+  #schedule(consecutiveFailures: number): void {
+    const until = this.#now() + sessionRefreshBackoffMs(consecutiveFailures);
+    if (until > this.#nextRefreshAtMs) this.#nextRefreshAtMs = until;
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+}
+
+/**
+ * Failure taxonomy for one Telegram send. `transport` means the request never got a
+ * Telegram answer (network/timeout) — every remaining send in a batch would fail the
+ * same way, so the poller stops the batch. `content` means Telegram answered and
+ * rejected this message; only this row is skipped. The poller must not have to guess
+ * this from free-form error strings.
+ */
+export type TelegramFailureClass =
+  | "rate_limited"
+  | "not_configured"
+  | "invalid_chat_id"
+  | "transport"
+  | "content";
+
 export interface TelegramSendResult {
   readonly ok: boolean;
   readonly messageId?: number;
   /** Telegram `description` or a local failure class; never carries the bot token. */
   readonly error?: string;
   readonly retryAfterSec?: number;
+  /** Set on every failure the real sender produces; absent only in injected test doubles. */
+  readonly failureClass?: TelegramFailureClass;
 }
 
 export interface TelegramSendOptions {
@@ -270,10 +407,18 @@ export async function sendTickerTelegramMessage(
   const botToken = options.botToken.trim();
   const chatId = options.chatId.trim();
   if (botToken === "" || chatId === "") {
-    return { ok: false, error: "telegram_not_configured" };
+    return {
+      ok: false,
+      error: "telegram_not_configured",
+      failureClass: "not_configured",
+    };
   }
   if (!isValidTelegramChatId(chatId)) {
-    return { ok: false, error: "invalid_chat_id" };
+    return {
+      ok: false,
+      error: "invalid_chat_id",
+      failureClass: "invalid_chat_id",
+    };
   }
   const base = (options.apiBaseUrl ?? "https://api.telegram.org").replace(
     /\/+$/,
@@ -307,7 +452,12 @@ export async function sendTickerTelegramMessage(
       } catch {
         // Keep the default backoff.
       }
-      return { ok: false, error: "rate_limited", retryAfterSec };
+      return {
+        ok: false,
+        error: "rate_limited",
+        retryAfterSec,
+        failureClass: "rate_limited",
+      };
     }
     if (!res.ok) {
       let description = `HTTP ${res.status}`;
@@ -318,7 +468,7 @@ export async function sendTickerTelegramMessage(
       } catch {
         // Keep the HTTP status.
       }
-      return { ok: false, error: description };
+      return { ok: false, error: description, failureClass: "content" };
     }
     const body = (await res.json()) as {
       ok?: boolean;
@@ -326,7 +476,11 @@ export async function sendTickerTelegramMessage(
       description?: string;
     };
     if (!body.ok) {
-      return { ok: false, error: body.description ?? "telegram_send_failed" };
+      return {
+        ok: false,
+        error: body.description ?? "telegram_send_failed",
+        failureClass: "content",
+      };
     }
     return {
       ok: true,
@@ -338,6 +492,7 @@ export async function sendTickerTelegramMessage(
     return {
       ok: false,
       error: error instanceof Error ? error.message : String(error),
+      failureClass: "transport",
     };
   }
 }
@@ -453,8 +608,9 @@ export interface PollWatchedTickerOptions {
  * success. A drain failure sends nothing and advances nothing. On a send failure the
  * row stays uncommitted and retries next poll, but it does not block the rest of the
  * batch — one permanently unparseable card must not suppress every later alert.
- * Transport-class failures (429 `retry_after`, missing/invalid credentials) still stop
- * the batch: further sends would fail identically and only burn the rate budget.
+ * Transport-class failures (network error, 429 `retry_after`, missing/invalid
+ * credentials — carried on the typed `failureClass`, not guessed from error strings)
+ * still stop the batch: further sends would fail identically and only burn the budget.
  */
 export async function pollWatchedTickerOnce(
   options: PollWatchedTickerOptions,
@@ -513,21 +669,32 @@ export async function pollWatchedTickerOnce(
   let firstFailure: {
     readonly wagerNumber: string;
     readonly error: string;
-    readonly retryAfterSec?: number;
   } | null = null;
+  // The largest retry-after seen anywhere in the batch, reported even when an earlier
+  // content failure is the one named in `error` — the caller must sleep it out.
+  let retryAfterSec: number | undefined;
   for (const row of fresh) {
     const result = await options.send(row);
     if (!result.ok) {
+      if (result.retryAfterSec !== undefined) {
+        retryAfterSec =
+          retryAfterSec === undefined
+            ? result.retryAfterSec
+            : Math.max(retryAfterSec, result.retryAfterSec);
+      }
       firstFailure ??= {
         wagerNumber: row.wagerNumber,
         error: result.error ?? "telegram_send_failed",
-        ...(result.retryAfterSec === undefined
-          ? {}
-          : { retryAfterSec: result.retryAfterSec }),
       };
       // Transport-class failures doom every remaining send identically; stop here.
       // Content-class failures (e.g. a Telegram 400 on one card) skip only this row.
+      // The typed failureClass decides; the legacy error-string checks remain for
+      // injected senders (tests) that predates the taxonomy.
       const stopBatch =
+        result.failureClass === "transport" ||
+        result.failureClass === "rate_limited" ||
+        result.failureClass === "not_configured" ||
+        result.failureClass === "invalid_chat_id" ||
         result.retryAfterSec !== undefined ||
         result.error === "rate_limited" ||
         result.error === "telegram_not_configured" ||
@@ -544,9 +711,7 @@ export async function pollWatchedTickerOnce(
       sent,
       failedWagerNumber: firstFailure.wagerNumber,
       error: firstFailure.error,
-      ...(firstFailure.retryAfterSec === undefined
-        ? {}
-        : { retryAfterSec: firstFailure.retryAfterSec }),
+      ...(retryAfterSec === undefined ? {} : { retryAfterSec }),
       watermark: drain.watermark,
     };
   }

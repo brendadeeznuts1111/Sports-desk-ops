@@ -32,6 +32,7 @@ import {
   TELEGRAM_TICKER_INTERVAL_MS_ENV,
   TELEGRAM_TICKER_MIN_INTERVAL_MS,
   TELEGRAM_TICKER_WATCH_LOGINS_ENV,
+  SessionBackoffProbe,
   WatchedTickerTracker,
   discoverTelegramChats,
   formatTickerRowHtml,
@@ -39,7 +40,6 @@ import {
   parseWatchLogins,
   pollWatchedTickerOnce,
   sendTickerTelegramMessage,
-  sessionRefreshBackoffMs,
   type TelegramSendResult,
 } from "../lib/f402_ticker_telegram.ts";
 import { checkVerboseFetchSecretSafety } from "./dx_run_control.ts";
@@ -114,70 +114,36 @@ if (values.help) {
 const botToken = (Bun.env[TELEGRAM_TICKER_BOT_TOKEN_ENV] ?? "").trim();
 const chatId = (Bun.env[TELEGRAM_TICKER_CHAT_ID_ENV] ?? "").trim();
 
-/** Drain-visible result while a session refresh is backing off; sends nothing, advances nothing. */
-function unauthorizedProbe(): F402Probe {
-  return {
-    endpoint: "session-refresh-backoff",
-    httpStatus: 401,
-    rows: 0,
-    fields: [],
-    ticks: [],
-    durationMs: 0,
-    fetchedAtIso: new Date().toISOString(),
-    error: "unauthorized: session refresh backing off",
-  };
-}
-
 /**
- * Probe source over the replay transport; refreshes the session once on a 401, with
- * exponential backoff between refresh (login) attempts. Without backoff a dead session
- * would become a login-attempt loop against the portal — the 2026-11-28 incident —
- * and under launchd each crash-restart would also reset an in-memory schedule, so a
- * failed refresh is reported as an `unauthorized` probe result (the loop keeps its
- * state and simply polls again after the interval) instead of throwing.
+ * Probe source over the replay transport. The session/backoff state machine lives in
+ * `SessionBackoffProbe` (lib, unit-tested); this adapter owns only the transport —
+ * created lazily through `createF402ReplayTransport()`, reset whenever the session
+ * is refreshed underneath it, and closed on shutdown.
  */
 class SessionProbe {
   #transport: F402ReplayTransport | null = null;
-  #refreshFailures = 0;
-  #nextRefreshAtMs = 0;
+  readonly #probe: SessionBackoffProbe<
+    Awaited<ReturnType<typeof refreshF402Session>>
+  >;
 
   constructor(
     private readonly agentId: string,
     private readonly baseUrl: string,
-  ) {}
-
-  async probe(wagerNumber: string): Promise<F402Probe> {
-    let session = readF402Session();
-    if (session === null) {
-      const refreshed = await this.#refreshOrNull();
-      if (refreshed === null) return unauthorizedProbe();
-      session = refreshed;
-    }
-    const first = await this.#run(session, wagerNumber);
-    if (first.error !== "unauthorized") return first;
-    const refreshed = await this.#refreshOrNull();
-    if (refreshed === null) return first;
-    await this.#reset();
-    return this.#run(refreshed, wagerNumber);
+  ) {
+    this.#probe = new SessionBackoffProbe({
+      readSession: () => readF402Session(),
+      refreshSession: async () => {
+        const session = await refreshF402Session();
+        writeF402Session(session);
+        return session;
+      },
+      runProbe: (session, wagerNumber) => this.#run(session, wagerNumber),
+      resetTransport: () => this.#reset(),
+    });
   }
 
-  /** One refresh attempt per backoff window; `null` while backing off or after a failure. */
-  async #refreshOrNull(): Promise<Awaited<
-    ReturnType<typeof refreshF402Session>
-  > | null> {
-    if (Date.now() < this.#nextRefreshAtMs) return null;
-    try {
-      const session = await refreshF402Session();
-      writeF402Session(session);
-      this.#refreshFailures = 0;
-      this.#nextRefreshAtMs = 0;
-      return session;
-    } catch {
-      this.#refreshFailures += 1;
-      this.#nextRefreshAtMs =
-        Date.now() + sessionRefreshBackoffMs(this.#refreshFailures);
-      return null;
-    }
+  async probe(wagerNumber: string): Promise<F402Probe> {
+    return this.#probe.probe(wagerNumber);
   }
 
   async close(): Promise<void> {

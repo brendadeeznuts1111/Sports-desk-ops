@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
 import {
+  SessionBackoffProbe,
   WatchedTickerTracker,
   clipTickerHtml,
   discoverTelegramChats,
@@ -362,6 +363,73 @@ describe("pollWatchedTickerOnce", () => {
     expect(attempted).toEqual(["9600"]);
   });
 
+  test("mixed failures still surface the batch's retryAfterSec", async () => {
+    const tracker = new WatchedTickerTracker(["RF2003"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+
+    const attempted: string[] = [];
+    const byWager: Record<string, TelegramSendResult> = {
+      "9700": { ok: false, error: "Bad Request: can't parse entities" },
+      "9701": { ok: false, error: "rate_limited", retryAfterSec: 42 },
+      "9702": { ok: true },
+    };
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([
+        row({ wagerNumber: "9700" }),
+        row({ wagerNumber: "9701" }),
+        row({ wagerNumber: "9702" }),
+      ]),
+      tracker,
+      watermark: 9101,
+      send: async (r) => {
+        attempted.push(r.wagerNumber);
+        return byWager[r.wagerNumber]!;
+      },
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      // The named failure is still the first (content) one…
+      expect(outcome.failedWagerNumber).toBe("9700");
+      // …but the 429's backoff must survive for the caller's sleep.
+      expect(outcome.retryAfterSec).toBe(42);
+      expect(outcome.sent).toBe(0);
+    }
+    expect(attempted).toEqual(["9700", "9701"]);
+  });
+
+  test("a transport-class failure stops the batch (no per-row retries into an outage)", async () => {
+    const tracker = new WatchedTickerTracker(["RF2003"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+
+    const attempted: string[] = [];
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([
+        row({ wagerNumber: "9800" }),
+        row({ wagerNumber: "9801" }),
+      ]),
+      tracker,
+      watermark: 9101,
+      send: async (r) => {
+        attempted.push(r.wagerNumber);
+        return {
+          ok: false,
+          error: "fetch failed",
+          failureClass: "transport" as const,
+        };
+      },
+    });
+    expect(outcome.status).toBe("send_failed");
+    expect(attempted).toEqual(["9800"]);
+  });
+
   test("publishBaseline sends the first drain's watched rows", async () => {
     const tracker = new WatchedTickerTracker(["RF2003"], {
       publishBaseline: true,
@@ -428,6 +496,7 @@ describe("sendTickerTelegramMessage", () => {
       ok: false,
       error: "rate_limited",
       retryAfterSec: 12,
+      failureClass: "rate_limited",
     });
 
     let called = false;
@@ -453,8 +522,148 @@ describe("sendTickerTelegramMessage", () => {
         return new Response("{}", { status: 200 });
       }) as unknown as typeof fetch,
     });
-    expect(result).toEqual({ ok: false, error: "invalid_chat_id" });
+    expect(result).toEqual({
+      ok: false,
+      error: "invalid_chat_id",
+      failureClass: "invalid_chat_id",
+    });
     expect(called).toBe(false);
+  });
+
+  test("network failures are transport-class; Telegram rejections are content-class", async () => {
+    const transport = await sendTickerTelegramMessage("x", {
+      botToken: "T",
+      chatId: "123",
+      fetchFn: (async () => {
+        throw new Error("fetch failed");
+      }) as unknown as typeof fetch,
+    });
+    expect(transport).toEqual({
+      ok: false,
+      error: "fetch failed",
+      failureClass: "transport",
+    });
+
+    const content = await sendTickerTelegramMessage("x", {
+      botToken: "T",
+      chatId: "123",
+      fetchFn: (async () =>
+        new Response(
+          JSON.stringify({
+            ok: false,
+            description: "Bad Request: can't parse entities",
+          }),
+          { status: 400 },
+        )) as unknown as typeof fetch,
+    });
+    expect(content).toEqual({
+      ok: false,
+      error: "Bad Request: can't parse entities",
+      failureClass: "content",
+    });
+  });
+});
+
+describe("SessionBackoffProbe", () => {
+  const unauthorized = (): F402Probe => ({
+    endpoint: "test",
+    httpStatus: 401,
+    rows: 0,
+    fields: [],
+    ticks: [],
+    durationMs: 0,
+    fetchedAtIso: new Date().toISOString(),
+    error: "unauthorized",
+  });
+
+  test("a refresh that succeeds while the ticker still 401s backs off the next refresh", async () => {
+    let nowMs = 1_000_000;
+    let refreshCalls = 0;
+    let cached: { id: number } | null = { id: 0 };
+    const probe = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => cached,
+      refreshSession: async () => {
+        refreshCalls += 1;
+        cached = { id: refreshCalls };
+        return cached;
+      },
+      runProbe: async () => unauthorized(),
+      now: () => nowMs,
+    });
+
+    await probe.probe("0");
+    expect(refreshCalls).toBe(1);
+
+    // Same instant: the streak backs off, so no second login attempt.
+    await probe.probe("0");
+    expect(refreshCalls).toBe(1);
+    expect(probe.unauthorizedStreak).toBe(1);
+
+    // Past the first backoff (30s): exactly one more attempt, then backed off again.
+    nowMs += 31_000;
+    await probe.probe("0");
+    expect(refreshCalls).toBe(2);
+    await probe.probe("0");
+    expect(refreshCalls).toBe(2);
+    expect(probe.unauthorizedStreak).toBe(2);
+  });
+
+  test("a failing refresh backs off and reports a drain-visible unauthorized result", async () => {
+    let nowMs = 1_000_000;
+    let refreshCalls = 0;
+    const probe = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => null,
+      refreshSession: async () => {
+        refreshCalls += 1;
+        throw new Error("F402 live login disabled");
+      },
+      runProbe: async () => unauthorized(),
+      now: () => nowMs,
+    });
+
+    const first = await probe.probe("0");
+    expect(first.error).toContain("backing off");
+    expect(refreshCalls).toBe(1);
+
+    const second = await probe.probe("0");
+    expect(second.error).toContain("backing off");
+    expect(refreshCalls).toBe(1);
+
+    nowMs += 31_000;
+    await probe.probe("0");
+    expect(refreshCalls).toBe(2);
+    expect(probe.refreshFailures).toBe(2);
+  });
+
+  test("a non-401 probe result resets the unauthorized streak", async () => {
+    let runs = 0;
+    const probe = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async () => {
+        runs += 1;
+        // Probe 1: both the cached-session run and the post-refresh run 401.
+        // Probe 2: the cached-session run succeeds and resets the streak.
+        return runs <= 2
+          ? unauthorized()
+          : {
+              endpoint: "test",
+              httpStatus: 200,
+              rows: 0,
+              fields: [],
+              ticks: [],
+              durationMs: 0,
+              fetchedAtIso: new Date().toISOString(),
+              error: null,
+            };
+      },
+      now: () => 1_000_000,
+    });
+
+    await probe.probe("0");
+    expect(probe.unauthorizedStreak).toBe(1);
+    await probe.probe("0");
+    expect(probe.unauthorizedStreak).toBe(0);
   });
 });
 

@@ -115,7 +115,9 @@ the plist (the env file is kept).
   never produce a card Telegram rejects as unparseable.
 - Session: the watcher reads the shared session cache and refreshes it once on a 401,
   with exponential backoff between refresh (login) attempts — 30s, 60s, 120s, … capped
-  at 30 minutes (`sessionRefreshBackoffMs`). A dead session therefore logs
+  at 30 minutes (`sessionRefreshBackoffMs`). The backoff covers both refreshes that
+  _fail_ and refreshes that succeed while the ticker still rejects the new session, so
+  neither path can become a login-per-poll loop. A dead session therefore logs
   `unauthorized: session refresh backing off` and retries on schedule instead of
   hammering the portal login. For 24h coverage keep the session-refresh agent installed
   ([f402_session_refresh.md](./f402_session_refresh.md)); a dead session surfaces as a
