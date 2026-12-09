@@ -1,7 +1,7 @@
 /**
  * @file lib/shared_primitives.ts
- * @description Canonical shared runtime primitives (`isRecord`, `sha256Hex`) so desk modules
- * share one type guard and one synchronous SHA-256 helper instead of duplicating local copies.
+ * @description Canonical shared runtime primitives (`isRecord`, `sha256Hex`, `errorMessage`,
+ * `escapeRegExp`) so desk modules share one implementation instead of duplicating local copies.
  */
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -10,4 +10,14 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function sha256Hex(input: string | Uint8Array | ArrayBuffer): string {
   return new Bun.CryptoHasher("sha256").update(input).digest("hex");
+}
+
+/** `Error#message` for an `Error`, otherwise `String(error)`. */
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Escapes every RegExp metacharacter so `value` matches literally inside `new RegExp(...)`. */
+export function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

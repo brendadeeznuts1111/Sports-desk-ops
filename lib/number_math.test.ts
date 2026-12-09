@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { median, round1, round2 } from "./number_math.ts";
+import { finiteNumberOrNull, median, round1, round2 } from "./number_math.ts";
 
 describe("round2", () => {
   test("rounds to two places with Math.round semantics", () => {
@@ -40,5 +40,29 @@ describe("median", () => {
     const values = [3, 1, 2];
     median(values);
     expect(values).toEqual([3, 1, 2]);
+  });
+});
+
+describe("finiteNumberOrNull", () => {
+  test("keeps finite numbers, including 0 and -0", () => {
+    expect(finiteNumberOrNull(1.5)).toBe(1.5);
+    expect(finiteNumberOrNull(0)).toBe(0);
+    expect(Object.is(finiteNumberOrNull(-0), -0)).toBe(true);
+  });
+
+  test("rejects NaN, infinities and every non-number without coercion", () => {
+    for (const value of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      "1",
+      1n,
+      null,
+      undefined,
+      true,
+      {},
+    ]) {
+      expect(finiteNumberOrNull(value)).toBeNull();
+    }
   });
 });
