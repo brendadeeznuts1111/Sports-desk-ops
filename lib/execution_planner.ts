@@ -19,6 +19,8 @@ import {
   type VenueReadiness,
 } from "./execution_decision.ts";
 import {
+  ExecutionLedgerUnreadableError,
+  emptyExecutionLedgerState,
   readExecutionLedger,
   summarizeExecutionLedger,
   type ExecutionLedgerState,
@@ -357,7 +359,19 @@ export async function buildExecutionPlan(
   const mode: ExecutionMode = options.mode ?? policyFromEnvValue.mode;
   const policy: ExecutionPolicy = { ...policyFromEnvValue, mode };
   const ledgerRoot = options.ledgerRoot ?? options.root;
-  const ledger = options.ledger ?? readExecutionLedger(ledgerRoot);
+  // Fail closed: an unreadable ledger blocks every decision instead of reading as zero exposure.
+  let ledgerUnreadable = false;
+  let ledger = options.ledger;
+  if (ledger === undefined) {
+    try {
+      ledger = readExecutionLedger(ledgerRoot);
+    } catch (err) {
+      if (!(err instanceof ExecutionLedgerUnreadableError)) throw err;
+      console.error(`[execution_planner] ${err.message}; blocking all intents`);
+      ledgerUnreadable = true;
+      ledger = emptyExecutionLedgerState();
+    }
+  }
   const summary = summarizeExecutionLedger(ledger, now);
 
   const kalshiReady = await resolveKalshiLiveReady(options.root, env);
@@ -439,6 +453,7 @@ export async function buildExecutionPlan(
   > = quoteOutcome.value ?? new Map();
 
   const risk: ExecutionRiskState = {
+    ...(ledgerUnreadable ? { ledgerUnreadable: true } : {}),
     dailyPlannedUsd: summary.dailyPlannedUsd,
     openIntents: summary.openIntents,
     marketExposureUsd: summary.marketExposureUsd,

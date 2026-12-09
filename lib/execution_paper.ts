@@ -148,7 +148,28 @@ function parseLedgerRow(value: unknown): ExecutionLedgerRow | null {
   return record as unknown as ExecutionLedgerRow;
 }
 
-/** Read the ledger tail (last 200 valid rows); a missing file is an empty state, not an error. */
+/** The state of a ledger that does not exist yet (the only failed read that means "empty"). */
+export function emptyExecutionLedgerState(): ExecutionLedgerState {
+  return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
+}
+
+/**
+ * The ledger exists but could not be read (EACCES, EISDIR, EIO, ...). The risk guards are derived
+ * from it, so callers must block rather than treat this as zero exposure.
+ */
+export class ExecutionLedgerUnreadableError extends Error {
+  readonly code: string;
+  constructor(code: string, detail: string) {
+    super(`execution ledger unreadable (${code}): ${detail}`);
+    this.name = "ExecutionLedgerUnreadableError";
+    this.code = code;
+  }
+}
+
+/**
+ * Read the ledger tail (last 200 valid rows). A missing file is an empty state; any other read
+ * error throws `ExecutionLedgerUnreadableError` (fail closed).
+ */
 export function readExecutionLedger(root: string): ExecutionLedgerState {
   const path = resolveExecutionLedgerPath(root);
   let text = "";
@@ -158,14 +179,12 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
     const code =
       typeof err === "object" && err !== null && "code" in err
         ? String((err as { code?: unknown }).code)
-        : undefined;
-    if (code !== "ENOENT") {
-      console.warn(
-        `[execution_paper] ledger unreadable (${code ?? "unknown"}); returning empty state:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-    return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
+        : "unknown";
+    if (code === "ENOENT") return emptyExecutionLedgerState();
+    throw new ExecutionLedgerUnreadableError(
+      code,
+      err instanceof Error ? err.message : String(err),
+    );
   }
   const rows: ExecutionLedgerRow[] = [];
   // Intentional hand-rolled JSONL loop; `Bun.JSONL.parse()` would drop every valid row after

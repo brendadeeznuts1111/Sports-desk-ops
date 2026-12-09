@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  ExecutionLedgerUnreadableError,
   MAKER_QUOTE_TTL_MS,
   appendExecutionLedgerRow,
   fillTakerFromDecision,
@@ -264,6 +265,21 @@ describe("execution ledger", () => {
     expect(state.rows).toEqual([]);
     expect(state.fills).toEqual([]);
     expect(state.openQuotes).toEqual([]);
+  });
+
+  test("a ledger that exists but cannot be read throws instead of reading as empty", () => {
+    const root = tempRoot();
+    // A directory where the ledger file should be: readFileSync fails with EISDIR, not ENOENT.
+    mkdirSync(resolveExecutionLedgerPath(root), { recursive: true });
+    let caught: unknown;
+    try {
+      readExecutionLedger(root);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ExecutionLedgerUnreadableError);
+    expect((caught as ExecutionLedgerUnreadableError).code).toBe("EISDIR");
+    expect((caught as Error).message).toContain("execution ledger unreadable");
   });
 
   test("the path resolver refuses to escape the root", () => {

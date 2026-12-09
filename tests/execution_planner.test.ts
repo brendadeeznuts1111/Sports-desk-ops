@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -333,6 +333,30 @@ describe("buildExecutionPlan ledger integration", () => {
     expect(plan.paper.fills).toEqual([]);
     expect(plan.risk.dailyPlannedUsd).toBe(0);
     expect(plan.paper.ledgerTail).toHaveLength(1);
+  });
+
+  test("an unreadable ledger blocks planning instead of reading as zero exposure", async () => {
+    const ledgerRoot = freshRoot();
+    // A directory where the ledger file belongs: EISDIR, not ENOENT.
+    mkdirSync(join(ledgerRoot, "Scratch", "execution", "ledger.jsonl"), {
+      recursive: true,
+    });
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const plan = await buildExecutionPlan({
+        root: freshRoot(),
+        ledgerRoot,
+        now: NOW,
+        policyEnv: {},
+      });
+      expect(plan.decisions.every((entry) => entry.blocked)).toBe(true);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).toContain(
+        "execution ledger unreadable (EISDIR)",
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   test("accepts an injected ledger state over the file", async () => {
