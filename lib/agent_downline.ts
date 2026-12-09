@@ -7,6 +7,7 @@
  */
 
 import { readFile } from "node:fs/promises";
+import { round1, round2 } from "./number_math.ts";
 
 export interface AgentDownlineRollup {
   readonly agent: string;
@@ -213,9 +214,6 @@ interface ExposureAccumulator {
   riskBySport: Map<string, number>;
   riskByWriter: Map<string, number>;
 }
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 /**
  * Open-position exposure per agent subtree, split into the agent's own customers and its downline.

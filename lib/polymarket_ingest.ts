@@ -1,3 +1,4 @@
+import { round2 } from "./number_math.ts";
 /**
  * @file lib/polymarket_ingest.ts
  * @description Live Polymarket positions ingestion for the graph feed (Data API **v2**).
@@ -339,8 +340,6 @@ export function resolveRetryDelayMs(
   const base = headerMs ?? fallbackMs;
   return Math.min(Math.max(base, 0), Math.max(maxMs, 0));
 }
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /**
  * Aggregate math for one wallet, over rows whose own `status` is exactly `"OPEN"`.

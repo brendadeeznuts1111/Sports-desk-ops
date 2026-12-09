@@ -30,6 +30,7 @@ import {
   type ProfileFetchOptions,
 } from "./polymarket_profile.ts";
 import { CUSTOMER_TO_POLY_WALLET } from "./parlay_combo_backtest_engine.ts";
+import { round2 } from "./number_math.ts";
 
 export const BRIDGE_SCHEMA_VERSION = 1;
 export const DEFAULT_CUSTOMER_BOOK_PATH = "enriched_customers_full.json";
@@ -584,10 +585,6 @@ export interface BuildCustomerPolyBridgeInput {
   readonly registry: AttributionRegistry;
   readonly observations?: ReadonlyMap<string, PolyObservation>;
   readonly now?: number;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 function verdictOf(

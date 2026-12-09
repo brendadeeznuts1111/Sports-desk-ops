@@ -34,6 +34,7 @@ import {
   type ReconstructedCard,
 } from "./wager_card.ts";
 import { clipDisplay } from "./terminal_format.ts";
+import { round2 } from "./number_math.ts";
 
 export const CUSTOMER_WAGER_REVIEW_SCHEMA_VERSION = 1 as const;
 
@@ -49,8 +50,6 @@ export const REPRICE_MIN_DELTA_POINTS = 100;
 export const FREE_PLAY_LONGSHOT_MIN_DECIMAL = 10;
 
 type Money = number;
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 const usd = (value: number): string =>
   `${value < 0 ? "-" : ""}$${Math.abs(round2(value)).toLocaleString("en-US", {
