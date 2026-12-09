@@ -180,6 +180,8 @@ function sideKeyFor(signal: WatchlistSignal, join: KalshiJoin): string {
 export interface ExecutionRiskState {
   /** Manual kill switch; `paused` mode sets the same effect through the policy. */
   readonly killSwitch?: boolean;
+  /** The ledger the guards below are derived from could not be read: block, never assume zero. */
+  readonly ledgerUnreadable?: boolean;
   readonly dailyPlannedUsd: number;
   readonly openIntents: number;
   readonly marketExposureUsd: Readonly<Record<string, number>>;
@@ -560,6 +562,12 @@ export function decideExecution(
       style: null,
     });
   }
+  if (risk.ledgerUnreadable === true) {
+    return blockedDecision(input, "ledger_unreadable", {
+      book: firstBook,
+      style: null,
+    });
+  }
   if (duplicateRecent(input, marketKey, side)) {
     return blockedDecision(input, "duplicate_recent", {
       book: firstBook,
@@ -880,6 +888,9 @@ export function decideExecutions(
       polymarket: item.polymarket,
       policy: input.policy,
       risk: {
+        ...(input.risk.ledgerUnreadable === true
+          ? { ledgerUnreadable: true }
+          : {}),
         dailyPlannedUsd: daily,
         openIntents:
           input.risk.openIntents +

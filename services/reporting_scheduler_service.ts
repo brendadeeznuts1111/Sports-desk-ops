@@ -1107,6 +1107,13 @@ export async function startBotDaemon(): Promise<void> {
     return;
   }
   if (status.tokenConfigured) await bot.startPolling();
+  if (bot.pollingFatalError !== null) {
+    // A dead token also fails every scheduled send: stop the schedules and exit non-zero so the
+    // supervisor (and the operator) sees a failed daemon, not a quiet one.
+    console.error(`[Telegram] daemon exiting: ${bot.pollingFatalError}`);
+    shutdown();
+    process.exitCode = 1;
+  }
 }
 
 if (import.meta.main) {
