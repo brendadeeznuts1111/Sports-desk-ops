@@ -106,6 +106,18 @@ env_file_missing_keys() {
   if [[ ${#missing[@]} -gt 0 ]]; then printf '%s\n' "${missing[@]}"; fi
 }
 
+# Tighten the env file's directory to 0700 when it is the installer's own state
+# directory (under ~/.local/state, or a */sportsdesk dir). A pre-existing 0755
+# state dir keeps its listing visible to other local users otherwise; a custom
+# --env-file in a shared directory is left alone. The file itself is 0600 either way.
+tighten_env_dir() {
+  local env_dir
+  env_dir="$(dirname "${ENV_FILE}")"
+  case "${env_dir}" in
+    "${HOME}/.local/state/"*|*/sportsdesk) chmod 700 "${env_dir}" ;;
+  esac
+}
+
 create_env_file() {
   if [[ -f "${ENV_FILE}" ]]; then
     echo "error: ${ENV_FILE} already exists; edit it in place (chmod 0600) instead of overwriting" >&2
@@ -115,6 +127,7 @@ create_env_file() {
   # the env file inside it then lands 0600 regardless of the caller's umask.
   umask 077
   mkdir -p "$(dirname "${ENV_FILE}")"
+  tighten_env_dir
   local token chat_id watch agent_id
   read -rsp "dedicated bot token (hidden): " token; echo
   read -rp "chat id (numeric; --discover-chat prints it): " chat_id
@@ -142,6 +155,7 @@ require_env_file() {
     exit 1
   }
   chmod 0600 "${ENV_FILE}"
+  tighten_env_dir
   local missing
   missing="$(env_file_missing_keys || true)"
   if [[ -n "${missing}" ]]; then

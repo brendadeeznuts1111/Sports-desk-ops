@@ -736,6 +736,14 @@ describe("resolveTelegramApiBase (token-in-URL transport)", () => {
     expect(resolveTelegramApiBase("http://localhost:9")).toBe(
       "http://localhost:9",
     );
+    // Bun keeps IPv6 brackets in hostname; both spellings of ::1 are loopback.
+    expect(resolveTelegramApiBase("http://[::1]:9")).toBe("http://[::1]:9");
+    expect(resolveTelegramApiBase("http://[0:0:0:0:0:0:0:1]:9")).toBe(
+      "http://[0:0:0:0:0:0:0:1]:9",
+    );
+    // Query/fragment would smuggle `?x=1` into the token URL path.
+    expect(resolveTelegramApiBase("https://api.telegram.org?x=1")).toBeNull();
+    expect(resolveTelegramApiBase("https://api.telegram.org#frag")).toBeNull();
     expect(resolveTelegramApiBase("http://api.telegram.org")).toBeNull();
     expect(resolveTelegramApiBase("http://127.0.0.1.evil.example")).toBeNull();
     expect(resolveTelegramApiBase("https://user:pass@example.com")).toBeNull();
@@ -760,6 +768,21 @@ describe("resolveTelegramApiBase (token-in-URL transport)", () => {
       error: "invalid_api_base_url",
       failureClass: "not_configured",
     });
+    expect(called).toBe(false);
+  });
+
+  test("send fails closed without a request on a query-bearing base", async () => {
+    let called = false;
+    const result = await sendTickerTelegramMessage("x", {
+      botToken: "T",
+      chatId: "123",
+      apiBaseUrl: "https://api.telegram.org?x=1",
+      fetchFn: (async () => {
+        called = true;
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    expect(result.error).toBe("invalid_api_base_url");
     expect(called).toBe(false);
   });
 
@@ -864,13 +887,7 @@ describe("discoverTelegramChats", () => {
           { status: 200 },
         )) as unknown as typeof fetch,
     });
-    expect(chats).toEqual([
-      {
-        chatId: "555",
-        chatType: "private",
-        fromUsername: "op",
-        text: "/start",
-      },
-    ]);
+    // Only id + type survive: sender/message fields are deliberately dropped.
+    expect(chats).toEqual([{ chatId: "555", chatType: "private" }]);
   });
 });

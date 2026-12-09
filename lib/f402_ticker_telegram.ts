@@ -472,10 +472,21 @@ export function resolveTelegramApiBase(
     return null;
   }
   if (url.username !== "" || url.password !== "") return null;
+  // A query/fragment in the base would smuggle `?x=1` into the middle of the
+  // request URL (`…?x=1/bot<token>/…`); reject it here instead of failing later
+  // as a confusing content error.
+  if (url.search !== "" || url.hash !== "") return null;
+  // Bun's URL keeps IPv6 brackets in hostname ("[::1]"); strip them, and accept
+  // both the compressed and expanded spellings of the IPv6 loopback.
+  const hostname = url.hostname
+    .toLowerCase()
+    .replace(/^\[/, "")
+    .replace(/\]$/, "");
   const loopback =
-    url.hostname === "127.0.0.1" ||
-    url.hostname === "localhost" ||
-    url.hostname === "::1";
+    hostname === "127.0.0.1" ||
+    hostname === "localhost" ||
+    hostname === "::1" ||
+    hostname === "0:0:0:0:0:0:0:1";
   if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) {
     return raw;
   }
@@ -584,11 +595,14 @@ export async function sendTickerTelegramMessage(
   }
 }
 
+/**
+ * One chat that messaged the bot. Deliberately only id + type: sender usernames
+ * and message text are third-party data that chat-id discovery does not need,
+ * so they are not carried out of `getUpdates` at all.
+ */
 export interface DiscoveredChat {
   readonly chatId: string;
   readonly chatType: string;
-  readonly fromUsername: string | null;
-  readonly text: string | null;
 }
 
 /**
@@ -639,8 +653,6 @@ export async function discoverTelegramChats(options: {
       chats.set(key, {
         chatId: key,
         chatType: message?.chat?.type ?? "unknown",
-        fromUsername: message?.from?.username ?? null,
-        text: message?.text ?? null,
       });
     }
   }
