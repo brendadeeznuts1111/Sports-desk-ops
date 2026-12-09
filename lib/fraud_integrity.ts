@@ -1,3 +1,4 @@
+import { asRecord } from "./json_fetch.ts";
 /**
  * Bet-group integrity validation for the GSLive `getBetReport` corpus.
  *
@@ -163,12 +164,6 @@ export interface GroupIntegrityCapture {
 /* -------------------------------------------------------------------------- */
 /* Raw-value helpers                                                           */
 /* -------------------------------------------------------------------------- */
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function textOf(value: unknown): string | null {
   if (typeof value === "string") {

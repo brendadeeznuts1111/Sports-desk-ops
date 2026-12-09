@@ -28,6 +28,7 @@ import path from "node:path";
 
 import { readHierarchyRows } from "../lib/live_bets.ts";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { asRecord as record } from "../lib/json_fetch.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -92,12 +93,6 @@ export async function sha256Hex(target: string): Promise<string | null> {
     // ignore: optional file hash returns null when file is missing
     return null;
   }
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function text(value: unknown): string | null {

@@ -41,6 +41,7 @@ import {
   type GroupIntegrityPolicy,
   type GroupIntegritySummary,
 } from "./fraud_integrity.ts";
+import { asRecord } from "./json_fetch.ts";
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                   */
@@ -753,12 +754,6 @@ export const DEFAULT_FRAUD_CONFIG: FraudPluginConfig = {
     },
   ],
 };
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function finiteNumber(value: unknown): number | null {
   const parsed =

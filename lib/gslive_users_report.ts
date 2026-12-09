@@ -1,3 +1,4 @@
+import { asRecord } from "./json_fetch.ts";
 /**
  * GSLive Manager Tools `users-report` control plane.
  *
@@ -109,12 +110,6 @@ export interface UsersReportCapture extends UsersReportRequest {
   /** Manager session provenance (env`, `keychain`, `session-file`, …), never a cookie. */
   readonly sessionSource: string;
   readonly report: RedactedUsersReport;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function redactCell(value: unknown): RedactedCell {

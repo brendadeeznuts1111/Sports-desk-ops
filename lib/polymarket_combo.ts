@@ -1,3 +1,4 @@
+import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/polymarket_combo.ts
  * @description Polymarket CFB combo discovery and product-of-legs pricing.
@@ -109,12 +110,6 @@ export interface ComboFetchOptions {
   /** Skip events whose startTime is not in the future (default false; the CLI enables it). */
   readonly pregameOnly?: boolean;
   readonly now?: number;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 const text = (value: unknown): string =>
