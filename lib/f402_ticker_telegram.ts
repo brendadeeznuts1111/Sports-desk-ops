@@ -175,6 +175,28 @@ function usd(value: number | null): string {
 }
 
 /**
+ * Boundary-safe clip for Telegram HTML: truncates to `budget` chars (including the
+ * ellipsis) without severing an entity (`&amp;` → `&am`), a tag (`<b>` → `<b`), or a
+ * surrogate pair — any of which makes Telegram reject the whole message. A severed
+ * card must never be producible, because a permanently unparseable card would fail
+ * identically on every retry.
+ */
+export function clipTickerHtml(
+  text: string,
+  budget: number = MESSAGE_CHAR_BUDGET,
+): string {
+  if (text.length <= budget) return text;
+  let cut = text.slice(0, Math.max(0, budget - 1));
+  const lastCode = cut.charCodeAt(cut.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut = cut.slice(0, -1);
+  const entity = /&[A-Za-z0-9#]{0,10}$/.exec(cut);
+  if (entity !== null) cut = cut.slice(0, entity.index);
+  const lastLt = cut.lastIndexOf("<");
+  if (lastLt > cut.lastIndexOf(">")) cut = cut.slice(0, lastLt);
+  return `${cut}…`;
+}
+
+/**
  * One Telegram HTML card for a ticker row: login, wager number, time, type, channel,
  * money, and every leg from `ShortDesc`. All row text is HTML-escaped; the whole card
  * is clipped to the message budget because one parlay's legs can exceed Telegram's cap.
@@ -202,10 +224,27 @@ export function formatTickerRowHtml(row: F402TickerRow): string {
   } else if (row.shortDesc !== "") {
     lines.push(`<b>Legs:</b> ${Bun.escapeHTML(row.shortDesc)}`);
   }
-  const text = lines.join("\n");
-  return text.length <= MESSAGE_CHAR_BUDGET
-    ? text
-    : `${text.slice(0, MESSAGE_CHAR_BUDGET - 1)}…`;
+  return clipTickerHtml(lines.join("\n"));
+}
+
+/** Telegram numeric chat ids: users positive, groups/channels negative. `@names` are rejected. */
+export const TELEGRAM_CHAT_ID_PATTERN = /^-?\d{1,20}$/;
+
+export function isValidTelegramChatId(chatId: string): boolean {
+  return TELEGRAM_CHAT_ID_PATTERN.test(chatId.trim());
+}
+
+/**
+ * Exponential backoff before the next session-refresh (login) attempt:
+ * 0 failures → now, then 30s, 60s, 120s, … capped at 30 minutes. A dead session must
+ * never turn into a login-attempt loop against the portal (see the 2026-11-28 incident
+ * in docs/runbooks/f402_session_refresh.md).
+ */
+export function sessionRefreshBackoffMs(consecutiveFailures: number): number {
+  if (!Number.isSafeInteger(consecutiveFailures) || consecutiveFailures <= 0) {
+    return 0;
+  }
+  return Math.min(30_000 * 2 ** (consecutiveFailures - 1), 1_800_000);
 }
 
 export interface TelegramSendResult {
@@ -232,6 +271,9 @@ export async function sendTickerTelegramMessage(
   const chatId = options.chatId.trim();
   if (botToken === "" || chatId === "") {
     return { ok: false, error: "telegram_not_configured" };
+  }
+  if (!isValidTelegramChatId(chatId)) {
+    return { ok: false, error: "invalid_chat_id" };
   }
   const base = (options.apiBaseUrl ?? "https://api.telegram.org").replace(
     /\/+$/,
@@ -408,9 +450,11 @@ export interface PollWatchedTickerOptions {
 
 /**
  * One fail-closed poll: drain → watched/new rows → send each in order → commit only on
- * success. A drain failure sends nothing and advances nothing; a send failure stops the
- * batch (later rows are not committed either) so the next poll retries from the first
- * unsent row, and a 429 surfaces its `retry_after` for the caller's sleep.
+ * success. A drain failure sends nothing and advances nothing. On a send failure the
+ * row stays uncommitted and retries next poll, but it does not block the rest of the
+ * batch — one permanently unparseable card must not suppress every later alert.
+ * Transport-class failures (429 `retry_after`, missing/invalid credentials) still stop
+ * the batch: further sends would fail identically and only burn the rate budget.
  */
 export async function pollWatchedTickerOnce(
   options: PollWatchedTickerOptions,
@@ -466,22 +510,45 @@ export async function pollWatchedTickerOnce(
   }
 
   let sent = 0;
+  let firstFailure: {
+    readonly wagerNumber: string;
+    readonly error: string;
+    readonly retryAfterSec?: number;
+  } | null = null;
   for (const row of fresh) {
     const result = await options.send(row);
     if (!result.ok) {
-      return {
-        status: "send_failed",
-        sent,
-        failedWagerNumber: row.wagerNumber,
+      firstFailure ??= {
+        wagerNumber: row.wagerNumber,
         error: result.error ?? "telegram_send_failed",
         ...(result.retryAfterSec === undefined
           ? {}
           : { retryAfterSec: result.retryAfterSec }),
-        watermark: drain.watermark,
       };
+      // Transport-class failures doom every remaining send identically; stop here.
+      // Content-class failures (e.g. a Telegram 400 on one card) skip only this row.
+      const stopBatch =
+        result.retryAfterSec !== undefined ||
+        result.error === "rate_limited" ||
+        result.error === "telegram_not_configured" ||
+        result.error === "invalid_chat_id";
+      if (stopBatch) break;
+      continue;
     }
     options.tracker.commit(row);
     sent += 1;
+  }
+  if (firstFailure !== null) {
+    return {
+      status: "send_failed",
+      sent,
+      failedWagerNumber: firstFailure.wagerNumber,
+      error: firstFailure.error,
+      ...(firstFailure.retryAfterSec === undefined
+        ? {}
+        : { retryAfterSec: firstFailure.retryAfterSec }),
+      watermark: drain.watermark,
+    };
   }
   return {
     status: wasBaseline ? "baseline" : "sent",

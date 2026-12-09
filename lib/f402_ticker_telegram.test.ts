@@ -3,11 +3,14 @@ import { describe, expect, test } from "bun:test";
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
 import {
   WatchedTickerTracker,
+  clipTickerHtml,
   discoverTelegramChats,
   formatTickerRowHtml,
+  isValidTelegramChatId,
   parseWatchLogins,
   pollWatchedTickerOnce,
   sendTickerTelegramMessage,
+  sessionRefreshBackoffMs,
   watchedRowKey,
   type TelegramSendResult,
 } from "./f402_ticker_telegram.ts";
@@ -102,6 +105,46 @@ describe("formatTickerRowHtml", () => {
     const html = formatTickerRowHtml(row({ shortDesc: longLeg }));
     expect(html.length).toBeLessThanOrEqual(3800);
     expect(html.endsWith("…")).toBe(true);
+  });
+
+  test("clipping never severs an entity or tag (audit reproduction)", () => {
+    // Audit finding 1: at pad=3551 the old fixed slice ended in a dangling "&amp",
+    // which Telegram rejects — and the identical card would fail every retry.
+    for (let pad = 3400; pad <= 3800; pad += 1) {
+      const html = formatTickerRowHtml(
+        row({ shortDesc: `${"Y".repeat(pad)} & <b> ${"Z".repeat(400)}` }),
+      );
+      const body = html.endsWith("…") ? html.slice(0, -1) : html;
+      expect(body).not.toMatch(/&[A-Za-z0-9#]{0,10}$/);
+      expect(body.lastIndexOf("<")).toBeLessThanOrEqual(body.lastIndexOf(">"));
+    }
+  });
+
+  test("clipTickerHtml leaves short text untouched and complete entities intact", () => {
+    expect(clipTickerHtml("<b>x</b>")).toBe("<b>x</b>");
+    const clipped = clipTickerHtml(`${"A".repeat(3795)}&amp; tail`, 3800);
+    expect(clipped.endsWith("…")).toBe(true);
+    expect(clipped).not.toMatch(/&[A-Za-z0-9#]{0,10}$/);
+  });
+});
+
+describe("chat id + session backoff guards", () => {
+  test("only numeric Telegram chat ids are valid", () => {
+    expect(isValidTelegramChatId("123456789")).toBe(true);
+    expect(isValidTelegramChatId("-1001234567890")).toBe(true);
+    expect(isValidTelegramChatId(" 42 ")).toBe(true);
+    expect(isValidTelegramChatId("@somechannel")).toBe(false);
+    expect(isValidTelegramChatId("12a3")).toBe(false);
+    expect(isValidTelegramChatId("")).toBe(false);
+  });
+
+  test("session refresh backoff grows exponentially and caps at 30 minutes", () => {
+    expect(sessionRefreshBackoffMs(0)).toBe(0);
+    expect(sessionRefreshBackoffMs(-1)).toBe(0);
+    expect(sessionRefreshBackoffMs(1)).toBe(30_000);
+    expect(sessionRefreshBackoffMs(2)).toBe(60_000);
+    expect(sessionRefreshBackoffMs(3)).toBe(120_000);
+    expect(sessionRefreshBackoffMs(100)).toBe(1_800_000);
   });
 });
 
@@ -241,6 +284,84 @@ describe("pollWatchedTickerOnce", () => {
     expect(tracker.baselineEstablished).toBe(false);
   });
 
+  test("a content-class send failure does not block later rows in the batch", async () => {
+    const tracker = new WatchedTickerTracker(["RF2003"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+
+    const bad = row({ wagerNumber: "9500" });
+    const good = row({ wagerNumber: "9501" });
+    const sent: string[] = [];
+    let badAttempts = 0;
+    const send = async (r: F402TickerRow): Promise<TelegramSendResult> => {
+      if (r.wagerNumber === "9500") {
+        badAttempts += 1;
+        return badAttempts === 1
+          ? { ok: false, error: "Bad Request: can't parse entities" }
+          : { ok: true };
+      }
+      sent.push(r.wagerNumber);
+      return { ok: true };
+    };
+
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([bad, good]),
+      tracker,
+      watermark: 9101,
+      send,
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      expect(outcome.sent).toBe(1);
+      expect(outcome.failedWagerNumber).toBe("9500");
+    }
+    // The good row after the bad one was still delivered and committed.
+    expect(sent).toEqual(["9501"]);
+
+    // Next poll: the bad row retries (now succeeds); the good row is not resent.
+    const retry = await pollWatchedTickerOnce({
+      probe: probeReturning([bad, good]),
+      tracker,
+      watermark: 9501,
+      send,
+    });
+    expect(retry.status).toBe("sent");
+    expect(sent).toEqual(["9501"]);
+    expect(badAttempts).toBe(2);
+  });
+
+  test("a 429 stops the batch instead of burning the rate budget", async () => {
+    const tracker = new WatchedTickerTracker(["RF2003"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+
+    const attempted: string[] = [];
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([
+        row({ wagerNumber: "9600" }),
+        row({ wagerNumber: "9601" }),
+      ]),
+      tracker,
+      watermark: 9101,
+      send: async (r) => {
+        attempted.push(r.wagerNumber);
+        return { ok: false, error: "rate_limited", retryAfterSec: 9 };
+      },
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      expect(outcome.retryAfterSec).toBe(9);
+      expect(outcome.sent).toBe(0);
+    }
+    expect(attempted).toEqual(["9600"]);
+  });
+
   test("publishBaseline sends the first drain's watched rows", async () => {
     const tracker = new WatchedTickerTracker(["RF2003"], {
       publishBaseline: true,
@@ -319,6 +440,20 @@ describe("sendTickerTelegramMessage", () => {
       }) as unknown as typeof fetch,
     });
     expect(unconfigured.ok).toBe(false);
+    expect(called).toBe(false);
+  });
+
+  test("an invalid (non-numeric) chat id fails closed without a request", async () => {
+    let called = false;
+    const result = await sendTickerTelegramMessage("<b>x</b>", {
+      botToken: "T",
+      chatId: "@somechannel",
+      fetchFn: (async () => {
+        called = true;
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    expect(result).toEqual({ ok: false, error: "invalid_chat_id" });
     expect(called).toBe(false);
   });
 });

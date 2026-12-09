@@ -35,11 +35,14 @@ import {
   WatchedTickerTracker,
   discoverTelegramChats,
   formatTickerRowHtml,
+  isValidTelegramChatId,
   parseWatchLogins,
   pollWatchedTickerOnce,
   sendTickerTelegramMessage,
+  sessionRefreshBackoffMs,
   type TelegramSendResult,
 } from "../lib/f402_ticker_telegram.ts";
+import { checkVerboseFetchSecretSafety } from "./dx_run_control.ts";
 import {
   parseF402TickerRow,
   probeF402BetTicker,
@@ -65,7 +68,7 @@ const HELP = [
   `  --interval-ms <n>    poll every n ms, min ${TELEGRAM_TICKER_MIN_INTERVAL_MS} (default $${TELEGRAM_TICKER_INTERVAL_MS_ENV} or ${TELEGRAM_TICKER_DEFAULT_INTERVAL_MS})`,
   "  --once               run one poll and exit",
   "  --dry-run            one poll; print the cards that would be sent, send nothing",
-  "  --from-body <path>   replay a saved getBetTicker body instead of the live API (needs --dry-run semantics unless --once)",
+  "  --from-body <path>   replay a saved getBetTicker body instead of the live API (requires --dry-run; never sends)",
   "  --publish-baseline   alert the current watched rows on the first poll instead of a silent baseline",
   "  --discover-chat      list chats that messaged the bot (getUpdates) and exit; run /start on the bot first",
   "  --test-send          send one test card to the configured chat and exit",
@@ -111,9 +114,32 @@ if (values.help) {
 const botToken = (Bun.env[TELEGRAM_TICKER_BOT_TOKEN_ENV] ?? "").trim();
 const chatId = (Bun.env[TELEGRAM_TICKER_CHAT_ID_ENV] ?? "").trim();
 
-/** Probe source over the replay transport; refreshes the session once on a 401. Mirrors Bridge 3a. */
+/** Drain-visible result while a session refresh is backing off; sends nothing, advances nothing. */
+function unauthorizedProbe(): F402Probe {
+  return {
+    endpoint: "session-refresh-backoff",
+    httpStatus: 401,
+    rows: 0,
+    fields: [],
+    ticks: [],
+    durationMs: 0,
+    fetchedAtIso: new Date().toISOString(),
+    error: "unauthorized: session refresh backing off",
+  };
+}
+
+/**
+ * Probe source over the replay transport; refreshes the session once on a 401, with
+ * exponential backoff between refresh (login) attempts. Without backoff a dead session
+ * would become a login-attempt loop against the portal — the 2026-11-28 incident —
+ * and under launchd each crash-restart would also reset an in-memory schedule, so a
+ * failed refresh is reported as an `unauthorized` probe result (the loop keeps its
+ * state and simply polls again after the interval) instead of throwing.
+ */
 class SessionProbe {
   #transport: F402ReplayTransport | null = null;
+  #refreshFailures = 0;
+  #nextRefreshAtMs = 0;
 
   constructor(
     private readonly agentId: string,
@@ -123,15 +149,35 @@ class SessionProbe {
   async probe(wagerNumber: string): Promise<F402Probe> {
     let session = readF402Session();
     if (session === null) {
-      session = await refreshF402Session();
-      writeF402Session(session);
+      const refreshed = await this.#refreshOrNull();
+      if (refreshed === null) return unauthorizedProbe();
+      session = refreshed;
     }
     const first = await this.#run(session, wagerNumber);
     if (first.error !== "unauthorized") return first;
-    const refreshed = await refreshF402Session();
-    writeF402Session(refreshed);
+    const refreshed = await this.#refreshOrNull();
+    if (refreshed === null) return first;
     await this.#reset();
     return this.#run(refreshed, wagerNumber);
+  }
+
+  /** One refresh attempt per backoff window; `null` while backing off or after a failure. */
+  async #refreshOrNull(): Promise<Awaited<
+    ReturnType<typeof refreshF402Session>
+  > | null> {
+    if (Date.now() < this.#nextRefreshAtMs) return null;
+    try {
+      const session = await refreshF402Session();
+      writeF402Session(session);
+      this.#refreshFailures = 0;
+      this.#nextRefreshAtMs = 0;
+      return session;
+    } catch {
+      this.#refreshFailures += 1;
+      this.#nextRefreshAtMs =
+        Date.now() + sessionRefreshBackoffMs(this.#refreshFailures);
+      return null;
+    }
   }
 
   async close(): Promise<void> {
@@ -215,6 +261,15 @@ function fixtureProbe(
 }
 
 async function main(): Promise<number> {
+  // Hard rule (AGENTS.md): never run a fetch holding the bot token or the F402 session
+  // with BUN_CONFIG_VERBOSE_FETCH on — Bun logs request URLs/headers verbatim. The dx
+  // entrypoint enforces this; the direct and launchd paths bypass it, so enforce here.
+  const verboseSafety = checkVerboseFetchSecretSafety(Bun.env);
+  if (verboseSafety.blocked) {
+    console.error(`[f402-ticker-telegram] refused: ${verboseSafety.reason}`);
+    return 2;
+  }
+
   if (values["discover-chat"]) {
     if (botToken === "") {
       usage(
@@ -247,6 +302,11 @@ async function main(): Promise<number> {
         `test-send needs ${TELEGRAM_TICKER_BOT_TOKEN_ENV} and ${TELEGRAM_TICKER_CHAT_ID_ENV}`,
       );
     }
+    if (!isValidTelegramChatId(chatId)) {
+      usage(
+        `invalid ${TELEGRAM_TICKER_CHAT_ID_ENV}: expected a numeric Telegram chat id (see --discover-chat)`,
+      );
+    }
     const result = await sendTickerTelegramMessage(
       "✅ <b>F402 ticker bot</b> — test card. Live watched bets will arrive here instantly.",
       { botToken, chatId },
@@ -270,9 +330,21 @@ async function main(): Promise<number> {
 
   const dryRun = values["dry-run"];
   const fromBody = values["from-body"];
-  if (!dryRun && fromBody === undefined && (botToken === "" || chatId === "")) {
+  // A fixture replay must never reach Telegram: captured bodies carry real customer
+  // rows, and accidental sends would both leak them and look like live alerts.
+  if (fromBody !== undefined && !dryRun) {
+    usage(
+      "--from-body requires --dry-run; fixture replays never send to Telegram",
+    );
+  }
+  if (!dryRun && (botToken === "" || chatId === "")) {
     usage(
       `Telegram is not configured: set ${TELEGRAM_TICKER_BOT_TOKEN_ENV} and ${TELEGRAM_TICKER_CHAT_ID_ENV} (see --discover-chat)`,
+    );
+  }
+  if (chatId !== "" && !isValidTelegramChatId(chatId)) {
+    usage(
+      `invalid ${TELEGRAM_TICKER_CHAT_ID_ENV}: expected a numeric Telegram chat id (see --discover-chat)`,
     );
   }
 
@@ -320,11 +392,11 @@ async function main(): Promise<number> {
   if (sessionProbe !== null) {
     console.error(
       `[f402-ticker-telegram] session: ${describeF402Session(readF402Session())} ` +
-        `watching=${watchLogins.join(",")} intervalMs=${intervalMs}`,
+        `watching=${watchLogins.length} intervalMs=${intervalMs}`,
     );
   } else {
     console.error(
-      `[f402-ticker-telegram] fixture=${fromBody} watching=${watchLogins.join(",")}`,
+      `[f402-ticker-telegram] fixture=${fromBody} watching=${watchLogins.length}`,
     );
   }
 
@@ -363,8 +435,8 @@ async function main(): Promise<number> {
           break;
         case "send_failed":
           console.error(
-            `[f402-ticker-telegram] send failed wager=${outcome.failedWagerNumber} ` +
-              `error=${outcome.error} sent=${outcome.sent} (will retry next poll)`,
+            `[f402-ticker-telegram] send failed ` +
+              `error=${outcome.error} sent=${outcome.sent} (failed rows retry next poll)`,
           );
           // Advance the drain cursor but not the seen-set: the unsent row stays
           // uncommitted and the whole-list drain re-offers it next poll.

@@ -108,12 +108,18 @@ the plist (the env file is kept).
   sanctioned live-read path) and fail-closed: a drain `error`/`regressed`/`unsettled`
   sends nothing and advances nothing.
 - Dedup: a row is marked seen **only after** its Telegram send succeeds. A failed send
-  (including a 429, whose `retry_after` the daemon sleeps out) retries that same row on
-  the next poll instead of dropping it.
-- Session: the watcher reads the shared session cache and refreshes it once on a 401.
-  For 24h coverage keep the session-refresh agent installed
+  retries that same row on the next poll instead of dropping it, but does not block the
+  rest of the batch — one bad card never suppresses later alerts. Transport failures
+  (429 `retry_after`, missing/invalid credentials) still stop the batch, and the daemon
+  sleeps out a 429. Cards are clipped at HTML-entity/tag boundaries, so clipping can
+  never produce a card Telegram rejects as unparseable.
+- Session: the watcher reads the shared session cache and refreshes it once on a 401,
+  with exponential backoff between refresh (login) attempts — 30s, 60s, 120s, … capped
+  at 30 minutes (`sessionRefreshBackoffMs`). A dead session therefore logs
+  `unauthorized: session refresh backing off` and retries on schedule instead of
+  hammering the portal login. For 24h coverage keep the session-refresh agent installed
   ([f402_session_refresh.md](./f402_session_refresh.md)); a dead session surfaces as a
-  `401`/`unauthorized` log line here, never as silence you can mistake for "no bets".
+  log line here, never as silence you can mistake for "no bets".
 
 ## Operating
 
@@ -138,10 +144,17 @@ scripts/install_f402_ticker_telegram_agent.sh install --print --repo-path "$PWD"
 
 - The bot token lives only in the 0600 env file (or the keychain under
   `TELEGRAM_TICKER_BOT_TOKEN` via `dx exec --with telegram`, where it is registered
-  in `lib/secret_manifest.ts`). Never set `BUN_CONFIG_VERBOSE_FETCH` while it is loaded:
-  Bun logs request headers verbatim.
+  in `lib/secret_manifest.ts`). The daemon refuses to start (exit 2) while
+  `BUN_CONFIG_VERBOSE_FETCH` is set and any registered secret is populated — Bun logs
+  request URLs/headers verbatim in that mode, and this process holds both the bot token
+  (in the URL) and the F402 session cookie.
 - Bet cards contain customer login + legs by design — that is the point of the bot — so
-  the destination chat should be yours alone. Do not add the bot to a group of people
-  who should not see raw ticker rows.
+  the destination chat should be yours alone. The daemon accepts only numeric chat ids
+  (users positive, groups/channels negative) and rejects `@channel` names, but a numeric
+  _group_ id is still accepted — double-check the id `--discover-chat` prints is your
+  private chat before installing. Startup/send-failure logs carry counts only, never
+  the watched logins or wager numbers.
+- `--from-body` fixture replays require `--dry-run` and refuse to run otherwise: a
+  captured body must never be sent to the real chat by accident.
 - The daemon is read-only against Fantasy402: it issues only `getBetTicker` reads and
   Telegram `sendMessage`/`getUpdates` calls.
