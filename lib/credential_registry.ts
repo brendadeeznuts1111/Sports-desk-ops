@@ -9,6 +9,7 @@
 import path from "node:path";
 
 import { SECRET_MANIFEST, type SecretDefinition } from "./secret_manifest.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export const CREDENTIAL_REGISTRY_PATH = path.resolve(
   import.meta.dir,
@@ -109,10 +110,6 @@ export class CredentialRegistryDuplicateStoreError extends Error {
       `config/desk-credential-registry.json lists the same store twice for one credential:\n  - ${problems.join("\n  - ")}`,
     );
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isStringArray(value: unknown): value is string[] {
