@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run the existing offline catalog check once, with process-scoped CPU samples.
+# Render the offline shape catalog once, with process-scoped CPU samples.
 set -euo pipefail
 trace_dir=${RUNNER_TEMP:?}/catalog-trace
 symbol_dir=${RUNNER_TEMP}/catalog-symbols
-mkdir -p "$trace_dir" "$symbol_dir"
+mkdir -p "$trace_dir/runbooks" "$symbol_dir"
 docker build --build-arg "BASE_IMAGE=${IMAGE:?}" -t sportsdesk-catalog-trace - <<'DOCKERFILE'
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -35,7 +35,8 @@ concurrent=$(entry_address _ZN3JSC9Collector18runConcurrentPhaseENS_11GCConducto
 transition=$(entry_address _ZN3JSC9Collector19finishChangingPhaseENS_11GCConductorE)
 visit=$(entry_address _ZN3JSC9CodeBlock13visitChildrenEPNS_6JSCellERNS_11SlotVisitorE)
 printf 'concurrent %s\ntransition %s\nvisit %s\n' "$concurrent" "$transition" "$visit" > "$trace_dir/events.txt"
-docker run "${mounts[@]}" --cap-add PERFMON -e "BUILD_ID=$runtime_id" \
+# The catalog is gitignored, so the render writes into a scratch overlay of docs/runbooks.
+docker run "${mounts[@]}" -v "$trace_dir/runbooks:/desk/docs/runbooks" --cap-add PERFMON -e "BUILD_ID=$runtime_id" \
   -e "CONCURRENT=$concurrent" -e "TRANSITION=$transition" -e "VISIT=$visit" sportsdesk-catalog-trace -ec '
   test -e /lib/ld-musl-x86_64.so.1
   test "$(bun --revision)" = 1.4.5+a7733435c
@@ -45,7 +46,7 @@ docker run "${mounts[@]}" --cap-add PERFMON -e "BUILD_ID=$runtime_id" \
   export SPORTSDESK_TRACE_CATALOG=1 BUN_JSC_logGC=1 NO_COLOR=1
   exec perf record --clockid mono -c 1 -e cpu-clock/freq=499/u \
     -e "mem:$CONCURRENT:x" -e "mem:$TRANSITION:x" -e "mem:$VISIT:x" \
-    -o /trace/catalog.perf.data -- bun scripts/bun_shape_contracts.ts --check
+    -o /trace/catalog.perf.data -- bun scripts/bun_shape_contracts.ts --write
 ' > "$trace_dir/catalog.log" 2>&1 || { tail -30 "$trace_dir/catalog.log"; exit 1; }
 # Resolve addresses with the matching release symbols only after the measured process exits.
 docker run "${mounts[@]}" -v "$symbol_dir/bun-profile:/usr/local/bin/bun:ro" sportsdesk-catalog-trace -ec '

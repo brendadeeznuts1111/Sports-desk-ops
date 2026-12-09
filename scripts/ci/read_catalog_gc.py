@@ -10,8 +10,8 @@ def summarize(directory):
         raise ValueError("Perf dropped a requested event")
     launches = re.findall(r"^catalog-process pid=(\d+) revision=a7733435cf40429e3b35c36072769df2052b80f1$", log, re.M)
     collectors = set(re.findall(r"\[GC<(0x[0-9a-f]+)>:", log))
-    if len(launches) != 1 or "catalog fresh:" not in log or len(collectors) != 1:
-        raise ValueError("Expected one successfully completed catalog check on pinned Bun")
+    if len(launches) != 1 or "wrote catalog:" not in log or len(collectors) != 1:
+        raise ValueError("Expected one successfully completed catalog render on pinned Bun")
     pid = int(launches[0])
     progress = re.findall(r"^catalog-parsed (\d+) pid=(\d+) wall_ms=\d+$", log, re.M)
     if not progress or any((int(index), int(process)) != (i, pid)
