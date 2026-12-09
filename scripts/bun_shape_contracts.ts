@@ -7,6 +7,7 @@
  * (`tests/bun_shape_links.json`).
  *
  *   bun scripts/bun_shape_contracts.ts --write          # render the catalog (offline)
+ *   bun scripts/bun_shape_contracts.ts --render-only    # render without writing (CI GC trace)
  *   bun scripts/bun_shape_contracts.ts --refresh-links  # re-check permalinks (network)
  *
  * The links file is the only network-derived input, refreshed deliberately, so the
@@ -428,7 +429,7 @@ if (import.meta.main) {
   const root = process.cwd();
   const args = new Set(process.argv.slice(2));
   const unknown = [...args].filter(
-    (a) => a !== "--write" && a !== "--refresh-links",
+    (a) => a !== "--write" && a !== "--render-only" && a !== "--refresh-links",
   );
   if (unknown.length > 0) {
     console.error(`unknown option(s): ${unknown.join(", ")}`);
@@ -452,6 +453,12 @@ if (import.meta.main) {
   }
 
   const { markdown, okLinks } = await renderBunShapeContractsCatalog(root);
+  if (args.has("--render-only")) {
+    console.log(
+      `rendered catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
+    );
+    process.exit(0);
+  }
   await Bun.write(path.join(root, SHAPE_CATALOG_PATH), markdown);
   console.log(
     `wrote catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
