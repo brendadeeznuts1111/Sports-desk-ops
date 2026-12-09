@@ -736,14 +736,29 @@ describe("resolveTelegramApiBase (token-in-URL transport)", () => {
     expect(resolveTelegramApiBase("http://localhost:9")).toBe(
       "http://localhost:9",
     );
-    // Bun keeps IPv6 brackets in hostname; both spellings of ::1 are loopback.
+    // Bun keeps IPv6 brackets in hostname; both spellings of ::1 are loopback,
+    // and the returned base is the normalized href (expanded form compresses).
     expect(resolveTelegramApiBase("http://[::1]:9")).toBe("http://[::1]:9");
     expect(resolveTelegramApiBase("http://[0:0:0:0:0:0:0:1]:9")).toBe(
-      "http://[0:0:0:0:0:0:0:1]:9",
+      "http://[::1]:9",
     );
+    // The returned base is normalized, never the caller's raw spelling.
+    expect(resolveTelegramApiBase("HTTPS://API.TELEGRAM.ORG/")).toBe(
+      "https://api.telegram.org",
+    );
+    // One trailing dot canonicalizes; other loopback-ish spellings stay rejected.
+    expect(resolveTelegramApiBase("http://localhost.:9")).toBe(
+      "http://localhost.:9",
+    );
+    expect(resolveTelegramApiBase("http://sub.localhost:9")).toBeNull();
+    expect(resolveTelegramApiBase("http://0.0.0.0:9")).toBeNull();
     // Query/fragment would smuggle `?x=1` into the token URL path.
     expect(resolveTelegramApiBase("https://api.telegram.org?x=1")).toBeNull();
     expect(resolveTelegramApiBase("https://api.telegram.org#frag")).toBeNull();
+    // A literal backslash is rejected rather than parser-dependent.
+    expect(
+      resolveTelegramApiBase("https://api.telegram.org\\@evil.example"),
+    ).toBeNull();
     expect(resolveTelegramApiBase("http://api.telegram.org")).toBeNull();
     expect(resolveTelegramApiBase("http://127.0.0.1.evil.example")).toBeNull();
     expect(resolveTelegramApiBase("https://user:pass@example.com")).toBeNull();

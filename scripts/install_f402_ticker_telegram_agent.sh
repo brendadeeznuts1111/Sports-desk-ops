@@ -114,7 +114,12 @@ tighten_env_dir() {
   local env_dir
   env_dir="$(dirname "${ENV_FILE}")"
   case "${env_dir}" in
-    "${HOME}/.local/state/"*|*/sportsdesk) chmod 700 "${env_dir}" ;;
+    "${HOME}/.local/state/"*|*/sportsdesk)
+      # Tolerate a chmod failure (e.g. a matching dir owned by another user):
+      # warn and continue rather than aborting under set -e — the env file
+      # itself is still installed 0600, which is the protection that matters.
+      chmod 700 "${env_dir}" || echo "warning: could not chmod 700 ${env_dir}; directory tightening skipped" >&2
+      ;;
   esac
 }
 

@@ -455,16 +455,19 @@ export interface TelegramSendOptions {
  * Validates a Telegram API base URL. The bot token travels in the URL path, so a
  * plaintext `http://` base would send it in the clear to any host (or any
  * network observer): only `https://` is accepted, with `http://` allowed solely
- * for loopback test doubles. Userinfo in the URL is rejected outright. Returns
- * the trimmed base, or `null` when the URL is unusable — callers fail closed
- * without making a request.
+ * for loopback test doubles. Userinfo, backslashes, and query/fragment parts
+ * are rejected outright. Returns the normalized base (never the caller's raw
+ * spelling), or `null` when the URL is unusable — callers fail closed without
+ * making a request.
  */
 export function resolveTelegramApiBase(
   apiBaseUrl: string | undefined,
 ): string | null {
-  const raw = (apiBaseUrl ?? "https://api.telegram.org")
-    .trim()
-    .replace(/\/+$/, "");
+  const raw = (apiBaseUrl ?? "https://api.telegram.org").trim();
+  // A literal backslash is a path separator to WHATWG parsers but means
+  // something else to many humans and proxies; reject it rather than depend
+  // on every downstream parser sharing the same reading.
+  if (raw.includes("\\")) return null;
   let url: URL;
   try {
     url = new URL(raw);
@@ -477,18 +480,23 @@ export function resolveTelegramApiBase(
   // as a confusing content error.
   if (url.search !== "" || url.hash !== "") return null;
   // Bun's URL keeps IPv6 brackets in hostname ("[::1]"); strip them, and accept
-  // both the compressed and expanded spellings of the IPv6 loopback.
+  // both the compressed and expanded spellings of the IPv6 loopback. One
+  // trailing dot is canonicalized away ("localhost." is the same host).
   const hostname = url.hostname
     .toLowerCase()
     .replace(/^\[/, "")
-    .replace(/\]$/, "");
+    .replace(/\]$/, "")
+    .replace(/\.$/, "");
   const loopback =
     hostname === "127.0.0.1" ||
     hostname === "localhost" ||
     hostname === "::1" ||
     hostname === "0:0:0:0:0:0:0:1";
   if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) {
-    return raw;
+    // Return the normalized href (scheme/host lowercased, IPv6 compressed,
+    // default port dropped), never the caller's raw spelling, so the string
+    // that goes on the wire is the string that was validated.
+    return url.href.replace(/\/+$/, "");
   }
   return null;
 }
