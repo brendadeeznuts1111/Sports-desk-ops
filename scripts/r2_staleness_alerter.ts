@@ -118,6 +118,15 @@ async function probeAll(
   return Promise.all(targets.map((t) => probeOne(t, timeoutMs, fetchImpl)));
 }
 
+function isTimeoutError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    err.name === "TimeoutError"
+  );
+}
+
 /**
  * POST to Telegram with HTML parse mode. Returns `true` on `ok:true`, `false` on any other
  * outcome (network, non-200, parse_mode rejection). The caller decides what to do with
@@ -151,7 +160,9 @@ export async function sendTelegram(
         ok?: boolean;
         description?: string;
       };
-    } catch {
+    } catch (err) {
+      // A deadline that fires while the body streams is a timeout, not an empty body.
+      if (isTimeoutError(err)) throw err;
       // ignore: non-JSON Telegram error bodies still surface HTTP status below
     }
     if (response.ok && body.ok === true) {
@@ -163,6 +174,12 @@ export async function sendTelegram(
       detail: `telegram HTTP ${response.status} ${body.description ?? "(no description)"}`,
     };
   } catch (err) {
+    if (isTimeoutError(err)) {
+      return {
+        ok: false,
+        detail: `telegram request timed out after ${DEFAULT_TELEGRAM_TIMEOUT_MS}ms`,
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, detail: `telegram fetch threw: ${message}` };
   }

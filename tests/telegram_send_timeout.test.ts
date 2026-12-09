@@ -54,3 +54,53 @@ describe.each(senders)("%s sendTelegram", (_name, send) => {
     expect(result.detail).not.toContain("SECRET-TOKEN-VALUE");
   });
 });
+
+describe("r2_staleness_alerter sendTelegram failure cause", () => {
+  test("a deadline that fires while the body streams is reported as a timeout, not HTTP 200", async () => {
+    fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.reject(
+            new DOMException("The operation timed out.", "TimeoutError"),
+          ),
+      })) as unknown as typeof fetch);
+    const result = await sendR2Telegram(TOKEN, "42", "hello");
+    expect(result.ok).toBe(false);
+    expect(result.detail).toBe(
+      `telegram request timed out after ${DEFAULT_TELEGRAM_TIMEOUT_MS}ms`,
+    );
+    expect(result.status).toBeUndefined();
+  });
+
+  test("a connect-phase timeout is reported as a timeout", async () => {
+    fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.reject(
+        new DOMException("The operation timed out.", "TimeoutError"),
+      )) as unknown as typeof fetch);
+    const result = await sendR2Telegram(TOKEN, "42", "hello");
+    expect(result.detail).toContain("timed out after");
+  });
+
+  test("a network error keeps its own cause and is not called a timeout", async () => {
+    fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.reject(
+        new Error("Unable to connect. Is the computer able to access the url?"),
+      )) as unknown as typeof fetch);
+    const result = await sendR2Telegram(TOKEN, "42", "hello");
+    expect(result.detail).toBe(
+      "telegram fetch threw: Unable to connect. Is the computer able to access the url?",
+    );
+  });
+
+  test("a non-JSON error body still reports the HTTP status", async () => {
+    fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() =>
+      Promise.resolve(
+        new Response("<html>bad gateway</html>", { status: 502 }),
+      )) as unknown as typeof fetch);
+    const result = await sendR2Telegram(TOKEN, "42", "hello");
+    expect(result.status).toBe(502);
+    expect(result.detail).toBe("telegram HTTP 502 (no description)");
+  });
+});
