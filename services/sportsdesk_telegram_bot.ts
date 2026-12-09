@@ -17,7 +17,7 @@ import crypto from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
-
+import { redactError as redact } from "../scripts/capture/redact.ts";
 export interface WatchListAccount {
   readonly customerId: string;
   readonly agentId: string;
@@ -1195,7 +1195,7 @@ export class SportsDeskTelegramService {
         );
       }
     } catch (err) {
-      console.error("[Telegram] activity log write failed:", err);
+      console.error("[Telegram] activity log write failed:", redact(err));
     }
   }
 
@@ -1403,7 +1403,7 @@ export class SportsDeskTelegramService {
           for (const update of res.result ?? []) {
             offset = update.update_id + 1;
             await this.handleUpdate(update).catch((err) =>
-              console.error("[Telegram] update handler failed:", err),
+              console.error("[Telegram] update handler failed:", redact(err)),
             );
           }
         }

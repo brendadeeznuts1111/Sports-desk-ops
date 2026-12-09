@@ -574,3 +574,47 @@ describe("hashing + error redaction", () => {
     expect(tryParseJson('{"ok":true}')).toEqual({ ok: true });
   });
 });
+
+describe("telegram bot token URLs", () => {
+  // Built at runtime so no token-shaped literal sits in the repository.
+  const fakeToken = [
+    "123456789",
+    ["AAFAKE", "fixture", "notarealtoken", "0123456789"].join("_"),
+  ].join(":");
+  const botUrl = `https://api.telegram.org/bot${fakeToken}/sendMessage`;
+
+  test("redactString masks the token and keeps the method", () => {
+    const out = redactString(`POST ${botUrl} failed`);
+    expect(out).not.toContain(fakeToken);
+    expect(out).not.toContain("AAFAKE");
+    expect(out).toContain("api.telegram.org/bot<redacted>/sendMessage");
+  });
+
+  test("redactUrlForLog masks the token path segment", () => {
+    const out = redactUrlForLog(`${botUrl}?chat_id=1`);
+    expect(out).toBe("https://api.telegram.org/bot<redacted>/sendMessage");
+  });
+
+  test("redactError masks the token in an error message", () => {
+    const out = redactError(new Error(`fetch failed: ${botUrl}`));
+    expect(out).not.toContain(fakeToken);
+    expect(out).not.toContain("AAFAKE");
+    expect(out).toContain("bot<redacted>/sendMessage");
+  });
+
+  test("redactError drops err.path, where Bun puts the full request URL", () => {
+    const err = Object.assign(new Error("Unable to connect"), {
+      code: "ConnectionRefused",
+      path: botUrl,
+    });
+    const out = redactError(err);
+    expect(out).toBe("Error: Unable to connect");
+    expect(out).not.toContain(fakeToken);
+  });
+
+  test("short or non-token bot paths are left alone", () => {
+    expect(redactUrlForLog("https://example.com/bot/status")).toBe(
+      "https://example.com/bot/status",
+    );
+  });
+});

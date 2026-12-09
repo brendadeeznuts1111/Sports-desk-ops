@@ -213,15 +213,78 @@ export interface WebLogFetchResult {
   readonly url: string;
 }
 
-type BunManagerFetchInit = RequestInit & {
-  readonly verbose?: boolean | "curl";
-};
-
-function f402FetchVerbose(): boolean | "curl" | undefined {
+/**
+ * `F402_FETCH_VERBOSE` enables a masked trace written by this module. It is deliberately not
+ * forwarded to Bun's native `verbose` fetch option, which prints the Authorization and Cookie
+ * header values verbatim.
+ */
+function f402FetchVerbose(): boolean {
   const raw = (Bun.env.F402_FETCH_VERBOSE ?? "").trim().toLowerCase();
-  if (raw === "" || raw === "0" || raw === "false") return undefined;
-  if (raw === "curl") return "curl";
-  return true;
+  return raw !== "" && raw !== "0" && raw !== "false";
+}
+
+/** First 4 and last 2 characters only; short values are fully hidden. */
+export function maskSecretValue(value: string): string {
+  const v = value.trim();
+  if (v.length <= 12) return `<redacted len=${v.length}>`;
+  return `${v.slice(0, 4)}…${v.slice(-2)}`;
+}
+
+/** Mask credential headers for the verbose trace; other headers are shown as-is. */
+export function maskHeadersForTrace(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const lower = name.toLowerCase();
+    if (lower === "authorization" || lower === "proxy-authorization") {
+      const m = /^(\S+)\s+(.+)$/.exec(value);
+      out[name] =
+        m === null
+          ? maskSecretValue(value)
+          : `${m[1]} ${maskSecretValue(m[2] ?? "")}`;
+    } else if (lower === "cookie" || lower === "set-cookie") {
+      out[name] = value
+        .split(";")
+        .map((part) => {
+          const eq = part.indexOf("=");
+          return eq === -1
+            ? part.trim()
+            : `${part.slice(0, eq).trim()}=${maskSecretValue(part.slice(eq + 1))}`;
+        })
+        .join("; ");
+    } else if (/token|secret|api[-_]?key|session|passw/i.test(lower)) {
+      out[name] = maskSecretValue(value);
+    } else {
+      out[name] = value;
+    }
+  }
+  return out;
+}
+
+/** Drop the query/fragment: it can carry credentials. */
+function stripUrlQuery(url: string): string {
+  return url.replace(/[?#].*$/s, "");
+}
+
+function maskBodyPreview(text: string): string {
+  return text
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer <redacted>")
+    .replace(
+      /("(?:[\w-]*(?:token|secret|passw(?:or)?d|session|api[-_]?key|cookie)[\w-]*)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,
+      '$1"<redacted>"',
+    );
+}
+
+function traceWebLogRequest(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+): void {
+  if (!f402FetchVerbose()) return;
+  console.error(`weblog: POST ${stripUrlQuery(url)}`);
+  console.error(
+    `weblog: request headers (masked): ${JSON.stringify(maskHeadersForTrace(headers))}`,
+  );
 }
 
 function describeJsonShape(payload: unknown): string {
@@ -239,10 +302,10 @@ function bodyPreview(text: string, max = 80): string {
 }
 
 function logWebLogResponseDebug(contentType: string, text: string): void {
-  if (f402FetchVerbose() === undefined) return;
+  if (!f402FetchVerbose()) return;
   console.error("weblog: content-type:", contentType || "(none)");
-  console.error("weblog: raw response body (first 500 chars):");
-  console.error(text.slice(0, 500));
+  console.error("weblog: response body (first 500 chars, credentials masked):");
+  console.error(maskBodyPreview(text.slice(0, 500)));
 }
 
 /** Human-readable cause when {@link parseWebLogListPayload} returns null. */
@@ -318,23 +381,26 @@ export async function fetchWebLog(options: {
   if (cookieHeader !== undefined && cookieHeader !== "") {
     headers.cookie = cookieHeader;
   }
-  const verbose = f402FetchVerbose();
-  const init: BunManagerFetchInit = {
+  const init: RequestInit = {
     method: "POST",
     headers,
     body: buildWebLogFormBody(options.request),
     redirect: "manual",
     signal: AbortSignal.timeout(20_000),
-    ...(verbose !== undefined ? { verbose } : {}),
   };
+  traceWebLogRequest(url, headers);
   const response = await (options.fetchImpl ?? fetch)(url, init);
   const contentType = response.headers.get("content-type") ?? "";
   const text = await response.text();
   logWebLogResponseDebug(contentType, text);
   if (response.status >= 300 && response.status < 400) {
-    const location = response.headers.get("location") ?? "(no Location header)";
+    const rawLocation = response.headers.get("location");
+    const location =
+      rawLocation === null
+        ? "(no Location header)"
+        : stripUrlQuery(rawLocation);
     throw new F402WebLogFetchError(
-      `getWebLog redirect HTTP ${response.status} → ${location} (session/cookie rejected; set F402_FETCH_VERBOSE=1 to trace)`,
+      `getWebLog redirect HTTP ${response.status} → ${location} (session/cookie rejected; refresh the F402 session)`,
     );
   }
   if (response.status !== 200)

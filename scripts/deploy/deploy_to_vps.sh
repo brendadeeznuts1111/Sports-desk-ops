@@ -32,12 +32,29 @@ if [ "$EUID" -ne 0 ]; then
 fi
 
 # Gather configuration parameters
+# Secrets never travel on the command line (visible in `ps` and shell history): the Telegram bot
+# token comes from TELEGRAM_BOT_TOKEN or stdin, the webhook secret from TELEGRAM_WEBHOOK_SECRET.
+if [ "$#" -gt 1 ]; then
+  echo -e "${RED}[ERROR] Pass secrets through the environment, not arguments: usage: $0 <domain>${NC}"
+  echo -e "        TELEGRAM_BOT_TOKEN (or stdin) and TELEGRAM_WEBHOOK_SECRET are read from the environment."
+  exit 2
+fi
 DOMAIN="${1:-}"
-BOT_TOKEN="${2:-${TELEGRAM_BOT_TOKEN:-}}"
+BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
+if [ -z "$BOT_TOKEN" ]; then
+  if [ -t 0 ]; then
+    read -r -s -p "Telegram bot token (input hidden): " BOT_TOKEN
+    echo ""
+  else
+    IFS= read -r BOT_TOKEN || true
+  fi
+fi
 # Public bot handle; override for a fork or a rename. The .env is upserted below so a
 # redeploy cannot leave a stale handle in front of operators.
 BOT_USERNAME="${TELEGRAM_BOT_USERNAME:-DeskByOps_bot}"
-WEBHOOK_SECRET="${3:-deskops_secure_secret_token_$(date +%s)}"
+# Never defaulted to a guessable value: anyone who knows it can forge /telegram/webhook updates.
+WEBHOOK_SECRET="${TELEGRAM_WEBHOOK_SECRET:-}"
+WEBHOOK_SECRET_SOURCE="environment"
 
 if [ -z "$DOMAIN" ]; then
   echo -e "${YELLOW}Please enter your public domain (e.g. desk.bookdeskops.com or your server domain):${NC}"
@@ -50,8 +67,11 @@ if [ -z "$DOMAIN" ]; then
 fi
 
 echo -e "${BLUE}Target Domain     :${NC} ${BOLD}${DOMAIN}${NC}"
-echo -e "${BLUE}Telegram Bot Token:${NC} ${BOLD}${BOT_TOKEN:0:10}...${BOT_TOKEN: -6}${NC}"
-echo -e "${BLUE}Webhook Secret    :${NC} ${BOLD}${WEBHOOK_SECRET}${NC}"
+if [ -n "$BOT_TOKEN" ]; then
+  echo -e "${BLUE}Telegram Bot Token:${NC} ${BOLD}${BOT_TOKEN:0:4}...${BOT_TOKEN: -2}${NC}"
+else
+  echo -e "${BLUE}Telegram Bot Token:${NC} ${BOLD}(not set)${NC}"
+fi
 echo -e "${BLUE}Application Path  :${NC} ${BOLD}${APP_DIR}${NC}"
 echo ""
 
@@ -115,10 +135,30 @@ cp -f "${REPO_ROOT}/bun.lock" "${REPO_ROOT}/.bun-version" "${APP_DIR}/"
 echo -e "      Installing locked production dependencies..."
 (cd "$APP_DIR" && "$BUN_BIN" ci --production --no-env-file)
 
-# Prepare Production .env
+# Webhook secret: environment first, then a copied .env, else a fresh random one. It is stored in
+# the .env below and never printed.
+if [ -z "$WEBHOOK_SECRET" ] && [ -f "${REPO_ROOT}/.env" ]; then
+  WEBHOOK_SECRET="$(grep -E '^TELEGRAM_WEBHOOK_SECRET=.+' "${REPO_ROOT}/.env" | tail -1 | cut -d= -f2- | sed -e "s/^[\"']//" -e "s/[\"']\$//" || true)"
+  if [ -n "$WEBHOOK_SECRET" ]; then WEBHOOK_SECRET_SOURCE=".env"; fi
+fi
+if [ -z "$WEBHOOK_SECRET" ]; then
+  if ! command -v openssl &>/dev/null; then
+    echo -e "${RED}[ERROR] openssl is required to generate the Telegram webhook secret (or set TELEGRAM_WEBHOOK_SECRET).${NC}"
+    exit 1
+  fi
+  WEBHOOK_SECRET="$(openssl rand -hex 32)"
+  WEBHOOK_SECRET_SOURCE="generated"
+fi
+echo -e "      Webhook secret: ${WEBHOOK_SECRET_SOURCE} (stored in ${APP_DIR}/.env, not displayed)"
+
+# Prepare Production .env. It is created owner-only (umask 077 plus install -m 600) before any
+# secret is written, so there is no window in which it is world-readable.
+PREV_UMASK="$(umask)"
+umask 077
 if [ -f "${REPO_ROOT}/.env" ]; then
-  cp -f "${REPO_ROOT}/.env" "$APP_DIR/.env"
+  install -m 600 "${REPO_ROOT}/.env" "$APP_DIR/.env"
 else
+  install -m 600 /dev/null "$APP_DIR/.env"
   cat <<EOF > "$APP_DIR/.env"
 # Fantasy402 Portal Gateway
 F402_BASE_URL=\${F402_BASE_URL:-https://fantasy402.com}
@@ -145,16 +185,21 @@ R2_BUCKET_NAME=\${R2_BUCKET_NAME:-sportsdesk-ops-reports}
 R2_PUBLIC_URL=\${R2_PUBLIC_URL:-https://pub-d061f943df0e4477ba7ff200721eddb1.r2.dev}
 
 # Telegram Bot Integration
-TELEGRAM_BOT_TOKEN=\${BOT_TOKEN}
+TELEGRAM_BOT_TOKEN=${BOT_TOKEN}
 TELEGRAM_BOT_USERNAME=${BOT_USERNAME}
 TELEGRAM_MINIAPP_URL=https://\${DOMAIN}/miniapp
 TELEGRAM_WEBHOOK_URL=https://\${DOMAIN}/telegram/webhook
-TELEGRAM_WEBHOOK_SECRET=\${WEBHOOK_SECRET}
+TELEGRAM_WEBHOOK_SECRET=${WEBHOOK_SECRET}
 TELEGRAM_ALERT_THRESHOLD_CENTS=500000
 EOF
 fi
 
 chmod 600 "$APP_DIR/.env"
+# A copied .env may not carry the secret that is about to be registered with Telegram.
+if ! grep -qE '^TELEGRAM_WEBHOOK_SECRET=.+' "$APP_DIR/.env"; then
+  printf '\nTELEGRAM_WEBHOOK_SECRET=%s\n' "$WEBHOOK_SECRET" >> "$APP_DIR/.env"
+fi
+umask "$PREV_UMASK"
 
 # Keep an existing .env's bot identity current: a rename must not leave the deployed
 # username (and the links derived from it) pointing at the old bot.
@@ -311,16 +356,23 @@ echo -e "${GREEN}[7/7] Registering Telegram Bot Webhook with Telegram API...${NC
 WEBHOOK_ENDPOINT="https://${DOMAIN}/telegram/webhook"
 
 SET_RES=$(TELEGRAM_BOT_TOKEN="$BOT_TOKEN" TELEGRAM_WEBHOOK_SECRET="$WEBHOOK_SECRET" TELEGRAM_WEBHOOK_ENDPOINT="$WEBHOOK_ENDPOINT" "$BUN_BIN" -e '
-const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/setWebhook`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({
-    url: process.env.TELEGRAM_WEBHOOK_ENDPOINT,
-    secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
-    drop_pending_updates: true,
-  }),
-});
-console.log(JSON.stringify(await res.json()));
+// Bun fetch errors carry the request URL (it contains the bot token) in err.path, so an uncaught
+// rejection would print it. Report the message only.
+try {
+  const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/setWebhook`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      url: process.env.TELEGRAM_WEBHOOK_ENDPOINT,
+      secret_token: process.env.TELEGRAM_WEBHOOK_SECRET,
+      drop_pending_updates: true,
+    }),
+  });
+  console.log(JSON.stringify(await res.json()));
+} catch (err) {
+  console.error(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : "request failed" }));
+  process.exit(1);
+}
 ')
 
 echo -e "      Telegram Response: ${BOLD}${SET_RES}${NC}"

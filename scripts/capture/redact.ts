@@ -140,6 +140,8 @@ const PHONE_RE = /(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/g;
 const JWT_RE =
   /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+/** Telegram Bot API URL credential: `api.telegram.org/bot<id>:<token>/method`. */
+const TELEGRAM_BOT_TOKEN_RE = /\bbot\d{6,}:[A-Za-z0-9_-]{30,}/g;
 
 /**
  * Credential-shaped names, shared by the pair rule and the cookie-group rule so
@@ -329,6 +331,7 @@ function redactCookieGroups(text: string): string {
  */
 export function redactString(text: string): string {
   let out = text;
+  out = out.replace(TELEGRAM_BOT_TOKEN_RE, `bot${REDACTED}`);
   out = out.replace(BEARER_RE, placeholderFor("bearer"));
   out = out.replace(JWT_RE, placeholderFor("jwt"));
   out = out.replace(EMAIL_RE, placeholderFor("email"));
@@ -557,7 +560,9 @@ export function redactUrlForLog(raw: string): string {
     }
     const userinfo =
       url.username.length > 0 || url.password.length > 0 ? `${REDACTED}@` : "";
-    const path = url.pathname.replace(/\d{2,}/g, ":id");
+    const path = url.pathname
+      .replace(TELEGRAM_BOT_TOKEN_RE, `bot${REDACTED}`)
+      .replace(/\d{2,}/g, ":id");
     return `${url.protocol}//${userinfo}${url.host}${path}`;
   } catch {
     // ignore: malformed URL fails closed to REDACTED placeholder

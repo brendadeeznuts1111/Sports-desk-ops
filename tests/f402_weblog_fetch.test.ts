@@ -10,6 +10,8 @@ import {
   fetchAndPersistWebLog,
   fetchWebLog,
   formatWebLogDate,
+  maskHeadersForTrace,
+  maskSecretValue,
   explainWebLogListParseFailure,
   OBSERVED_WEBLOG_WIRE_ORDER,
   parseWebLogFormBody,
@@ -302,5 +304,75 @@ describe("f402 weblog fetch", () => {
     expect(() => parseWebLogFormBody("operation=getWebLog&type=Z")).toThrow(
       /Invalid getWebLog mode type/,
     );
+  });
+});
+
+describe("F402_FETCH_VERBOSE masking", () => {
+  // Fake values only; a marker makes a leak easy to grep for.
+  const FAKE_TOKEN = `fakebearer-${"A1b2C3d4".repeat(4)}`;
+  const FAKE_COOKIE = "fakecookie-Z9y8X7w6V5u4";
+
+  test("maskSecretValue keeps first 4 and last 2 characters only", () => {
+    expect(maskSecretValue("abcdefghijklmnop")).toBe("abcd…op");
+    expect(maskSecretValue("short")).toBe("<redacted len=5>");
+  });
+
+  test("maskHeadersForTrace masks bearer and cookie values", () => {
+    const masked = maskHeadersForTrace({
+      authorization: `Bearer ${FAKE_TOKEN}`,
+      cookie: `cf_clearance=${FAKE_COOKIE}; theme=darkmodeonly`,
+      accept: "application/json",
+    });
+    const text = JSON.stringify(masked);
+    expect(text).not.toContain(FAKE_TOKEN);
+    expect(text).not.toContain(FAKE_COOKIE);
+    expect(masked.authorization).toStartWith("Bearer fake");
+    expect(masked.accept).toBe("application/json");
+  });
+
+  test("verbose trace and redirect error never carry the token, cookie or query", async () => {
+    const lines: string[] = [];
+    const original = console.error;
+    const previous = process.env["F402_FETCH_VERBOSE"];
+    console.error = (...args: unknown[]) => {
+      lines.push(args.map(String).join(" "));
+    };
+    Reflect.set(process.env, "F402_FETCH_VERBOSE", "1");
+    let message = "";
+    let init: (RequestInit & { verbose?: unknown }) | undefined;
+    try {
+      await fetchWebLog({
+        token: FAKE_TOKEN,
+        cookieHeader: `cf_clearance=${FAKE_COOKIE}`,
+        request: modeRequest("B"),
+        baseUrl: "https://mock.test",
+        fetchImpl: async (_url, requestInit) => {
+          init = requestInit as RequestInit & { verbose?: unknown };
+          return new Response("", {
+            status: 302,
+            headers: {
+              location: `https://mock.test/login?token=${FAKE_COOKIE}`,
+            },
+          });
+        },
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    } finally {
+      console.error = original;
+      if (previous === undefined) {
+        Reflect.deleteProperty(process.env, "F402_FETCH_VERBOSE");
+      } else {
+        Reflect.set(process.env, "F402_FETCH_VERBOSE", previous);
+      }
+    }
+    const all = `${lines.join("\n")}\n${message}`;
+    expect(lines.length).toBeGreaterThan(0);
+    expect(all).not.toContain(FAKE_TOKEN);
+    expect(all).not.toContain(FAKE_COOKIE);
+    expect(message).toContain("redirect HTTP 302");
+    expect(message).not.toContain("F402_FETCH_VERBOSE");
+    // Bun's native verbose fetch would print the headers verbatim, so it must not be requested.
+    expect(init?.verbose).toBeUndefined();
   });
 });

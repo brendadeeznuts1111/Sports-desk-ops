@@ -4,6 +4,11 @@ dist/
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
 .env.op
 partnerConfig.json
 i18n-resources.json

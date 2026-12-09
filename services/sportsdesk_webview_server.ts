@@ -11,10 +11,10 @@
  *  - High-throughput Response.json() and lazy Response(Bun.file()) static file handle serving.
  *  - Standardized CORS and CSP frame-ancestors for Telegram Mini App embedding (no X-Frame-Options) and structured 500 JSON errors.
  */
-
 import type { TrackerState } from "../lib/tracker_dashboard.ts";
 import { writeAuditEntry } from "../lib/audit_log.ts";
 import crypto from "node:crypto";
+import { redactError as redact } from "../scripts/capture/redact.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import {
@@ -3710,7 +3710,7 @@ export function startServer(options?: ServerOptions) {
           await telegramService
             .handleUpdate(update)
             .catch((err) =>
-              console.error("[Telegram webhook] update failed:", err),
+              console.error("[Telegram webhook] update failed:", redact(err)),
             );
         }
         return Response.json({ ok: true }, { headers: cors });
@@ -4040,7 +4040,7 @@ export function startServer(options?: ServerOptions) {
     },
 
     error(err) {
-      console.error("[SportsDesk Server Error]", err);
+      console.error("[SportsDesk Server Error]", redact(err));
       const message =
         err instanceof Error
           ? err.message
