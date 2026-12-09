@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ExecutionLedgerUnreadableError,
+  LEDGER_TAIL_LIMIT,
   MAKER_QUOTE_TTL_MS,
   appendExecutionLedgerRow,
   fillTakerFromDecision,
@@ -280,6 +281,115 @@ describe("execution ledger", () => {
     expect(caught).toBeInstanceOf(ExecutionLedgerUnreadableError);
     expect((caught as ExecutionLedgerUnreadableError).code).toBe("EISDIR");
     expect((caught as Error).message).toContain("execution ledger unreadable");
+  });
+
+  test("counts every row of the day, not just the last 200", () => {
+    const root = tempRoot();
+    const now = new Date("2026-11-04T18:00:00.000Z");
+    const base = decision();
+    // 250 filled intents today (earliest first), then 50 rejected ones: a 200-row tail would see
+    // only 150 of the filled rows and under-count the daily total and exposure.
+    for (let index = 0; index < 300; index += 1) {
+      const atIso = new Date(
+        now.getTime() - (300 - index) * 1_000,
+      ).toISOString();
+      const filled = index < 250;
+      appendExecutionLedgerRow(root, {
+        kind: "intent",
+        intentId: `paper:${index}`,
+        atIso,
+        mode: "paper",
+        decision: base,
+        fill: {
+          ...fillTakerFromDecision(base, `paper:${index}`, new Date(atIso)),
+          status: filled ? "filled" : "rejected",
+          sizeUsd: filled ? 10 : 0,
+        },
+        quote: null,
+        riskSnapshot: null,
+      });
+    }
+    const state = readExecutionLedger(root);
+    expect(state.rows).toHaveLength(300);
+    const summary = summarizeExecutionLedger(state, now);
+    expect(summary.dailyPlannedUsd).toBe(2_500);
+    expect(Object.values(summary.marketExposureUsd)[0]).toBe(2_500);
+    // The API echo stays a bounded tail.
+    expect(summary.ledgerTail).toHaveLength(LEDGER_TAIL_LIMIT);
+  });
+
+  test("keeps the last mode change even when it is older than 200 rows", () => {
+    const root = tempRoot();
+    const now = new Date("2026-11-04T18:00:00.000Z");
+    appendExecutionLedgerRow(root, {
+      kind: "mode_change",
+      intentId: "mode:1",
+      atIso: now.toISOString(),
+      mode: "paper",
+      decision: null,
+      fill: null,
+      quote: null,
+      riskSnapshot: null,
+      note: "paused",
+    });
+    for (let index = 0; index < 250; index += 1) {
+      appendExecutionLedgerRow(root, {
+        kind: "intent",
+        intentId: `paper:${index}`,
+        atIso: now.toISOString(),
+        mode: "paper",
+        decision: null,
+        fill: null,
+        quote: null,
+        riskSnapshot: null,
+      });
+    }
+    expect(summarizeExecutionLedger(readExecutionLedger(root), now).mode).toBe(
+      "paused",
+    );
+  });
+
+  test("the daily window is the America/Chicago desk day, not the UTC date", () => {
+    const root = tempRoot();
+    const row = (atIso: string, sizeUsd: number): ExecutionLedgerRow => {
+      const base = decision();
+      return {
+        kind: "intent",
+        intentId: `paper:${atIso}`,
+        atIso,
+        mode: "paper",
+        decision: base,
+        fill: {
+          ...fillTakerFromDecision(base, `paper:${atIso}`, new Date(atIso)),
+          createdAtIso: atIso,
+          status: "filled",
+          sizeUsd,
+        },
+        quote: null,
+        riskSnapshot: null,
+      };
+    };
+    // Nov 4 CST (UTC-6): desk day runs 06:00Z Nov 4 .. 05:59:59.999Z Nov 5.
+    appendExecutionLedgerRow(root, row("2026-11-04T05:59:59.000Z", 1)); // Nov 3 desk day
+    appendExecutionLedgerRow(root, row("2026-11-04T06:00:00.000Z", 10)); // Nov 4 starts
+    appendExecutionLedgerRow(root, row("2026-11-04T23:30:00.000Z", 100)); // Nov 4, 5:30 PM
+    appendExecutionLedgerRow(root, row("2026-11-05T01:00:00.000Z", 1_000)); // Nov 4, 7 PM CST = Nov 5 UTC
+    appendExecutionLedgerRow(root, row("2026-11-05T06:00:00.000Z", 10_000)); // Nov 5 starts
+    const state = readExecutionLedger(root);
+
+    // 7:30 PM CST Nov 4 is already Nov 5 in UTC: the old UTC window would have reset here.
+    const evening = summarizeExecutionLedger(
+      state,
+      new Date("2026-11-05T01:30:00.000Z"),
+    );
+    expect(evening.dailyPlannedUsd).toBe(1_110);
+    expect(Object.values(evening.marketExposureUsd)[0]).toBe(1_110);
+
+    const nextDay = summarizeExecutionLedger(
+      state,
+      new Date("2026-11-05T12:00:00.000Z"),
+    );
+    expect(nextDay.dailyPlannedUsd).toBe(10_000);
   });
 
   test("the path resolver refuses to escape the root", () => {

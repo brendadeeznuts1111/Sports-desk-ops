@@ -34,10 +34,12 @@ import {
   type ExecutionVenue,
 } from "./execution_decision.ts";
 import type { PolymarketLevel } from "./polymarket_quote.ts";
+import { deskDayYmd } from "./watchlist_autobet.ts";
 
 export const EXECUTION_LEDGER_RELATIVE = "Scratch/execution/ledger.jsonl";
 export const EXECUTION_LEDGER_DIR_RELATIVE = "Scratch/execution";
 export const MAKER_QUOTE_TTL_MS = 90_000;
+/** Rows echoed back as the display tail; the risk guards read every row, never just the tail. */
 export const LEDGER_TAIL_LIMIT = 200;
 
 export interface PaperFill {
@@ -167,8 +169,11 @@ export class ExecutionLedgerUnreadableError extends Error {
 }
 
 /**
- * Read the ledger tail (last 200 valid rows). A missing file is an empty state; any other read
- * error throws `ExecutionLedgerUnreadableError` (fail closed).
+ * Read the whole ledger. A missing file is an empty state; any other read error throws
+ * `ExecutionLedgerUnreadableError` (fail closed). `rows`, `fills` and `modeChanges` cover every
+ * row so the daily cap and exposure never undercount; `openQuotes` stays a recent-tail view
+ * because a quote's `open` row is never rewritten (a later row records its fill/expiry), so older
+ * rows would resurrect long-dead quotes.
  */
 export function readExecutionLedger(root: string): ExecutionLedgerState {
   const path = resolveExecutionLedgerPath(root);
@@ -201,16 +206,17 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
       );
     }
   }
-  const tail = rows.slice(-LEDGER_TAIL_LIMIT);
   return {
-    rows: tail,
-    fills: tail.flatMap((row) =>
+    rows,
+    fills: rows.flatMap((row) =>
       row.fill !== null && row.fill.status !== "rejected" ? [row.fill] : [],
     ),
-    openQuotes: tail.flatMap((row) =>
-      row.quote !== null && row.quote.status === "open" ? [row.quote] : [],
-    ),
-    modeChanges: tail.filter((row) => row.kind === "mode_change"),
+    openQuotes: rows
+      .slice(-LEDGER_TAIL_LIMIT)
+      .flatMap((row) =>
+        row.quote !== null && row.quote.status === "open" ? [row.quote] : [],
+      ),
+    modeChanges: rows.filter((row) => row.kind === "mode_change"),
   };
 }
 
@@ -229,8 +235,16 @@ export interface LedgerSummary {
   readonly mode: string | null;
 }
 
-function dayKey(iso: string): string {
-  return iso.slice(0, 10);
+/** A desk day (America/Chicago) is at most 25h long; older rows can never be "today". */
+const DESK_DAY_MAX_AGE_MS = 48 * 3_600_000;
+
+/** True when `iso` falls on the same America/Chicago desk day as `now` (the daily-cap window). */
+function isDeskToday(iso: string, now: Date, today: string): boolean {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < now.getTime() - DESK_DAY_MAX_AGE_MS) {
+    return false;
+  }
+  return deskDayYmd(new Date(ms)) === today;
 }
 
 /** Aggregate the ledger into the API/risk view; expired quotes are reported, not written. */
@@ -238,9 +252,9 @@ export function summarizeExecutionLedger(
   state: ExecutionLedgerState,
   now: Date,
 ): LedgerSummary {
-  const today = now.toISOString().slice(0, 10);
-  const plannedToday = state.fills.filter(
-    (fill) => dayKey(fill.createdAtIso) === today,
+  const today = deskDayYmd(now);
+  const plannedToday = state.fills.filter((fill) =>
+    isDeskToday(fill.createdAtIso, now, today),
   );
   const dailyPlannedUsd = roundUsd(
     plannedToday.reduce((sum, fill) => sum + fill.sizeUsd, 0),
@@ -254,7 +268,7 @@ export function summarizeExecutionLedger(
   for (const row of state.rows) {
     if (row.kind !== "intent" || row.decision === null) continue;
     const decision = row.decision;
-    if (dayKey(row.atIso) !== today) continue;
+    if (!isDeskToday(row.atIso, now, today)) continue;
     const key = [
       decision.league,
       [...decision.teams].sort().join("_"),
@@ -284,7 +298,7 @@ export function summarizeExecutionLedger(
     recentIntents,
     fills: state.fills,
     openQuotes,
-    ledgerTail: state.rows,
+    ledgerTail: state.rows.slice(-LEDGER_TAIL_LIMIT),
     mode:
       typeof lastMode?.note === "string" && lastMode.note !== ""
         ? lastMode.note
