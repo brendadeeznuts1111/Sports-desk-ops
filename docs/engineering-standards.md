@@ -65,7 +65,7 @@ The gates below are the ones a change most often has to satisfy beyond
 | `check:staged`                                   | Type-checks only the TypeScript files staged for commit                                                       |
 | `check:plugin-boundaries`                        | One `dsh-plugin*` bundle does not import another bundle's tree                                                |
 | `ci:code-mode`                                   | The sequential Code Mode gates: snapshot drift, oracle freeze, tests, mutation, guest probe                   |
-| `lint:verify-surface`                            | The native linter surface: `bunfig.toml` `[lint]` and `config/oxlintrc*.json` against the linter's own rules  |
+| `verify:lint-surface`                            | The native linter surface: `bunfig.toml` `[lint]` and `config/oxlintrc*.json` against the linter's own rules  |
 | `lint:canary:type-aware`                         | Type-aware native lint (`config/oxlintrc.type-aware.json`, `--deny-warnings`)                                 |
 | `typecheck:ui` / `typecheck:ws`                  | Type checks for the UI and dashboard projects, and the workspace project references                           |
 | `pack:check`                                     | Pack boundaries, `files` allowlists and `exports` targets of the `@sportsdesk-ops/*` workspaces               |

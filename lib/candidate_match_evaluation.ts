@@ -29,7 +29,7 @@ import {
   type AuditRunId,
   type IsoDateTimeUtc,
 } from "./audit_run_id.ts";
-import type { Insert, Row } from "./sqlite_schema_derive.ts";
+import type { Insert } from "./sqlite_schema_derive.ts";
 import {
   assertSqliteStoreMatchesRegistry,
   MATCH_EVALUATIONS_SCHEMA,
@@ -46,7 +46,7 @@ export {
 
 export const F402_DIRECTORY_EVIDENCE_NCAAF = "f402-directory-20261021-07";
 
-export type MetadataFieldState =
+type MetadataFieldState =
   | { state: "absent" }
   | { state: "null" }
   | { state: "blank" }
@@ -63,7 +63,7 @@ export type PendingWagerInput = {
   payload: Record<string, unknown>;
 };
 
-export type MatchEvaluationCandidate = {
+type MatchEvaluationCandidate = {
   competitionFamily: string | null;
   directoryEvidenceId: string | null;
   nativeIdentityVerified: false;
@@ -73,7 +73,7 @@ export type MatchEvaluationCandidate = {
   participant_1_code: string | null;
 };
 
-export type RejectedCandidateRecord = {
+type RejectedCandidateRecord = {
   rejectReason: CandidateRejectReason;
   pendingSha256: Sha256Hex;
   tickerSha256: Sha256Hex;
@@ -98,7 +98,7 @@ export type MatchEvaluationResult = {
  * Not post-normalization; policy replay can exercise threshold and normalization changes.
  * `validTime` is market valid time (ISO-8601); required for `--since-axis valid_time`.
  */
-export type MatchEvaluationReplayInput = {
+type MatchEvaluationReplayInput = {
   ticker: TickerOverlayInput;
   pending: PendingWagerInput;
   validTime?: string;
@@ -121,9 +121,7 @@ export function hashCanonicalPayload(
   );
 }
 
-export function serializeReplayInput(
-  input: MatchEvaluationReplayInput,
-): string {
+function serializeReplayInput(input: MatchEvaluationReplayInput): string {
   return canonicalJsonString(input);
 }
 
@@ -149,16 +147,16 @@ export function metadataFieldState(
   return { state: "null" };
 }
 
-export const F402_DIRECTORY_EVIDENCE_NFL = "f402-directory-20261021-nfl";
-export const F402_DIRECTORY_EVIDENCE_NBA = "f402-directory-20261021-nba";
-export const F402_DIRECTORY_EVIDENCE_NCAAB = "f402-directory-20261021-ncaab";
-export const F402_DIRECTORY_EVIDENCE_WNBA = "f402-directory-20261021-wnba";
-export const F402_DIRECTORY_EVIDENCE_NHL = "f402-directory-20261021-nhl";
-export const F402_DIRECTORY_EVIDENCE_MLB = "f402-directory-20261021-mlb";
-export const F402_DIRECTORY_EVIDENCE_ATP = "f402-directory-20261021-atp";
-export const F402_DIRECTORY_EVIDENCE_WTA = "f402-directory-20261021-wta";
-export const F402_DIRECTORY_EVIDENCE_UFC = "f402-directory-20261021-ufc";
-export const F402_DIRECTORY_EVIDENCE_SOCCER = "f402-directory-20261021-soccer";
+const F402_DIRECTORY_EVIDENCE_NFL = "f402-directory-20261021-nfl";
+const F402_DIRECTORY_EVIDENCE_NBA = "f402-directory-20261021-nba";
+const F402_DIRECTORY_EVIDENCE_NCAAB = "f402-directory-20261021-ncaab";
+const F402_DIRECTORY_EVIDENCE_WNBA = "f402-directory-20261021-wnba";
+const F402_DIRECTORY_EVIDENCE_NHL = "f402-directory-20261021-nhl";
+const F402_DIRECTORY_EVIDENCE_MLB = "f402-directory-20261021-mlb";
+const F402_DIRECTORY_EVIDENCE_ATP = "f402-directory-20261021-atp";
+const F402_DIRECTORY_EVIDENCE_WTA = "f402-directory-20261021-wta";
+const F402_DIRECTORY_EVIDENCE_UFC = "f402-directory-20261021-ufc";
+const F402_DIRECTORY_EVIDENCE_SOCCER = "f402-directory-20261021-soccer";
 
 const NCAAF_SUBSPORTS = new Set([
   "college",
@@ -408,7 +406,7 @@ export function evaluateCandidateOverlay(
   };
 }
 
-export type MatchEvaluationRowState = "candidate" | "unresolved";
+type MatchEvaluationRowState = "candidate" | "unresolved";
 
 export function evaluationStateFromResult(
   result: MatchEvaluationResult,
@@ -416,24 +414,14 @@ export function evaluationStateFromResult(
   return result.candidateRows === 1 ? "candidate" : "unresolved";
 }
 
-export type MatchEvaluationInsert = {
+type MatchEvaluationInsert = {
   result: MatchEvaluationResult;
   replayInput: MatchEvaluationReplayInput;
   runId: AuditRunId;
   runAt?: IsoDateTimeUtc;
 };
 
-/**
- * Append-only audit log — never upsert; replay uses MAX(run_at) per (pair, policy).
- *
- * review_flag contract: auto-accept ONLY rows with state='candidate' AND review_flag IS NULL.
- * Rows with review_flag IS NOT NULL are review-queue; do not promote without an explicit
- * human decision (record promoted_at on a downstream promotions table when added).
- *
- * replay_input_json: RAW ticker/pending payloads as captured at ingest (see MatchEvaluationReplayInput).
- */
-export type MatchEvaluationsSsotRow = Row<"match_evaluations">;
-export type MatchEvaluationsSsotInsert = Insert<"match_evaluations">;
+type MatchEvaluationsSsotInsert = Insert<"match_evaluations">;
 
 export function createMatchEvaluationStore(
   db: Database = openSportsdeskSqlite(":memory:"),
@@ -443,7 +431,7 @@ export function createMatchEvaluationStore(
   return new MatchEvaluationStore(db);
 }
 
-export class MatchEvaluationStore {
+class MatchEvaluationStore {
   constructor(private readonly db: Database) {}
 
   insertEvaluation(row: MatchEvaluationInsert): void {
@@ -623,20 +611,20 @@ export class MatchEvaluationStore {
   }
 }
 
-export type SerializerDriftRow = {
+type SerializerDriftRow = {
   ticker_sha256: string;
   pending_sha256: string;
   policy_sha256: string;
   distinct_outputs: number;
 };
 
-export type ValidTimeForkRow = {
+type ValidTimeForkRow = {
   ticker_sha256: string;
   pending_sha256: string;
   distinct_valid_times: number;
 };
 
-export type MatchEvaluationStoreInvariantReport = {
+type MatchEvaluationStoreInvariantReport = {
   ok: boolean;
   serializerDrift: SerializerDriftRow[];
   validTimeFork: ValidTimeForkRow[];
@@ -645,7 +633,7 @@ export type MatchEvaluationStoreInvariantReport = {
 /** CI: store invariant failure (serializer drift or valid_time fork). Not policy flips. */
 export const CANDIDATE_EXIT_STORE_INVARIANT = 5;
 
-export function formatReplayBatchWindow(opts?: {
+function formatReplayBatchWindow(opts?: {
   since?: string;
   until?: string;
   sinceAxis?: MatchEvaluationSinceAxis;
@@ -656,7 +644,7 @@ export function formatReplayBatchWindow(opts?: {
   return `${axis}:${lo}..${hi}`;
 }
 
-export type PolicyReplayLatencyStats = {
+type PolicyReplayLatencyStats = {
   batchWindow: string;
   sinceAxis: MatchEvaluationSinceAxis;
   sampleCount: number;
@@ -670,7 +658,7 @@ export type PolicyReplayLatencyStats = {
   driftAny: boolean;
 };
 
-export function describeSignedTimeDiffMs(ms: number): string {
+function describeSignedTimeDiffMs(ms: number): string {
   if (ms > 0) return `${ms}ms (ticker late)`;
   if (ms < 0) return `${ms}ms (pending late)`;
   return "0ms";
@@ -700,7 +688,7 @@ export function formatPolicyDriftWarnings(
   return lines;
 }
 
-export type MatchEvaluationReplayRow = {
+type MatchEvaluationReplayRow = {
   run_id: string;
   run_at: string;
   valid_time: string | null;
@@ -716,7 +704,7 @@ export type MatchEvaluationReplayRow = {
   replay_input_json: string;
 };
 
-export type PolicyReplayDelta = {
+type PolicyReplayDelta = {
   baselinePolicySha256: string;
   newPolicySha256: string;
   sinceAxis: MatchEvaluationSinceAxis;

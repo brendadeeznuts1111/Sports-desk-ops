@@ -280,7 +280,7 @@ describe.skipIf(chromePath === null || !hasCdp)(
       const warnings: string[] = [];
       const originalWarn = console.warn;
       console.warn = (...args: unknown[]) => {
-        warnings.push(args.map((arg) => String(arg)).join(" "));
+        warnings.push(args.map(String).join(" "));
       };
       const datastoreWarnings = (): string[] =>
         warnings.filter((line) => line.includes("chrome dataStore"));

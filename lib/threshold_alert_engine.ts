@@ -335,7 +335,8 @@ export interface TelegramThresholdSenderOptions {
   readonly timeoutMs?: number | undefined;
 }
 
-const DEFAULT_TELEGRAM_TIMEOUT_MS = 15_000;
+/** Bot API request deadline shared by the desk's Telegram senders. */
+export const DEFAULT_TELEGRAM_TIMEOUT_MS = 15_000;
 
 /**
  * Bot API adapter. No retry loop: the caller owns re-offering a failed transition,

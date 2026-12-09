@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../services/sportsdesk_webview_server.ts";
@@ -260,5 +260,69 @@ describe("execution API", () => {
       "no_approved_signals",
     );
     expect(fixture.orderCalls).toEqual([]);
+  });
+});
+
+describe("execution API with an unreadable ledger", () => {
+  test("plan blocks every decision and a paper run is refused without crashing the server", async () => {
+    const fixture = executionFixtureFetch({ forceOpenGammaMarket: true });
+    const ledgerRoot = mkdtempSync(join(tmpdir(), "execution-api-unreadable-"));
+    // A directory where the ledger file belongs: EISDIR, not ENOENT.
+    mkdirSync(join(ledgerRoot, "Scratch/execution/ledger.jsonl"), {
+      recursive: true,
+    });
+    const clockMs = START.getTime();
+    const server = startServer({
+      port: 0,
+      hostname: "127.0.0.1",
+      development: false,
+      kalshiFetch: fixture.fetch,
+      kalshiNow: () => clockMs,
+      polymarketFetch: fixture.fetch,
+      executionNow: () => new Date(clockMs),
+      executionLedgerRoot: ledgerRoot,
+      executionEnv: {},
+    });
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const plan = (await (
+        await fetch(`${server.url}api/execution/plan`)
+      ).json()) as {
+        decisions?: Array<{ blocked?: unknown; blockReason?: unknown }>;
+      };
+      expect(plan.decisions?.length ?? 0).toBeGreaterThan(0);
+      expect(
+        (plan.decisions ?? []).every(
+          (decision) =>
+            decision.blocked === true &&
+            decision.blockReason === "ledger_unreadable",
+        ),
+      ).toBe(true);
+
+      // The paper path re-reads the ledger; the throw is answered by the server's error handler
+      // (named 503) instead of filling against an empty ledger or crashing.
+      const run = await fetch(`${server.url}api/execution/run`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(run.status).toBe(503);
+      const runBody = (await run.json()) as {
+        success?: unknown;
+        error?: unknown;
+        message?: unknown;
+      };
+      expect(runBody.success).toBe(false);
+      expect(runBody.error).toBe("EXECUTION_LEDGER_UNREADABLE");
+      expect(runBody.message).toBe("execution ledger unreadable (EISDIR)");
+      expect(JSON.stringify(runBody)).not.toContain(ledgerRoot);
+      // The server survives and keeps serving.
+      expect((await fetch(`${server.url}api/execution/plan`)).status).toBe(200);
+      expect(fixture.orderCalls).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+      server.stop(true);
+      rmSync(ledgerRoot, { recursive: true, force: true });
+    }
   });
 });

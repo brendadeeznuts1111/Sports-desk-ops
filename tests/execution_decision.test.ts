@@ -210,6 +210,13 @@ describe("risk gates", () => {
     expect(decision.blockReason).toBe("kill_switch");
   });
 
+  test("an unreadable ledger blocks with ledger_unreadable, not zero exposure", () => {
+    const decision = decide({ risk: { ledgerUnreadable: true } });
+    expect(decision.blocked).toBe(true);
+    expect(decision.blockReason).toBe("ledger_unreadable");
+    expect(decision.sizeUsd).toBe(0);
+  });
+
   test("open intents, market cap and daily cap block", () => {
     expect(decide({ risk: { openIntents: 25 } }).blockReason).toBe(
       "max_open_intents",
