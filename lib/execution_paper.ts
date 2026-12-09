@@ -39,7 +39,7 @@ import { deskDayYmd } from "./watchlist_autobet.ts";
 export const EXECUTION_LEDGER_RELATIVE = "Scratch/execution/ledger.jsonl";
 export const EXECUTION_LEDGER_DIR_RELATIVE = "Scratch/execution";
 export const MAKER_QUOTE_TTL_MS = 90_000;
-/** Rows echoed back as the display tail; the risk guards read every row, never just the tail. */
+/** Rows and fills echoed back by the API; the risk guards read every row, never just the tail. */
 export const LEDGER_TAIL_LIMIT = 200;
 
 export interface PaperFill {
@@ -161,8 +161,9 @@ export function emptyExecutionLedgerState(): ExecutionLedgerState {
  */
 export class ExecutionLedgerUnreadableError extends Error {
   readonly code: string;
-  constructor(code: string, detail: string) {
-    super(`execution ledger unreadable (${code}): ${detail}`);
+  /** Only the errno code: fs error messages and `.path` carry the absolute ledger path. */
+  constructor(code: string) {
+    super(`execution ledger unreadable (${code})`);
     this.name = "ExecutionLedgerUnreadableError";
     this.code = code;
   }
@@ -186,10 +187,7 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
         ? String((err as { code?: unknown }).code)
         : "unknown";
     if (code === "ENOENT") return emptyExecutionLedgerState();
-    throw new ExecutionLedgerUnreadableError(
-      code,
-      err instanceof Error ? err.message : String(err),
-    );
+    throw new ExecutionLedgerUnreadableError(code);
   }
   const rows: ExecutionLedgerRow[] = [];
   // Intentional hand-rolled JSONL loop; `Bun.JSONL.parse()` would drop every valid row after
@@ -296,7 +294,8 @@ export function summarizeExecutionLedger(
     openIntents: state.openQuotes.length,
     marketExposureUsd: exposure,
     recentIntents,
-    fills: state.fills,
+    // Bounded like `ledgerTail`: the totals above already used every fill.
+    fills: state.fills.slice(-LEDGER_TAIL_LIMIT),
     openQuotes,
     ledgerTail: state.rows.slice(-LEDGER_TAIL_LIMIT),
     mode:

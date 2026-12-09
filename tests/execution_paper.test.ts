@@ -280,7 +280,11 @@ describe("execution ledger", () => {
     }
     expect(caught).toBeInstanceOf(ExecutionLedgerUnreadableError);
     expect((caught as ExecutionLedgerUnreadableError).code).toBe("EISDIR");
-    expect((caught as Error).message).toContain("execution ledger unreadable");
+    expect((caught as Error).message).toBe(
+      "execution ledger unreadable (EISDIR)",
+    );
+    // fs errors carry the absolute ledger path; it must not leak through the message.
+    expect((caught as Error).message).not.toContain(root);
   });
 
   test("counts every row of the day, not just the last 200", () => {
@@ -314,8 +318,10 @@ describe("execution ledger", () => {
     const summary = summarizeExecutionLedger(state, now);
     expect(summary.dailyPlannedUsd).toBe(2_500);
     expect(Object.values(summary.marketExposureUsd)[0]).toBe(2_500);
-    // The API echo stays a bounded tail.
+    // The API echoes stay bounded (newest last) while the totals above used every row.
     expect(summary.ledgerTail).toHaveLength(LEDGER_TAIL_LIMIT);
+    expect(summary.fills).toHaveLength(LEDGER_TAIL_LIMIT);
+    expect(summary.fills.at(-1)?.intentId).toBe("paper:249");
   });
 
   test("keeps the last mode change even when it is older than 200 rows", () => {

@@ -6,7 +6,11 @@ import {
   buildExecutionPlan,
   resolveKalshiLiveReady,
 } from "../lib/execution_planner.ts";
-import { useSyntheticWatchlist } from "./helpers/synthetic_watchlist.ts";
+import { executionFixtureFetch } from "./fixtures/execution/fixture_fetch.ts";
+import {
+  useSyntheticWatchlist,
+  useWatchlistFromCheckoutFeed,
+} from "./helpers/synthetic_watchlist.ts";
 
 // Issue #304: the plan reads the configured watchlist roster; use the synthetic source.
 useSyntheticWatchlist();
@@ -335,26 +339,42 @@ describe("buildExecutionPlan ledger integration", () => {
     expect(plan.paper.ledgerTail).toHaveLength(1);
   });
 
-  test("an unreadable ledger blocks planning instead of reading as zero exposure", async () => {
+  test("an unreadable ledger blocks every decision with ledger_unreadable", async () => {
     const ledgerRoot = freshRoot();
     // A directory where the ledger file belongs: EISDIR, not ENOENT.
     mkdirSync(join(ledgerRoot, "Scratch", "execution", "ledger.jsonl"), {
       recursive: true,
     });
+    const fixture = executionFixtureFetch({ forceOpenGammaMarket: true });
+    // Decisions need signals; derive them from the committed feed (as the API tests do), then
+    // put the synthetic roster back for the rest of the file.
+    const clock = new Date("2026-11-04T12:00:00.000Z");
+    useWatchlistFromCheckoutFeed();
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     try {
       const plan = await buildExecutionPlan({
-        root: freshRoot(),
+        root: REPO,
         ledgerRoot,
-        now: NOW,
+        now: clock,
         policyEnv: {},
+        kalshiFetch: fixture.fetch,
+        polymarketFetch: fixture.fetch,
+        kalshiNow: () => clock.getTime(),
+        polymarketNow: () => clock.getTime(),
       });
-      expect(plan.decisions.every((entry) => entry.blocked)).toBe(true);
+      // Guard against a vacuous pass: there must be decisions to block.
+      expect(plan.decisions.length).toBeGreaterThan(0);
+      for (const entry of plan.decisions) {
+        expect(entry.blocked).toBe(true);
+        expect(entry.blockReason).toBe("ledger_unreadable");
+      }
       expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(String(errorSpy.mock.calls[0]?.[0] ?? "")).toContain(
-        "execution ledger unreadable (EISDIR)",
-      );
+      const logged = String(errorSpy.mock.calls[0]?.[0] ?? "");
+      expect(logged).toContain("execution ledger unreadable (EISDIR)");
+      // The absolute ledger path never reaches the log.
+      expect(logged).not.toContain(ledgerRoot);
     } finally {
+      useSyntheticWatchlist();
       errorSpy.mockRestore();
     }
   });
