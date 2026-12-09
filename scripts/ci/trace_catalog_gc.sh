@@ -50,6 +50,7 @@ docker run "${mounts[@]}" --cap-add PERFMON -e "BUILD_ID=$runtime_id" \
       const { renderBunShapeContractsCatalog } = await import(\"./scripts/bun_shape_contracts.ts\");
       const { okLinks } = await renderBunShapeContractsCatalog(process.cwd());
       console.log(\"rendered catalog: \" + okLinks + \" live permalinks\");
+      process.exit(0);
     "
 ' > "$trace_dir/catalog.log" 2>&1 || { tail -30 "$trace_dir/catalog.log"; exit 1; }
 # Resolve addresses with the matching release symbols only after the measured process exits.
