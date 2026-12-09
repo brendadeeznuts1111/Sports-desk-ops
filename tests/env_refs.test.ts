@@ -205,3 +205,45 @@ describe("env reference report groups", () => {
     expect(report.unregisteredCredentialLike.map((u) => u.name)).toEqual([]);
   });
 });
+
+describe("check:env-refs CLI", () => {
+  const ROOT = path.resolve(import.meta.dir, "..");
+
+  async function runCli(args: readonly string[]) {
+    const proc = Bun.spawn(
+      [process.execPath, "run", "scripts/check_env_refs.ts", ...args],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+    );
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { stdout, stderr, exitCode };
+  }
+
+  test("exits 0 on the checked-in tree and prints the three groups", async () => {
+    const { stdout, exitCode } = await runCli([]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain(
+      "(a) credential-like names missing from the registry (0)",
+    );
+    expect(stdout).toContain("(b) registry names for");
+    expect(stdout).toContain("(c) Bun.secrets services not declared as stores");
+  });
+
+  test("--json returns sorted groups", async () => {
+    const { stdout, exitCode } = await runCli([
+      "--json",
+      "--root",
+      "tests/fixtures/env-refs",
+    ]);
+    expect(exitCode).toBe(1);
+    const report = JSON.parse(stdout) as {
+      unregisteredCredentialLike: { name: string }[];
+    };
+    const found = report.unregisteredCredentialLike.map((u) => u.name);
+    expect(found).toEqual([...found].sort());
+    expect(found).toContain("FIXTURE_PROCESS_TOKEN");
+  });
+});
