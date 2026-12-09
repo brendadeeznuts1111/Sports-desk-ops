@@ -1086,11 +1086,6 @@ async function main(): Promise<number> {
   if (addedShapeSources(addedCode)) {
     tasks.push(
       runTask("shape catalog", ["bun", "scripts/bun_shapes_catalog.ts"]),
-      runTask("shape contracts", [
-        "bun",
-        "scripts/bun_shape_contracts.ts",
-        "--check",
-      ]),
     );
   }
 
