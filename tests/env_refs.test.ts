@@ -14,7 +14,13 @@ import {
 } from "../lib/env_ref_report.ts";
 import { loadCredentialRegistry } from "../lib/credential_registry.ts";
 
-const FIXTURES = path.resolve(import.meta.dir, "fixtures", "env-refs");
+const FIXTURES = path.resolve(
+  import.meta.dir,
+  "..",
+  "scripts",
+  "fixtures",
+  "env-refs",
+);
 
 async function fixtureRefs(file: string) {
   return extractEnvRefs(file, await Bun.file(path.join(FIXTURES, file)).text());
@@ -236,7 +242,7 @@ describe("check:env-refs CLI", () => {
     const { stdout, exitCode } = await runCli([
       "--json",
       "--root",
-      "tests/fixtures/env-refs",
+      "scripts/fixtures/env-refs",
     ]);
     expect(exitCode).toBe(1);
     const report = JSON.parse(stdout) as {
