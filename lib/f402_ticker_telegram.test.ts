@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
 import {
+  RepeatedLogCoalescer,
   SessionBackoffProbe,
   WatchedTickerTracker,
   clipTickerHtml,
@@ -51,6 +52,48 @@ function probeReturning(
     fetchedAtIso: new Date().toISOString(),
     error,
   });
+}
+
+/**
+ * Independent well-formedness check for clipped Telegram HTML, written from the
+ * Telegram side of the contract rather than mirroring the implementation's
+ * backtracking regex: every `&` must open a known entity terminated by `;`,
+ * every `<` must close with `>`, and no surrogate may be lone. If Bun's
+ * escapeHTML ever emits a new entity form, this fails loudly instead of the
+ * clip and the test passing on the same shared assumption.
+ */
+const KNOWN_ENTITIES: ReadonlySet<string> = new Set([
+  "&amp;",
+  "&lt;",
+  "&gt;",
+  "&quot;",
+  "&#x27;",
+  "&#39;",
+]);
+
+function isWellFormedHtml(html: string): boolean {
+  for (let i = 0; i < html.length; i += 1) {
+    const code = html.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = html.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i += 1;
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return false;
+    if (html[i] === "&") {
+      const semi = html.indexOf(";", i);
+      if (semi === -1 || !KNOWN_ENTITIES.has(html.slice(i, semi + 1))) {
+        return false;
+      }
+      i = semi;
+    } else if (html[i] === "<") {
+      const gt = html.indexOf(">", i);
+      if (gt === -1) return false;
+      i = gt;
+    }
+  }
+  return true;
 }
 
 describe("parseWatchLogins", () => {
@@ -111,13 +154,15 @@ describe("formatTickerRowHtml", () => {
   test("clipping never severs an entity or tag (audit reproduction)", () => {
     // Audit finding 1: at pad=3551 the old fixed slice ended in a dangling "&amp",
     // which Telegram rejects — and the identical card would fail every retry.
+    // Well-formedness is judged by the independent validator above, not by
+    // re-running the implementation's own boundary regex.
+    expect(isWellFormedHtml(formatTickerRowHtml(row()))).toBe(true);
     for (let pad = 3400; pad <= 3800; pad += 1) {
       const html = formatTickerRowHtml(
-        row({ shortDesc: `${"Y".repeat(pad)} & <b> ${"Z".repeat(400)}` }),
+        row({ shortDesc: `${"Y".repeat(pad)} & <b>😀 ${"Z".repeat(400)}` }),
       );
       const body = html.endsWith("…") ? html.slice(0, -1) : html;
-      expect(body).not.toMatch(/&[A-Za-z0-9#]{0,10}$/);
-      expect(body.lastIndexOf("<")).toBeLessThanOrEqual(body.lastIndexOf(">"));
+      expect(isWellFormedHtml(body)).toBe(true);
     }
   });
 
@@ -125,7 +170,18 @@ describe("formatTickerRowHtml", () => {
     expect(clipTickerHtml("<b>x</b>")).toBe("<b>x</b>");
     const clipped = clipTickerHtml(`${"A".repeat(3795)}&amp; tail`, 3800);
     expect(clipped.endsWith("…")).toBe(true);
-    expect(clipped).not.toMatch(/&[A-Za-z0-9#]{0,10}$/);
+    expect(isWellFormedHtml(clipped.slice(0, -1))).toBe(true);
+  });
+
+  test("clipTickerHtml degenerate budgets: result never exceeds the budget", () => {
+    expect(clipTickerHtml("hello", 0)).toBe("");
+    expect(clipTickerHtml("hello", -5)).toBe("");
+    expect(clipTickerHtml("hello", Number.NaN)).toBe("");
+    expect(clipTickerHtml("hello", 1)).toBe("…");
+    expect(clipTickerHtml("hi", 5)).toBe("hi");
+    const fractional = clipTickerHtml("hello", 3.9);
+    expect(fractional.length).toBeLessThanOrEqual(3);
+    expect(fractional.endsWith("…")).toBe(true);
   });
 });
 
@@ -664,6 +720,44 @@ describe("SessionBackoffProbe", () => {
     expect(probe.unauthorizedStreak).toBe(1);
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(0);
+  });
+});
+
+describe("RepeatedLogCoalescer", () => {
+  test("first occurrence logs, repeats are counted silently, change emits a summary", () => {
+    const log = new RepeatedLogCoalescer();
+    expect(log.record("error: unauthorized")).toEqual(["error: unauthorized"]);
+    expect(log.record("error: unauthorized")).toEqual([]);
+    expect(log.record("error: unauthorized")).toEqual([]);
+    expect(log.suppressedCount).toBe(2);
+    expect(log.record("error: HTTP 500")).toEqual([
+      "(previous error repeated 2 times suppressed)",
+      "error: HTTP 500",
+    ]);
+    expect(log.suppressedCount).toBe(0);
+  });
+
+  test("clear flushes the pending summary once and re-arms the same key", () => {
+    const log = new RepeatedLogCoalescer();
+    log.record("error: unauthorized");
+    log.record("error: unauthorized");
+    log.record("error: unauthorized");
+    log.record("error: unauthorized");
+    expect(log.clear()).toEqual([
+      "(previous error repeated 3 times suppressed)",
+    ]);
+    expect(log.clear()).toEqual([]);
+    expect(log.record("error: unauthorized")).toEqual(["error: unauthorized"]);
+  });
+
+  test("singular wording and empty flush", () => {
+    const log = new RepeatedLogCoalescer();
+    expect(log.clear()).toEqual([]);
+    log.record("error: x");
+    log.record("error: x");
+    expect(log.clear()).toEqual([
+      "(previous error repeated 1 time suppressed)",
+    ]);
   });
 });
 

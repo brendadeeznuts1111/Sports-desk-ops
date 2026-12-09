@@ -32,6 +32,7 @@ import {
   TELEGRAM_TICKER_INTERVAL_MS_ENV,
   TELEGRAM_TICKER_MIN_INTERVAL_MS,
   TELEGRAM_TICKER_WATCH_LOGINS_ENV,
+  RepeatedLogCoalescer,
   SessionBackoffProbe,
   WatchedTickerTracker,
   discoverTelegramChats,
@@ -375,6 +376,14 @@ async function main(): Promise<number> {
   process.on("SIGTERM", onSignal);
 
   let exitCode = 0;
+  // A dead session makes every poll fail identically; coalesce those lines so a
+  // permanent outage is one line plus a periodic count, not a line per poll.
+  const errorLog = new RepeatedLogCoalescer();
+  const flushErrorLog = (): void => {
+    for (const line of errorLog.clear()) {
+      console.error(`[f402-ticker-telegram] ${line}`);
+    }
+  };
   try {
     do {
       const outcome = await pollWatchedTickerOnce({
@@ -385,21 +394,25 @@ async function main(): Promise<number> {
       });
       switch (outcome.status) {
         case "sent":
+          flushErrorLog();
           console.error(
             `[f402-ticker-telegram] sent=${outcome.sent} watched=${outcome.watched} rows=${outcome.rows} watermark=${outcome.watermark}`,
           );
           watermark = outcome.watermark;
           break;
         case "baseline":
+          flushErrorLog();
           console.error(
             `[f402-ticker-telegram] baseline watched=${outcome.watched} rows=${outcome.rows} watermark=${outcome.watermark}`,
           );
           watermark = outcome.watermark;
           break;
         case "noop":
+          flushErrorLog();
           watermark = outcome.watermark;
           break;
         case "send_failed":
+          flushErrorLog();
           console.error(
             `[f402-ticker-telegram] send failed ` +
               `error=${outcome.error} sent=${outcome.sent} (failed rows retry next poll)`,
@@ -414,17 +427,20 @@ async function main(): Promise<number> {
           break;
         case "regressed":
         case "unsettled":
-        case "error":
-          console.error(
-            `[f402-ticker-telegram] ${outcome.status}: ${outcome.detail} (watermark unchanged)`,
-          );
+        case "error": {
+          const key = `${outcome.status}: ${outcome.detail} (watermark unchanged)`;
+          for (const line of errorLog.record(key)) {
+            console.error(`[f402-ticker-telegram] ${line}`);
+          }
           exitCode = 1;
           break;
+        }
       }
       if (values.once || dryRun || stopping) break;
       await Bun.sleep(intervalMs);
     } while (!stopping);
   } finally {
+    flushErrorLog();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
     await sessionProbe?.close();

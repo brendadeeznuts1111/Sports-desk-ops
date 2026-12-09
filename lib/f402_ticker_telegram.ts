@@ -185,8 +185,12 @@ export function clipTickerHtml(
   text: string,
   budget: number = MESSAGE_CHAR_BUDGET,
 ): string {
-  if (text.length <= budget) return text;
-  let cut = text.slice(0, Math.max(0, budget - 1));
+  // Degenerate budgets have defined results: nothing fits in <= 0, and the
+  // returned string (ellipsis included) never exceeds a positive budget.
+  if (Number.isNaN(budget) || budget <= 0) return "";
+  const effectiveBudget = Math.floor(budget);
+  if (text.length <= effectiveBudget) return text;
+  let cut = text.slice(0, Math.max(0, effectiveBudget - 1));
   const lastCode = cut.charCodeAt(cut.length - 1);
   if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut = cut.slice(0, -1);
   const entity = /&[A-Za-z0-9#]{0,10}$/.exec(cut);
@@ -245,6 +249,54 @@ export function sessionRefreshBackoffMs(consecutiveFailures: number): number {
     return 0;
   }
   return Math.min(30_000 * 2 ** (consecutiveFailures - 1), 1_800_000);
+}
+
+/**
+ * Coalesces repeated identical error log lines. A poller whose session is dead
+ * would otherwise emit the same line every poll (every 5s, unbounded) into the
+ * stderr log; instead the first occurrence logs, repeats are counted silently,
+ * and one summary line is emitted when the error changes, clears, or the
+ * process ends. Pure and clock-free so the daemon loop stays trivially testable
+ * at this seam.
+ */
+export class RepeatedLogCoalescer {
+  #lastKey: string | null = null;
+  #suppressed = 0;
+
+  get suppressedCount(): number {
+    return this.#suppressed;
+  }
+
+  /** Lines to emit for this occurrence (summary first, then the new line); repeats emit nothing. */
+  record(key: string): readonly string[] {
+    if (key === this.#lastKey) {
+      this.#suppressed += 1;
+      return [];
+    }
+    const lines: string[] = [];
+    if (this.#lastKey !== null && this.#suppressed > 0) {
+      lines.push(summaryLine(this.#suppressed));
+    }
+    this.#lastKey = key;
+    this.#suppressed = 0;
+    lines.push(key);
+    return lines;
+  }
+
+  /** End the current streak (recovery or shutdown): emit any pending summary and reset. */
+  clear(): readonly string[] {
+    const lines =
+      this.#lastKey !== null && this.#suppressed > 0
+        ? [summaryLine(this.#suppressed)]
+        : [];
+    this.#lastKey = null;
+    this.#suppressed = 0;
+    return lines;
+  }
+}
+
+function summaryLine(suppressed: number): string {
+  return `(previous error repeated ${suppressed} time${suppressed === 1 ? "" : "s"} suppressed)`;
 }
 
 export interface SessionBackoffProbeDeps<S> {
