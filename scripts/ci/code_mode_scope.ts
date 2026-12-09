@@ -36,7 +36,14 @@ const STATIC_INPUTS = [
 export const SKIP_EXIT = 10;
 const SHEBANG = /^#!.*/;
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
-const CANDIDATE_SUFFIXES = ["", ".ts", ".tsx", ".js", ".mjs", "/index.ts"] as const;
+const CANDIDATE_SUFFIXES = [
+  "",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".mjs",
+  "/index.ts",
+] as const;
 
 export class CodeModeScope {
   static async inputs(root: string): Promise<Set<string>> {
@@ -56,7 +63,10 @@ export class CodeModeScope {
       if (found.has(file)) continue;
       found.add(file);
       if (!SOURCE.test(file)) continue;
-      const source = (await Bun.file(join(root, file)).text()).replace(SHEBANG, "");
+      const source = (await Bun.file(join(root, file)).text()).replace(
+        SHEBANG,
+        "",
+      );
       for (const { path } of transpiler.scanImports(source)) {
         if (!path.startsWith(".")) continue;
         const target = CodeModeScope.resolveLocal(root, file, path);
@@ -66,7 +76,11 @@ export class CodeModeScope {
     return found;
   }
 
-  static resolveLocal(root: string, from: string, specifier: string): string | null {
+  static resolveLocal(
+    root: string,
+    from: string,
+    specifier: string,
+  ): string | null {
     const base = resolve(root, dirname(from), specifier);
     for (const suffix of CANDIDATE_SUFFIXES) {
       const candidate = base + suffix;
@@ -77,7 +91,10 @@ export class CodeModeScope {
     return null;
   }
 
-  static affected(changed: readonly string[], inputs: ReadonlySet<string>): string[] {
+  static affected(
+    changed: readonly string[],
+    inputs: ReadonlySet<string>,
+  ): string[] {
     return changed.filter((file) => inputs.has(file));
   }
 }
@@ -87,7 +104,10 @@ if (import.meta.main) {
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const hits = CodeModeScope.affected(changed, await CodeModeScope.inputs(process.cwd()));
+  const hits = CodeModeScope.affected(
+    changed,
+    await CodeModeScope.inputs(process.cwd()),
+  );
   for (const hit of hits) console.log(hit);
   process.exit(hits.length > 0 ? 0 : SKIP_EXIT);
 }
