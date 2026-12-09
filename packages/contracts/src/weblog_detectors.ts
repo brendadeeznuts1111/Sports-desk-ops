@@ -54,7 +54,7 @@ export interface RotationBetEvent {
 export function ipToUint32(ip: string): number | null {
   const parts = ip.trim().split(".");
   if (parts.length !== 4) return null;
-  const nums = parts.map((part) => Number(part));
+  const nums = parts.map(Number);
   if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
   return (
     ((nums[0]! << 24) | (nums[1]! << 16) | (nums[2]! << 8) | nums[3]!) >>> 0

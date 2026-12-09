@@ -230,7 +230,7 @@ function parseFractionNumber(raw: string): number | null {
 export function ipv4Subnet24(ip: string): string | null {
   const parts = ip.trim().split(".");
   if (parts.length !== 4) return null;
-  const nums = parts.map((p) => Number(p));
+  const nums = parts.map(Number);
   if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
   return `${nums[0]}.${nums[1]}.${nums[2]}.0/24`;
 }
