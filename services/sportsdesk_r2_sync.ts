@@ -18,6 +18,7 @@ import {
   createScopedR2S3Client,
   evaluateCanonicalR2ManifestStaleness,
   mapR2ErrorExitCode,
+  resolveR2EndpointFromEnv,
   syncCanonicalGovernanceManifestsToR2,
   verifyCanonicalR2Manifests,
 } from "../lib/r2_manifest_cas.ts";
@@ -34,15 +35,13 @@ export interface R2Config {
 
 export function getR2Config(): R2Config {
   return {
-    accountId:
-      Bun.env.CLOUDFLARE_ACCOUNT_ID || "7a470541a704caaf91e71efccc78fd36",
+    // No literal fallback: `dx exec --with r2` injects CLOUDFLARE_ACCOUNT_ID from the keychain.
+    accountId: Bun.env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? "",
     apiToken:
       Bun.env.CLOUDFLARE_R2_API_TOKEN || Bun.env.CLOUDFLARE_API_TOKEN || "",
     accessKeyId: Bun.env.R2_ACCESS_KEY_ID || "",
     secretAccessKey: Bun.env.R2_SECRET_ACCESS_KEY || "",
-    endpoint:
-      Bun.env.R2_ENDPOINT ||
-      "https://7a470541a704caaf91e71efccc78fd36.r2.cloudflarestorage.com",
+    endpoint: resolveR2EndpointFromEnv() ?? "",
     bucketName: Bun.env.R2_BUCKET_NAME || "sportsdesk-ops-reports",
     publicUrl:
       Bun.env.R2_PUBLIC_URL ||
@@ -59,8 +58,8 @@ export function getR2ConfigInfo(): void {
   console.log(
     "================================================================================",
   );
-  console.log(`  Cloudflare Account ID : ${cfg.accountId}`);
-  console.log(`  R2 S3 API Endpoint    : ${cfg.endpoint}`);
+  console.log(`  Cloudflare Account ID : ${cfg.accountId || "(missing)"}`);
+  console.log(`  R2 S3 API Endpoint    : ${cfg.endpoint || "(missing)"}`);
   console.log(`  Target R2 Bucket      : ${cfg.bucketName}`);
   console.log(`  Public Gateway Base   : ${cfg.publicUrl}`);
   // Never print any part of a credential: length says "configured" without leaking bytes.
@@ -77,6 +76,12 @@ export async function verifyR2Connection(
   timeoutMs: number = 10_000,
 ): Promise<boolean> {
   const cfg = getR2Config();
+  if (cfg.accountId === "") {
+    console.error(
+      "[Cloudflare API] ERR_CF_ACCOUNT_ID_MISSING: set CLOUDFLARE_ACCOUNT_ID (dx exec --with r2)",
+    );
+    return false;
+  }
   console.log(
     `[Cloudflare API] Verifying token status for account ${cfg.accountId}...`,
   );

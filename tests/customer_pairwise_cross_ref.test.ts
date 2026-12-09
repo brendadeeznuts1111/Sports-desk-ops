@@ -898,9 +898,9 @@ describe("sportsdesk-fraud cross-ref governance & R2 lineage envelope", () => {
 
     const accountDerived = makeLiveEnv();
     delete accountDerived.R2_ENDPOINT;
-    accountDerived.CLOUDFLARE_ACCOUNT_ID = "7a470541a704caaf91e71efccc78fd36";
+    accountDerived.CLOUDFLARE_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
     expect(resolveR2Endpoint(accountDerived)).toBe(
-      "https://7a470541a704caaf91e71efccc78fd36.r2.cloudflarestorage.com",
+      "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
     );
     expect(() =>
       assertPairwiseCrossRefLivePreflight(["C001", "C002"], accountDerived),

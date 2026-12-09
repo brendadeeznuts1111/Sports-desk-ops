@@ -18,6 +18,7 @@ import type {
 } from "@sportsdesk-ops/contracts";
 import { S3Client } from "bun";
 import { getDnsTelemetry, type DnsCacheTelemetry } from "../lib/bun_dns.ts";
+import { resolveR2EndpointFromEnv } from "../lib/r2_manifest_cas.ts";
 import { SecretsService } from "../lib/secrets.ts";
 import {
   BUN_CI_GOVERNOR_LANE,
@@ -376,9 +377,12 @@ export function createR2Client(): { client: S3Client; config: R2ClientConfig } {
     );
   }
 
-  const endpoint =
-    Bun.env.R2_ENDPOINT ??
-    "https://7a470541a704caaf91e71efccc78fd36.r2.cloudflarestorage.com";
+  const endpoint = resolveR2EndpointFromEnv();
+  if (!endpoint) {
+    throw new Error(
+      "ERR_R2_ENDPOINT_MISSING: Set R2_ENDPOINT or CLOUDFLARE_ACCOUNT_ID (e.g. via dx exec --with r2)",
+    );
+  }
   Bun.dns.prefetch(new URL(endpoint).hostname, 443);
 
   const config = createRedactedR2Config({

@@ -25,7 +25,6 @@ import {
   SecretsService,
 } from "../lib/secrets.ts";
 
-const DEFAULT_ACCOUNT_ID = "7a470541a704caaf91e71efccc78fd36";
 const DEFAULT_BUCKET = "sportsdesk-ops-reports";
 
 type Action = "seed" | "status" | "delete";
@@ -71,10 +70,10 @@ function generatedToken(): string {
 
 async function seed(): Promise<void> {
   const defaults = new Map<string, string>();
-  defaults.set(
-    "CLOUDFLARE_ACCOUNT_ID",
-    Bun.env.CLOUDFLARE_ACCOUNT_ID ?? DEFAULT_ACCOUNT_ID,
-  );
+  // No literal default: export CLOUDFLARE_ACCOUNT_ID (op://SportsDesk/Cloudflare R2/account_id)
+  // before `seed`; without it the entry is reported as not found and skipped.
+  const accountId = Bun.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (accountId) defaults.set("CLOUDFLARE_ACCOUNT_ID", accountId);
   defaults.set("R2_BUCKET_NAME", Bun.env.R2_BUCKET_NAME ?? DEFAULT_BUCKET);
 
   for (const name of R2_SECRET_NAMES) {
