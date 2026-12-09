@@ -41,12 +41,12 @@ export interface TransactionListRowRaw {
   readonly Balance: number;
 }
 
-export interface TransactionListEnvelope {
+interface TransactionListEnvelope {
   readonly LIST: TransactionListRowRaw[];
   readonly SL?: string;
 }
 
-export interface NormalizedTransactionRow {
+interface NormalizedTransactionRow {
   readonly documentNumber: number;
   readonly tranCode: "C" | "D" | string;
   readonly rawTranType: string;
@@ -67,7 +67,7 @@ export interface NormalizedTransactionRow {
   readonly isFigureDateLockedOnInsert: boolean;
 }
 
-export interface BalanceDrift {
+interface BalanceDrift {
   readonly index: number;
   readonly documentNumber: number;
   readonly expectedBalanceCents: number;
@@ -75,7 +75,7 @@ export interface BalanceDrift {
   readonly deltaCents: number;
 }
 
-export interface SameTimestampCluster {
+interface SameTimestampCluster {
   readonly tranDateTime: string;
   readonly documentNumbers: number[];
   readonly gradeNums: (number | null)[];
@@ -84,7 +84,7 @@ export interface SameTimestampCluster {
   readonly netSignedCents: number;
 }
 
-export interface TransactionListSummary {
+interface TransactionListSummary {
   readonly rowCount: number;
   readonly sl: string | null;
   readonly firstTranDateTime: string | null;
@@ -120,7 +120,7 @@ export function parseTransactionListEnvelope(
 }
 
 /** Replicate `n.clearSpaces(str)` used by `transaction-player` for `data-param.enterBy`. */
-export function clearVendorSpaces(raw: string | null | undefined): string {
+function clearVendorSpaces(raw: string | null | undefined): string {
   return (raw ?? "").replace(/\s+/g, "");
 }
 
@@ -167,7 +167,7 @@ export function normalizeTransactionListRow(
 }
 
 /** Check running-balance conservation across chronological `getTransactionList` rows. */
-export function verifyTransactionListBalanceConservation(
+function verifyTransactionListBalanceConservation(
   rows: readonly NormalizedTransactionRow[],
 ): { conserved: boolean; driftCount: number; drifts: BalanceDrift[] } {
   const drifts: BalanceDrift[] = [];
@@ -193,7 +193,7 @@ export function verifyTransactionListBalanceConservation(
 }
 
 /** Detect multi-row settlements sharing an identical `TranDateTime` timestamp (down to ms). */
-export function findSameTimestampClusters(
+function findSameTimestampClusters(
   rows: readonly NormalizedTransactionRow[],
 ): SameTimestampCluster[] {
   const groups = new Map<string, NormalizedTransactionRow[]>();
@@ -266,7 +266,7 @@ export function summarizeTransactionList(
   };
 }
 
-export interface DesktopHtmlTransactionRow {
+interface DesktopHtmlTransactionRow {
   readonly dataGroup: string;
   readonly docNum: number;
   readonly tranType: string;
@@ -442,7 +442,7 @@ export function resolveDeletedTransactionActorDisplay(params: {
   };
 }
 
-export interface ReportTransactionRowInput {
+interface ReportTransactionRowInput {
   readonly DocumentNumber?: number;
   readonly TranCode: "C" | "D" | string;
   readonly TranType: string;
@@ -452,7 +452,7 @@ export interface ReportTransactionRowInput {
   readonly GradeNum?: number | null;
 }
 
-export interface ReconstructedReportTransactionRow {
+interface ReconstructedReportTransactionRow {
   readonly index: number;
   readonly tranCode: string;
   readonly tranType: string;
@@ -598,7 +598,7 @@ export function extractBuyoutTicketNumber(shortDesc: string): string | null {
   return tail ? tail : null;
 }
 
-export interface TransactionListDailyPerformanceRollup {
+interface TransactionListDailyPerformanceRollup {
   readonly figureDate: string;
   readonly wonCents: number;
   readonly lostCents: number;
@@ -739,9 +739,9 @@ export function classifySuspectedBot(params: {
   }
 }
 
-export type PlayerAccountStatus = "active" | "disabled" | "read-only";
-export type PlayerSettlementMode = "Z" | "W" | "S";
-export type ParlayOddsMode =
+type PlayerAccountStatus = "active" | "disabled" | "read-only";
+type PlayerSettlementMode = "Z" | "W" | "S";
+type ParlayOddsMode =
   | "Standard"
   | "True Odds"
   | "True Odds Minus"
@@ -881,7 +881,7 @@ export function resolveWagersByFigureDateGradedMode(params: {
   };
 }
 
-export type SecurityPostAuthAction =
+type SecurityPostAuthAction =
   | "showReset"
   | "captcha_challenge"
   | "validCaptcha"
@@ -1001,7 +1001,7 @@ export function simulateSecurityAuthenticate(params: {
   };
 }
 
-export interface RawReportPlayerAnalysisRow {
+interface RawReportPlayerAnalysisRow {
   readonly CustomerID: string;
   readonly PlayerLogin: string;
   readonly AgentID: string;
@@ -1028,7 +1028,7 @@ export interface RawReportPlayerAnalysisRow {
   readonly BETTERPOINTSLINES: number | string | null;
 }
 
-export type PlayerAnalysisMarketKind = "SPREAD" | "TOTAL_OVER" | "TOTAL_UNDER";
+type PlayerAnalysisMarketKind = "SPREAD" | "TOTAL_OVER" | "TOTAL_UNDER";
 
 export interface NormalizedReportPlayerAnalysisRow {
   readonly customerId: string;
@@ -1069,7 +1069,7 @@ export interface NormalizedReportPlayerAnalysisRow {
   readonly inetTarget: string;
 }
 
-export interface ReportPlayerAnalysisSummary {
+interface ReportPlayerAnalysisSummary {
   readonly rowCount: number;
   readonly winCount: number;
   readonly lossCount: number;
@@ -1277,7 +1277,7 @@ export function summarizeReportPlayerAnalysis(
   };
 }
 
-export interface ManagerHeaderHtmlAnalysis {
+interface ManagerHeaderHtmlAnalysis {
   readonly rawAgentTexts: readonly string[];
   readonly trimmedAgentId: string;
   readonly rawAgentFieldLength: number;

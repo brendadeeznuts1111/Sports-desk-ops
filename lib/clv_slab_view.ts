@@ -30,20 +30,20 @@
 import { CLV_PLANE_COUNT, type ClvPlaneIndex } from "./clv_bit_planes.ts";
 
 export const CLV_SLAB_MAGIC = 0x53445342 as const;
-export const CLV_SLAB_SCHEMA_MAJOR = 1 as const;
-export const CLV_SLAB_SCHEMA_MINOR = 0 as const;
-export const CLV_SLAB_HEADER_BYTES = 64 as const;
-export const CLV_SLAB_ROLLUP_SLOTS = 8 as const;
+const CLV_SLAB_SCHEMA_MAJOR = 1 as const;
+const CLV_SLAB_SCHEMA_MINOR = 0 as const;
+const CLV_SLAB_HEADER_BYTES = 64 as const;
+const CLV_SLAB_ROLLUP_SLOTS = 8 as const;
 /** Header plus rollups: the compact summary prefix. */
 export const CLV_SLAB_PREFIX_BYTES = 128 as const;
-export const CLV_SLAB_REGION_ALIGN = 64 as const;
-export const CLV_SLAB_COLUMN_COUNT = 10 as const;
+const CLV_SLAB_REGION_ALIGN = 64 as const;
+const CLV_SLAB_COLUMN_COUNT = 10 as const;
 /** Largest representable slab: `slabBytes` is a `u32` header field. */
-export const CLV_SLAB_MAX_BYTES = 0xffffffff as const;
+const CLV_SLAB_MAX_BYTES = 0xffffffff as const;
 
 /** Int32 SoA column indices. `COL_CLV_BPS` is derived by the kernel. */
 export const COL_EVENT_ID = 0 as const;
-export const COL_SELECTION_ID = 1 as const;
+const COL_SELECTION_ID = 1 as const;
 export const COL_STAKE_CENTS = 2 as const;
 /** Implied probability at placement, parts per million. */
 export const COL_TAKEN_PROB_PPM = 3 as const;
@@ -56,11 +56,11 @@ export const COL_LINE_TAKEN_X10 = 6 as const;
 /** Spread/total line at close, x10. */
 export const COL_LINE_CLOSE_X10 = 7 as const;
 /** Placement time, seconds. */
-export const COL_PLACED_TS_SEC = 8 as const;
+const COL_PLACED_TS_SEC = 8 as const;
 /** Closing-line value, basis points of the taken probability (kernel output). */
 export const COL_CLV_BPS = 9 as const;
 
-export type ClvColumnIndex =
+type ClvColumnIndex =
   | typeof COL_EVENT_ID
   | typeof COL_SELECTION_ID
   | typeof COL_STAKE_CENTS
@@ -121,7 +121,7 @@ export class SlabWireError extends Error {
 }
 
 /** Deterministic region layout for a given capacity. */
-export interface ClvSlabLayout {
+interface ClvSlabLayout {
   readonly capacity: number;
   readonly planeWords: number;
   readonly offI64: number;
@@ -133,7 +133,7 @@ export interface ClvSlabLayout {
 }
 
 /** Summary read from the 128-byte prefix. */
-export interface ClvSlabSummary {
+interface ClvSlabSummary {
   readonly major: number;
   readonly minor: number;
   readonly capacity: number;

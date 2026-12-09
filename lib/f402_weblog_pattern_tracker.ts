@@ -28,7 +28,7 @@ import {
   type ReportPlayerAnalysisRowRaw,
 } from "./f402_report_player_analysis.ts";
 
-export interface RawWeblogInputRow {
+interface RawWeblogInputRow {
   readonly accessDateTime: string;
   readonly accessMs: number;
   readonly loginId: string;
@@ -43,7 +43,7 @@ export interface RawWeblogInputRow {
   readonly skinDomain: string | null;
 }
 
-export type WeblogBetMarketType =
+type WeblogBetMarketType =
   | "SPREAD"
   | "TOTAL_OVER"
   | "TOTAL_UNDER"
@@ -52,7 +52,7 @@ export type WeblogBetMarketType =
   | "TEAM_TOTAL_OR_PROP"
   | "UNKNOWN";
 
-export interface ParsedWeblogBetLeg {
+interface ParsedWeblogBetLeg {
   readonly rawText: string;
   readonly normalizedText: string;
   readonly sport: string;
@@ -67,7 +67,7 @@ export interface ParsedWeblogBetLeg {
   readonly periodNumber: number | null;
 }
 
-export interface PairedWeblogWager {
+interface PairedWeblogWager {
   readonly accessDateTime: string;
   readonly accessMs: number;
   readonly ip: string;
@@ -87,7 +87,7 @@ export interface PairedWeblogWager {
   readonly resolvedSubSport: string;
 }
 
-export interface ParsedBotBlockEvent {
+interface ParsedBotBlockEvent {
   readonly accessDateTime: string;
   readonly accessMs: number;
   readonly ip: string;
@@ -111,7 +111,7 @@ export interface ParsedBotBlockEvent {
   } | null;
 }
 
-export interface IpPatternSummary {
+interface IpPatternSummary {
   readonly ip: string;
   readonly ipv4Subnet24: string | null;
   readonly ipClass: string;
@@ -132,7 +132,7 @@ export interface IpPatternSummary {
   readonly medianLoginToBetSec: number | null;
 }
 
-export interface SportSubSportPatternSummary {
+interface SportSubSportPatternSummary {
   readonly sport: string;
   readonly subSport: string;
   readonly wagerCount: number;
@@ -147,7 +147,7 @@ export interface SportSubSportPatternSummary {
   readonly playerNetCents: number;
 }
 
-export interface PeriodPatternSummary {
+interface PeriodPatternSummary {
   readonly periodLabel: string;
   readonly periodNumber: number | null;
   readonly wagerCount: number;
@@ -157,7 +157,7 @@ export interface PeriodPatternSummary {
   readonly marketTypes: Readonly<Record<string, number>>;
 }
 
-export interface WeblogPatternReport {
+interface WeblogPatternReport {
   readonly totalEvents: number;
   readonly loginCount: number;
   readonly wagerCount: number;
@@ -227,7 +227,7 @@ function parseFractionNumber(raw: string): number | null {
   return sign * (whole + frac);
 }
 
-export function ipv4Subnet24(ip: string): string | null {
+function ipv4Subnet24(ip: string): string | null {
   const parts = ip.trim().split(".");
   if (parts.length !== 4) return null;
   const nums = parts.map((p) => Number(p));
@@ -259,7 +259,7 @@ export function classifyWeblogIpExtended(ip: string): string {
   return base;
 }
 
-export function inferSubSportFromRotation(
+function inferSubSportFromRotation(
   sport: string,
   rotationNumber: number | null,
 ): string {
@@ -307,7 +307,7 @@ export function inferSubSportFromRotation(
   return sport.trim() || "UNKNOWN";
 }
 
-export function periodNumberFromLabel(label: string): number | null {
+function periodNumberFromLabel(label: string): number | null {
   const norm = label.trim().toLowerCase();
   if (norm === "game") return 0;
   if (norm === "1st half" || norm === "1st 5 innings") return 1;
@@ -490,37 +490,6 @@ export function parsePastedWeblogTable(
     .map((r, idx) => ({ r, idx }))
     .sort((a, b) => a.r.accessMs - b.r.accessMs || b.idx - a.idx)
     .map((x) => x.r);
-}
-
-/**
- * Convert JSON/JSONL `getWebLog` rows (`{ AccessDateTime, LoginID, IPAddress, Operation }`)
- * into `RawWeblogInputRow[]` sorted chronologically.
- */
-export function normalizeJsonWeblogRows(
-  jsonRows: readonly Record<string, unknown>[],
-): RawWeblogInputRow[] {
-  const out: RawWeblogInputRow[] = [];
-  for (const raw of jsonRows) {
-    const accessDateTime = String(raw.AccessDateTime ?? "").trim();
-    const accessMs = parseAccessMs(accessDateTime);
-    if (!Number.isFinite(accessMs)) continue;
-    const loginId = String(raw.LoginID ?? "").trim();
-    const ip = String(raw.IPAddress ?? "").trim();
-    const operation = String(raw.Operation ?? "").trim();
-    const opMeta = parseOperation(operation);
-    out.push({
-      accessDateTime,
-      accessMs,
-      loginId,
-      ip,
-      ip32: ipToUint32(ip),
-      ipv4Subnet24: ipv4Subnet24(ip),
-      ipClass: classifyWeblogIpExtended(ip),
-      operation,
-      ...opMeta,
-    });
-  }
-  return out.sort((a, b) => a.accessMs - b.accessMs);
 }
 
 function isNormalizedAnalysisRow(

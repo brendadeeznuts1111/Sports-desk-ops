@@ -37,7 +37,7 @@ import {
 export const WATCHLIST_ACCOUNT_OVERLAY_REL_PATH =
   "config/watchlist-accounts.json";
 
-export const WATCHLIST_ACCOUNT_SCHEMA_VERSION = 1 as const;
+const WATCHLIST_ACCOUNT_SCHEMA_VERSION = 1 as const;
 
 /** The closed source-category vocabulary shared with `WatchlistUnifiedEntry`. */
 export const WATCHLIST_ACCOUNT_CATEGORIES = [
@@ -49,18 +49,17 @@ export const WATCHLIST_ACCOUNT_CATEGORIES = [
   "FUNDING_DISTRIBUTOR_ROOT",
 ] as const;
 
-export type WatchlistAccountCategory =
-  (typeof WATCHLIST_ACCOUNT_CATEGORIES)[number];
+type WatchlistAccountCategory = (typeof WATCHLIST_ACCOUNT_CATEGORIES)[number];
 
 /**
  * Default category for an operator-discovered account: it is the desk's own F402 customer
  * seen in the captures, not a proven on-chain whale. Labelling it honestly keeps the
  * engine's confidence weighting (`INTERNAL_F402_SHARP` = 30) truthful.
  */
-export const DEFAULT_WATCHLIST_ACCOUNT_CATEGORY: WatchlistAccountCategory =
+const DEFAULT_WATCHLIST_ACCOUNT_CATEGORY: WatchlistAccountCategory =
   "INTERNAL_F402_SHARP";
 
-export type WatchlistOverlayErrorCode =
+type WatchlistOverlayErrorCode =
   | "overlay_invalid"
   | "overlay_unreadable"
   | "account_invalid"
@@ -85,7 +84,7 @@ export class WatchlistOverlayError extends Error {
   }
 }
 
-export interface WatchlistOverlayAccount {
+interface WatchlistOverlayAccount {
   readonly login: string;
   readonly agentId: string;
   readonly sourceCategory: WatchlistAccountCategory;
@@ -95,7 +94,7 @@ export interface WatchlistOverlayAccount {
   readonly note: string;
 }
 
-export interface WatchlistAccountOverlay {
+interface WatchlistAccountOverlay {
   readonly path: string;
   readonly exists: boolean;
   readonly schemaVersion: typeof WATCHLIST_ACCOUNT_SCHEMA_VERSION;
@@ -109,7 +108,7 @@ export interface WatchlistAccountCounts {
 }
 
 /** One row in the operator-facing account list. `inBase` rows are read-only. */
-export interface WatchlistAccountRow {
+interface WatchlistAccountRow {
   readonly login: string;
   readonly agentId: string;
   readonly sourceCategory: string;
@@ -120,7 +119,7 @@ export interface WatchlistAccountRow {
   readonly inBase: boolean;
 }
 
-export interface WatchlistAccountListing {
+interface WatchlistAccountListing {
   readonly path: string;
   readonly exists: boolean;
   readonly counts: WatchlistAccountCounts;
@@ -138,7 +137,7 @@ export function normalizeAccountLogin(input: string): string {
     .toUpperCase();
 }
 
-export function isWatchlistAccountCategory(
+function isWatchlistAccountCategory(
   value: unknown,
 ): value is WatchlistAccountCategory {
   return (
@@ -246,15 +245,15 @@ function parseStoredAccount(
   };
 }
 
-export interface ParseOverlayResult {
+interface ParseOverlayResult {
   readonly ok: true;
   readonly accounts: readonly WatchlistOverlayAccount[];
 }
-export interface ParseOverlayFailure {
+interface ParseOverlayFailure {
   readonly ok: false;
   readonly errors: readonly string[];
 }
-export type ParseOverlayOutcome = ParseOverlayResult | ParseOverlayFailure;
+type ParseOverlayOutcome = ParseOverlayResult | ParseOverlayFailure;
 
 /** Parse the overlay file body. `{ accounts: [...] }` or a bare array are both accepted. */
 export function parseWatchlistAccountOverlay(
@@ -383,7 +382,7 @@ export async function loadWatchlistAccountOverlay(
  * Atomically replace the overlay. `rename` is same-directory, so a reader either sees the old
  * file or the complete new one; a crash mid-write cannot leave truncated JSON.
  */
-export async function writeWatchlistAccountOverlay(
+async function writeWatchlistAccountOverlay(
   root: string,
   accounts: readonly WatchlistOverlayAccount[],
 ): Promise<void> {
@@ -401,7 +400,7 @@ export async function writeWatchlistAccountOverlay(
   await rename(temporary, absolute);
 }
 
-export interface AddWatchlistAccountInput {
+interface AddWatchlistAccountInput {
   readonly login: string;
   readonly agentId: string;
   readonly sourceCategory?: string;
@@ -412,7 +411,7 @@ export interface AddWatchlistAccountInput {
   readonly now?: Date;
 }
 
-export interface AddWatchlistAccountResult {
+interface AddWatchlistAccountResult {
   readonly account: WatchlistOverlayAccount;
   readonly overlay: WatchlistAccountOverlay;
   readonly counts: WatchlistAccountCounts;
@@ -480,7 +479,7 @@ export async function addWatchlistAccount(
   };
 }
 
-export interface RemoveWatchlistAccountResult {
+interface RemoveWatchlistAccountResult {
   readonly removed: WatchlistOverlayAccount;
   readonly overlay: WatchlistAccountOverlay;
   readonly counts: WatchlistAccountCounts;
@@ -582,7 +581,7 @@ export async function listWatchlistAccounts(
  * Build the full registry entry for an overlay account. Mirrors
  * `getUnifiedWatchlistRegistry()`'s derivation so the engine sees one consistent shape.
  */
-export function overlayAccountToUnifiedEntry(
+function overlayAccountToUnifiedEntry(
   account: WatchlistOverlayAccount,
   rank: number,
 ): WatchlistUnifiedEntry {

@@ -41,22 +41,22 @@ import {
 } from "../scripts/check_spec_citations.ts";
 
 /** Bumped when a consumer-visible field changes meaning. Envelope-level, not per-section. */
-export const DASHBOARD_SUMMARY_SCHEMA_VERSION = 1;
+const DASHBOARD_SUMMARY_SCHEMA_VERSION = 1;
 
 /** The feed poller runs every minute (`schedulerEngine`); three missed cycles is stale. */
-export const FEED_STALE_AFTER_SECONDS = 180;
+const FEED_STALE_AFTER_SECONDS = 180;
 /** A committed census is a dated design artifact; a week is when it stops describing the wire. */
-export const CENSUS_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
+const CENSUS_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
 /** A weblog rollup covers a capture window; a week is when it stops describing the book. */
-export const WEBLOG_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
+const WEBLOG_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
 /** Junit output older than a day no longer describes the checkout it sits in. */
-export const JUNIT_STALE_AFTER_SECONDS = 24 * 60 * 60;
+const JUNIT_STALE_AFTER_SECONDS = 24 * 60 * 60;
 /** The cited docs move with the code; a week without a touch is a review prompt, not an error. */
-export const CITATIONS_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
+const CITATIONS_STALE_AFTER_SECONDS = 7 * 24 * 60 * 60;
 
 export const FEED_PATH = "docs/graph-live-feed.json";
-export const JUNIT_PATH = "junit-report.xml";
-export const CENSUS_DIR = "docs/design/census";
+const JUNIT_PATH = "junit-report.xml";
+const CENSUS_DIR = "docs/design/census";
 export const LIVE_BETS_PATH = "data/live-bets.json";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
@@ -78,7 +78,7 @@ const BRIDGE_3A_COMMAND = "./bin/dx poll --live-f402";
 /* Typed provenance                                                           */
 /* -------------------------------------------------------------------------- */
 
-export interface NotMeasured {
+interface NotMeasured {
   readonly status: "not_measured";
   readonly reason: string;
   readonly command: string;
@@ -88,7 +88,7 @@ export interface NotMeasured {
 /* Feed                                                                       */
 /* -------------------------------------------------------------------------- */
 
-export interface FeedCounts {
+interface FeedCounts {
   readonly activeWallets: number | null;
   readonly configuredWallets: number | null;
   readonly openLegs: number | null;
@@ -99,7 +99,7 @@ export interface FeedCounts {
   readonly liveTicks: number | null;
 }
 
-export interface FeedSummary {
+interface FeedSummary {
   readonly status: "measured" | "not_measured";
   readonly schemaVersion: number | null;
   readonly lastUpdatedIso: string | null;
@@ -245,7 +245,7 @@ export function deriveFeedSummary(
 /* Routes                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export interface RouteCatalogEntry {
+interface RouteCatalogEntry {
   readonly path: string;
   readonly method: DaemonRoute["method"];
   /** `null` for a prefix row, whose guard is asserted by its arm rather than by a path match. */
@@ -254,7 +254,7 @@ export interface RouteCatalogEntry {
   readonly surface: string | null;
 }
 
-export interface RouteSummary {
+interface RouteSummary {
   readonly status: "derived";
   readonly source: string;
   readonly served: number;
@@ -312,14 +312,14 @@ export function deriveRouteSummary(
 /* Junit                                                                      */
 /* -------------------------------------------------------------------------- */
 
-export interface JunitSummary {
+interface JunitSummary {
   readonly tests: number;
   readonly assertions: number | null;
   readonly failures: number;
   readonly skipped: number;
 }
 
-export type TestsCheck =
+type TestsCheck =
   | {
       readonly status: "measured";
       readonly tests: number;
@@ -434,7 +434,7 @@ export function deriveTestsCheck(
 /* Citations                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export interface CitationsSummary {
+interface CitationsSummary {
   readonly status: "measured" | "not_measured";
   readonly checked: number | null;
   readonly anchors: number | null;
@@ -447,7 +447,7 @@ export interface CitationsSummary {
   readonly command: string;
 }
 
-export interface CitationSeed {
+interface CitationSeed {
   readonly citations: readonly Citation[];
   readonly anchors: ReadonlyMap<string, string>;
   /** Newest mtime among the citing documents, as the observation instant. */
@@ -482,7 +482,7 @@ export function deriveCitationsSummary(
   };
 }
 
-export function unmeasuredCitationsSummary(reason: string): CitationsSummary {
+function unmeasuredCitationsSummary(reason: string): CitationsSummary {
   return {
     status: "not_measured",
     checked: null,
@@ -501,12 +501,12 @@ export function unmeasuredCitationsSummary(reason: string): CitationsSummary {
 /* Bridges                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export interface CensusValue {
+interface CensusValue {
   readonly legs: number;
   readonly tickets: number;
 }
 
-export interface WeblogValue {
+interface WeblogValue {
   readonly rows: number;
   readonly parsed: number;
   readonly matched: number;
@@ -525,7 +525,7 @@ export interface WeblogValue {
   readonly lineShoppers: number | null;
 }
 
-export interface DashboardBridge {
+interface DashboardBridge {
   readonly id: string;
   readonly label: string;
   readonly state: "measured" | "not_measured";
@@ -540,7 +540,7 @@ export interface DashboardBridge {
   readonly command?: string;
 }
 
-export interface CensusInput {
+interface CensusInput {
   /** Repo-relative path of the census that answered. */
   readonly source: string;
   /** The census date when it records one, else the file mtime; `null` when neither parsed. */
@@ -548,19 +548,19 @@ export interface CensusInput {
   readonly value: CensusValue | null;
 }
 
-export interface LiveBetsInput {
+interface LiveBetsInput {
   readonly pendingCount: number;
   /** The capture's own `capturedAt`, else the file mtime; `null` when neither parsed. */
   readonly asOf: string | null;
 }
 
-export interface WeblogInput {
+interface WeblogInput {
   readonly source: string;
   readonly asOf: string | null;
   readonly value: WeblogValue | null;
 }
 
-export interface BridgeInputs {
+interface BridgeInputs {
   readonly census: CensusInput | null;
   readonly liveBets: LiveBetsInput | null;
   readonly weblog: WeblogInput | null;
@@ -766,7 +766,7 @@ export function buildBridges(inputs: BridgeInputs): readonly DashboardBridge[] {
 /* Git head (no subprocess)                                                   */
 /* -------------------------------------------------------------------------- */
 
-export interface GitRef {
+interface GitRef {
   readonly head: string | null;
   readonly branch: string | null;
 }
@@ -839,7 +839,7 @@ export async function readGitRef(root: string = DEFAULT_ROOT): Promise<GitRef> {
 /* Status telemetry                                                           */
 /* -------------------------------------------------------------------------- */
 
-export interface DashboardStatus {
+interface DashboardStatus {
   readonly ok: boolean;
   readonly checks: Readonly<Record<string, "ok" | "error">>;
   readonly uptimeSeconds: number;
@@ -878,7 +878,7 @@ export function buildStatusTelemetry(
  * `webhook` are always `null`. Telegram's webhook URL embeds its bearer secret in the path, so
  * forwarding the status object as-is would leak the secret into a PII-guarded response.
  */
-export interface AutomationWsRelay {
+interface AutomationWsRelay {
   readonly status: "connected" | "disconnected" | "no_token" | "unavailable";
   readonly started: boolean;
   readonly lastFrameAtIso: string | null;
@@ -888,21 +888,21 @@ export interface AutomationWsRelay {
   readonly gatewayHost: string | null;
 }
 
-export interface AutomationCronSchedule {
+interface AutomationCronSchedule {
   readonly id: string;
   readonly name: string;
   readonly scheduleTime: string;
   readonly enabled: boolean;
 }
 
-export interface AutomationCron {
+interface AutomationCron {
   readonly engine: string;
   readonly total: number;
   readonly enabled: number;
   readonly schedules: readonly AutomationCronSchedule[];
 }
 
-export interface AutomationTelegram {
+interface AutomationTelegram {
   readonly mode: "simulation" | "live" | null;
   readonly modeReason: string | null;
   readonly tokenConfigured: boolean;
@@ -942,7 +942,7 @@ function normalizeAutomation(
 /* The envelope                                                               */
 /* -------------------------------------------------------------------------- */
 
-export interface RepoChecks {
+interface RepoChecks {
   readonly routeSurface: {
     readonly status: "derived";
     readonly value: number;
@@ -957,7 +957,7 @@ export interface RepoChecks {
   readonly docs: NotMeasured;
 }
 
-export interface RepoSummary {
+interface RepoSummary {
   readonly head: string | null;
   readonly branch: string | null;
   readonly routes: RouteSummary;
@@ -965,7 +965,7 @@ export interface RepoSummary {
   readonly checks: RepoChecks;
 }
 
-export interface DashboardSummary {
+interface DashboardSummary {
   readonly success: true;
   readonly schemaVersion: number;
   readonly generatedAt: string;
@@ -1221,7 +1221,7 @@ export async function graphFingerprint(
 /* Loader                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export interface LoadDashboardOptions {
+interface LoadDashboardOptions {
   readonly root?: string;
   readonly now?: Date;
   /** Process/report telemetry from the server; defaults to a local derivation. */

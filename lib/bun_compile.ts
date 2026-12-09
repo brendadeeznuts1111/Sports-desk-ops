@@ -85,7 +85,7 @@ export const BUN_COMPILE_TARGETS = [
 ] as const;
 export type BunCompileTarget = (typeof BUN_COMPILE_TARGETS)[number];
 
-export type CompileArgvErrorCode =
+type CompileArgvErrorCode =
   | "ERR_COMPILE_ENTRY_INVALID"
   | "ERR_COMPILE_OUTFILE_INVALID"
   | "ERR_COMPILE_TARGET_INVALID"
@@ -213,7 +213,7 @@ export function bunAdhocSignsOutput(
 export const BUN_ADHOC_SIGNATURE_IDENTIFIER = "a.out";
 
 /** The define map a compile inlines (empty for `constants: null`). */
-export function compileDefines(options: CompileBinaryOptions): DefineMap {
+function compileDefines(options: CompileBinaryOptions): DefineMap {
   const base =
     options.constants === null ? {} : buildConstantDefines(options.constants);
   return mergeDefineMaps(base, options.extraDefines ?? {});
@@ -312,7 +312,7 @@ export async function compileBinary(
 // ---------------------------------------------------------------------------------------------
 
 /** Oldest Bun whose `Bun.build({ compile })` surface this module is written against. */
-export const COMPILE_BUILD_MIN_BUN = "1.4.5";
+const COMPILE_BUILD_MIN_BUN = "1.4.5";
 
 /**
  * Every key {@link compileBuild} accepts, in ASCII order. Anything else is refused with
@@ -333,7 +333,6 @@ export const COMPILE_BUILD_OPTION_KEYS = [
   "plugins",
   "sourcemap",
 ] as const;
-export type CompileBuildOptionKey = (typeof COMPILE_BUILD_OPTION_KEYS)[number];
 
 /**
  * `bun compile` AOT keys that exist only on Bun canary / upstream `main`, not in a stable release
@@ -357,16 +356,16 @@ export const UPSTREAM_ONLY_COMPILE_KEYS = [
   "trimLocales",
 ] as const;
 
-export const COMPILE_BUILD_FORMATS = ["cjs", "esm"] as const;
-export type CompileBuildFormat = (typeof COMPILE_BUILD_FORMATS)[number];
+const COMPILE_BUILD_FORMATS = ["cjs", "esm"] as const;
+type CompileBuildFormat = (typeof COMPILE_BUILD_FORMATS)[number];
 
-export const COMPILE_BUILD_SOURCEMAPS = [
+const COMPILE_BUILD_SOURCEMAPS = [
   "external",
   "inline",
   "linked",
   "none",
 ] as const;
-export type CompileBuildSourcemap = (typeof COMPILE_BUILD_SOURCEMAPS)[number];
+type CompileBuildSourcemap = (typeof COMPILE_BUILD_SOURCEMAPS)[number];
 
 /** Input to {@link compileBuild}: {@link CompileBinaryOptions} minus raw argv, plus typed knobs. */
 export interface CompileBuildRequest {
@@ -393,7 +392,7 @@ export interface CompileBuildRequest {
   readonly plugins?: readonly BunPlugin[];
 }
 
-export type UnsupportedCompileOptionCode =
+type UnsupportedCompileOptionCode =
   | "ERR_COMPILE_OPTION_UNKNOWN"
   | "ERR_COMPILE_OPTION_UPSTREAM_ONLY"
   | "ERR_COMPILE_OPTION_INVALID"
@@ -505,7 +504,7 @@ function assertBooleanOption(option: string, value: unknown): void {
 }
 
 /** A validated request with `features` / `drop` normalized to sorted unique arrays. */
-export interface NormalizedCompileBuildRequest extends CompileBuildRequest {
+interface NormalizedCompileBuildRequest extends CompileBuildRequest {
   readonly features: readonly string[];
   readonly drop: readonly string[];
 }
@@ -514,7 +513,7 @@ export interface NormalizedCompileBuildRequest extends CompileBuildRequest {
  * Validate a request against the stable allow-list. Unknown and canary-only keys, bad targets,
  * formats, sourcemaps and names all fail loudly; nothing is dropped silently.
  */
-export function normalizeCompileBuildRequest(
+function normalizeCompileBuildRequest(
   request: CompileBuildRequest,
 ): NormalizedCompileBuildRequest {
   if (request === null || typeof request !== "object") {
@@ -603,7 +602,7 @@ export function compileBuildConfig(
 }
 
 /** The `bun build` flags (beyond {@link compileArgv}'s contract) a request mirrors to, in order. */
-export function compileBuildExtraArgs(request: CompileBuildRequest): string[] {
+function compileBuildExtraArgs(request: CompileBuildRequest): string[] {
   const req = normalizeCompileBuildRequest(request);
   if (req.plugins !== undefined && req.plugins.length > 0) {
     throw new UnsupportedCompileOptionError(
@@ -642,13 +641,13 @@ export function compileBuildArgv(request: CompileBuildRequest): string[] {
 }
 
 /** One metafile row: a path and its byte count. */
-export interface CompileMetafileEntry {
+interface CompileMetafileEntry {
   readonly bytes: number;
   readonly path: string;
 }
 
 /** `metafile` reduced to sorted `{ path, bytes }` rows and totals (stable across runs). */
-export interface CompileMetafileSummary {
+interface CompileMetafileSummary {
   readonly inputBytes: number;
   readonly inputs: readonly CompileMetafileEntry[];
   readonly outputBytes: number;
@@ -695,7 +694,7 @@ export interface CompileBuildReportData {
 }
 
 /** Options for {@link formatCompileBuildReport}; `colors` defaults to `Bun.enableANSIColors`. */
-export interface CompileBuildReportFormatOptions {
+interface CompileBuildReportFormatOptions {
   readonly colors?: boolean;
 }
 

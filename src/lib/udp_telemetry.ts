@@ -18,16 +18,16 @@ import {
 } from "./binary_type.ts";
 
 /** ASCII "SDUP" magic header (`0x53445550`). */
-export const UDP_TELEMETRY_MAGIC = 0x53445550;
-export const UDP_TELEMETRY_VERSION = 1;
-export const UDP_TELEMETRY_HEADER_BYTES = 24;
-export const UDP_TELEMETRY_CRC_BYTES = 4;
+const UDP_TELEMETRY_MAGIC = 0x53445550;
+const UDP_TELEMETRY_VERSION = 1;
+const UDP_TELEMETRY_HEADER_BYTES = 24;
+const UDP_TELEMETRY_CRC_BYTES = 4;
 export const UDP_TELEMETRY_OVERHEAD_BYTES =
   UDP_TELEMETRY_HEADER_BYTES + UDP_TELEMETRY_CRC_BYTES;
 /** Conservative IPv4/IPv6 safe MTU payload ceiling to avoid kernel IP fragmentation. */
 export const MAX_UDP_DATAGRAM_BYTES = 1_400;
 
-export const UDP_TELEMETRY_KINDS = [
+const UDP_TELEMETRY_KINDS = [
   "tick",
   "volume_ping",
   "heartbeat",
@@ -64,7 +64,7 @@ export interface UdpTelemetryFrame {
   readonly crc32: number;
 }
 
-export interface UdpTelemetryFrameInput {
+interface UdpTelemetryFrameInput {
   readonly kind: UdpTelemetryKind;
   readonly seq: number;
   readonly timestampMs?: number;
@@ -72,7 +72,7 @@ export interface UdpTelemetryFrameInput {
   readonly payload: string;
 }
 
-export type UdpDecodeErrorReason =
+type UdpDecodeErrorReason =
   | "truncated"
   | "too_short"
   | "bad_magic"
@@ -81,7 +81,7 @@ export type UdpDecodeErrorReason =
   | "length_mismatch"
   | "bad_crc";
 
-export type UdpDecodeResult =
+type UdpDecodeResult =
   | { readonly ok: true; readonly frame: UdpTelemetryFrame }
   | { readonly ok: false; readonly reason: UdpDecodeErrorReason };
 
@@ -228,10 +228,9 @@ export function decodeUdpTelemetryFrame(
   };
 }
 
-export type UdpSequenceStatus =
-  "in_order" | "gap" | "duplicate" | "out_of_order";
+type UdpSequenceStatus = "in_order" | "gap" | "duplicate" | "out_of_order";
 
-export interface UdpSequenceObservation {
+interface UdpSequenceObservation {
   readonly status: UdpSequenceStatus;
   readonly gap: number;
 }
@@ -307,7 +306,7 @@ export class UdpPeerSequenceTracker {
   }
 }
 
-export interface UdpTelemetryPublisherOptions {
+interface UdpTelemetryPublisherOptions {
   readonly targetHost: string;
   readonly targetPort: number;
   readonly bindHost?: string;
@@ -482,12 +481,12 @@ export async function createUdpTelemetryPublisher(
   };
 }
 
-export interface UdpPeerEndpoint {
+interface UdpPeerEndpoint {
   readonly address: string;
   readonly port: number;
 }
 
-export interface UdpTelemetryFanoutOptions {
+interface UdpTelemetryFanoutOptions {
   readonly bindHost?: string;
   readonly bindPort?: number;
   readonly peers?: readonly UdpPeerEndpoint[];
@@ -697,12 +696,12 @@ export interface UdpTelemetryDelivery {
   readonly seqGap: number;
 }
 
-export interface UdpMulticastMembership {
+interface UdpMulticastMembership {
   readonly group: string;
   readonly interfaceAddress?: string;
 }
 
-export interface UdpTelemetryReceiverOptions {
+interface UdpTelemetryReceiverOptions {
   readonly hostname?: string;
   readonly port?: number;
   readonly maxTrackedPeers?: number;

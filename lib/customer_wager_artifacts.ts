@@ -107,7 +107,7 @@ export function normalizeCustomerId(input: string): string {
 }
 
 /** Every artifact this review can read, in the order the loader reports them. */
-export const REVIEW_ARTIFACT_IDS = [
+const REVIEW_ARTIFACT_IDS = [
   "pending",
   "ticker",
   "graded_today",
@@ -118,7 +118,7 @@ export const REVIEW_ARTIFACT_IDS = [
   "book",
 ] as const;
 
-export type ReviewArtifactId = (typeof REVIEW_ARTIFACT_IDS)[number];
+type ReviewArtifactId = (typeof REVIEW_ARTIFACT_IDS)[number];
 
 export interface ArtifactFile {
   readonly id: ReviewArtifactId;
@@ -133,7 +133,7 @@ export interface ArtifactFile {
   readonly note: string | null;
 }
 
-export interface ReviewArtifactPaths {
+interface ReviewArtifactPaths {
   readonly pending: string;
   readonly ticker: string;
   readonly gradedToday: string;
@@ -145,7 +145,7 @@ export interface ReviewArtifactPaths {
   readonly book: string;
 }
 
-export interface ReviewPathOverrides {
+interface ReviewPathOverrides {
   readonly pending?: string;
   readonly ticker?: string;
   readonly gradedToday?: string;
@@ -165,9 +165,7 @@ const USERS_REPORT_GLOB = "Scratch/gslive-reports-*/users-report-*.json";
  * TTN97, while the 16:07 export carries the account). Choosing only the newest silently erased
  * the identity and the baseline-stake row.
  */
-export async function listUsersReportPaths(
-  root: string,
-): Promise<readonly string[]> {
+async function listUsersReportPaths(root: string): Promise<readonly string[]> {
   const glob = new Bun.Glob(USERS_REPORT_GLOB);
   const candidates: Array<{ path: string; mtimeMs: number }> = [];
   for await (const relative of glob.scan({ cwd: root, absolute: true })) {
@@ -277,7 +275,7 @@ async function readArtifact(
 /* -------------------------------------------------------------------------- */
 
 /** American odds from a trailing price on the selection text ("Ben Kohles +3300"). */
-export function americanOddsFromText(selection: string): number | null {
+function americanOddsFromText(selection: string): number | null {
   const match = selection.match(/([+-]\d{2,6})\s*$/);
   if (match === null) return null;
   const parsed = Number(match[1]);
@@ -368,7 +366,7 @@ export interface PendingCaptureTotals {
   readonly acceptEqualsGame: number;
 }
 
-export function pendingCaptureTotals(value: unknown): PendingCaptureTotals {
+function pendingCaptureTotals(value: unknown): PendingCaptureTotals {
   const doc = asRow(value);
   const games = doc === null ? rowsOf(value) : rowsOf(doc["games"]);
   const customers = new Set<string>();
@@ -400,7 +398,7 @@ export function pendingCaptureTotals(value: unknown): PendingCaptureTotals {
   };
 }
 
-export interface TickerWagerRow {
+interface TickerWagerRow {
   readonly customerId: string;
   readonly agent: string;
   readonly wagerType: string;
@@ -539,13 +537,13 @@ export function usersReportRows(value: unknown): readonly UsersReportRow[] {
   return out;
 }
 
-export interface RosterPlayerRow {
+interface RosterPlayerRow {
   readonly customerId: string;
   readonly agent: string;
 }
 
 /** `Scratch/raw-f402-list-agents.json` — the agent roster (`PLAYERS[]`). */
-export function rosterPlayerRows(value: unknown): readonly RosterPlayerRow[] {
+function rosterPlayerRows(value: unknown): readonly RosterPlayerRow[] {
   const doc = asRow(value);
   const players = doc === null ? rowsOf(value) : rowsOf(doc["PLAYERS"]);
   const out: RosterPlayerRow[] = [];
@@ -606,7 +604,7 @@ export function ledgerTenure(
   };
 }
 
-export interface LedgerTenurePopulationRow {
+interface LedgerTenurePopulationRow {
   readonly tickets: number;
   readonly wageredUsd: number;
   readonly netUsd: number;
@@ -617,7 +615,7 @@ export interface LedgerTenurePopulationRow {
  * describe the ledger-tenure population, not the platform: the block is whatever the bundle builder
  * carried (6,998 accounts on the 2026-11-16 artifact), and the review labels it that way.
  */
-export function ledgerTenurePopulation(
+function ledgerTenurePopulation(
   value: unknown,
 ): readonly LedgerTenurePopulationRow[] | null {
   const doc = asRow(value);
@@ -733,7 +731,7 @@ export function platformDayContext(
   };
 }
 
-export interface BookPresence {
+interface BookPresence {
   readonly totalCustomers: number;
   readonly found: boolean;
 }
@@ -774,7 +772,7 @@ export interface LoadedCustomerWagerArtifacts {
   readonly book: BookPresence | null;
 }
 
-export interface LoadCustomerWagerArtifactsOptions {
+interface LoadCustomerWagerArtifactsOptions {
   readonly customerId: string;
   /** Checkout root the default paths are relative to. */
   readonly root: string;
@@ -782,7 +780,7 @@ export interface LoadCustomerWagerArtifactsOptions {
   readonly overrides?: ReviewPathOverrides;
 }
 
-export interface DuplicateGradedRow {
+interface DuplicateGradedRow {
   readonly key: string;
   readonly keptFrom: string;
   readonly droppedFrom: string;

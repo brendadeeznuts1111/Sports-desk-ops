@@ -82,12 +82,12 @@ export function invalidReleaseAgeExcludes(raw: unknown): string[] {
  */
 export const TRUSTED_DEPENDENCIES_POLICY: readonly string[] = [];
 
-export type TrustedDependenciesSources = {
+type TrustedDependenciesSources = {
   readonly manifest: readonly string[];
   readonly lock: readonly string[];
 };
 
-export type TrustedDependenciesPolicyResult = {
+type TrustedDependenciesPolicyResult = {
   readonly ok: boolean;
   readonly detail: string;
   readonly issues: readonly string[];
@@ -102,7 +102,7 @@ function trustedListEqual(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /** Parse `trustedDependencies`; `undefined` / non-array → `null` (policy requires an explicit array). */
-export function normalizeTrustedDependencies(raw: unknown): string[] | null {
+function normalizeTrustedDependencies(raw: unknown): string[] | null {
   if (raw === undefined) return null;
   if (!Array.isArray(raw)) return null;
   if (!raw.every((entry) => typeof entry === "string")) return null;
@@ -166,7 +166,7 @@ export async function auditTrustedDependencies(
   });
 }
 
-export const WORKSPACE_DEP_GROUPS = [
+const WORKSPACE_DEP_GROUPS = [
   "dependencies",
   "devDependencies",
   "peerDependencies",
@@ -175,7 +175,7 @@ export const WORKSPACE_DEP_GROUPS = [
 
 export type WorkspaceDependencyGroup = (typeof WORKSPACE_DEP_GROUPS)[number];
 
-export interface OverrideCatalogRef {
+interface OverrideCatalogRef {
   /** JSON path inside `overrides`, e.g. `overrides.webpack`. */
   readonly path: string;
   /** Package the entry overrides — the nearest ancestor key that is not `.`. */
@@ -184,7 +184,7 @@ export interface OverrideCatalogRef {
 }
 
 /** A `link:` target is either a directory or a package registered with `bun link`. */
-export type LinkSpecifier =
+type LinkSpecifier =
   | { readonly kind: "path"; readonly path: string }
   | { readonly kind: "name"; readonly name: string };
 
@@ -250,7 +250,7 @@ export function globalBunfigPath(
   return path.join(env.HOME ?? "", ".bunfig.toml");
 }
 
-export type WorkspaceNames = Record<string, string | undefined>;
+type WorkspaceNames = Record<string, string | undefined>;
 
 type RawManifest = {
   name?: unknown;
@@ -311,7 +311,7 @@ export interface WorkspacePackageInfo {
   readonly bin: Readonly<Record<string, string>>;
 }
 
-export interface WorkspaceInspection {
+interface WorkspaceInspection {
   /** Absolute checkout root; `link:` paths resolve against it. */
   readonly root: string;
   readonly rootPrivate: boolean;
@@ -335,7 +335,7 @@ export interface WorkspaceEdge {
   readonly group: WorkspaceDependencyGroup;
 }
 
-export type WorkspaceGraphIssueKind =
+type WorkspaceGraphIssueKind =
   | "missing-target"
   | "unlinked-workspace-dep"
   | "duplicate-workspace-name"
@@ -344,13 +344,13 @@ export type WorkspaceGraphIssueKind =
   | "missing-link-target"
   | "cycle";
 
-export interface WorkspaceGraphIssue {
+interface WorkspaceGraphIssue {
   readonly kind: WorkspaceGraphIssueKind;
   readonly dir: string;
   readonly detail: string;
 }
 
-export interface WorkspaceGraphAnalysis {
+interface WorkspaceGraphAnalysis {
   readonly edges: readonly WorkspaceEdge[];
   readonly issues: readonly WorkspaceGraphIssue[];
   /** Kahn topological waves across child (`packages/*`) workspaces. */
@@ -360,20 +360,20 @@ export interface WorkspaceGraphAnalysis {
   readonly cycles: readonly (readonly string[])[];
 }
 
-export interface UndeclaredWorkspaceImport {
+interface UndeclaredWorkspaceImport {
   readonly dir: string;
   readonly file: string;
   readonly specifier: string;
   readonly packageName: string;
 }
 
-export interface WorkspaceSelfContainmentReport {
+interface WorkspaceSelfContainmentReport {
   readonly scannedFiles: number;
   readonly scannedImports: number;
   readonly undeclaredImports: readonly UndeclaredWorkspaceImport[];
 }
 
-export interface WorkspaceNodeModulesStatus {
+interface WorkspaceNodeModulesStatus {
   readonly dir: string;
   readonly name: string;
   readonly expectedLinks: readonly string[];
@@ -382,13 +382,13 @@ export interface WorkspaceNodeModulesStatus {
   readonly brokenLinks: readonly string[];
 }
 
-export interface WorkspaceInstallLayoutReport {
+interface WorkspaceInstallLayoutReport {
   readonly storeMode: "isolated" | "hoisted" | "missing";
   readonly workspaceLinks: readonly WorkspaceNodeModulesStatus[];
   readonly nshVersionDrift: readonly string[];
 }
 
-export interface RootWorkspaceHygieneReport {
+interface RootWorkspaceHygieneReport {
   readonly rootPrivate: boolean;
   readonly externalDeps: readonly string[];
   readonly externalDevDeps: readonly string[];
@@ -441,7 +441,7 @@ function diffCatalogMap(
   }
 }
 
-export interface WorkspaceCatalogSyncReport {
+interface WorkspaceCatalogSyncReport {
   readonly rootEntries: number;
   readonly namedCatalogs: number;
   /** False when the repo has no bun.lock; the "single bun.lock" gate owns that failure. */

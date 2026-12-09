@@ -61,7 +61,7 @@ export const DESK_ROLE_IDS = [
 export type DeskRoleId = (typeof DESK_ROLE_IDS)[number];
 
 export const F402_PORTAL_ROLES = ["M", "A", "P", "U"] as const;
-export type F402PortalRole = (typeof F402_PORTAL_ROLES)[number];
+type F402PortalRole = (typeof F402_PORTAL_ROLES)[number];
 
 export const FORENSIC_ACTOR_ROLES = [
   "MASTER_MANAGER",
@@ -69,17 +69,17 @@ export const FORENSIC_ACTOR_ROLES = [
   "SYSTEM_GATEWAY",
   "SELF_PLAYER",
 ] as const;
-export type ForensicActorRole = (typeof FORENSIC_ACTOR_ROLES)[number];
+type ForensicActorRole = (typeof FORENSIC_ACTOR_ROLES)[number];
 
-export const TASK_BASIS_LABELS = [
+const TASK_BASIS_LABELS = [
   "[CODE]",
   "[OBSERVED]",
   "[UNVERIFIED]",
   "[ASSUMPTION]",
 ] as const;
-export type TaskBasisLabel = (typeof TASK_BASIS_LABELS)[number];
+type TaskBasisLabel = (typeof TASK_BASIS_LABELS)[number];
 
-export type PermissionLevel = "ALLOWED" | "GUARDED" | "DENIED";
+type PermissionLevel = "ALLOWED" | "GUARDED" | "DENIED";
 
 export const CHANNEL_IDS = [
   "EMAIL_INBOX",
@@ -90,12 +90,12 @@ export const CHANNEL_IDS = [
   "F402_TICKET_WIRE",
 ] as const;
 
-export type ChannelId = (typeof CHANNEL_IDS)[number];
+type ChannelId = (typeof CHANNEL_IDS)[number];
 
-export type InboxAccountabilityStatus =
+type InboxAccountabilityStatus =
   "INBOX_ZERO" | "ACK_PENDING" | "ACTION_SLA_ACTIVE" | "ESCALATED_TO_LEAD";
 
-export interface ChannelIntegrationSpec {
+interface ChannelIntegrationSpec {
   readonly id: ChannelId;
   readonly label: string;
   readonly protocol: string;
@@ -107,7 +107,7 @@ export interface ChannelIntegrationSpec {
   readonly description: string;
 }
 
-export interface DeskRoleSpec {
+interface DeskRoleSpec {
   readonly id: DeskRoleId;
   readonly label: string;
   readonly plane:
@@ -438,7 +438,7 @@ export const CHANNEL_INTEGRATIONS: readonly ChannelIntegrationSpec[] = [
   },
 ];
 
-export interface PortalRoleContract {
+interface PortalRoleContract {
   readonly role: F402PortalRole;
   readonly name: string;
   readonly forensicRole: ForensicActorRole;
@@ -495,7 +495,7 @@ export const PORTAL_ROLE_CONTRACTS: readonly PortalRoleContract[] = [
   },
 ];
 
-export interface RbacCapabilityRow {
+interface RbacCapabilityRow {
   readonly capability: string;
   readonly surface: string;
   readonly permissions: Readonly<Record<DeskRoleId, PermissionLevel>>;
@@ -588,14 +588,14 @@ export const RBAC_PERMISSION_MATRIX: readonly RbacCapabilityRow[] = [
   },
 ];
 
-export type TaskAuditVerdict =
+type TaskAuditVerdict =
   | "VERIFIED_COMPLETE"
   | "READY_TO_CLOSE"
   | "ON_TRACK_WITH_DIRECTION"
   | "NEEDS_DIRECTION_OR_GOAL"
   | "EVIDENCE_MISSING";
 
-export interface GovernedTask {
+interface GovernedTask {
   readonly id: string;
   readonly priority: "P0" | "P1" | "P2" | "DONE";
   readonly title: string;
@@ -625,7 +625,7 @@ export interface GovernedTask {
   readonly issueUrl: string | null;
 }
 
-export interface TaskAuditSummary {
+interface TaskAuditSummary {
   readonly totalTasksAudited: number;
   readonly openTasksAudited: number;
   readonly doneTasksAudited: number;
@@ -641,7 +641,7 @@ export interface TaskAuditSummary {
   readonly auditPassed: boolean;
 }
 
-export interface ExecutiveDecision {
+interface ExecutiveDecision {
   readonly number: number;
   readonly decision: string;
   readonly rawOwner: string;
@@ -652,7 +652,7 @@ export interface ExecutiveDecision {
   readonly blocksTaskId: string;
 }
 
-export interface OracleGateStatus {
+interface OracleGateStatus {
   readonly gateKey: string;
   readonly status: "ready" | "blocked" | "unknown";
   readonly ownerRole: string;
@@ -660,7 +660,7 @@ export interface OracleGateStatus {
   readonly requires: string;
 }
 
-export interface OwnerScorecard {
+interface OwnerScorecard {
   readonly roleId: DeskRoleId;
   readonly label: string;
   readonly plane: DeskRoleSpec["plane"];
@@ -697,7 +697,7 @@ export interface OwnerScorecard {
   readonly valueSummary: string;
 }
 
-export interface GuardValueAttribution {
+interface GuardValueAttribution {
   readonly guardCode: string;
   readonly guardTitle: string;
   readonly targetSports: string;
@@ -709,7 +709,7 @@ export interface GuardValueAttribution {
   readonly ownerRoles: readonly DeskRoleId[];
 }
 
-export interface WeeklyValuePoint {
+interface WeeklyValuePoint {
   readonly weekCode: string;
   readonly weekLabel: string;
   readonly combinedTickets: number;
@@ -720,7 +720,7 @@ export interface WeeklyValuePoint {
   readonly keyCatalyst: string;
 }
 
-export interface BridgeLeadSummary {
+interface BridgeLeadSummary {
   readonly customerId: string;
   readonly agentId: string;
   readonly wallet: string;
@@ -732,7 +732,7 @@ export interface BridgeLeadSummary {
   readonly ownerRole: DeskRoleId;
 }
 
-export interface PlaneBirdseyeSummary {
+interface PlaneBirdseyeSummary {
   readonly plane: DeskRoleSpec["plane"];
   readonly label: string;
   readonly roleIds: readonly DeskRoleId[];
@@ -753,7 +753,7 @@ export interface PlaneBirdseyeSummary {
   readonly telemetryHeadline: string;
 }
 
-export interface TeamValueTelemetry {
+interface TeamValueTelemetry {
   readonly backtest4Wk: {
     readonly generatedAtIso: string;
     readonly windowStartIso: string;
@@ -823,9 +823,7 @@ export interface TeamValueTelemetry {
   readonly planeSummaries: readonly PlaneBirdseyeSummary[];
 }
 
-export const GUARD_ROLE_OWNERSHIP: Readonly<
-  Record<string, readonly DeskRoleId[]>
-> = {
+const GUARD_ROLE_OWNERSHIP: Readonly<Record<string, readonly DeskRoleId[]>> = {
   GUARD_1_PROBIT_ALT_SUBSET_BLOCK: ["settlement", "RISK_DESK_ANALYST"],
   GUARD_2_WSS_500MS_STEPPED_LINE: ["operator", "RISK_DESK_ANALYST"],
   GUARD_3_DYNAMIC_1Q_4Q_PERIOD_PRICER: ["settlement", "client/seam"],
@@ -834,14 +832,14 @@ export const GUARD_ROLE_OWNERSHIP: Readonly<
   GUARD_6_180S_TRAP_QUARANTINE: ["RISK_DESK_ANALYST", "operator"],
 };
 
-export const PLANE_LABELS: Readonly<Record<DeskRoleSpec["plane"], string>> = {
+const PLANE_LABELS: Readonly<Record<DeskRoleSpec["plane"], string>> = {
   "ops-execution": "Ops & Seam Execution Plane",
   "security-compliance": "Security & Compliance Plane",
   "risk-settlement": "Risk & Settlement Plane",
   "upstream-stakeholder": "Upstream Server & Business Plane",
 };
 
-export type WagerPatternArchetype =
+type WagerPatternArchetype =
   | "PER_OFFICE_SNIPER_RING"
   | "WHALE_ALT_SNIPER_PAIR"
   | "CROSS_OFFICE_TOUT_BURST"
@@ -853,7 +851,7 @@ export type WagerPatternArchetype =
   | "STEAM_CHASER_PAIR"
   | "CROSS_OFFICE_BEARD_BRIDGE";
 
-export interface WebLogModeGovernanceSpec {
+interface WebLogModeGovernanceSpec {
   readonly mode: IpTrackerModeCode;
   readonly name: string;
   readonly wireDateFormat: "MM/DD/YYYY" | "YYYY-MM-DD";
@@ -912,7 +910,7 @@ export const WEBLOG_MODE_CONTRACTS: readonly WebLogModeGovernanceSpec[] = [
   },
 ];
 
-export interface ClientProfilingTaskSpec {
+interface ClientProfilingTaskSpec {
   readonly taskId: string;
   readonly title: string;
   readonly goal: string;
@@ -920,7 +918,7 @@ export interface ClientProfilingTaskSpec {
   readonly verificationCommand: string;
 }
 
-export interface ClientWagerPatternProfile {
+interface ClientWagerPatternProfile {
   readonly profileId: string;
   readonly officeAgentId: string;
   readonly masterAgentId: string;
@@ -1090,7 +1088,7 @@ export function buildClientWagerPatternProfiles(): readonly ClientWagerPatternPr
   });
 }
 
-export interface RedTeamDrillSpec {
+interface RedTeamDrillSpec {
   readonly drillId: string;
   readonly code: string;
   readonly title: string;
@@ -1238,7 +1236,7 @@ export const RED_TEAM_DRILLS: readonly RedTeamDrillSpec[] = [
   },
 ];
 
-export interface AutobetLayoffStageSpec {
+interface AutobetLayoffStageSpec {
   readonly stageNumber: number;
   readonly stageCode: string;
   readonly title: string;
@@ -1326,7 +1324,7 @@ export const AUTOBET_LAYOFF_STAGES: readonly AutobetLayoffStageSpec[] = [
   },
 ];
 
-export interface AutobetLayoffOpportunitySpec {
+interface AutobetLayoffOpportunitySpec {
   readonly opportunityId: string;
   readonly rotation: string;
   readonly league: "CFB" | "NFL" | "NBA";
@@ -1503,7 +1501,7 @@ export const AUTOBET_LAYOFF_OPPORTUNITIES: readonly AutobetLayoffOpportunitySpec
     },
   ];
 
-export interface BetTickerFlowNodeSpec {
+interface BetTickerFlowNodeSpec {
   readonly nodeId: string;
   readonly stepNumber: number;
   readonly label: string;
@@ -1525,7 +1523,7 @@ export interface BetTickerFlowNodeSpec {
   readonly slaOrLatencyBudget: string;
 }
 
-export interface BetTickerFlowEdgeSpec {
+interface BetTickerFlowEdgeSpec {
   readonly edgeId: string;
   readonly fromNodeId: string;
   readonly toNodeId: string;
@@ -1858,13 +1856,13 @@ export function renderBetTickerMermaidFlowchart(): string {
   ].join("\n");
 }
 
-export type DecisionActorKind =
+type DecisionActorKind =
   | "HUMAN_TEAM_LEAD"
   | "HUMAN_DESK_OPERATOR"
   | "DUAL_HUMAN_SIGN_OFF"
   | "AUTOMATED_GOVERNOR_WITH_HUMAN_ACK";
 
-export interface BetTickerDecisionAuditEntry {
+interface BetTickerDecisionAuditEntry {
   readonly logId: string;
   readonly timestampIso: string;
   readonly intentOrTicketId: string;
@@ -2201,7 +2199,7 @@ export const BET_TICKER_DECISION_AUDIT_LOG: readonly BetTickerDecisionAuditEntry
     },
   ] as const;
 
-export interface BetTickerEdgeCaseVariantSpec {
+interface BetTickerEdgeCaseVariantSpec {
   readonly variantId: string;
   readonly code: string;
   readonly category:
@@ -2401,7 +2399,7 @@ export const BET_TICKER_EDGE_CASE_VARIANTS: readonly BetTickerEdgeCaseVariantSpe
     },
   ] as const;
 
-export type TradingToolCategory =
+type TradingToolCategory =
   | "EXECUTION_PLANNING_AND_ROUTER"
   | "AUTOBET_LEDGER_AND_ARMING"
   | "LIVE_ORDERBOOK_SCANNER"
@@ -2411,7 +2409,7 @@ export type TradingToolCategory =
   | "SYNDICATE_GRAPH_AND_BACKTEST"
   | "OPERATOR_DX_AND_MCP";
 
-export interface DeskTradingToolSpec {
+interface DeskTradingToolSpec {
   readonly toolId: string;
   readonly code: string;
   readonly title: string;
@@ -2661,7 +2659,7 @@ export const DESK_TRADING_TOOLING_SUITE: readonly DeskTradingToolSpec[] = [
   },
 ] as const;
 
-export interface RoleTradingWorkstationSpec {
+interface RoleTradingWorkstationSpec {
   readonly roleId: DeskRoleId;
   readonly workstationTitle: string;
   readonly primaryToolIds: readonly string[];
@@ -2899,22 +2897,22 @@ export const ROLE_TRADING_WORKSTATIONS: readonly RoleTradingWorkstationSpec[] =
     },
   ] as const;
 
-export type WeakestLinkSeverity =
+type WeakestLinkSeverity =
   "CRITICAL_BOTTLENECK" | "HIGH_FRICTION" | "LATENCY_EXPOSURE";
 
-export type WeakestLinkBottleneckLayer =
+type WeakestLinkBottleneckLayer =
   | "RBAC_ROLE_AND_PLANE"
   | "INGESTION_AND_CRON_WIRE"
   | "SYNDICATE_FEED_AND_PNL"
   | "EXECUTION_QUEUE_AND_MAKER_TTL"
   | "CLIENT_WIRE_AND_DOM_SINKS";
 
-export type WeakestLinkRemediationStatus =
+type WeakestLinkRemediationStatus =
   | "ENHANCED_IN_CODE_AND_GOVERNANCE"
   | "CO_PILOT_FAILOVER_ACTIVE"
   | "HARNESS_READY_AWAITING_UPSTREAM";
 
-export interface WeakestLinkDiagnosticSpec {
+interface WeakestLinkDiagnosticSpec {
   readonly linkId: string;
   readonly code: string;
   readonly title: string;
@@ -3135,10 +3133,10 @@ export const DESK_WEAKEST_LINK_DIAGNOSTICS: readonly WeakestLinkDiagnosticSpec[]
     },
   ] as const;
 
-export type IssuePrResolutionStatus =
+type IssuePrResolutionStatus =
   "FIXED_AND_MERGED" | "FIXED_IN_CURRENT_PR" | "DISPATCHED_TO_TEAMMATE_INBOX";
 
-export interface GitHubIssueAndPrTriageEntry {
+interface GitHubIssueAndPrTriageEntry {
   readonly itemRef: string;
   readonly kind: "GITHUB_ISSUE" | "GITHUB_PR";
   readonly number: number;
@@ -3661,7 +3659,7 @@ export const GITHUB_ISSUE_AND_PR_TRIAGE_LEDGER: readonly GitHubIssueAndPrTriageE
     },
   ] as const;
 
-export interface WagerSurveillanceAndAutobetSummary {
+interface WagerSurveillanceAndAutobetSummary {
   readonly totalClientProfiles: number;
   readonly totalLinkedAccountsTracked: number;
   readonly totalBridgedPolymarketWallets: number;
@@ -3709,7 +3707,7 @@ export interface WagerSurveillanceAndAutobetSummary {
   readonly githubIssueAndPrTriageLedger: readonly GitHubIssueAndPrTriageEntry[];
 }
 
-export interface GovernanceFinding {
+interface GovernanceFinding {
   readonly code:
     | "TASK_MISSING_OWNER"
     | "TASK_UNMAPPED_OWNER"
@@ -4416,7 +4414,7 @@ export function parseTeamValueTelemetry(
   };
 }
 
-export interface BuildGovernanceOptions {
+interface BuildGovernanceOptions {
   readonly root?: string;
   readonly now?: Date;
   readonly tasksMarkdown?: string;

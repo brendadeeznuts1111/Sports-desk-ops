@@ -35,14 +35,14 @@ import {
 } from "./wager_card.ts";
 import { clipDisplay } from "./terminal_format.ts";
 
-export const CUSTOMER_WAGER_REVIEW_SCHEMA_VERSION = 1 as const;
+const CUSTOMER_WAGER_REVIEW_SCHEMA_VERSION = 1 as const;
 
 /** A ticket with at least this many wagers inside the span is treated as a generated card. */
 export const ROUND_ROBIN_MIN_WAGERS = 10;
 /** All the wagers must land inside this window for the burst to be one card, not a session. */
 export const ROUND_ROBIN_MAX_SPAN_MS = 5_000;
 /** A single wager this many times the baseline average is an escalation worth naming. */
-export const STAKE_ESCALATION_MIN_FACTOR = 10;
+const STAKE_ESCALATION_MIN_FACTOR = 10;
 /** Same selection re-bet at a price this many American points away is a reprice. */
 export const REPRICE_MIN_DELTA_POINTS = 100;
 /** A free play at or above this decimal price is a lottery ticket rather than a conversion. */
@@ -97,7 +97,7 @@ export interface ReviewSource extends ArtifactFile {
   readonly found: boolean;
 }
 
-export interface ReviewIdentity {
+interface ReviewIdentity {
   readonly customerId: string;
   readonly agent: string | null;
   readonly userIds: readonly string[];
@@ -108,7 +108,7 @@ export interface ReviewIdentity {
   readonly writers: readonly string[];
 }
 
-export interface PendingWagerView {
+interface PendingWagerView {
   readonly ticket: string;
   readonly wagerNumber: string;
   readonly placedAt: string;
@@ -122,7 +122,7 @@ export interface PendingWagerView {
   readonly toWinUsd: Money;
 }
 
-export interface PendingOutcome {
+interface PendingOutcome {
   readonly selection: string;
   readonly tickets: number;
   readonly riskUsd: Money;
@@ -132,7 +132,7 @@ export interface PendingOutcome {
   readonly netUsd: Money;
 }
 
-export interface PendingMarketScenario {
+interface PendingMarketScenario {
   readonly marketKey: string;
   readonly sport: string;
   readonly subSport: string;
@@ -146,7 +146,7 @@ export interface PendingMarketScenario {
   readonly note: string;
 }
 
-export interface PendingSummary {
+interface PendingSummary {
   readonly rows: number;
   readonly tickets: number;
   readonly riskUsd: Money;
@@ -170,7 +170,7 @@ export interface PendingSummary {
   readonly wagers: readonly PendingWagerView[];
 }
 
-export interface StructureBucket {
+interface StructureBucket {
   readonly label: string;
   readonly picks: number;
   readonly wagers: number;
@@ -183,7 +183,7 @@ export interface StructureBucket {
   readonly roiPct: number | null;
 }
 
-export interface SettledTicket {
+interface SettledTicket {
   readonly ticket: string;
   readonly placedAt: string;
   readonly wagers: number;
@@ -194,7 +194,7 @@ export interface SettledTicket {
   readonly parlayName: string | null;
 }
 
-export interface SettledConcentration {
+interface SettledConcentration {
   /** The denominator every sharePct in this block is taken over. */
   readonly denominatorUsd: number;
   readonly denominatorBasis: "settled_handle";
@@ -215,7 +215,7 @@ export interface SettledConcentration {
   readonly note: string;
 }
 
-export interface SettledSummary {
+interface SettledSummary {
   readonly rows: number;
   readonly tickets: number;
   readonly firstPlacedAt: string | null;
@@ -239,9 +239,9 @@ export interface SettledSummary {
   readonly concentration: SettledConcentration;
 }
 
-export type FindingSeverity = "info" | "low" | "medium" | "high";
+type FindingSeverity = "info" | "low" | "medium" | "high";
 
-export interface ReviewFinding {
+interface ReviewFinding {
   readonly id: string;
   readonly severity: FindingSeverity;
   readonly title: string;
@@ -249,12 +249,12 @@ export interface ReviewFinding {
   readonly evidence: Readonly<Record<string, unknown>>;
 }
 
-export interface LedgerCheck extends LedgerTenureTotals {
+interface LedgerCheck extends LedgerTenureTotals {
   readonly matchesSettled: boolean;
   readonly note: string | null;
 }
 
-export interface WinExpectation {
+interface WinExpectation {
   readonly settledWagers: number;
   readonly pricedWagers: number;
   /** Sum of the book's implied win probability per settled wager. */
@@ -264,7 +264,7 @@ export interface WinExpectation {
   readonly note: string;
 }
 
-export interface PeerStat {
+interface PeerStat {
   readonly value: number;
   readonly percentile: number | null;
   readonly median: number;
@@ -272,7 +272,7 @@ export interface PeerStat {
   readonly population: number;
 }
 
-export interface PeerComparison {
+interface PeerComparison {
   readonly tickets: PeerStat;
   readonly handleUsd: PeerStat;
   readonly netUsd: PeerStat;

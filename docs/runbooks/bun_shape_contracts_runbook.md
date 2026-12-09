@@ -706,7 +706,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/ArrayBufferSink)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/schema_binary.ts`
+- **Here:** no call site
 - **Evidence:** `test:tests/bun_capabilities.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/shared_array_buffer_contract.test.ts`, `probe:crypto.compress`
 
 #### Bun.BufferSource (type)
@@ -774,7 +774,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/gzipSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/schema_binary.ts`, `lib/http_compression.ts`
+- **Here:** `lib/http_compression.ts`, `lib/schema_binary.ts`
 - **Evidence:** `test:tests/blob_ingest.test.ts`, `test:tests/bridge_3c_reader.test.ts`, `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_runtime_contracts.test.ts`
 
 #### Bun.hash
@@ -943,7 +943,7 @@ When upstream moves: bump `packageManager`, `engines.bun`, `.bun-version` and `@
 
 - **Source:** declared in `bun-types@1.4.5` · [reference](https://bun.com/reference/bun/zstdCompressSync)
 - **Shape:** value: `function` · writable true · enumerable true
-- **Here:** `lib/schema_binary.ts`, `lib/docs_render_cache.ts`
+- **Here:** `lib/docs_render_cache.ts`, `lib/http_compression.ts`
 - **Evidence:** `test:tests/bun_compression_contract.test.ts`, `test:tests/bun_formats_and_utilities.test.ts`, `test:tests/bun_modules_surface.test.ts`, `test:tests/clv_slab.test.ts`
 
 #### Bun.zstdDecompress
