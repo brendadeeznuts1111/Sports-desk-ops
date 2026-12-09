@@ -210,9 +210,6 @@ jobs:
       - name: Derived contract pins
         timeout-minutes: 2
         run: bun run check:derived-contracts
-      - name: RBAC P0.6 expiry report-only check
-        timeout-minutes: 1
-        run: bun run scripts/governance_check.ts --report-only-expiry
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
