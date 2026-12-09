@@ -1065,6 +1065,23 @@ async function main(): Promise<number> {
     );
   }
 
+  if (
+    changed.some(
+      (f) =>
+        f === "lib/secret_manifest.ts" ||
+        f === "lib/credential_registry.ts" ||
+        f === "config/desk-credential-registry.json",
+    )
+  ) {
+    tasks.push(
+      runTask("check:credential-registry", [
+        "bun",
+        "run",
+        "scripts/check_credential_registry.ts",
+      ]),
+    );
+  }
+
   if (changedInstallGraph(changed)) {
     tasks.push(
       runTask(

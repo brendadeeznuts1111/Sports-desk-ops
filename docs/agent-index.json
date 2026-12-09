@@ -3,8 +3,8 @@
     "doc": 126,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 23,
-    "script": 429,
+    "runbook": 24,
+    "script": 430,
     "skill": 11
   },
   "entries": [
@@ -6075,6 +6075,38 @@
       "surface": "runbook"
     },
     {
+      "id": "runbook:docs/runbooks/desk_credential_registry.md",
+      "keywords": [
+        "config",
+        "covered",
+        "credential",
+        "desk",
+        "desk-credential-registry",
+        "desk_credential_registry",
+        "docs",
+        "every",
+        "json",
+        "key",
+        "list",
+        "names",
+        "names-only",
+        "only",
+        "owns",
+        "registry",
+        "repos",
+        "runbook",
+        "runbooks",
+        "stores",
+        "what",
+        "who"
+      ],
+      "kind": "runbook",
+      "name": "Desk credential registry",
+      "path": "docs/runbooks/desk_credential_registry.md",
+      "summary": "Desk credential registry — `config/desk-credential-registry.json` is the names-only list of every key and credential the",
+      "surface": "runbook"
+    },
+    {
       "id": "runbook:docs/runbooks/external-view-canary.md",
       "keywords": [
         "branch",
@@ -8298,6 +8330,25 @@
       "name": "check:closing-keywords",
       "path": "package.json",
       "summary": "bun run scripts/check_closing_keywords.ts"
+    },
+    {
+      "id": "script:check:credential-registry",
+      "keywords": [
+        "bun",
+        "check",
+        "check:credential-registry",
+        "check_credential_registry",
+        "credential",
+        "registry",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "check:credential-registry",
+      "path": "package.json",
+      "summary": "bun run scripts/check_credential_registry.ts"
     },
     {
       "id": "script:check:derived-contracts",
@@ -15547,5 +15598,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 683
+  "totalEntries": 685
 }
