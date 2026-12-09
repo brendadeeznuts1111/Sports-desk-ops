@@ -20,6 +20,7 @@
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { asRecord } from "../lib/json_fetch.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DEFAULTS = {
@@ -142,12 +143,6 @@ async function readJson(path: string): Promise<unknown | null> {
     // ignore: optional diagnostic JSON file returns null when absent or invalid
     return null;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 async function loadAdmin(path: string): Promise<AdminData | null> {

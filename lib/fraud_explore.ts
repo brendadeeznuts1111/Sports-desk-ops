@@ -14,6 +14,7 @@ import type {
   FraudCorpus,
   FraudPerception,
 } from "./fraud_logs.ts";
+import { asRecord as parseCatalog } from "./json_fetch.ts";
 
 /** Local exploration constants (reported in the payload, not hidden thresholds). */
 export const EXPLORATION_CONSTANTS = {
@@ -187,14 +188,6 @@ function availabilityFor(
   }
   const any = records.some((record) => probe.present(record));
   return { field, available: any, via: probe.via };
-}
-
-function parseCatalog(catalog: unknown): Record<string, unknown> | null {
-  return catalog !== null &&
-    typeof catalog === "object" &&
-    !Array.isArray(catalog)
-    ? (catalog as Record<string, unknown>)
-    : null;
 }
 
 function proposedEntries(catalog: unknown): readonly Record<string, unknown>[] {

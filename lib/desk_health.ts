@@ -1,3 +1,4 @@
+import { asRecord as asObject } from "./json_fetch.ts";
 /**
  * @file lib/desk_health.ts
  * @description Machine-readable data health for the desk panels.
@@ -165,12 +166,6 @@ interface ProbeResult {
   readonly status: number | null;
   readonly body: JsonObject | null;
   readonly error: string | null;
-}
-
-function asObject(value: unknown): JsonObject | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonObject)
-    : null;
 }
 
 function text(value: unknown): string | null {

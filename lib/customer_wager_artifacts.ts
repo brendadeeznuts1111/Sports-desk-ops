@@ -22,13 +22,9 @@ import { resolve } from "node:path";
 import { summarizeCardCorpus, type CardCorpus } from "./wager_card.ts";
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { WIRE_MONEY_PER_USD, usdFromWireCents } from "./wire_money.ts";
+import { asRecord as asRow } from "./json_fetch.ts";
 
 type JsonRow = Record<string, unknown>;
-
-const asRow = (value: unknown): JsonRow | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRow)
-    : null;
 
 const rowsOf = (value: unknown): readonly JsonRow[] =>
   Array.isArray(value)

@@ -1,3 +1,4 @@
+import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/customer_book_audit.ts
  * @description Data-quality audit for the customer book (`enriched_customers_full.json`).
@@ -32,12 +33,6 @@ export interface CustomerBookAudit {
   readonly byKind: Readonly<Record<CustomerBookIssueKind, number>>;
   readonly errors: number;
   readonly warnings: number;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function num(value: unknown): number {

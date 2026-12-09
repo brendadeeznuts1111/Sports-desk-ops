@@ -12,6 +12,7 @@ import type {
   HealthStatus,
   NormalizedAlertMetrics,
 } from "../packages/backend/src/health.ts";
+import { asRecord } from "./json_fetch.ts";
 
 export interface HealthCliFlags {
   readonly port: number;
@@ -192,12 +193,6 @@ Examples:
   bun run health -- --port 4024 --strict --no-drift-fail --json
   bun run cli health --daemon-only --json
   ./bin/dx health --port 4024 --watch --interval 3`;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function strOrNull(value: unknown): string | null {
