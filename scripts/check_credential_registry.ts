@@ -9,6 +9,7 @@
  */
 import {
   CredentialRegistryDriftError,
+  CredentialRegistryDuplicateStoreError,
   assertCredentialRegistryInStep,
 } from "../lib/credential_registry.ts";
 
@@ -22,7 +23,10 @@ try {
     `check:credential-registry ok: ${names.length} names (${inManifest} from lib/secret_manifest.ts), ${Object.keys(registry.stores).length} stores`,
   );
 } catch (error) {
-  if (error instanceof CredentialRegistryDriftError) {
+  if (
+    error instanceof CredentialRegistryDuplicateStoreError ||
+    error instanceof CredentialRegistryDriftError
+  ) {
     console.error(`${error.name}: ${error.message}`);
     process.exit(1);
   }

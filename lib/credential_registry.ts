@@ -99,6 +99,18 @@ export class CredentialRegistryDriftError extends Error {
   }
 }
 
+export const DUPLICATE_STORE_PROBLEM = "CredentialRegistryDuplicateStoreError";
+
+/** Raised when one credential lists the same store twice (any entry name). */
+export class CredentialRegistryDuplicateStoreError extends Error {
+  override readonly name = DUPLICATE_STORE_PROBLEM;
+  constructor(readonly problems: readonly string[]) {
+    super(
+      `config/desk-credential-registry.json lists the same store twice for one credential:\n  - ${problems.join("\n  - ")}`,
+    );
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -356,6 +368,17 @@ export function credentialRegistryDrift(
     if (!isSorted(entry.storage.map(storageKey))) {
       problems.push(`${name}: storage is not sorted by store then name`);
     }
+    const storeIdsListed = entry.storage.map((storage) => storage.store);
+    const repeatedStores = [
+      ...new Set(
+        storeIdsListed.filter((id, i) => storeIdsListed.indexOf(id) !== i),
+      ),
+    ].sort(compareCodeUnits);
+    for (const id of repeatedStores) {
+      problems.push(
+        `CredentialRegistryDuplicateStoreError: ${name} lists store ${id} more than once`,
+      );
+    }
     const expectedRotation =
       entry.kind === "config" ? "not-applicable" : "owner-only";
     if (entry.rotation !== expectedRotation) {
@@ -447,6 +470,9 @@ export async function assertCredentialRegistryInStep(
 ): Promise<CredentialRegistry> {
   const registry = await loadCredentialRegistry(file);
   const problems = credentialRegistryDrift(registry);
+  if (problems.some((p) => p.startsWith(DUPLICATE_STORE_PROBLEM))) {
+    throw new CredentialRegistryDuplicateStoreError(problems);
+  }
   if (problems.length > 0) throw new CredentialRegistryDriftError(problems);
   return registry;
 }

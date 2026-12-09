@@ -109,7 +109,8 @@ bun test tests/credential_registry.test.ts
 It fails with `CredentialRegistryDriftError` when any `envName` or `keychainName` in
 `lib/secret_manifest.ts` is missing or different in the registry, when an entry claims the manifest
 but is not in it, when a store is undeclared, when an active repo has no `coverage` entry, when a repo outside the
-active set is used, when `coverage.status` is `complete` while gaps remain, when keys or lists are not sorted, or when a property
+active set is used, when `coverage.status` is `complete` while gaps remain, when one credential lists the same store twice (reported as
+`CredentialRegistryDuplicateStoreError`), when keys or lists are not sorted, or when a property
 named `value`, `secret`, `token` or `password` appears. `bun run verify:fast` runs it when
 `lib/secret_manifest.ts`, `lib/credential_registry.ts` or the registry changes.
 

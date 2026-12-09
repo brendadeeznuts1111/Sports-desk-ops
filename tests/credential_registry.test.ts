@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   CREDENTIAL_REGISTRY_PATH,
   CredentialRegistryDriftError,
+  CredentialRegistryDuplicateStoreError,
   assertCredentialRegistryInStep,
   credentialRegistryDrift,
   loadCredentialRegistry,
@@ -140,6 +141,51 @@ describe("desk credential registry", () => {
     expect(problems).toContain(
       "$.value: property name suggests a value; the registry is names-only",
     );
+  });
+
+  test("a credential listing the same store twice fails with CredentialRegistryDuplicateStoreError", async () => {
+    // Start from the checked-in JSON and add back the f402-api-token fallback
+    // under the canonical document-proxy service, in sorted position.
+    const raw = await rawRegistry();
+    const credentials = raw.credentials as Record<
+      string,
+      { storage: { name?: string; store: string }[] }
+    >;
+    const entry = credentials.F402_API_TOKEN;
+    if (entry === undefined) throw new Error("F402_API_TOKEN missing");
+    const key = (s: { name?: string; store: string }) =>
+      `${s.store}\0${s.name ?? ""}`;
+    entry.storage = [
+      ...entry.storage,
+      {
+        name: "f402-api-token",
+        store: "keychain:com.bookdeskops.document-proxy",
+      },
+    ].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    const problems: string[] = [];
+    const duplicated = parseCredentialRegistry(raw, problems);
+    expect(problems).toEqual([]);
+    if (duplicated === null)
+      throw new Error("duplicated registry did not parse");
+    expect(credentialRegistryDrift(duplicated)).toContain(
+      "CredentialRegistryDuplicateStoreError: F402_API_TOKEN lists store keychain:com.bookdeskops.document-proxy more than once",
+    );
+    const file = path.join(
+      tmpdir(),
+      `credential-registry-duplicate-${process.pid}.json`,
+    );
+    await Bun.write(file, JSON.stringify(raw, null, 2));
+    try {
+      const error = await assertCredentialRegistryInStep(file).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(CredentialRegistryDuplicateStoreError);
+      expect((error as Error).name).toBe(
+        "CredentialRegistryDuplicateStoreError",
+      );
+    } finally {
+      await Bun.file(file).delete();
+    }
   });
 
   test("drift surfaces as CredentialRegistryDriftError", async () => {
