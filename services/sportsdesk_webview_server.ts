@@ -4048,13 +4048,19 @@ export function startServer(options?: ServerOptions) {
             ? err
             : "An unexpected error occurred";
 
+      // An unreadable execution ledger fails closed as a named 503, not an anonymous 500. Matched
+      // by name so this stays below the line-pinned citations (no new import above them).
+      const ledgerDown =
+        err instanceof Error && err.name === "ExecutionLedgerUnreadableError";
       return Response.json(
         {
           success: false,
-          error: "Internal Server Error",
+          error: ledgerDown
+            ? "EXECUTION_LEDGER_UNREADABLE"
+            : "Internal Server Error",
           message,
         },
-        { status: 500, headers: baseHeaders },
+        { status: ledgerDown ? 503 : 500, headers: baseHeaders },
       );
     },
   } satisfies BridgeServeConfig;

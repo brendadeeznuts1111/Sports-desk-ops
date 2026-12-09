@@ -44,7 +44,7 @@ const PENDING: BetReportTicketWire = {
   betGroupResult: null,
 };
 
-const cents = (n: number) => BigInt(n);
+const cents = BigInt;
 
 describe("getBetReport ticket reading", () => {
   test("`bet` is the ticket stake and action is min(stake, toWin)", () => {

@@ -31,6 +31,7 @@
 
 import { appendFile } from "node:fs/promises";
 
+import { DEFAULT_TELEGRAM_TIMEOUT_MS } from "../lib/threshold_alert_engine.ts";
 import {
   resolveR2ProbeTransport,
   type R2ProbeFetcher,
@@ -117,12 +118,21 @@ async function probeAll(
   return Promise.all(targets.map((t) => probeOne(t, timeoutMs, fetchImpl)));
 }
 
+function isTimeoutError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    err.name === "TimeoutError"
+  );
+}
+
 /**
  * POST to Telegram with HTML parse mode. Returns `true` on `ok:true`, `false` on any other
  * outcome (network, non-200, parse_mode rejection). The caller decides what to do with
  * failure; we never throw.
  */
-async function sendTelegram(
+export async function sendTelegram(
   botToken: string,
   chatId: string,
   text: string,
@@ -139,6 +149,9 @@ async function sendTelegram(
           parse_mode: "HTML",
           disable_web_page_preview: true,
         }),
+        // A hung Telegram connection must not stall the alerter; the abort error's message is
+        // logged below, never the error object (its `.path` carries the bot token).
+        signal: AbortSignal.timeout(DEFAULT_TELEGRAM_TIMEOUT_MS),
       },
     );
     let body: { ok?: boolean; description?: string } = {};
@@ -147,7 +160,9 @@ async function sendTelegram(
         ok?: boolean;
         description?: string;
       };
-    } catch {
+    } catch (err) {
+      // A deadline that fires while the body streams is a timeout, not an empty body.
+      if (isTimeoutError(err)) throw err;
       // ignore: non-JSON Telegram error bodies still surface HTTP status below
     }
     if (response.ok && body.ok === true) {
@@ -159,6 +174,12 @@ async function sendTelegram(
       detail: `telegram HTTP ${response.status} ${body.description ?? "(no description)"}`,
     };
   } catch (err) {
+    if (isTimeoutError(err)) {
+      return {
+        ok: false,
+        detail: `telegram request timed out after ${DEFAULT_TELEGRAM_TIMEOUT_MS}ms`,
+      };
+    }
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, detail: `telegram fetch threw: ${message}` };
   }

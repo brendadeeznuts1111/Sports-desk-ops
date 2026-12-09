@@ -3,10 +3,6 @@
 Operator tooling for the Fantasy402 sports desk: ingestion, settlement, combo/CLV analytics, the R2
 portal and the VPS service. Bun **1.4.5** (`package.json` `engines.bun` / `.bun-version`).
 
-The pinned runtime is stable `1.4.5+a7733435c`. Some notes below were first measured on canary
-builds (`1.4.4-canary.1`, `1.4.5-canary.1`); where a behaviour exists only on a canary the note says
-so. Re-check any version-scoped claim against the pin before relying on it.
-
 Landed engineering standards (runtime pin, `Bun.semver`, `int32`, `ClvSlab`, MCP discovery,
 WebP metadata, Keychain signing, F402 / PLIVE read-only pipelines, core-vs-brand
 separation, code style, and the gate script map) are in [docs/engineering-standards.md](docs/engineering-standards.md).
@@ -16,22 +12,9 @@ separation, code style, and the gate script map) are in [docs/engineering-standa
 ### Inner loop — during development
 
 Pull requests and `dev` pushes run **`market-index`**, **`verify-changed`**, **`lint-native`**
-(canary: `verify:lint-surface`, `lint:native`, `lint:native:type-aware`,
-`lint:floating-promises:baseline`, `lint:no-cast-to-brand:baseline`), and
-(on `main`-targeted PRs) **`code-mode`**. Inside **`verify-changed`**,
-PR CI runs `bun fmt --no-script --check --changed` + `--debug-check`, `pm:prune:check`,
-`check:profile-code-mode-host-seal`, `@sportsdesk-ops/contracts` build, `verify:licenses`,
-`audit:deps`, `typecheck`, `check:agent-guards`, `check:agent-text`, `check:closing-keywords`, `check:derived-contracts`, `governance_check.ts --report-only-expiry`,
-`check:hygiene-baselines`, `check:bet-path-guard`, `check:pr-duplicate-commits`, `check:hotspot-ssot`, `check:changed-test-coverage`, `bun:docs-mcp surfaces --check` + `bun_shape_contracts.ts --check`,
-`bin/check-innerhtml.ts` + `dashboard_credentials.test.ts`, the promoted fast main gates
-(`artifacts:lock`, `check:route-surface`, `check:secrets`, `audit:secrets`, `audit:ops`,
-`bin/check-fetch-init.ts`, `bin/check-signal-honesty.ts`, `verify:manager-oracle-slices`,
-`gen:tokens:gate`, `test:docs`),
-`check_demo_fixture.ts`, `project_rankings_summary.ts --policy`, `verify:docs`, install-graph
-gates (`react_version_pairing.test.ts`, `peer_satisfaction.test.ts`), `test:repo-policies`, `test:changed`,
-`test:colocated`, `test:pm-contracts`, `test-changed-plugins`, and
-`test-changed-nsh` — not the full `main`-branch test suite. `tests/ci_agents_parity.test.ts` pins
-this list against `.github/workflows/ci.yml`. Never run the whole suite (`bun test` /
+(canary) and, on `main`-targeted PRs, **`code-mode`** — not the full `main`-branch test suite.
+`.github/workflows/ci.yml` is the only list of their steps; `bun run ci:local --list` prints it
+(`--event pull_request` for the PR view). Never run the whole suite (`bun test` /
 `bun test tests/`) on iterative edits; use **`bun run verify:fast`**:
 
 ```sh
@@ -65,7 +48,7 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
 - **Changed-test coverage (`bun run check:changed-test-coverage`):** PRs adding `>= 200` prod lines
   require a `>= 0.50` test-to-prod ratio; new prod modules (`>= 40` lines) must be covered by a test.
 - **Repo policies (`bun run test:repo-policies`):** layout, shared primitives, silent catches, lint
-  suppressions, `Bun.semver`, CI/`AGENTS.md` parity, workflow YAML, `bunfig.toml`, repo-wide
+  suppressions, `Bun.semver`, workflow YAML, `bunfig.toml`, repo-wide
   unresolved imports (`bun run check:unresolved-imports`), MCP handler/schema/doc/test parity
   (`tests/mcp_handler_policy.test.ts`), checked-in agent discovery index freshness/coverage
   (`tests/agent_search_index_policy.test.ts`, `bun run check:agent-index`), read-only codemode
@@ -74,8 +57,9 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
   (`tests/code_mode_sandbox_policy.test.ts`).
 - **Agent text, guards & closing keywords:** enforced by `bun run check:agent-text`,
   `bun run check:agent-guards`, and `bun run check:closing-keywords`.
-- **Shape runbook regen:** after changing `Bun.*` API usage, stage first, then run
-  `bun scripts/bun_shape_contracts.ts --write` (checked by `bun scripts/bun_shape_contracts.ts --check`).
+- **Shape catalog regen:** after changing `Bun.*` API usage, stage first, then run
+  `bun scripts/bun_shapes_catalog.ts --write` (checked by `tests/bun_shapes_coverage.test.ts`). The
+  shape runbook is gitignored; `bun scripts/bun_shape_contracts.ts --write` renders it on demand.
 - **Git merge policy:** merge commits only (`git merge origin/main`), never force-push. Before
   deleting a branch checked out in an auxiliary worktree, detach `HEAD` or prune the worktree.
 
@@ -86,44 +70,9 @@ and prints the owner command for unreferenced or high-fanout paths (`.bun-versio
 chain in order on `main` pushes and scheduled cadences and stops at the first failure. Job
 **`market-index`** is the required check on `main` for catalog edits.
 
-`bun run ci:local` replays the sequence below (`--list`, `--keep-going`, `--install`); prefer it to
-assembling the steps by hand. This block is the canonical order:
-
-```sh
-bun run pm:prune:check
-bun run --filter '@sportsdesk-ops/contracts' build
-bun run verify:licenses
-bun run verify:manager-oracle-slices
-bun run check:hygiene-baselines
-bash scripts/ci/run-manager-oracle-gates.sh
-bun run format:check
-bun run format:debug-check
-bun run typecheck
-bun run check:agent-guards
-bun run check:agent-text
-# lint-native is a separate required CI job on canary, not a step in this chain; on a machine
-# with a native bun lint binary, `bun run lint:check` is the equivalent read-only gate
-bun run check:derived-contracts
-bun run test:docs
-bun run verify:docs
-bun run check:route-surface
-bun run check:secrets
-bun run audit:secrets
-bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json
-bun run audit:ops
-bun run artifacts:lock
-bun run tasks:render --no-color --columns 0 >/dev/null && bun run docs:render
-bun run gen:tokens:gate
-bun bin/check-fetch-init.ts --verbose
-bun bin/check-innerhtml.ts --verbose
-bun bin/check-signal-honesty.ts --verbose
-bash scripts/ci/install-nsh.sh && bun run nsh:doctor && bun run nsh:verify
-CI=true bun run schema:gate
-bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
-bun run test:db
-bun run test:colocated
-bun test --timings=config/test-timings.json      # local convenience: full suite + all colocated tests
-```
+`bun run ci:local` replays that chain straight from `.github/workflows/ci.yml` (`--list`,
+`--keep-going`, `--install`); prefer it to assembling the steps by hand. Lint is the separate
+`lint-native` job; with a native bun lint binary, `bun run lint:check` is the local read-only gate.
 
 `config/test-timings.json` is a committed scheduling hint: with `--timings`, `--parallel` starts the
 slowest files first, so the deliberate ~12.6 s SSE keepalive soak
@@ -167,7 +116,7 @@ with `bun run audit:tool-calls`.
   (`tests/bun_docs_surface_baseline.json`, `docs/artifacts.lock.json`) enforce exactness. Prefer
   generating an inventory from its source over writing one down.
 - **Regenerate derived artifacts from the committed state.** Generators that scan `git ls-files`
-  (the shape catalogue, its runbook, the Bun docs baseline) cannot see an untracked file, so
+  (the shape catalogue, the Bun docs baseline) cannot see an untracked file, so
   generating before staging writes an artifact CI rejects. Stage first, regenerate, commit both.
 
 **Evidence and citations**
@@ -231,21 +180,9 @@ with `bun run audit:tool-calls`.
 - **Feed-only refresh:** `graph_feed_poller_daemon.ts --once --live --no-backtest-artifact` (under
   `scripts/`) so a live refresh does not rewrite the committed 4-week backtest artifact.
 
-**F402 session and weblog (verified 2026-12-04)**
-
-- **Session refresh on macOS:** `op` cannot run under launchd, F402 Keychain items are ACL-locked,
-  and 1Password service accounts are read-only. Install the materialized 0600 env target instead:
-  `scripts/install_session_refresh_agent.sh install --target session-refresh-env`
-  (`docs/runbooks/f402_session_refresh.md`).
-- **`Manager/getWebLog` is scoped by two fields.** `agentOwner` must be the session agent
-  (e.g. `BILLY666`) and `customerID` a specific bettor; if either is empty the endpoint returns
-  `{"LIST":"","INFO":""}` with HTTP 200. `ip` does not filter (empty, account and lowercase
-  account returned identical counts). Whole-book (`customerID=""`) is always empty.
-  `buildWebLogFormFields` now defaults `agentOwner` to `agentID`; the hourly job uses
-  `--capture-pending`. Observation:
-  `docs/runbooks/operational_guardrails_runbook.md` §10.
-- **`session:login` exits explicitly** (`process.exit(0)` in `scripts/session_login.ts`;
-  `scripts/f402_session_refresh.ts` bounds the child with `F402_MINT_TIMEOUT_MS`, default 180 s).
+**F402 session and weblog:** procedure lives in `docs/runbooks/f402_session_refresh.md` (macOS
+session refresh, `F402_MINT_TIMEOUT_MS`) and `docs/runbooks/capture_weblog.md` (`Manager/getWebLog`
+is scoped by `agentOwner` and `customerID`; an empty either one returns an empty list).
 
 ## DSH Discover (plugin market index)
 
@@ -341,11 +278,6 @@ flags).
   wired by `code-project sync-environments --apply` (2026-11-02: it carries an environment id, and
   `.env` is a 1Password-mounted pipe on the operator machine). Do not hand-write secrets into the
   repo.
-- **Bun-native policy ratchet removed 2026-11-09 (operator decision).** The `policy:check` ratchet,
-  its `~/platform` checkout, `PLATFORM_SHA` and the `PLATFORM_DEPLOY_KEY` CI secret are gone. The
-  rules it enforced (`zod-not-guard-calls`, `bun-env`, `node-fs-read-write-file`, …) are now a
-  review convention, **not a gate** — nothing fails when they are violated. Reinstating it means
-  restoring the copy, the frozen baseline and a decision about that debt.
 
 ### PR bodies, commit messages, and check SHAs
 
@@ -370,7 +302,7 @@ flags).
   `BRIDGE_R2_SINK_SPECS`): `If-None-Match: *` (gen 1) / `If-Match` (gen > 1) with zero rebases on
   HTTP `412` (`ERR_R2_MANIFEST_CAS_REJECTED`, exit `74`), zero `unresolved_gap_cents`
   (`ERR_OPS_RECONCILIATION_GAP`, exit `65`), and token-bleed isolation (`ERR_CF_TOKEN_BLEED_10000`,
-  exit `77`). `bun x sportsdesk-fraud cross-ref` hydrates R2 SoA chunks directly and fails closed on
+  exit `77`). `bun cli/sportsdesk_fraud_cli.ts cross-ref` hydrates R2 SoA chunks directly and fails closed on
   local file inputs (`ERR_OPS_LOCAL_JSON_FORBIDDEN`, exit `78`).
 - Dense flags are `Uint32Array` bitsets. Do not add `boolean[]` to runtime aggregation.
 - DOD6 reader: `lookupInto(login, target)` in per-row loops; `lookup()` allocates a result and a
