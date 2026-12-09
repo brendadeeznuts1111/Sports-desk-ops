@@ -14,13 +14,13 @@ import { sendTelegramAlert } from "./telegram.ts";
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
 import { loadTomlConfig, type WagerTiersConfig } from "./wager_config.ts";
 
-export const ALERT_DELIVERY_STATES = [
+const ALERT_DELIVERY_STATES = [
   "queued",
   "delivered",
   "dead",
   "acknowledged",
 ] as const;
-export type AlertDeliveryStateKind = (typeof ALERT_DELIVERY_STATES)[number];
+type AlertDeliveryStateKind = (typeof ALERT_DELIVERY_STATES)[number];
 
 /**
  * Monotonic alert delivery lifecycle:
@@ -40,8 +40,8 @@ export const ALERT_DELIVERY_GRAPH = defineStateGraph(
   },
 );
 
-export const ALERT_DISPATCHER_STATES = ["stopped", "idle", "sweeping"] as const;
-export type AlertDispatcherStateKind = (typeof ALERT_DISPATCHER_STATES)[number];
+const ALERT_DISPATCHER_STATES = ["stopped", "idle", "sweeping"] as const;
+type AlertDispatcherStateKind = (typeof ALERT_DISPATCHER_STATES)[number];
 
 export const ALERT_DISPATCHER_GRAPH = defineStateGraph(
   "AlertDispatcher",
@@ -53,9 +53,9 @@ export const ALERT_DISPATCHER_GRAPH = defineStateGraph(
   },
 );
 
-export type AlertTier = "CRITICAL" | "STEAM" | "LATENCY" | "RECREATIONAL";
+type AlertTier = "CRITICAL" | "STEAM" | "LATENCY" | "RECREATIONAL";
 
-export interface AlertPayload {
+interface AlertPayload {
   customerId: string;
   sport?: string | undefined;
   event?: string | undefined;
@@ -82,17 +82,17 @@ export interface AlertDeliveryResult {
   retryAfterSec?: number | undefined;
 }
 
-export type AlertSender = (alert: QueuedAlert) => Promise<AlertDeliveryResult>;
+type AlertSender = (alert: QueuedAlert) => Promise<AlertDeliveryResult>;
 
-export const DEFAULT_MAX_ALERT_ATTEMPTS = 5;
+const DEFAULT_MAX_ALERT_ATTEMPTS = 5;
 export const MAX_ALERT_ATTEMPTS =
   Number.isInteger(Number(Bun.env.SPORTSDESK_ALERT_MAX_ATTEMPTS)) &&
   Number(Bun.env.SPORTSDESK_ALERT_MAX_ATTEMPTS) >= 1
     ? Number(Bun.env.SPORTSDESK_ALERT_MAX_ATTEMPTS)
     : DEFAULT_MAX_ALERT_ATTEMPTS;
 
-export const MAX_RETRY_LIFECYCLE_SEC = MAX_ALERT_ATTEMPTS * 3600; // 5 x 1h cap = 18,000s (5h)
-export const RECOVERY_WINDOW_SEC = 48 * 3600; // 48h = 172,800s
+const MAX_RETRY_LIFECYCLE_SEC = MAX_ALERT_ATTEMPTS * 3600; // 5 x 1h cap = 18,000s (5h)
+const RECOVERY_WINDOW_SEC = 48 * 3600; // 48h = 172,800s
 
 // Invariant: recovery scan window must exceed maximum possible retry lifecycle
 if (MAX_RETRY_LIFECYCLE_SEC >= RECOVERY_WINDOW_SEC) {
@@ -101,10 +101,10 @@ if (MAX_RETRY_LIFECYCLE_SEC >= RECOVERY_WINDOW_SEC) {
   );
 }
 
-export const RATE_LIMIT_MS = 1000; // Telegram 1 msg/sec chat rate-limit
-export const DEFAULT_SWEEP_INTERVAL_MS = 5000;
+const RATE_LIMIT_MS = 1000; // Telegram 1 msg/sec chat rate-limit
+const DEFAULT_SWEEP_INTERVAL_MS = 5000;
 
-export interface EnqueueAlertOptions {
+interface EnqueueAlertOptions {
   deduplicate?: boolean | undefined;
   strict?: boolean | undefined;
   retriedFrom?: string | undefined;
@@ -186,7 +186,7 @@ export async function enqueueAlert(
   return deliveryId;
 }
 
-export interface ReconstructedAlertState {
+interface ReconstructedAlertState {
   delivered: Set<string>;
   dead: Set<string>;
   acknowledged: Set<string>;
@@ -353,7 +353,7 @@ const inMemorySurveilledTickets = new Set<string>();
  * Checks whether a wager ticket has already been processed by the surveillance engine,
  * verifying both the active in-memory set and the durable audit log recovery state.
  */
-export function isWagerSurveilled(ticketId: string): boolean {
+function isWagerSurveilled(ticketId: string): boolean {
   if (inMemorySurveilledTickets.has(ticketId)) return true;
   const state = recoverAlertState();
   if (state.surveilledWagers.has(ticketId)) {
@@ -363,18 +363,14 @@ export function isWagerSurveilled(ticketId: string): boolean {
   return false;
 }
 
-export function recordSurveilledWager(ticketId: string): void {
+function recordSurveilledWager(ticketId: string): void {
   inMemorySurveilledTickets.add(ticketId);
-}
-
-export function resetSurveilledWagersCache(): void {
-  inMemorySurveilledTickets.clear();
 }
 
 /**
  * Computes exponential backoff seconds for retries, honoring Telegram retry-after.
  */
-export function calculateBackoffSec(
+function calculateBackoffSec(
   attemptN: number,
   customRetryAfterSec?: number,
 ): number {
@@ -385,7 +381,7 @@ export function calculateBackoffSec(
   return Math.min(3600, Math.pow(2, attemptN) * 2);
 }
 
-export interface AlertDispatcherOptions {
+interface AlertDispatcherOptions {
   sender?: AlertSender | undefined;
   maxAttempts?: number | undefined;
   rateLimitMs?: number | undefined;
@@ -661,15 +657,11 @@ export class AlertDispatcher {
 
 let activeDispatcherInstance: AlertDispatcher | null = null;
 
-export function setActiveDispatcher(dispatcher: AlertDispatcher | null): void {
+function setActiveDispatcher(dispatcher: AlertDispatcher | null): void {
   activeDispatcherInstance = dispatcher;
 }
 
-export function getActiveDispatcher(): AlertDispatcher | null {
-  return activeDispatcherInstance;
-}
-
-export interface AlertHealthMetrics {
+interface AlertHealthMetrics {
   status: "ok" | "warning" | "degraded";
   queued: number;
   delivered: number;
@@ -819,7 +811,7 @@ export async function retryAlert(params: {
   return newDeliveryId;
 }
 
-export interface AlertRecord {
+interface AlertRecord {
   deliveryId: string;
   wagerId: string;
   tier: AlertTier;
@@ -975,7 +967,7 @@ export function listAlerts(
   return allAlerts.filter((a) => a.status === statusFilter);
 }
 
-export interface ShiftSummary {
+interface ShiftSummary {
   date: string;
   operatorId: string;
   totalAlerts: number;
@@ -987,7 +979,7 @@ export interface ShiftSummary {
   loginEventsCount: number;
 }
 
-export interface ShiftWindowOptions {
+interface ShiftWindowOptions {
   from?: Date | string | undefined;
   to?: Date | string | undefined;
 }

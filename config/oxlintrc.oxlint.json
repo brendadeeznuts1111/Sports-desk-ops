@@ -51,6 +51,7 @@
     "preserve-caught-error": "warn",
     "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/require-module-attributes": "error",
-    "unicorn/prefer-array-flat-map": "error"
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-native-coercion-functions": "error"
   }
 }
