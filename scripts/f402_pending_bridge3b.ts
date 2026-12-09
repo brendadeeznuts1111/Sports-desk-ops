@@ -127,7 +127,7 @@ const r2 = await sink.publishR2(rollup);
 const publicStatus =
   r2.url === undefined
     ? null
-    : await fetch(r2.url)
+    : await fetch(r2.url, { signal: AbortSignal.timeout(15_000) })
         .then((r) => r.status)
         .catch(() => -1);
 console.log(
