@@ -14,7 +14,7 @@
  *      `bun run telegram:ticker -- --once --dry-run` before going live.
  *
  * Usage:
- *   bun run telegram:ticker -- --logins RF2003,BGD101            # daemon (default 5s poll)
+ *   bun run telegram:ticker                                     # daemon (default 5s poll)
  *   bun run telegram:ticker -- --once                            # one poll, then exit
  *   bun run telegram:ticker -- --once --dry-run --from-body <ticker.json>
  *   bun run telegram:ticker -- --discover-chat                   # print chat ids, exit
@@ -64,8 +64,8 @@ import {
 const HELP = [
   "Usage: bun run telegram:ticker [flags]",
   "",
-  `  --logins <list>      comma-separated ticker logins to alert on (or $${TELEGRAM_TICKER_WATCH_LOGINS_ENV})`,
-  "  --agent <id>         agent whose ticker to read (falls back to F402_AGENT_ID)",
+  `  (no --logins/--agent flags: watched logins and the agent come from the env only —
+   $${TELEGRAM_TICKER_WATCH_LOGINS_ENV} and F402_AGENT_ID — because argv is visible in ps)`,
   `  --interval-ms <n>    poll every n ms, min ${TELEGRAM_TICKER_MIN_INTERVAL_MS} (default $${TELEGRAM_TICKER_INTERVAL_MS_ENV} or ${TELEGRAM_TICKER_DEFAULT_INTERVAL_MS})`,
   "  --once               run one poll and exit",
   "  --dry-run            one poll; print the cards that would be sent, send nothing",
@@ -90,8 +90,6 @@ const { values } = (() => {
     return parseArgs({
       args: Bun.argv.slice(2),
       options: {
-        logins: { type: "string" },
-        agent: { type: "string" },
         "interval-ms": { type: "string" },
         "from-body": { type: "string" },
         once: { type: "boolean", default: false },
@@ -250,12 +248,11 @@ async function main(): Promise<number> {
       );
       return 1;
     }
+    // Deliberately print only id + type: anyone can message the bot, so sender
+    // usernames and message text are third-party data that setup does not need
+    // (run this right after your own /start and take the chat id that appears).
     for (const chat of chats) {
-      console.log(
-        `chat_id=${chat.chatId} type=${chat.chatType}` +
-          (chat.fromUsername !== null ? ` from=@${chat.fromUsername}` : "") +
-          (chat.text !== null ? ` text=${JSON.stringify(chat.text)}` : ""),
-      );
+      console.log(`chat_id=${chat.chatId} type=${chat.chatType}`);
     }
     console.log(
       `next: set ${TELEGRAM_TICKER_CHAT_ID_ENV} to the chat_id above`,
@@ -288,9 +285,7 @@ async function main(): Promise<number> {
 
   let watchLogins: readonly string[];
   try {
-    watchLogins = parseWatchLogins(
-      values.logins ?? Bun.env[TELEGRAM_TICKER_WATCH_LOGINS_ENV],
-    );
+    watchLogins = parseWatchLogins(Bun.env[TELEGRAM_TICKER_WATCH_LOGINS_ENV]);
   } catch (error) {
     return usage(error instanceof Error ? error.message : String(error));
   }
@@ -328,9 +323,9 @@ async function main(): Promise<number> {
     return Math.max(TELEGRAM_TICKER_MIN_INTERVAL_MS, parsed);
   })();
 
-  const agentId = (values.agent ?? Bun.env.F402_AGENT_ID ?? "").trim();
+  const agentId = (Bun.env.F402_AGENT_ID ?? "").trim();
   if (agentId === "" && fromBody === undefined) {
-    usage("no agent: pass --agent <id> or set F402_AGENT_ID");
+    usage("no agent: set F402_AGENT_ID");
   }
 
   const sessionProbe =

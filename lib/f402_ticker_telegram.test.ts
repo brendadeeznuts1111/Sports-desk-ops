@@ -11,6 +11,7 @@ import {
   isValidTelegramChatId,
   parseWatchLogins,
   pollWatchedTickerOnce,
+  resolveTelegramApiBase,
   sendTickerTelegramMessage,
   sessionRefreshBackoffMs,
   watchedRowKey,
@@ -720,6 +721,79 @@ describe("SessionBackoffProbe", () => {
     expect(probe.unauthorizedStreak).toBe(1);
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(0);
+  });
+});
+
+describe("resolveTelegramApiBase (token-in-URL transport)", () => {
+  test("https anywhere and http on loopback only; userinfo and garbage rejected", () => {
+    expect(resolveTelegramApiBase(undefined)).toBe("https://api.telegram.org");
+    expect(resolveTelegramApiBase("https://example.com/api/")).toBe(
+      "https://example.com/api",
+    );
+    expect(resolveTelegramApiBase("http://127.0.0.1:4021")).toBe(
+      "http://127.0.0.1:4021",
+    );
+    expect(resolveTelegramApiBase("http://localhost:9")).toBe(
+      "http://localhost:9",
+    );
+    expect(resolveTelegramApiBase("http://api.telegram.org")).toBeNull();
+    expect(resolveTelegramApiBase("http://127.0.0.1.evil.example")).toBeNull();
+    expect(resolveTelegramApiBase("https://user:pass@example.com")).toBeNull();
+    expect(resolveTelegramApiBase("not a url")).toBeNull();
+    expect(resolveTelegramApiBase("ftp://127.0.0.1")).toBeNull();
+    expect(resolveTelegramApiBase("")).toBeNull();
+  });
+
+  test("send fails closed without a request on a plaintext base", async () => {
+    let called = false;
+    const result = await sendTickerTelegramMessage("x", {
+      botToken: "T",
+      chatId: "123",
+      apiBaseUrl: "http://api.telegram.org",
+      fetchFn: (async () => {
+        called = true;
+        return new Response("{}", { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: "invalid_api_base_url",
+      failureClass: "not_configured",
+    });
+    expect(called).toBe(false);
+  });
+
+  test("send still reaches a loopback http test double", async () => {
+    let url = "";
+    const result = await sendTickerTelegramMessage("x", {
+      botToken: "T",
+      chatId: "123",
+      apiBaseUrl: "http://127.0.0.1:4021/",
+      fetchFn: (async (input: string | URL | Request) => {
+        url = String(input);
+        return new Response(
+          JSON.stringify({ ok: true, result: { message_id: 5 } }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch,
+    });
+    expect(result.ok).toBe(true);
+    expect(url).toBe("http://127.0.0.1:4021/botT/sendMessage");
+  });
+
+  test("discover rejects a plaintext base before any request", async () => {
+    let called = false;
+    await expect(
+      discoverTelegramChats({
+        botToken: "T",
+        apiBaseUrl: "http://api.telegram.org",
+        fetchFn: (async () => {
+          called = true;
+          return new Response("{}", { status: 200 });
+        }) as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow("invalid_api_base_url");
+    expect(called).toBe(false);
   });
 });
 

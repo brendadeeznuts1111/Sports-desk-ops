@@ -46,7 +46,7 @@ chmod 600 ~/.local/state/sportsdesk/f402-ticker-telegram.env
 
 bun --env-file ~/.local/state/sportsdesk/f402-ticker-telegram.env run \
   scripts/f402_ticker_telegram_daemon.ts --discover-chat
-# -> chat_id=123456789 type=private from=@you text="/start"
+# -> chat_id=123456789 type=private          (only id + type are printed, by design)
 ```
 
 ### 3. Fill the env file and prove the path
@@ -76,8 +76,10 @@ first poll's rows too.
 ### 4. Run it in the foreground first
 
 ```sh
-bun --env-file "$ENV" run scripts/f402_ticker_telegram_daemon.ts --logins LOGIN1,LOGIN2
+bun --env-file "$ENV" run scripts/f402_ticker_telegram_daemon.ts
 # Ctrl-C to stop. Polls every 5s by default (min 2s; --interval-ms overrides).
+# Watched logins and the agent come from the env file only — there are deliberately
+# no --logins/--agent flags, because argv is visible to every local user in `ps`.
 ```
 
 Log lines carry counts only (`sent=… watermark=…`, or the failure class) — never the
@@ -158,5 +160,10 @@ scripts/install_f402_ticker_telegram_agent.sh install --print --repo-path "$PWD"
   the watched logins or wager numbers.
 - `--from-body` fixture replays require `--dry-run` and refuse to run otherwise: a
   captured body must never be sent to the real chat by accident.
+- Watched logins and the F402 agent are env-file only — never argv (`ps` is readable by
+  every local user). `--discover-chat` prints only chat ids/types, never sender
+  usernames or message text. The library sender accepts only `https://` API bases
+  (`http://` solely on loopback for test doubles) because the token rides in the URL;
+  the daemon itself always uses the default `https://api.telegram.org`.
 - The daemon is read-only against Fantasy402: it issues only `getBetTicker` reads and
   Telegram `sendMessage`/`getUpdates` calls.

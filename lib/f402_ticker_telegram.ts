@@ -81,7 +81,7 @@ export function parseWatchLogins(
   }
   if (logins.length === 0) {
     throw new Error(
-      `no watched logins: set ${TELEGRAM_TICKER_WATCH_LOGINS_ENV} or pass --logins`,
+      `no watched logins: set ${TELEGRAM_TICKER_WATCH_LOGINS_ENV}`,
     );
   }
   return logins;
@@ -451,6 +451,37 @@ export interface TelegramSendOptions {
   readonly apiBaseUrl?: string;
 }
 
+/**
+ * Validates a Telegram API base URL. The bot token travels in the URL path, so a
+ * plaintext `http://` base would send it in the clear to any host (or any
+ * network observer): only `https://` is accepted, with `http://` allowed solely
+ * for loopback test doubles. Userinfo in the URL is rejected outright. Returns
+ * the trimmed base, or `null` when the URL is unusable — callers fail closed
+ * without making a request.
+ */
+export function resolveTelegramApiBase(
+  apiBaseUrl: string | undefined,
+): string | null {
+  const raw = (apiBaseUrl ?? "https://api.telegram.org")
+    .trim()
+    .replace(/\/+$/, "");
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.username !== "" || url.password !== "") return null;
+  const loopback =
+    url.hostname === "127.0.0.1" ||
+    url.hostname === "localhost" ||
+    url.hostname === "::1";
+  if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) {
+    return raw;
+  }
+  return null;
+}
+
 /** One `sendMessage` to the dedicated bot. Respects 429 `retry_after`; never logs the token. */
 export async function sendTickerTelegramMessage(
   text: string,
@@ -472,10 +503,14 @@ export async function sendTickerTelegramMessage(
       failureClass: "invalid_chat_id",
     };
   }
-  const base = (options.apiBaseUrl ?? "https://api.telegram.org").replace(
-    /\/+$/,
-    "",
-  );
+  const base = resolveTelegramApiBase(options.apiBaseUrl);
+  if (base === null) {
+    return {
+      ok: false,
+      error: "invalid_api_base_url",
+      failureClass: "not_configured",
+    };
+  }
   const fetcher = options.fetchFn ?? fetch;
   try {
     const res = await fetcher(`${base}/bot${botToken}/sendMessage`, {
@@ -568,10 +603,12 @@ export async function discoverTelegramChats(options: {
 }): Promise<readonly DiscoveredChat[]> {
   const botToken = options.botToken.trim();
   if (botToken === "") throw new Error("telegram_not_configured: no bot token");
-  const base = (options.apiBaseUrl ?? "https://api.telegram.org").replace(
-    /\/+$/,
-    "",
-  );
+  const base = resolveTelegramApiBase(options.apiBaseUrl);
+  if (base === null) {
+    throw new Error(
+      "invalid_api_base_url: Telegram API base must be https (http only on loopback)",
+    );
+  }
   const fetcher = options.fetchFn ?? fetch;
   const res = await fetcher(`${base}/bot${botToken}/getUpdates`, {
     method: "GET",

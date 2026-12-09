@@ -111,6 +111,9 @@ create_env_file() {
     echo "error: ${ENV_FILE} already exists; edit it in place (chmod 0600) instead of overwriting" >&2
     exit 1
   fi
+  # umask before mkdir so a freshly created state directory is 0700, not 0755;
+  # the env file inside it then lands 0600 regardless of the caller's umask.
+  umask 077
   mkdir -p "$(dirname "${ENV_FILE}")"
   local token chat_id watch agent_id
   read -rsp "dedicated bot token (hidden): " token; echo
@@ -120,7 +123,6 @@ create_env_file() {
   [[ -n "${token}" && -n "${chat_id}" && -n "${watch}" && -n "${agent_id}" ]] || {
     echo "error: all four values are required; nothing written" >&2; exit 1
   }
-  umask 077
   {
     printf 'TELEGRAM_TICKER_BOT_TOKEN=%s\n' "${token}"
     printf 'TELEGRAM_TICKER_CHAT_ID=%s\n' "${chat_id}"
