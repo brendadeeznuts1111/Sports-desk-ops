@@ -21,6 +21,7 @@ import {
   type F402TickerDeltaEvent,
   type F402TickerSnapshot,
 } from "./f402_bet_ticker_delta.ts";
+import { errorMessage } from "./shared_primitives.ts";
 
 /** Loopback default of the blob + live-bets gateway (`BLOB_PORT` default 4021). */
 const DEFAULT_GATEWAY_URL = "http://127.0.0.1:4021";
@@ -59,10 +60,6 @@ export interface F402BetTickerSink {
     event: F402TickerDeltaEvent,
   ): Promise<F402BetTickerSinkResult>;
   publishR2(snapshot: F402TickerSnapshot): Promise<F402BetTickerSinkResult>;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** `BLOB_GATEWAY_URL`, then `BLOB_PORT`, then the loopback default. */

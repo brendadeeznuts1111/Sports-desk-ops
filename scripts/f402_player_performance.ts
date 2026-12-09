@@ -83,7 +83,7 @@ import {
   type ReconciliationTotals,
 } from "../lib/f402_player_performance_reconcile.ts";
 import { createF402ReplayTransport } from "../lib/f402_replay_transport.ts";
-import { isRecord } from "../lib/shared_primitives.ts";
+import { errorMessage, isRecord } from "../lib/shared_primitives.ts";
 
 const PERFORMANCE_PATH = "/cloud/api/Manager/getPerformancePlayer";
 const INFO_PLAYER_PATH = "/cloud/api/Manager/getInfoPlayer";
@@ -1266,10 +1266,6 @@ function finish(report: BatchReport, options: CliOptions): number {
     options,
     hasDrillDown ? { totals: { mismatchedDays } } : null,
   );
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 async function runOffline(options: CliOptions): Promise<number> {

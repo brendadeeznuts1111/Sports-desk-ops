@@ -36,7 +36,7 @@ import {
   BET_TICKER_OPERATION,
   LIVE_TICKER_SOURCE_PREFIX,
 } from "./live_wagers.ts";
-import { isRecord } from "./shared_primitives.ts";
+import { errorMessage, isRecord } from "./shared_primitives.ts";
 
 /** `getBetTicker` (tier A live request+response); same URL the capture script records. */
 export const F402_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
@@ -153,10 +153,6 @@ function resolveTimeoutMs(timeoutMs: number | undefined): number {
     return LIVE_TICKER_FETCH_DEFAULT_TIMEOUT_MS;
   }
   return Math.trunc(timeoutMs);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function isTimeout(error: unknown): boolean {
