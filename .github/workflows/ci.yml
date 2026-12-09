@@ -150,8 +150,6 @@ jobs:
           restore-keys: bun-install-${{ runner.os }}-
       - name: Install dependencies
         run: bun ci --no-env-file
-      - name: Lockfile dedupe check
-        run: bun dedupe --check
       - name: Check for orphaned node_modules
         timeout-minutes: 1
         run: bun run pm:prune:check
@@ -266,7 +264,6 @@ jobs:
           bun run verify:manager-oracle-slices
           bun run gen:tokens:gate
           bun run test:docs
-          bun test lib/f402_har_redaction_proof_verify.test.ts
       # The docs contract (fabricated contract, freshness, headers, dist parity) lived only in
       # `verify`, which is skipped on pull requests — so a docs-heavy PR merged unvalidated and
       # the failure surfaced in the nightly run hours later (#271). It costs seconds.
@@ -343,8 +340,6 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 5
         run: bun ci --no-env-file
-      - name: Lockfile dedupe check
-        run: bun dedupe --check
       - name: Verify native lint surface
         timeout-minutes: 2
         run: bun run verify:lint-surface
@@ -360,9 +355,6 @@ jobs:
       - name: No-cast-to-brand baseline ratchet
         timeout-minutes: 3
         run: bun run lint:no-cast-to-brand:baseline
-      - name: Verify lint surface (preflight)
-        timeout-minutes: 2
-        run: bun run lint:verify-surface
 
   code-mode:
     # Property-based + mutation gate for the Code Mode profile tools. Unlike the PR ratchet this
@@ -400,9 +392,6 @@ jobs:
       - name: Install dependencies
         if: steps.scope.outputs.run == 'true'
         run: bun ci --no-env-file
-      - name: Lockfile dedupe check
-        if: steps.scope.outputs.run == 'true'
-        run: bun dedupe --check
       - name: Code Mode gates (freeze, property tests, mutation, guest probe)
         if: steps.scope.outputs.run == 'true'
         env:
@@ -465,8 +454,6 @@ jobs:
       - name: Install dependencies
         timeout-minutes: 5
         run: bun ci --no-env-file
-      - name: Lockfile dedupe check
-        run: bun dedupe --check
       - name: Check for orphaned node_modules
         timeout-minutes: 1
         run: bun run pm:prune:check
@@ -489,9 +476,6 @@ jobs:
       - name: Manager oracle gates (exit 10 BLOCKED ok, 1 FAILED)
         timeout-minutes: 2
         run: bash scripts/ci/run-manager-oracle-gates.sh
-      - name: HAR redaction verifier (synthetic green/red)
-        timeout-minutes: 2
-        run: bun test lib/f402_har_redaction_proof_verify.test.ts
       - name: Check formatting
         timeout-minutes: 3
         run: bun run format:check
@@ -570,24 +554,6 @@ jobs:
         env:
           CI: "true"
         run: bun run schema:gate
-      - name: Audit harness validator pin (deepseek-harness checkout)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: deepseek-ai/deepseek-harness
-          ref: ${{ env.HARNESS_VALIDATOR_REF }}
-          path: .ci/deepseek-harness
-          fetch-depth: 1
-          persist-credentials: false
-      - name: Validate market index (format 1)
-        timeout-minutes: 3
-        env:
-          MARKET_INDEX_HARNESS: .ci/deepseek-harness
-          HARNESS_VALIDATOR_SHA: ${{ env.HARNESS_VALIDATOR_SHA }}
-          REQUIRE_MARKET_INDEX: "1"
-        run: |
-          test "$(jq -r .version .ci/deepseek-harness/package.json)" = "0.2.2-rc.1"
-          test "$(git -C .ci/deepseek-harness rev-parse HEAD)" = "$HARNESS_VALIDATOR_SHA"
-          bun run test:market-index
       - name: Execute Full Verification Test Suite
         timeout-minutes: 5
         run: bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json

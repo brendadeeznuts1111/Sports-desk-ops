@@ -11,8 +11,8 @@
  *            legacy ESLint config bleed (accounting for oven-sh/bun#49393 where exit code is 0).
  *
  * Usage:
- *   bun run lint:verify-surface
- *   bun run lint:verify-surface --json
+ *   bun run verify:lint-surface
+ *   bun run verify:lint-surface --json
  */
 
 import { access, constants } from "node:fs/promises";
