@@ -297,14 +297,6 @@ export function americanOddsFromAmounts(
   return -Math.round((riskUsd / toWinUsd) * 100);
 }
 
-/** Implied probability of American odds; null when the price is absent or nonsensical. */
-export function impliedProbability(american: number | null): number | null {
-  if (american === null) return null;
-  if (american > 0) return 100 / (american + 100);
-  if (american < 0) return -american / (-american + 100);
-  return null;
-}
-
 export interface PendingWagerRow {
   readonly customerId: string;
   readonly ticket: string;
