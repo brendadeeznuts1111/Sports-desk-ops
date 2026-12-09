@@ -85,8 +85,8 @@ those operations in that run. A collection intersecting the window leaves actual
 marking overlap unresolved, since a cycle includes other phases.
 [Collector logging in the pinned WebKit source](https://github.com/oven-sh/WebKit/blob/d6375c72affe0f70222cdcb45012b10f0bf3a9d5/Source/JavaScriptCore/heap/Collector.cpp)
 
-The Alpine catalog trace runs the existing `bun scripts/bun_shape_contracts.ts --check`
-once against the checkout. TypeScript builds statement arrays as it parses each
+The Alpine catalog trace runs `bun scripts/bun_shape_contracts.ts --write` once against the
+checkout, writing the gitignored catalog into a scratch overlay. TypeScript builds statement arrays as it parses each
 file, and the renderer appends and sorts catalog rows. Dependencies come from a
 frozen Bun install on Alpine. The measured command runs offline.
 

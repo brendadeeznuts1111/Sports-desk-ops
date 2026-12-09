@@ -12,7 +12,6 @@ Evidence ledger and OpenAPI citations use **filename only** (for example `operat
 | [bun-pm-policy.md](./bun-pm-policy.md)                                                             | `bun install`, `bun.lock`, machine bunfig, `bun-deps`, `pm:doctor`                         |
 | [bun_runtime_regressions.md](./bun_runtime_regressions.md)                                         | Bun runtime regression checks and pin verification                                         |
 | [bun_server_runtime_shapes_runbook.md](./bun_server_runtime_shapes_runbook.md)                     | Bun `Server`, WebSocket handlers, TLS, replay shapes                                       |
-| [bun_shape_contracts_runbook.md](./bun_shape_contracts_runbook.md)                                 | Generated catalog of `Bun.*` / `"bun"` shapes + `bun:*` submodules this repo calls         |
 | [capture_weblog.md](./capture_weblog.md)                                                           | Account-scoped `getWebLog` capture for pending accounts (`--capture-pending`, `--from`)    |
 | [cdn-pin-update.md](./cdn-pin-update.md)                                                           | Pinned CDN SRI hash update SOP                                                             |
 | [cloudflare_r2_and_api_runbook.md](./cloudflare_r2_and_api_runbook.md)                             | R2 sync, API tokens, reporting pipeline archive                                            |

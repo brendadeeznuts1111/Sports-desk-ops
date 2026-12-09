@@ -4,13 +4,13 @@ Canonical commit links for the pinned runtime (`Bun 1.4.5`, `a7733435cf40429e3b3
 
 ## Runtime & `bun-types` SSOT
 
-| Surface           | Canonical pin                                                                                                                                   | Local verification                                                                 |
-| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
-| Release tag       | [`bun-v1.4.5`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) (`2026-11-19`)                                                           | `package.json` `engines.bun` / `.bun-version`                                      |
-| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)         | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                  |
-| `bun-types` root  | [`packages/bun-types` @ `a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.5` (`./bin/dx bun --strict`)                                       |
-| Shape catalog     | [`docs/runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)                                                     | `bun scripts/bun_shape_contracts.ts --check` (`tests/bun_shapes_coverage.test.ts`) |
-| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                     | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`       |
+| Surface           | Canonical pin                                                                                                                                   | Local verification                                                                                    |
+| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| Release tag       | [`bun-v1.4.5`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) (`2026-11-19`)                                                           | `package.json` `engines.bun` / `.bun-version`                                                         |
+| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)         | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                                     |
+| `bun-types` root  | [`packages/bun-types` @ `a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.5` (`./bin/dx bun --strict`)                                                          |
+| Shape catalog     | `docs/runbooks/bun_shape_contracts_runbook.md` (gitignored)                                                                                     | `bun scripts/bun_shape_contracts.ts --write` renders it; `tests/bun_shapes_coverage.test.ts` gates it |
+| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                     | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`                          |
 
 ## Canonical `bun-types` files (`a7733435cf40429e3b35c36072769df2052b80f1`)
 
@@ -110,7 +110,7 @@ so this list is not maintained by hand.
   page is `bun.com/docs/runtime/xml`, pinned upstream at
   [`docs/runtime/xml.mdx`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/runtime/xml.mdx)
   — and the generated row is `#### Bun.XML` in the
-  [shape catalog](./runbooks/bun_shape_contracts_runbook.md).
+  shape catalog (render it with `bun scripts/bun_shape_contracts.ts --write`).
 - Evidence: `bun test tests/xml_feed_spine_hydrator.test.ts tests/xml_parse_sportsdesk_ops_cli.test.ts`.
 
 <!-- bun-behavior: bun-x-catalog -->
@@ -991,7 +991,7 @@ The first row's previous label (`38afee6c`, `bun-v1.4.4`) is retired. Its blob U
 ## Related runbooks in this repo
 
 - Package manager policy: [`runbooks/bun-pm-policy.md`](./runbooks/bun-pm-policy.md)
-- Generated `Bun.*` shape catalog: [`runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)
+- Generated `Bun.*` shape catalog: `bun scripts/bun_shape_contracts.ts --write` renders the gitignored `runbooks/bun_shape_contracts_runbook.md`
 - Server & WebView runtime shapes: [`runbooks/bun_server_runtime_shapes_runbook.md`](./runbooks/bun_server_runtime_shapes_runbook.md)
 - Eval one-liner pitfalls: [`bun-eval-pitfalls.md`](./bun-eval-pitfalls.md)
 

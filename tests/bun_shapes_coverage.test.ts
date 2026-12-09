@@ -16,10 +16,7 @@ import {
   webGlobalSurfaceMembers,
 } from "../lib/bun_shapes.ts";
 import { declarationDrift } from "../bin/bun_types.ts";
-import {
-  SHAPE_CATALOG_PATH,
-  renderBunShapeContractsCatalog,
-} from "../scripts/bun_shape_contracts.ts";
+import { renderBunShapeContractsCatalog } from "../scripts/bun_shape_contracts.ts";
 import { formattedCatalogSource } from "../scripts/bun_shapes_catalog.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -67,11 +64,9 @@ describe("Bun shape coverage", () => {
     }
     const usage = collectBunShapeUsage(sources);
 
-    const catalog = await Bun.file(join(root, SHAPE_CATALOG_PATH)).text();
-    const rendered = await renderBunShapeContractsCatalog(root);
-    expect(catalog).toBe(rendered.markdown);
-    // Keep volatile repo-wide file counts (e.g. `(+368)`) out of the committed
-    // runbook so unrelated console/global call sites do not churn docs.
+    const { markdown: catalog } = await renderBunShapeContractsCatalog(root);
+    // Keep volatile repo-wide file counts (e.g. `(+368)`) out of the rendered
+    // runbook so unrelated console/global call sites do not churn it.
     expect(catalog).not.toMatch(/\(\+\d+\)/);
     // The shape table is derived too: a new `Bun.*` call or a bun-types bump
     // must show up as a regenerated file, not as a hand-typed row.

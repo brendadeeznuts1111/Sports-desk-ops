@@ -3,7 +3,7 @@
     "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 24,
+    "runbook": 23,
     "script": 416,
     "skill": 11
   },
@@ -5777,40 +5777,6 @@
       "name": "Bun HTTP Server, WebSocket Handler & TLS Runtime Shapes Specification",
       "path": "docs/runbooks/bun_server_runtime_shapes_runbook.md",
       "summary": "Bun HTTP Server, WebSocket Handler & TLS Runtime Shapes Specification — This runbook defines the runtime contracts, TypeScript interface shapes, lifecycle mechanics, and architectural trade-offs for the native Bun (v1...",
-      "surface": "runbook"
-    },
-    {
-      "id": "runbook:docs/runbooks/bun_shape_contracts_runbook.md",
-      "keywords": [
-        "149",
-        "bun",
-        "bun-types",
-        "bun_shape_contracts_runbook",
-        "calls",
-        "come",
-        "contracts",
-        "declarations",
-        "docs",
-        "filesystem",
-        "here",
-        "layered",
-        "nothing",
-        "process",
-        "reference",
-        "ren",
-        "repository",
-        "restates",
-        "runbook",
-        "runbooks",
-        "shape",
-        "shapes",
-        "shell",
-        "single"
-      ],
-      "kind": "runbook",
-      "name": "Bun shape contracts — the 149 shapes this repository calls",
-      "path": "docs/runbooks/bun_shape_contracts_runbook.md",
-      "summary": "Bun shape contracts — the 149 shapes this repository calls — The single source of truth is layered, and nothing here restates upstream text: declarations come from `bun-types@1.4.5` (the surface the reference site ren...",
       "surface": "runbook"
     },
     {
@@ -15144,5 +15110,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 666
+  "totalEntries": 665
 }
