@@ -15,7 +15,7 @@ echo "== [2/5] oracle freeze gate =="
 bun run check:oracle-frozen
 
 echo "== [3/5] bun test tests/code_mode/*.test.ts =="
-bun test tests/code_mode/*.test.ts
+bun test --only-failures tests/code_mode/*.test.ts
 
 echo "== [4/5] stryker run (thresholds: high 80 / low 60 / break 60) =="
 # Node/bunx cannot load @hughescr/stryker-bun-runner under the ws@5.2.8 override (ESM named
