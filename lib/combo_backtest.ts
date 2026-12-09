@@ -12,6 +12,7 @@ import {
   type ComboActivityRow,
 } from "./polymarket_combo.ts";
 import type { ComboUniquenessOptions } from "./combo_uniqueness.ts";
+import { round2 } from "./number_math.ts";
 
 const COST_TYPES = new Set(["SPLIT", "TRADE", "BUY"]);
 const PAYOUT_TYPES = new Set(["REDEEM", "MERGE", "SELL"]);
@@ -72,10 +73,6 @@ export interface ComboBacktestReport {
     readonly pnlUsd: number;
   }[];
   readonly trades: readonly ComboBacktestTrade[];
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 function dayOf(timestampSeconds: number): string {

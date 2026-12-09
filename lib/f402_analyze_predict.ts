@@ -7,6 +7,7 @@ import {
   F402AnalyzeError,
   type PullProjection,
 } from "./f402_analyze_ingest.ts";
+import { median } from "./number_math.ts";
 
 export type PredictSignalName =
   | "balance_trend"
@@ -86,14 +87,6 @@ function clamp01(value: number): number {
   if (value <= 0) return 0;
   if (value >= 1) return 1;
   return value;
-}
-
-function median(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = values.slice().sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  if (sorted.length % 2 === 1) return sorted[mid]!;
-  return (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
 function gaps(sortedMs: readonly number[]): number[] {

@@ -131,6 +131,7 @@ import {
   manifestKey,
   type LiveStreamId,
 } from "./r2_chunk_manifest.ts";
+import { round2 as roundCurrencyUsd } from "./number_math.ts";
 
 export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
   new URL("..", import.meta.url),
@@ -1740,10 +1741,6 @@ const POLYMARKET_ASK_LEVEL_SCHEMA = z.object({
   price: z.number().gt(0).lt(1),
   size: z.number().positive().max(1_000_000_000_000),
 });
-
-function roundCurrencyUsd(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 function roundBasisPointsRatioPct(bps: number): number {
   return Math.round(bps) / 100;
