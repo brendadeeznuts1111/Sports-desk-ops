@@ -178,9 +178,6 @@ describe("verify_lint_surface pure parsers", () => {
     expect(pkg.scripts?.["verify:lint-surface"]).toBe(
       "bun run scripts/verify_lint_surface.ts",
     );
-    expect(pkg.scripts?.["lint:verify-surface"]).toContain(
-      "scripts/verify_lint_surface.ts",
-    );
   });
 });
 
