@@ -132,7 +132,7 @@ create_env_file() {
   read -rsp "dedicated bot token (hidden): " token; echo
   read -rp "chat id (numeric; --discover-chat prints it): " chat_id
   read -rp "watched logins (comma-separated, e.g. LOGIN1,LOGIN2): " watch
-  read -rp "F402 agent id (e.g. BILLY666): " agent_id
+  read -rp "F402 agent id (e.g. YOURAGENT): " agent_id
   [[ -n "${token}" && -n "${chat_id}" && -n "${watch}" && -n "${agent_id}" ]] || {
     echo "error: all four values are required; nothing written" >&2; exit 1
   }

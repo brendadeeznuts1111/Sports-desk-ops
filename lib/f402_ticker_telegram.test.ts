@@ -20,10 +20,10 @@ import {
 
 function row(overrides: Partial<F402TickerRow> = {}): F402TickerRow {
   return {
-    login: "RF2003",
-    customerId: "RF2003",
-    agentId: "BILLY666",
-    agentLogin: "BILLY666",
+    login: "WATCH01",
+    customerId: "WATCH01",
+    agentId: "AGENT01",
+    agentLogin: "AGENT01",
     ticketWriter: "Internet",
     wagerNumber: "9101",
     ticketNumber: "",
@@ -99,10 +99,10 @@ function isWellFormedHtml(html: string): boolean {
 
 describe("parseWatchLogins", () => {
   test("normalizes case, trims, and de-duplicates", () => {
-    expect(parseWatchLogins(" rf2003, BGD101 ,RF2003  mj102 ")).toEqual([
-      "RF2003",
-      "BGD101",
-      "MJ102",
+    expect(parseWatchLogins(" watch01, WATCH02 ,WATCH01  watch03 ")).toEqual([
+      "WATCH01",
+      "WATCH02",
+      "WATCH03",
     ]);
   });
 
@@ -208,7 +208,7 @@ describe("chat id + session backoff guards", () => {
 
 describe("WatchedTickerTracker", () => {
   test("matches logins case-insensitively and skips sentinel channels", () => {
-    const tracker = new WatchedTickerTracker(["rf2003"]);
+    const tracker = new WatchedTickerTracker(["watch01"]);
     const rows = [
       row(),
       row({ login: "OTHER9", wagerNumber: "9102" }),
@@ -221,7 +221,7 @@ describe("WatchedTickerTracker", () => {
   });
 
   test("first drain is a silent baseline; later drains report only new rows", () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     expect(tracker.newWatchedRows([row()])).toEqual([]);
     expect(tracker.seenCount).toBe(1);
     expect(tracker.newWatchedRows([row()])).toEqual([]);
@@ -230,7 +230,7 @@ describe("WatchedTickerTracker", () => {
   });
 
   test("publishBaseline returns the first drain's watched rows", () => {
-    const tracker = new WatchedTickerTracker(["RF2003"], {
+    const tracker = new WatchedTickerTracker(["WATCH01"], {
       publishBaseline: true,
     });
     expect(tracker.newWatchedRows([row()]).map((r) => r.wagerNumber)).toEqual([
@@ -252,7 +252,7 @@ describe("pollWatchedTickerOnce", () => {
       sent.push(r.wagerNumber);
       return { ok: true, messageId: 1 };
     };
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
 
     const baseline = await pollWatchedTickerOnce({
       probe: probeReturning([
@@ -287,7 +287,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("a failed send is not committed and retries on the next poll", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     await pollWatchedTickerOnce({
       probe: probeReturning([row()]),
       tracker,
@@ -325,7 +325,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("a drain error sends nothing and advances nothing", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     let sends = 0;
     const outcome = await pollWatchedTickerOnce({
       probe: probeReturning([], "HTTP 500"),
@@ -343,7 +343,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("a content-class send failure does not block later rows in the batch", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     await pollWatchedTickerOnce({
       probe: probeReturning([row()]),
       tracker,
@@ -392,7 +392,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("a 429 stops the batch instead of burning the rate budget", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     await pollWatchedTickerOnce({
       probe: probeReturning([row()]),
       tracker,
@@ -421,7 +421,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("mixed failures still surface the batch's retryAfterSec", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     await pollWatchedTickerOnce({
       probe: probeReturning([row()]),
       tracker,
@@ -459,7 +459,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("a transport-class failure stops the batch (no per-row retries into an outage)", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"]);
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
     await pollWatchedTickerOnce({
       probe: probeReturning([row()]),
       tracker,
@@ -488,7 +488,7 @@ describe("pollWatchedTickerOnce", () => {
   });
 
   test("publishBaseline sends the first drain's watched rows", async () => {
-    const tracker = new WatchedTickerTracker(["RF2003"], {
+    const tracker = new WatchedTickerTracker(["WATCH01"], {
       publishBaseline: true,
     });
     const sent: string[] = [];
