@@ -433,7 +433,7 @@ function schemaType(
       .filter((entry): entry is string | number | boolean =>
         ["string", "number", "boolean"].includes(typeof entry),
       )
-      .map((entry) => String(entry));
+      .map(String);
     if (values.length > 0) result += ` — one of: ${values.join(", ")}`;
   }
   if (schema.items !== undefined && depth < 3) {
@@ -815,7 +815,7 @@ function exampleValue(
       .filter((entry): entry is string | number | boolean =>
         ["string", "number", "boolean"].includes(typeof entry),
       )
-      .map((entry) => String(entry));
+      .map(String);
     if (values.length > 0) return values.map((entry) => code(entry)).join(", ");
   }
   if (schema.items !== undefined && spec !== undefined) {

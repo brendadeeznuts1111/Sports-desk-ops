@@ -1005,7 +1005,7 @@ describe("bridge job failure surfacing", () => {
     const warnings: string[] = [];
     const origWarn = console.warn;
     console.warn = (...args: unknown[]) => {
-      warnings.push(args.map((a) => String(a)).join(" "));
+      warnings.push(args.map(String).join(" "));
     };
     try {
       await runBridgeRollupCycle({
