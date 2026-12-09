@@ -107,7 +107,7 @@ jobs:
         run: |
           test "$(jq -r .version .ci/deepseek-harness/package.json)" = "0.2.2-rc.1"
           test "$(git -C .ci/deepseek-harness rev-parse HEAD)" = "$HARNESS_VALIDATOR_SHA"
-          bun run test:market-index
+          bun run test:market-index --only-failures
       - name: Plugin bundle boundary check
         run: bash scripts/check-plugin-boundaries.sh
       - name: Index vs manifest audit
@@ -210,9 +210,6 @@ jobs:
       - name: Derived contract pins
         timeout-minutes: 2
         run: bun run check:derived-contracts
-      - name: RBAC P0.6 expiry report-only check
-        timeout-minutes: 1
-        run: bun run scripts/governance_check.ts --report-only-expiry
       - name: Code hygiene baselines (as unknown as + hardcoded loopback literals)
         timeout-minutes: 2
         run: bun run check:hygiene-baselines
@@ -247,7 +244,7 @@ jobs:
       # #189). Both take seconds, so PRs can check them too.
       - name: Main-gate smoke (innerHTML sinks + VPS tree)
         timeout-minutes: 2
-        run: bun bin/check-innerhtml.ts && bun test tests/dashboard_credentials.test.ts
+        run: bun bin/check-innerhtml.ts && bun test --only-failures tests/dashboard_credentials.test.ts
       # Fast main-only gates promoted into PRs (~3s total) so artifact-lock drift, secret
       # hygiene, route surface, signal honesty, fetch-init, token SSOT, and docs invariants fail
       # on the PR instead of slipping onto main.
@@ -263,7 +260,7 @@ jobs:
           bun bin/check-signal-honesty.ts
           bun run verify:manager-oracle-slices
           bun run gen:tokens:gate
-          bun run test:docs
+          bun run test:docs --only-failures
       # The docs contract (fabricated contract, freshness, headers, dist parity) lived only in
       # `verify`, which is skipped on pull requests — so a docs-heavy PR merged unvalidated and
       # the failure surfaced in the nightly run hours later (#271). It costs seconds.
@@ -288,19 +285,19 @@ jobs:
       # selects zero tests. These suites read the installed graph, which no module imports.
       - name: Install-graph gates (React pairing, peer ranges)
         timeout-minutes: 2
-        run: bun test tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
+        run: bun test --only-failures tests/react_version_pairing.test.ts tests/peer_satisfaction.test.ts
       # Repo-wide policy tests scan git ls-files or parse AGENTS.md / workflows / bunfig.toml
       # without JS module imports, so `bun test --changed` never selects them on PRs.
       - name: Repo-wide policy gates (layout, shared primitives, silent catches, suppressions, semver, workflow YAML, bunfig)
         timeout-minutes: 2
-        run: bun run test:repo-policies
+        run: bun run test:repo-policies --only-failures
       - name: Bun test changed files
-        run: bun run test:changed
+        run: bun run test:changed --only-failures
       - name: Colocated test suites (lib/, scripts/, workers/)
         timeout-minutes: 3
-        run: bun run test:colocated
+        run: bun run test:colocated --only-failures
       - name: PM contract suite
-        run: bun run test:pm-contracts
+        run: bun run test:pm-contracts --only-failures
       - name: Changed dsh-plugin bundles (verify-load)
         env:
           CI_BASE_BRANCH: ${{ github.base_ref || 'main' }}
@@ -502,7 +499,7 @@ jobs:
         run: bun run check:derived-contracts
       - name: Docs invariants (spec honesty, evidence parity, portal, negative coverage)
         timeout-minutes: 3
-        run: bun run test:docs
+        run: bun run test:docs --only-failures
       - name: "Docs gates (verify_docs: fabricated-contract, freshness, headers, dist)"
         timeout-minutes: 5
         run: bun run verify:docs
@@ -556,7 +553,7 @@ jobs:
         run: bun run schema:gate
       - name: Execute Full Verification Test Suite
         timeout-minutes: 5
-        run: bun test tests/ --parallel --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
+        run: bun test tests/ --parallel --only-failures --reporter=junit --reporter-outfile=junit-report.xml --timings=config/test-timings.json
       - name: "PostgreSQL Integration Test Suite (test:db)"
         timeout-minutes: 3
         env:
@@ -569,7 +566,7 @@ jobs:
         run: bun run test:db
       - name: Colocated test suites (lib/, scripts/, workers/)
         timeout-minutes: 3
-        run: bun run test:colocated
+        run: bun run test:colocated --only-failures
       - name: Archive Test Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

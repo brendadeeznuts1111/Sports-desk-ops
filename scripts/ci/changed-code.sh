@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Answer "can this change affect executable code?" for jobs that are too heavy to run on prose.
+# Answer "can this change affect the code-mode job?" so the one heavy job skips unrelated PRs.
 #
 # Why this exists: `ci.yml` no longer filters `pull_request` by path. Branch protection requires
 # `market-index` and `verify-changed`, and a workflow that never triggers reports neither, so a
 # `.mailmap`-only (or docs-only) PR sat at "Expected — waiting for status to be reported" and
 # could not merge. Always triggering is the fix; this script keeps the cost of that honest by
-# letting the one code-only job skip a prose-only PR instead of re-introducing a trigger filter.
+# letting `code-mode` skip a PR that touches none of its inputs instead of re-introducing a
+# trigger filter. The inputs come from `scripts/ci/code_mode_scope.ts` (import closure of the
+# Code Mode suites plus the files they read at runtime).
 #
-# FAIL-OPEN BY CONSTRUCTION: anything not recognised as prose/metadata counts as code. A wrong
-# "skip" would hide a real gate. A wrong "run" only costs runner minutes, so every unknown —
-# an unrecognised extension, a diff error, a shallow base — resolves to run=true.
+# FAIL-OPEN BY CONSTRUCTION: a wrong "skip" would hide a real gate, a wrong "run" only costs
+# runner minutes, so every unknown — a diff error, a shallow base, a scope-script failure —
+# resolves to run=true.
 #
 # Emits `run=true|false` to $GITHUB_OUTPUT when set (GitHub Actions step output); always prints
 # the decision and the files that forced it, so a reviewer can check the call in the job log.
@@ -57,28 +59,20 @@ if [[ -z "${CHANGED//[[:space:]]/}" ]]; then
   exit 0
 fi
 
-# Prose and metadata only. Deliberately NOT here: .gitattributes (line-ending and LFS semantics
-# change what gets checked out), any *.sh/*.ts, and every config that tests read.
-code=()
-while IFS= read -r f; do
-  [[ -z "$f" ]] && continue
-  case "$f" in
-    docs/* | *.md | .mailmap | .gitignore | LICENSE | LICENSE.*)
-      ;;
-    # `*.md` above already covers issue/PR template prose; this catches the .yml/.yaml forms.
-    .github/ISSUE_TEMPLATE/* | .github/PULL_REQUEST_TEMPLATE*)
-      ;;
-    *)
-      code+=("$f")
-      ;;
-  esac
-done <<<"$CHANGED"
-
-if [[ ${#code[@]} -eq 0 ]]; then
-  echo "changed-code: every changed file is prose/metadata"
-  emit false
-else
-  echo "changed-code: ${#code[@]} executable path(s) changed:"
-  printf '  %s\n' "${code[@]}"
-  emit true
-fi
+HITS=$(printf '%s\n' "$CHANGED" | bun scripts/ci/code_mode_scope.ts)
+scope=$?
+case "$scope" in
+  0)
+    echo "changed-code: Code Mode input(s) changed:"
+    printf '%s\n' "$HITS" | sed 's/^/  /'
+    emit true
+    ;;
+  10)
+    echo "changed-code: no Code Mode input changed"
+    emit false
+    ;;
+  *)
+    echo "changed-code: scope script failed (exit $scope); treating as code"
+    emit true
+    ;;
+esac
