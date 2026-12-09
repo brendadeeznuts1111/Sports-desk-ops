@@ -21,6 +21,7 @@
 import type { WagerChannel } from "@sportsdesk-ops/contracts";
 import { SPORT_CATEGORIES } from "./sport_taxonomy.ts";
 import { isF402VipFlag } from "./f402_vip_flag.ts";
+import { escapeRegExp as escapeRegex } from "./shared_primitives.ts";
 
 /** Parse a bet-ticker XML feed with Bun's native parser (compact shape). */
 export function parseBetTickerXml(
@@ -236,10 +237,6 @@ const COMPACT_PERIOD_LABELS = [
   "Game",
   "Prop",
 ] as const;
-
-function escapeRegex(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /**
  * Internet compact parlays/teasers (`P.Basketball #503 76ers +115 - For Game Tennis #8103 …`)
