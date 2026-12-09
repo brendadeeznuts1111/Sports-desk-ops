@@ -144,6 +144,12 @@ declare module "bun" {
     readonly TELEGRAM_WEBHOOK_SECRET?: string;
     readonly TELEGRAM_ACTIVITY_LOG?: string;
     readonly TELEGRAM_ALERT_THRESHOLD_CENTS?: string;
+    /** Dedicated live-bet ticker bot (separate from the shared desk bot above). */
+    readonly TELEGRAM_TICKER_BOT_TOKEN?: string;
+    readonly TELEGRAM_TICKER_CHAT_ID?: string;
+    /** Comma-separated ticker logins to alert on, e.g. `LOGIN1,LOGIN2`. */
+    readonly TELEGRAM_TICKER_WATCH_LOGINS?: string;
+    readonly TELEGRAM_TICKER_INTERVAL_MS?: string;
 
     // CLI Runtime Control & Offline Probe Flags
     /** Extra `bun run` flags injected before the script target by `bin/dx` and `dx_run_control.ts`. */

@@ -18,5 +18,6 @@ Evidence ledger and OpenAPI citations use **filename only** (for example `operat
 | [vps_domain_setup_runbook.md](./vps_domain_setup_runbook.md)                                       | `scripts/deploy/deploy_to_vps.sh` production install                                       |
 | [wagers_live_capture_runbook.md](./wagers_live_capture_runbook.md)                                 | `wagers:capture` / `wagers:watch`: ajax.php artifact + journal                             |
 | [f402_player_performance.md](./f402_player_performance.md)                                         | `performance:player`: 31-day P&L, carryover split, daily reconciliation                    |
+| [f402_ticker_telegram.md](./f402_ticker_telegram.md)                                               | Dedicated Telegram bot alerting instantly on new live bets from watched logins             |
 
 Day-1 desk workflow remains in [../OPERATOR_QUICKSTART_AND_10_MODE_RUNBOOK.md](../OPERATOR_QUICKSTART_AND_10_MODE_RUNBOOK.md).
