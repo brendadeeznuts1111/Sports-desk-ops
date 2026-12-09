@@ -35,9 +35,23 @@
     ],
     "typescript/no-explicit-any": "error",
     "typescript/no-require-imports": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-misused-promises": "error",
+    "no-eval": "error",
+    "no-debugger": "error",
+    "no-unused-vars": "error",
+    "unicorn/no-useless-spread": "error",
+    "unicorn/prefer-modern-math-apis": "error",
+    "unicorn/throw-new-error": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "no-self-compare": "error",
+    "no-constant-condition": "error",
     "preserve-caught-error": "warn",
     "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/require-module-attributes": "error",
-    "unicorn/prefer-array-flat-map": "error"
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-native-coercion-functions": "error"
   }
 }

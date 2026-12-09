@@ -7,6 +7,7 @@ import {
   resolveExecutionApprovalsPath,
 } from "../lib/execution_approvals.ts";
 import {
+  ExecutionLedgerUnreadableError,
   readExecutionLedger,
   resolveExecutionLedgerPath,
 } from "../lib/execution_paper.ts";
@@ -58,7 +59,7 @@ describe("bet-path catch behavior-pinning tests (Refs #676)", () => {
     }
   });
 
-  test("2. lib/execution_paper.ts readExecutionLedger: silent on ENOENT, warns on EISDIR with identical empty state", () => {
+  test("2. lib/execution_paper.ts readExecutionLedger: empty on ENOENT, throws (fails closed) on EISDIR", () => {
     const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const missingRoot = makeTempDir("paper-missing-");
@@ -73,16 +74,8 @@ describe("bet-path catch behavior-pinning tests (Refs #676)", () => {
 
       const eisdirRoot = makeTempDir("paper-eisdir-");
       mkdirSync(resolveExecutionLedgerPath(eisdirRoot), { recursive: true });
-      const eisdirRes = readExecutionLedger(eisdirRoot);
-      expect(eisdirRes).toEqual({
-        rows: [],
-        fills: [],
-        openQuotes: [],
-        modeChanges: [],
-      });
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0]?.[0] ?? "")).toContain(
-        "[execution_paper]",
+      expect(() => readExecutionLedger(eisdirRoot)).toThrow(
+        ExecutionLedgerUnreadableError,
       );
     } finally {
       warnSpy.mockRestore();
