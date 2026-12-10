@@ -39,7 +39,8 @@ describe("sportsdesk-combo global flags", () => {
 
   test("--json is honoured before or after the command and removed from its args", () => {
     const plain = run(["derive", "--side", "desk", "--fixture", WIRE]);
-    const canonicalId = plain.stdout.trim().split("\n")[0];
+    const canonicalId = plain.stdout.trim().split("\n")[0] ?? "";
+    expect(canonicalId).not.toBe("");
     for (const argv of [
       ["--json", "derive", "--side", "desk", "--fixture", WIRE],
       ["derive", "--side", "desk", "--json", "--fixture", WIRE],
