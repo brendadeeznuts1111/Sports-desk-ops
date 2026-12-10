@@ -3,7 +3,7 @@
     "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 24,
+    "runbook": 25,
     "script": 416,
     "skill": 11
   },
@@ -5838,6 +5838,40 @@
       "name": "CDN pin update SOP",
       "path": "docs/runbooks/cdn-pin-update.md",
       "summary": "CDN pin update SOP — When to run `pin:cdn:update`, who reviews it, and what the commit must record. The gate alerts; this",
+      "surface": "runbook"
+    },
+    {
+      "id": "runbook:docs/runbooks/ci_failure_paging.md",
+      "keywords": [
+        "after",
+        "any",
+        "change",
+        "chat",
+        "ci",
+        "ci_failure_paging",
+        "desk",
+        "docs",
+        "fails",
+        "failure",
+        "gets",
+        "here",
+        "holds",
+        "how",
+        "message",
+        "naming",
+        "notify",
+        "one",
+        "ops",
+        "paging",
+        "runbook",
+        "runbooks",
+        "secrets",
+        "self"
+      ],
+      "kind": "runbook",
+      "name": "CI failure paging (notify.yml)",
+      "path": "docs/runbooks/ci_failure_paging.md",
+      "summary": "CI failure paging (notify.yml) — When the `sportsdesk-ops-ci` workflow fails, the desk Telegram chat gets one message naming the",
       "surface": "runbook"
     },
     {
@@ -15152,5 +15186,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 666
+  "totalEntries": 667
 }

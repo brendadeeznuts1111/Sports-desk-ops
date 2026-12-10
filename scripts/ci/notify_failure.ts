@@ -361,7 +361,7 @@ export function parseJobsPage(body: unknown): readonly string[] {
 
 export interface JobsLookup {
   readonly repo: string;
-  readonly runId: string;
+  readonly run: string;
   readonly token: string;
   readonly apiUrl?: string | undefined;
   readonly fetchFn?: typeof fetch;
@@ -383,7 +383,7 @@ export async function fetchFailedJobs(
   const failed: string[] = [];
   try {
     for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
-      const url = `${api}/repos/${lookup.repo}/actions/runs/${encodeURIComponent(lookup.runId)}/jobs?per_page=${JOBS_PER_PAGE}&page=${page}`;
+      const url = `${api}/repos/${lookup.repo}/actions/runs/${encodeURIComponent(lookup.run)}/jobs?per_page=${JOBS_PER_PAGE}&page=${page}`;
       const res = await fetcher(url, {
         headers: {
           accept: "application/vnd.github+json",
@@ -509,7 +509,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (watched && ghToken !== "") {
     const failedJobs = await fetchFailedJobs({
       repo: baseCtx.repo,
-      runId: Bun.env.WATCHED_RUN_ID ?? "",
+      run: Bun.env.WATCHED_RUN_ID ?? "",
       token: ghToken,
       apiUrl,
     });

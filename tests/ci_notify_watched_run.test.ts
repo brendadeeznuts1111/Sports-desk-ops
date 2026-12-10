@@ -131,7 +131,7 @@ describe("fetchFailedJobs", () => {
     }) as unknown as typeof fetch;
     const failed = await fetchFailedJobs({
       repo: "o/r",
-      runId: "4242",
+      run: "4242",
       token: FAKE_GH_TOKEN,
       apiUrl: "https://api.example.test/",
       fetchFn,
@@ -163,7 +163,7 @@ describe("fetchFailedJobs", () => {
     expect(
       await fetchFailedJobs({
         repo: "o/r",
-        runId: "1",
+        run: "1",
         token: FAKE_GH_TOKEN,
         fetchFn,
       }),
@@ -177,7 +177,7 @@ describe("fetchFailedJobs", () => {
     expect(
       await fetchFailedJobs({
         repo: "o/r",
-        runId: "1",
+        run: "1",
         token: FAKE_GH_TOKEN,
         fetchFn: httpError,
       }),
@@ -193,7 +193,7 @@ describe("fetchFailedJobs", () => {
       expect(
         await fetchFailedJobs({
           repo: "o/r",
-          runId: "1",
+          run: "1",
           token: FAKE_GH_TOKEN,
           fetchFn: thrown,
         }),

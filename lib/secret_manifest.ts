@@ -24,7 +24,8 @@ export type SecretGroup =
   | "telegram"
   | "f402"
   | "db"
-  | "deploy";
+  | "deploy"
+  | "ci";
 
 export interface SecretDefinition {
   /** The variable; a typo here fails `tsc` because it must be a key of `types/env.d.ts`. */
@@ -332,6 +333,14 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
     description:
       "Maximum retry attempts before dead-lettering a surveillance alert (default: 5)",
   },
+  {
+    envName: "GH_TOKEN",
+    keychainName: null,
+    groups: ["ci"],
+    inject: false,
+    description:
+      "GitHub Actions job token handed to scripts/ci/notify_failure.ts to list a run's failed jobs; CI only, never stored",
+  },
 ];
 
 /** Allowed `--with` groups, in manifest order. */
@@ -367,6 +376,8 @@ export const NON_SECRET_ALLOWLIST: Readonly<Record<string, string>> = {
     "filesystem path to the preview's TLS private key (the value is a path, never key material)",
   F402_CUSTOMER_ID: "customer identifier sent in request URLs, not a login",
   F402_GRAPH_ROOT_AGENT_ID: "root node id of the agent tree, a query parameter",
+  WATCHED_RUN_ID:
+    "numeric id of the workflow run notify.yml reports on, printed in the run URL",
   F402_MASTER_ID:
     "master node id of the agent tree (defaults to MASTER1), a query parameter",
   SPORTSDESK_INGESTION_R2_KEY:
