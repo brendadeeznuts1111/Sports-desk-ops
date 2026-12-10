@@ -7,7 +7,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { round1, round2 } from "./number_math.ts";
+import { finiteNumberOrNull as num, round1, round2 } from "./number_math.ts";
 
 export interface AgentDownlineRollup {
   readonly agent: string;
@@ -40,8 +40,6 @@ export interface AgentDownlineIndex {
   readonly meta: Record<string, unknown> | null;
 }
 
-const num = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 

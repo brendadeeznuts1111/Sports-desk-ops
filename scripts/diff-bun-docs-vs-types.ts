@@ -6,6 +6,7 @@
 
 import { realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { escapeRegExp } from "../lib/shared_primitives.ts";
 
 const LLMS_FULL_URL = "https://bun.sh/llms-full.txt";
 const LLMS_INDEX_URL = "https://bun.sh/llms.txt";
@@ -396,10 +397,6 @@ const NON_MEMBER_FILE_EXTS = new Set([
   "webp",
   "yaml",
 ]);
-
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function buildReceiverRegexes(receivers: readonly string[]): {
   backtickMemberRe: RegExp;

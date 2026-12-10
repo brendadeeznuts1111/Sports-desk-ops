@@ -30,6 +30,7 @@ import {
 } from "./f402_replay_transport.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import { readPendingRows, type PendingRow } from "./live_bets.ts";
+import { errorMessage } from "./shared_primitives.ts";
 
 /** `/cloud/api/Report/Pending`: the operation path the live-bets artifact records. */
 export const REPORT_PENDING_OPERATION = "/cloud/api/Report/Pending";
@@ -152,10 +153,6 @@ type CustomerOutcome =
       readonly status: number;
       readonly message: string;
     };
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function isTimeout(error: unknown): boolean {
   return (

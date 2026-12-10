@@ -35,6 +35,7 @@ import {
   type ThresholdAlertSender,
   type ThresholdPolicy,
 } from "./threshold_alert_engine.ts";
+import { errorMessage } from "./shared_primitives.ts";
 
 const MASK32_MAX = 0xffff_ffff;
 
@@ -200,10 +201,6 @@ export interface ThresholdAlertLoop {
   stop(): void;
   /** Run one evaluation now. Never rejects: failures resolve as `failed`. */
   tickOnce(): Promise<ThresholdTickResult>;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function createThresholdAlertLoop(
