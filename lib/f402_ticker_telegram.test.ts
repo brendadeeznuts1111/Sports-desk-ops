@@ -752,6 +752,24 @@ describe("resolveTelegramApiBase (token-in-URL transport)", () => {
     );
     expect(resolveTelegramApiBase("http://sub.localhost:9")).toBeNull();
     expect(resolveTelegramApiBase("http://0.0.0.0:9")).toBeNull();
+    // The canonical loopback policy is intentionally wider than a literal
+    // four-host set: the whole 127.0.0.0/8 family and IPv4-mapped loopback
+    // (both spellings normalize to the hex form) are local; mapped public
+    // addresses are not. Pinned so a future narrowing is a deliberate change.
+    expect(resolveTelegramApiBase("http://127.5.0.9:9")).toBe(
+      "http://127.5.0.9:9",
+    );
+    expect(resolveTelegramApiBase("http://[::ffff:127.0.0.1]:9")).toBe(
+      "http://[::ffff:7f00:1]:9",
+    );
+    expect(resolveTelegramApiBase("http://[::ffff:7f00:1]:9")).toBe(
+      "http://[::ffff:7f00:1]:9",
+    );
+    expect(resolveTelegramApiBase("http://[::ffff:8.8.8.8]:9")).toBeNull();
+    // Ports: present ports must be routable (1..65535); 0 and overflow reject.
+    expect(resolveTelegramApiBase("http://localhost:0")).toBeNull();
+    expect(resolveTelegramApiBase("http://[::1]:0")).toBeNull();
+    expect(resolveTelegramApiBase("http://127.0.0.1:99999")).toBeNull();
     // Query/fragment would smuggle `?x=1` into the token URL path.
     expect(resolveTelegramApiBase("https://api.telegram.org?x=1")).toBeNull();
     expect(resolveTelegramApiBase("https://api.telegram.org#frag")).toBeNull();

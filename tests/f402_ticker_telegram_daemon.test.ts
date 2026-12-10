@@ -125,13 +125,8 @@ describe("f402_ticker_telegram_daemon CLI", () => {
   });
 
   test("fixture replay without --dry-run refuses before sending", () => {
-    const result = runDaemon(
-      ["--once", "--from-body", fixturePath, "--dry-run"],
-      { TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1" },
-    );
-    // Sanity: the same invocation WITH --dry-run is the allowed path (next test);
-    // without it the daemon must refuse even with credentials configured.
-    expect(result.exitCode).toBe(0);
+    // Standalone refusal case: with credentials configured, --from-body must
+    // still refuse. The allowed --dry-run path is covered by its own test below.
     const refused = runDaemon(["--once", "--from-body", fixturePath], {
       TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",
       TELEGRAM_TICKER_BOT_TOKEN: "dummy",

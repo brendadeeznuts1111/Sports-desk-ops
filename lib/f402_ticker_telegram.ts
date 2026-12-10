@@ -481,6 +481,7 @@ export function resolveTelegramApiBase(
   // request URL (`…?x=1/bot<token>/…`); reject it here instead of failing later
   // as a confusing content error.
   if (url.search !== "" || url.hash !== "") return null;
+  if (!LoopbackAddress.isValidPort(url.port)) return null;
   // The one fail-closed loopback policy (lib/loopback.ts): accepts localhost,
   // the 127.0.0.0/8 family, ::1 in both spellings, IPv4-mapped loopback, and
   // one trailing DNS root dot.

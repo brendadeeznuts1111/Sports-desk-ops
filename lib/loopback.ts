@@ -129,6 +129,16 @@ export class LoopbackAddress {
     );
   }
 
+  /**
+   * Port-range check for a parsed URL port (the numeric string `URL.port`
+   * yields, `""` when absent): present ports must be in 1..65535, an absent
+   * port is valid. Port 0 is unroutable and rejected.
+   */
+  static isValidPort(port: string | null | undefined): boolean {
+    if (port === null || port === undefined || port === "") return true;
+    return LoopbackAddress.isPort(port);
+  }
+
   private static isPort(port: string): boolean {
     if (!/^\d{1,5}$/u.test(port)) return false;
     const value = Number(port);
