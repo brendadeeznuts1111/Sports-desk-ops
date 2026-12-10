@@ -269,6 +269,103 @@ describe("WatchedTickerTracker", () => {
   });
 });
 
+describe("pollWatchedTickerOnce malformed-wager handoff (cross-seam)", () => {
+  test("non-numeric wagerNumber alerts once, then commits without freezing", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    const sent: string[] = [];
+    const send = async (r: F402TickerRow): Promise<TelegramSendResult> => {
+      sent.push(r.wagerNumber);
+      return { ok: true };
+    };
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send,
+    });
+    const bad = row({ wagerNumber: "ABC123" });
+    const first = await pollWatchedTickerOnce({
+      probe: probeReturning([bad]),
+      tracker,
+      watermark: 9101,
+      send,
+    });
+    expect(first.status).toBe("sent");
+    expect(sent).toEqual(["ABC123"]);
+    const second = await pollWatchedTickerOnce({
+      probe: probeReturning([bad]),
+      tracker,
+      watermark: first.watermark,
+      send,
+    });
+    expect(second.status).toBe("noop");
+    expect(sent).toEqual(["ABC123"]);
+  });
+
+  test("overflow wagerNumber alerts once, then commits without freezing", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    const sent: string[] = [];
+    const send = async (r: F402TickerRow): Promise<TelegramSendResult> => {
+      sent.push(r.wagerNumber);
+      return { ok: true };
+    };
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send,
+    });
+    const big = row({ wagerNumber: "9999999999" });
+    const first = await pollWatchedTickerOnce({
+      probe: probeReturning([big]),
+      tracker,
+      watermark: 9101,
+      send,
+    });
+    expect(first.status).toBe("sent");
+    expect(sent).toEqual(["9999999999"]);
+    const second = await pollWatchedTickerOnce({
+      probe: probeReturning([big]),
+      tracker,
+      watermark: first.watermark,
+      send,
+    });
+    expect(second.status).toBe("noop");
+    expect(sent).toEqual(["9999999999"]);
+  });
+
+  test("mixed page: valid rows alert, watermark advances, malformed does not re-alert", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    const sent: string[] = [];
+    const send = async (r: F402TickerRow): Promise<TelegramSendResult> => {
+      sent.push(r.wagerNumber);
+      return { ok: true };
+    };
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send,
+    });
+    const bad = row({ wagerNumber: "XYZ9" });
+    const good = row({ wagerNumber: "9200" });
+    const first = await pollWatchedTickerOnce({
+      probe: probeReturning([bad, good]),
+      tracker,
+      watermark: 9101,
+      send,
+    });
+    expect(first.status).toBe("sent");
+    expect(first.watermark).toBe(9200);
+    expect(sent).toEqual(expect.arrayContaining(["XYZ9", "9200"]));
+    const second = await pollWatchedTickerOnce({
+      probe: probeReturning([bad, good]),
+      tracker,
+      watermark: first.watermark,
+      send,
+    });
+    expect(second.status).toBe("noop");
+    expect(sent.filter((w) => w === "XYZ9")).toHaveLength(1);
+  });
+});
+
 describe("pollWatchedTickerOnce", () => {
   test("sends only new watched rows after the baseline, committing each on success", async () => {
     const sent: string[] = [];
