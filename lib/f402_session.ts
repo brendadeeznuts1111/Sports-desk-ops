@@ -288,8 +288,36 @@ export async function ensureF402Session(
   writeF402Session(session, { now });
 }
 
-/** One-line, secret-free description for logs. */
+const EXPIRY_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Local-time rendering of an ISO instant with zone abbreviation
+ * (`2026-12-10 01:14:05 CST`). Unparseable input falls back to the raw
+ * string so a corrupt expiry is visible rather than silently blanked.
+ */
+function formatExpiryLocal(expiresAtIso: string): string {
+  const ms = Date.parse(expiresAtIso);
+  if (!Number.isFinite(ms)) return expiresAtIso;
+  const date = new Date(ms);
+  const zone =
+    new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
+      .formatToParts(date)
+      .find((p) => p.type === "timeZoneName")?.value ?? "";
+  return `${EXPIRY_FORMAT.format(date).replace(", ", " ")} ${zone}`.trim();
+}
+
+/** One-line, secret-free description for logs. Expiry renders in local time
+ * with its zone abbreviation — never the raw UTC ISO bare, which reads as
+ * local time shifted by the UTC offset. */
 export function describeF402Session(session: F402Session | null): string {
   if (session === null) return "no cached session";
-  return `session cookies=[${session.cookieNames.join(",")}] expires=${session.expiresAtIso}`;
+  return `session cookies=[${session.cookieNames.join(",")}] expires=${formatExpiryLocal(session.expiresAtIso)}`;
 }

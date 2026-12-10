@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "metric": "raw-string-id-fields",
-  "total": 611,
+  "total": 613,
   "files": {
     "cli/flags.ts": 1,
     "cli/line.ts": 3,
@@ -72,6 +72,7 @@
     "lib/f402_pull_plan.ts": 2,
     "lib/f402_readonly_puller.ts": 8,
     "lib/f402_report_player_analysis.ts": 13,
+    "lib/f402_ticker_telegram.ts": 2,
     "lib/f402_transaction_list.ts": 10,
     "lib/f402_weblog.ts": 1,
     "lib/f402_weblog_capture.ts": 1,

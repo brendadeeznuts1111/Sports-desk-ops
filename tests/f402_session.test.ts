@@ -103,6 +103,11 @@ describe("F402 session cache", () => {
     const described = describeF402Session(session);
     expect(described).toContain("session");
     expect(described).not.toContain("SECRET");
+    // Local-time rendering with zone abbreviation — never the raw UTC ISO
+    // bare, which reads as local time off by the UTC offset (2026-12-10 audit).
+    expect(described).toContain("expires=");
+    expect(described).not.toContain("2026-10-31T18:15:00.000Z");
+    expect(/\b[A-Z]{2,5}\b/.test(described)).toBe(true);
   });
 
   const b64 = (value: unknown): string =>
