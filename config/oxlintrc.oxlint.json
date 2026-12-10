@@ -71,6 +71,8 @@
     "unicorn/no-instanceof-builtins": "error",
     "unicorn/no-useless-promise-resolve-reject": "error",
     "unicorn/prefer-date-now": "error",
-    "unicorn/explicit-timer-delay": "error"
+    "unicorn/explicit-timer-delay": "error",
+    "no-empty": "error",
+    "no-sequences": "error"
   }
 }
