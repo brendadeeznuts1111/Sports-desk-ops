@@ -746,6 +746,58 @@ describe("SessionBackoffProbe", () => {
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(0);
   });
+
+  test("transport faults surface as error results, never throws (all three seams)", async () => {
+    const ok = (id: number): F402Probe => ({
+      endpoint: "test",
+      httpStatus: id === 1 ? 401 : 200,
+      rows: 0,
+      fields: [],
+      ticks: [],
+      durationMs: 0,
+      fetchedAtIso: new Date().toISOString(),
+      error: id === 1 ? "unauthorized" : null,
+    });
+
+    // Seam 1: runProbe throws on the cached-session read.
+    const p1 = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async () => {
+        throw new Error("transport create failed");
+      },
+      now: () => 1_000_000,
+    });
+    const r1 = await p1.probe("0");
+    expect(r1.error).toBe("transport: transport create failed");
+    expect(r1.httpStatus).toBe(0);
+
+    // Seam 2: resetTransport throws after a successful refresh.
+    const p2 = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async (s) => ok(s.id),
+      resetTransport: async () => {
+        throw new Error("transport teardown failed");
+      },
+      now: () => 1_000_000,
+    });
+    const r2 = await p2.probe("0");
+    expect(r2.error).toBe("transport: transport teardown failed");
+
+    // Seam 3: runProbe throws on the post-refresh retry.
+    const p3 = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async (s) => {
+        if (s.id === 2) throw new Error("transport recreate failed");
+        return ok(1);
+      },
+      now: () => 1_000_000,
+    });
+    const r3 = await p3.probe("0");
+    expect(r3.error).toBe("transport: transport recreate failed");
+  });
 });
 
 describe("resolveTelegramApiBase (token-in-URL transport)", () => {

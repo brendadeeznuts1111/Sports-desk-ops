@@ -357,6 +357,23 @@ export interface SessionBackoffProbeDeps<S> {
   readonly now?: () => number;
 }
 
+/** Drain-visible result for a transport-layer fault; sends nothing, advances nothing. */
+function transportFaultProbeResult(error: unknown, nowMs: number): F402Probe {
+  return {
+    endpoint: "transport-fault",
+    httpStatus: 0,
+    rows: 0,
+    fields: [],
+    ticks: [],
+    durationMs: 0,
+    fetchedAtIso: new Date(nowMs).toISOString(),
+    error:
+      error instanceof Error
+        ? `transport: ${error.message}`
+        : `transport: ${String(error)}`,
+  };
+}
+
 /** Drain-visible result while a session refresh is backing off; sends nothing, advances nothing. */
 function sessionBackoffProbeResult(nowMs: number): F402Probe {
   return {
@@ -418,15 +435,32 @@ export class SessionBackoffProbe<S> {
       return first;
     }
 
-    const first = await this.#deps.runProbe(session, wagerNumber);
+    let first: F402Probe;
+    try {
+      first = await this.#deps.runProbe(session, wagerNumber);
+    } catch (error) {
+      // Transport faults (create/teardown failures) surface as drain errors,
+      // never as thrown exceptions: a long-lived caller's loop must survive
+      // a transient fault instead of dying and re-baselining on restart.
+      return transportFaultProbeResult(error, this.#now());
+    }
     if (first.error !== "unauthorized") {
       this.#unauthorizedStreak = 0;
       return first;
     }
     const refreshed = await this.#refreshOrNull();
     if (refreshed === null) return first;
-    await this.#deps.resetTransport?.();
-    const second = await this.#deps.runProbe(refreshed, wagerNumber);
+    try {
+      await this.#deps.resetTransport?.();
+    } catch (error) {
+      return transportFaultProbeResult(error, this.#now());
+    }
+    let second: F402Probe;
+    try {
+      second = await this.#deps.runProbe(refreshed, wagerNumber);
+    } catch (error) {
+      return transportFaultProbeResult(error, this.#now());
+    }
     if (second.error === "unauthorized") {
       this.#noteUnauthorizedAfterRefresh();
     } else {

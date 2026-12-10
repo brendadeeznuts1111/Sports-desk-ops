@@ -38,6 +38,31 @@ export function deskDateUtc(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
 }
 
+/** Cron period for the ppm-live-ticks watchdog trigger (every 5 minutes). */
+export const CRON_PERIOD_MS = 300_000;
+/** A watchdog stamp older than this is `dead` (6 missed periods). */
+export const CRON_DEAD_MS = 1_800_000;
+
+export type CronFreshness = "never_run" | "future" | "fresh" | "stale" | "dead";
+
+/**
+ * Classifies the last watchdog (`scheduled()`) run stamp for observability:
+ * `fresh` within two cron periods, `stale` until `CRON_DEAD_MS`, `dead`
+ * beyond it. A null stamp is `never_run` (unknown ≠ healthy) and a future
+ * stamp is `future` (clock skew), never silently fresh.
+ */
+export function cronFreshness(
+  lastCronMs: number | null,
+  nowMs: number,
+): CronFreshness {
+  if (lastCronMs === null || !Number.isFinite(lastCronMs)) return "never_run";
+  const ageMs = nowMs - lastCronMs;
+  if (ageMs < 0) return "future";
+  if (ageMs >= CRON_DEAD_MS) return "dead";
+  if (ageMs > CRON_PERIOD_MS * 2) return "stale";
+  return "fresh";
+}
+
 /**
  * Lazy runtime entropy helper — ONLY call inside request/DO/alarm handlers, never at module load.
  */

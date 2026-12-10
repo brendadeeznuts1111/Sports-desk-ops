@@ -19,6 +19,8 @@ import { DurableObject } from "cloudflare:workers";
 
 import {
   computeReconnectBackoffMs,
+  cronFreshness,
+  type CronFreshness,
   defaultMonotonicClock,
   defaultWallClock,
   elapsedMsFromNs,
@@ -100,6 +102,9 @@ export interface CollectorStatus {
   readonly closingLinesStoredTotal: number;
   readonly reconnectAttempts: number;
   readonly lastHeartbeatAgeMs: number | null;
+  /** Wall-clock ms of the last cron watchdog (`scheduled()`) run, or null if never. */
+  readonly lastCronMs: number | null;
+  readonly cronFreshness: CronFreshness;
   readonly lastTickTsMs: number | null;
   readonly lastFlush: FlushTicksResult | null;
   readonly lastLineFlush: FlushTicksResult | null;
@@ -274,6 +279,14 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     } else {
       console.log(payload);
     }
+  }
+
+  /** Record a cron watchdog (`scheduled()`) run for `/health` observability. */
+  noteCronRun(): void {
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO collector_meta (k, v) VALUES ('last_cron_ms', ?)",
+      String(defaultWallClock.nowMs()),
+    );
   }
 
   /** Start or maintain the outbound Pandora Socket.IO collector and schedule the alarm watchdog. */
@@ -1198,6 +1211,13 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       .one();
 
     const nowNs = defaultMonotonicClock.nowNs();
+    const lastCronRow = this.ctx.storage.sql
+      .exec<{ v: string }>(
+        "SELECT v FROM collector_meta WHERE k = 'last_cron_ms'",
+      )
+      .one();
+    const lastCronMs =
+      lastCronRow === undefined ? null : Number.parseInt(lastCronRow.v, 10);
     return {
       instanceId: this.getInstanceId(),
       flavor: this.flavor,
@@ -1221,6 +1241,11 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.lastHeartbeatNs === null
           ? null
           : Math.round(elapsedMsFromNs(this.lastHeartbeatNs, nowNs)),
+      lastCronMs: Number.isFinite(lastCronMs) ? lastCronMs : null,
+      cronFreshness: cronFreshness(
+        Number.isFinite(lastCronMs) ? lastCronMs : null,
+        defaultWallClock.nowMs(),
+      ),
       lastTickTsMs: stats.max_ts === null ? null : Number(stats.max_ts),
       lastFlush: this.lastFlush,
       lastLineFlush: this.lastLineFlush,

@@ -384,12 +384,27 @@ async function main(): Promise<number> {
   };
   try {
     do {
-      const outcome = await pollWatchedTickerOnce({
-        probe,
-        tracker,
-        watermark,
-        send,
-      });
+      let outcome: Awaited<ReturnType<typeof pollWatchedTickerOnce>>;
+      try {
+        outcome = await pollWatchedTickerOnce({
+          probe,
+          tracker,
+          watermark,
+          send,
+        });
+      } catch (error) {
+        // A fault escaping the outcome union (transport creation, an
+        // unexpected throw) must not kill the loop: log it coalesced,
+        // keep watermark + seen-set untouched, and poll again next tick.
+        const key = `error: poll threw: ${error instanceof Error ? error.message : String(error)}`;
+        for (const line of errorLog.record(key)) {
+          console.error(`[f402-ticker-telegram] ${line}`);
+        }
+        exitCode = 1;
+        if (values.once || dryRun || stopping) break;
+        await Bun.sleep(intervalMs);
+        continue;
+      }
       switch (outcome.status) {
         case "sent":
           flushErrorLog();

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   computeReconnectBackoffMs,
+  cronFreshness,
   defaultMonotonicClock,
   defaultWallClock,
   deskDateUtc,
@@ -136,6 +137,24 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(
       await timingSafeBearerMatch("Bearer super-secret-token", undefined),
     ).toBe(false);
+  });
+
+  test("cronFreshness classifies watchdog stamps (negative: stale and never-run)", () => {
+    const now = 1_800_000_000_000;
+    // Never run: null stamp is unknown, not fresh — must not read as healthy.
+    expect(cronFreshness(null, now)).toBe("never_run");
+    // Fresh: within two 5-minute cron periods.
+    expect(cronFreshness(now - 60_000, now)).toBe("fresh");
+    expect(cronFreshness(now - 599_999, now)).toBe("fresh");
+    // Stale: past two periods (strictly greater), under the dead threshold.
+    expect(cronFreshness(now - 600_000, now)).toBe("fresh");
+    expect(cronFreshness(now - 600_001, now)).toBe("stale");
+    expect(cronFreshness(now - 1_799_999, now)).toBe("stale");
+    // Dead: at/over 30 minutes without a watchdog run.
+    expect(cronFreshness(now - 1_800_000, now)).toBe("dead");
+    expect(cronFreshness(now - 7_200_000, now)).toBe("dead");
+    // Future stamps (clock skew) are neither fresh nor dead.
+    expect(cronFreshness(now + 60_000, now)).toBe("future");
   });
 });
 
