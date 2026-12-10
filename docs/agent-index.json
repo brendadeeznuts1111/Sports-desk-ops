@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 418,
+    "script": 417,
     "skill": 11
   },
   "entries": [
@@ -10766,29 +10766,29 @@
     {
       "id": "script:lint:canary:type-aware",
       "keywords": [
-        "--deny-warnings",
+        "--de",
         "--ignore-pattern",
+        "--suppressions-location",
         "--type-aware",
         "-c",
         "aware",
         "bun",
         "canary",
         "config",
-        "deny",
+        "de",
         "desk",
         "ignore",
         "json",
         "lint",
+        "lint-suppressions",
         "lint:canary:type-aware",
         "lint_native",
-        "native",
-        "nsh",
-        "nsh-desk"
+        "location"
       ],
       "kind": "script",
       "name": "lint:canary:type-aware",
       "path": "package.json",
-      "summary": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --deny-warnings"
+      "summary": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --de..."
     },
     {
       "id": "script:lint:check",
@@ -10814,28 +10814,6 @@
       "name": "lint:check",
       "path": "package.json",
       "summary": "bun run scripts/lint_native.ts --type-aware --deny-warnings"
-    },
-    {
-      "id": "script:lint:floating-promises:baseline",
-      "keywords": [
-        "baseline",
-        "bun",
-        "check",
-        "check_no_floating_promises_baseline",
-        "floating",
-        "lint",
-        "lint:floating-promises:baseline",
-        "no",
-        "promises",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "lint:floating-promises:baseline",
-      "path": "package.json",
-      "summary": "bun run scripts/check_no_floating_promises_baseline.ts"
     },
     {
       "id": "script:lint:native",
@@ -10883,6 +10861,7 @@
         "--deny-warnings",
         "--ignore-pattern",
         "--no-script",
+        "--suppressions-location",
         "--type-aware",
         "-c",
         "aware",
@@ -10893,38 +10872,15 @@
         "ignore",
         "json",
         "lint",
+        "lint-suppressions",
         "lint:native:type-aware",
-        "native",
-        "no",
-        "nsh",
-        "nsh-desk"
+        "location",
+        "native"
       ],
       "kind": "script",
       "name": "lint:native:type-aware",
       "path": "package.json",
-      "summary": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --deny-warnings"
-    },
-    {
-      "id": "script:lint:no-cast-to-brand:baseline",
-      "keywords": [
-        "baseline",
-        "brand",
-        "bun",
-        "cast",
-        "check",
-        "check_no_cast_to_brand_baseline",
-        "lint",
-        "lint:no-cast-to-brand:baseline",
-        "no",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "lint:no-cast-to-brand:baseline",
-      "path": "package.json",
-      "summary": "bun run scripts/check_no_cast_to_brand_baseline.ts"
+      "summary": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --deny-warnings"
     },
     {
       "id": "script:lint:portable",
@@ -10967,6 +10923,33 @@
       "name": "lint:portable:write",
       "path": "package.json",
       "summary": "bun run scripts/render_oxlint_portable.ts --write"
+    },
+    {
+      "id": "script:lint:suppressions:prune",
+      "keywords": [
+        "--ignore-pattern",
+        "--no-script",
+        "--prune-suppre",
+        "--suppressions-location",
+        "--type-aware",
+        "-c",
+        "aware",
+        "bun",
+        "config",
+        "desk",
+        "ignore",
+        "json",
+        "lint",
+        "lint-suppressions",
+        "lint:suppressions:prune",
+        "location",
+        "no",
+        "nsh"
+      ],
+      "kind": "script",
+      "name": "lint:suppressions:prune",
+      "path": "package.json",
+      "summary": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --prune-suppre..."
     },
     {
       "id": "script:live:stream-signals",
@@ -15186,5 +15169,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 668
+  "totalEntries": 667
 }

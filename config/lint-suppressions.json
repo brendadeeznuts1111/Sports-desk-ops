@@ -1,0 +1,650 @@
+{
+  "docs/graph.js": {
+    "typescript/no-floating-promises": {
+      "count": 31
+    }
+  },
+  "dsh-plugin-security/client.js": {
+    "typescript/no-floating-promises": {
+      "count": 14
+    }
+  },
+  "lib/agent_tree.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 1
+    }
+  },
+  "lib/bridge_and_channel_router.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 15
+    }
+  },
+  "lib/desk-parser.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 5
+    }
+  },
+  "lib/f402_figure_date_enricher.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "lib/layoff_risk_engine.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "lib/live_bets.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "lib/plive_ppm_readonly.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "lib/portal_period_taxonomy.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "lib/wager_telemetry_hub.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 1
+    }
+  },
+  "scripts/dev_dashboard.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "scripts/wagers_by_state_capture.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 9
+    }
+  },
+  "scripts/wagers_by_state_history.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 21
+    }
+  },
+  "services/blob_and_live_bets_server.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "services/downline_risk_route.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 1
+    }
+  },
+  "tests/agent_search_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/agent_tree_hierarchy.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/analysis_endpoints.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/bet_ticker_ip_tracker_bridge.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "tests/binary_type.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/blob_formdata_cli.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/bun_141_runtime.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_assets_build_latency.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_deprecated_add.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_directory_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_file_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_install_cache_flags.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_install_resolution_resilience.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_pm_behaviors.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_pm_libc_and_peers.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_publish_recursive.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_request_contract.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_route_params.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/bun_route_reload.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_s3file_contract.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_serve_directory_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 7
+    }
+  },
+  "tests/bun_serve_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_serve_static_vs_file_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bun_websocket_options.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/bun_webview_profile_export.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/bunx_download_flags.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/canonical_osc8_links.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 13
+    }
+  },
+  "tests/capture_proxy.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/combo_uniqueness.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/contests_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/customer_api_endpoints.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/customer_wager_review.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/daemon_image_asset_route.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/dashboard_asset_routes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/dashboard_flags.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/desk_risk_bridge.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/dev_dashboard_companion_proxy.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/dev_dashboard_endpoints.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/dns_and_bridge3c_telemetry_endpoints.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/docs_server.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/downline_risk_route.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/execution_api.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/f402_session.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/fantasy402_manager_wire.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 10
+    }
+  },
+  "tests/fetch_localhost_tls.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/fetch_session_contract.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/fetch_timeout.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/fetch_unix_socket.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/forensic_diagnostic_modes.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 12
+    }
+  },
+  "tests/game_admin_board_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/graph_data_plane.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/graph_summary_api.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/http_compression.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/inspect_ansi_diagnostics.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/kpis_bridge_field.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/layoff_risk_engine.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 12
+    }
+  },
+  "tests/live_bets_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/live_bets_scoreboard_join.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/live_bets_summary.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 2
+    },
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/live_bets_typed_server.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/live_refresh_loop.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/live_ticker_route.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "tests/live_wagers_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/logout_dashboard_session.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/manager_fetch.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/nsh_frame_codec.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 1
+    }
+  },
+  "tests/pii_gate.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/plive_report_semantics.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 36
+    }
+  },
+  "tests/polymarket_combo.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/polymarket_ingest.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/polymarket_profile.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/portal_period_taxonomy.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 4
+    }
+  },
+  "tests/preflight_warm.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/preview_server.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/profile_seeds.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 3
+    }
+  },
+  "tests/public_route_identifiers.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/r2_s3_client.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/raw_http_proxy.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 4
+    }
+  },
+  "tests/requestinit_body_types.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/requestinit_stream.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/requestinit_url.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/route_guard_boundary.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/route_method_table.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/routed_endpoints_wire.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/sendfile_threshold.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/serve_file.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_compression.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_cors.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/server_endpoint_smoke.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_error.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_headers.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_ingress.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/server_logo_metadata.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/server_port.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/server_request_shape.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/server_tls_alpn.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/signals_api.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/slab_build_guard.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/sport_catalog_endpoint.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/sportsdesk_mcp_server.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 3
+    }
+  },
+  "tests/sportsdesk_mcp_server_soak.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/static_dir_probe.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/status_page.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/telegram_bot.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/token_watch_preview.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/tracker_dashboard.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/unit/contract_39_linux_runtime.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/verify_tokens.test.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 3
+    }
+  },
+  "tests/webview_bridge_ws.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 2
+    }
+  },
+  "tests/webview_pii_rejection_audit.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/ws_limits.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/ws_send_status.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  },
+  "tests/ws_server_binary_type.test.ts": {
+    "typescript/no-floating-promises": {
+      "count": 1
+    }
+  }
+}
