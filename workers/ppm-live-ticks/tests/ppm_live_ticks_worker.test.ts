@@ -171,7 +171,7 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(scheduledAt).toBeGreaterThan(-1);
     const body = src.slice(scheduledAt);
     // Statement-anchored: a commented-out stamp must not satisfy the pin.
-    const stampAt = body.search(/^\s*stub\.noteCronRun\(\);/m);
+    const stampAt = body.search(/^\s*(void\s+)?stub\.noteCronRun\(\);/m);
     const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
     expect(stampAt).toBeGreaterThan(-1);
     expect(ensureAt).toBeGreaterThan(-1);
