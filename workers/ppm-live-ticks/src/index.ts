@@ -241,7 +241,7 @@ export default {
     const stub = env.PPM_TICKS_COLLECTOR.getByName(
       collectorNameForFlavor("live"),
     );
-    stub.noteCronRun();
+    void stub.noteCronRun();
     ctx.waitUntil(
       stub.ensureRunning("live").then((status) => {
         console.log(
