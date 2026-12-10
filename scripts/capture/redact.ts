@@ -333,13 +333,18 @@ function redactCookieGroups(text: string): string {
       // Non-sensitive siblings keep their values untouched.
       const m = /^(\s*)([\w.$-]+)(\s*=\s*)([^\s;"']*)$/.exec(segment);
       if (m === null) return segment;
-      const [, indent, name, assign, value] = m as unknown as [
-        string,
-        string,
-        string,
-        string,
-        string,
-      ];
+      const indent = m[1];
+      const name = m[2];
+      const assign = m[3];
+      const value = m[4];
+      if (
+        indent === undefined ||
+        name === undefined ||
+        assign === undefined ||
+        value === undefined
+      ) {
+        return segment;
+      }
       if (!new RegExp(`^${SENSITIVE_NAME_FULL}$`, "i").test(name)) {
         return segment;
       }
