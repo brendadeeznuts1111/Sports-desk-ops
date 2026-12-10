@@ -18,6 +18,12 @@
  *
  * Delivery is retried on 429 (honouring `retry_after`) and on 5xx; 4xx other than 429 is not
  * retried, because a bad token or chat id does not become correct on the second attempt.
+ *
+ * Two input modes, chosen by the environment:
+ *  - `WATCHED_RUN_ID` set (`.github/workflows/notify.yml`, a `workflow_run` job): the failed run is
+ *    another workflow run. Its identity comes from `WATCHED_*` and `PR_NUMBER`/`IS_FORK`, and the
+ *    failed jobs are listed through the Actions jobs API with `GH_TOKEN`.
+ *  - otherwise: the original in-workflow mode, where `NEEDS_JSON` carries `toJSON(needs)`.
  */
 
 import { appendFile } from "node:fs/promises";
@@ -138,15 +144,17 @@ export function decideCredentials(input: {
     };
   }
 
-  if (input.hasToken && input.hasChatId) return { kind: "send" };
-
+  // A fork PR never pages. In the old in-workflow mode it simply had no secrets; the
+  // `workflow_run` notifier runs in the base repository WITH secrets, so the rule is explicit here.
   if (input.isFork) {
     return {
       kind: "skip",
       reason:
-        "fork pull request: repository secrets are not exposed to fork PRs",
+        "fork pull request: not paged, and never given repository secrets",
     };
   }
+
+  if (input.hasToken && input.hasChatId) return { kind: "send" };
 
   const missing: string[] = [];
   if (!input.hasToken) missing.push("TELEGRAM_BOT_TOKEN");
@@ -181,6 +189,11 @@ async function retryAfterMs(res: Response): Promise<number | null> {
   }
 }
 
+/** Replace every occurrence of `secret` so an error detail can never carry the bot token. */
+export function scrubSecret(text: string, secret: string): string {
+  return secret.length >= 4 ? text.split(secret).join("***") : text;
+}
+
 export interface PostOptions {
   readonly botToken: string;
   readonly chatId: string;
@@ -212,7 +225,10 @@ export async function postMessage(
         }),
       });
     } catch (error) {
-      detail = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      detail = scrubSecret(
+        `network error: ${error instanceof Error ? error.message : String(error)}`,
+        opts.botToken,
+      );
       if (attempt < MAX_ATTEMPTS) await pause(RETRY_BASE_MS * attempt);
       continue;
     }
@@ -317,6 +333,127 @@ export async function writeStepSummary(
   }
 }
 
+/* ------------------------- watched run (workflow_run) --------------------- */
+
+/** True when the notifier was started for another workflow run (`workflow_run`). */
+export function isWatchedRun(env: Record<string, string | undefined>): boolean {
+  return (env.WATCHED_RUN_ID ?? "").trim() !== "";
+}
+
+/**
+ * Names of the jobs that concluded `failure` in one `GET .../actions/runs/{id}/jobs` page.
+ * Anything that is not the documented shape yields an empty list.
+ */
+export function parseJobsPage(body: unknown): readonly string[] {
+  if (typeof body !== "object" || body === null || !("jobs" in body)) return [];
+  const jobs: unknown = body.jobs;
+  if (!Array.isArray(jobs)) return [];
+  const failed: string[] = [];
+  for (const job of jobs as unknown[]) {
+    if (typeof job !== "object" || job === null) continue;
+    if (!("name" in job) || !("conclusion" in job)) continue;
+    if (job.conclusion === "failure" && typeof job.name === "string") {
+      failed.push(job.name);
+    }
+  }
+  return failed;
+}
+
+export interface JobsLookup {
+  readonly repo: string;
+  readonly runId: string;
+  readonly token: string;
+  readonly apiUrl?: string | undefined;
+  readonly fetchFn?: typeof fetch;
+}
+
+const JOBS_PER_PAGE = 100;
+const MAX_JOB_PAGES = 5;
+
+/**
+ * Lists the failed jobs of a run through the Actions API. Never throws and never prints the
+ * token: a lookup failure returns an empty list, and the caller reports "unknown" instead of
+ * dropping a page the run's `failure` conclusion already justified.
+ */
+export async function fetchFailedJobs(
+  lookup: JobsLookup,
+): Promise<readonly string[]> {
+  const fetcher = lookup.fetchFn ?? fetch;
+  const api = (lookup.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
+  const failed: string[] = [];
+  try {
+    for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
+      const url = `${api}/repos/${lookup.repo}/actions/runs/${encodeURIComponent(lookup.runId)}/jobs?per_page=${JOBS_PER_PAGE}&page=${page}`;
+      const res = await fetcher(url, {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${lookup.token}`,
+          "x-github-api-version": "2022-11-28",
+        },
+      });
+      if (!res.ok) {
+        console.warn(`[notify_failure] jobs API answered HTTP ${res.status}`);
+        break;
+      }
+      const body: unknown = await res.json();
+      failed.push(...parseJobsPage(body));
+      const total =
+        typeof body === "object" && body !== null && "total_count" in body
+          ? Number(body.total_count)
+          : 0;
+      if (!Number.isFinite(total) || page * JOBS_PER_PAGE >= total) break;
+    }
+  } catch (err) {
+    console.warn(
+      "[notify_failure] jobs API lookup failed:",
+      scrubSecret(
+        err instanceof Error ? err.message : String(err),
+        lookup.token,
+      ),
+    );
+  }
+  return [...new Set(failed)].sort();
+}
+
+/**
+ * Whether the watched PR is a draft, from `GET /repos/{repo}/pulls/{n}`. The `workflow_run`
+ * payload does not carry the draft flag. Unknown (no PR, API error) is "not a draft": the run did
+ * fail, and a missed page costs more than an extra one.
+ */
+export async function lookupIsDraft(lookup: {
+  readonly repo: string;
+  readonly prNumber: string;
+  readonly token: string;
+  readonly apiUrl?: string | undefined;
+  readonly fetchFn?: typeof fetch;
+}): Promise<boolean> {
+  const fetcher = lookup.fetchFn ?? fetch;
+  const api = (lookup.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
+  try {
+    const res = await fetcher(
+      `${api}/repos/${lookup.repo}/pulls/${encodeURIComponent(lookup.prNumber)}`,
+      {
+        headers: {
+          accept: "application/vnd.github+json",
+          authorization: `Bearer ${lookup.token}`,
+          "x-github-api-version": "2022-11-28",
+        },
+      },
+    );
+    if (!res.ok) return false;
+    const body: unknown = await res.json();
+    return (
+      typeof body === "object" &&
+      body !== null &&
+      "draft" in body &&
+      body.draft === true
+    );
+  } catch {
+    // ignore: an unreachable API leaves the draft flag unknown, which pages rather than hides
+    return false;
+  }
+}
+
 /* --------------------------------- main ---------------------------------- */
 
 function runUrlFrom(env: Record<string, string | undefined>): string {
@@ -330,6 +467,21 @@ export function contextFromEnv(
   env: Record<string, string | undefined>,
 ): RunContext {
   const prNumber = env.PR_NUMBER;
+  if (isWatchedRun(env)) {
+    // Failed jobs are filled in from the jobs API by `main`; this stays synchronous and pure.
+    return {
+      repo: env.GITHUB_REPOSITORY ?? "unknown/unknown",
+      workflow: env.WATCHED_WORKFLOW || "unknown",
+      runUrl:
+        env.WATCHED_RUN_URL ||
+        `${env.GITHUB_SERVER_URL ?? "https://github.com"}/${env.GITHUB_REPOSITORY ?? "unknown/unknown"}/actions/runs/${env.WATCHED_RUN_ID ?? ""}`,
+      event: env.WATCHED_EVENT || "unknown",
+      refName: env.WATCHED_BRANCH || "unknown",
+      prNumber: prNumber !== undefined && prNumber !== "" ? prNumber : null,
+      actor: env.WATCHED_ACTOR || "unknown",
+      failedJobs: [],
+    };
+  }
   return {
     repo: env.GITHUB_REPOSITORY ?? "unknown/unknown",
     workflow: env.GITHUB_WORKFLOW ?? "unknown",
@@ -344,13 +496,37 @@ export function contextFromEnv(
 
 async function main(argv: readonly string[]): Promise<number> {
   const dryRun = argv.includes("--dry-run");
-  const ctx = contextFromEnv(Bun.env);
+  const watched = isWatchedRun(Bun.env);
+  const baseCtx = contextFromEnv(Bun.env);
   const token = Bun.env.TELEGRAM_BOT_TOKEN ?? "";
   const chatId = Bun.env.TELEGRAM_CHAT_ID ?? "";
   const isFork = (Bun.env.IS_FORK ?? "").toLowerCase() === "true";
-  const isDraft = (Bun.env.IS_DRAFT ?? "").toLowerCase() === "true";
+  let isDraft = (Bun.env.IS_DRAFT ?? "").toLowerCase() === "true";
 
-  if (ctx.failedJobs.length === 0) {
+  const ghToken = Bun.env.GH_TOKEN ?? "";
+  const apiUrl = Bun.env.GITHUB_API_URL;
+  let ctx = baseCtx;
+  if (watched && ghToken !== "") {
+    const failedJobs = await fetchFailedJobs({
+      repo: baseCtx.repo,
+      runId: Bun.env.WATCHED_RUN_ID ?? "",
+      token: ghToken,
+      apiUrl,
+    });
+    ctx = { ...baseCtx, failedJobs };
+    if (baseCtx.prNumber !== null && !isFork) {
+      isDraft ||= await lookupIsDraft({
+        repo: baseCtx.repo,
+        prNumber: baseCtx.prNumber,
+        token: ghToken,
+        apiUrl,
+      });
+    }
+  }
+
+  // The watched run already concluded `failure` (notify.yml gates on it), so an empty job list there
+  // means the lookup failed, not that nothing failed: page with "unknown" rather than stay silent.
+  if (!watched && ctx.failedJobs.length === 0) {
     console.log(
       "notify_failure: no failed jobs in the needs payload; nothing to report",
     );

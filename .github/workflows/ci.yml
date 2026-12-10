@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       fail_on_purpose:
-        description: "Self-test: fail this run on purpose so the notify job is exercised. Dispatch it on a branch, never on main."
+        description: "Self-test: fail this run on purpose so the notify workflow (notify.yml, workflow_run) is exercised. Dispatch it on a branch, never on main."
         type: boolean
         default: false
 
@@ -60,9 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Opt-in self-test (#248): the `notify` job's true branch cannot be observed on a push
-      # without breaking main, and inspection alone cannot rule out an event-level exclusion.
-      # Dispatching this on a branch makes a needed job fail on purpose, so notify must fire.
+      # Opt-in self-test (#248): the notifier's true branch cannot be observed on a push without
+      # breaking main, and inspection alone cannot rule out an event-level exclusion. Dispatching
+      # this on a branch makes a job fail on purpose, so `notify.yml` (workflow_run) must fire.
       # Default false, and it is dispatch-only — the `inputs` context is empty for push/PR.
       - name: Deliberate failure (self-test)
         if: ${{ inputs.fail_on_purpose == true }}
@@ -613,24 +613,17 @@ jobs:
         timeout-minutes: 4
         run: bun run pin:cdn
 
-  notify:
-    # Pages the desk when this run fails (#248). Zero watchers and one collaborator means a red
-    # check reaches nobody until someone opens the PR.
-    #
-    # `failure()` is true only when a needed job actually failed. A run superseded by the
-    # concurrency group is `cancelled` and a job that did not apply is `skipped`; neither reaches
-    # here, so this does not page for pushes that were already replaced.
-    #
-    # Draft PRs are filtered inside the script rather than here (`IS_DRAFT`), because a draft is
-    # the author declaring "not ready for review or action" and paging on it would contradict the
-    # state they recorded. Keeping the decision in the script keeps it unit-tested.
-    if: failure()
-    needs: [market-index, verify-changed, code-mode, verify, cdn-pin-drift]
+  notify-script-tests:
+    # Unit-tests the failure notifier on the PR head. The real notifier (`notify.yml`) runs from
+    # the default branch under `workflow_run`, so a change to scripts/ci/notify_failure.ts is
+    # never exercised by it until after merge. This job closes the gap: it runs the notifier's
+    # tests and the workflow hardening checks against the code under review, with no secrets, a
+    # read-only token and no install (both test files use node builtins and Bun only).
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      # Deliberately no `bun install`: the cases this reports on include a broken lockfile or a
-      # bad dependency pin, and the notifier must run when the install is what failed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
@@ -638,15 +631,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      - name: Notify the desk
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          NEEDS_JSON: ${{ toJSON(needs) }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
-          IS_DRAFT: ${{ github.event.pull_request.draft }}
-        run: bun run scripts/ci/notify_failure.ts
+      - name: Test the failure notifier and workflow hardening
+        run: bun test --no-env-file tests/ci_notify_failure.test.ts tests/ci_notify_watched_run.test.ts tests/notify_workflow_contract.test.ts tests/github_workflow_hardening.test.ts
 
   telegram-health:
     # Daily cheap getMe liveness probe so a rotated or revoked TELEGRAM_BOT_TOKEN is caught
@@ -654,6 +640,10 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    # The Telegram secrets live in the `ci-notify` environment (deployment branches: main only), so
+    # a branch workflow cannot read them. Until that environment holds them, the repository-level
+    # secrets of the same name still resolve here, which keeps this job working through the move.
+    environment: ci-notify
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

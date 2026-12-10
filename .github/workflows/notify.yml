@@ -1,0 +1,72 @@
+name: notify
+
+# Pages the desk Telegram chat when the `sportsdesk-ops-ci` workflow fails (#248).
+#
+# Why a separate `workflow_run` workflow: a `pull_request` run executes the workflow file from the
+# PR's own branch, so a same-repo branch could edit a notify job inside ci.yml and read the
+# Telegram secrets. `workflow_run` always executes THIS file and checks out the DEFAULT branch, so
+# no branch or PR can change what runs here. The secrets sit in the `ci-notify` environment, whose
+# deployment-branch policy is `main` only, and this job's ref is always the default branch.
+#
+# This workflow never checks out, builds or runs code from the watched run. It reads its identity
+# (run id, event, branch, actor, PR number, fork flag) from the event payload and lists the failed
+# jobs through the Actions API with the job token (`actions: read`).
+#
+# Behavior kept from the old in-workflow notifier:
+#  - only a run that concluded `failure` pages (cancelled by concurrency, skipped and green runs do
+#    not);
+#  - draft PRs and fork PRs are skipped by scripts/ci/notify_failure.ts;
+#  - a missing secret outside those cases fails this job loudly rather than silently not paging.
+# Change from before: any failed job in the watched run is reported, including the scheduled
+# telegram-health and cdn-pin-drift jobs that the old `needs:` list did not cover.
+#
+# Transition: GitHub creates `ci-notify` on first use if it does not exist yet, and repository-level
+# secrets of the same name resolve until they are deleted, so this works before and after the
+# environment is populated.
+
+on:
+  workflow_run:
+    workflows: [sportsdesk-ops-ci]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ci-notify
+    # Least privilege: read the repository for the checkout and read Actions data for the failed
+    # job list. No write scope on anything.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Deliberately no `bun install`: the failures reported here include a broken lockfile or a bad
+      # pin, and the notifier is dependency-free. Default checkout = the default branch, never the
+      # watched run's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      # The only step that sees the Telegram secrets. The script never prints them, scrubs the token
+      # from any error detail, and `--no-env-file` keeps a stray .env from adding variables.
+      - name: Notify the desk
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          WATCHED_RUN_ID: ${{ github.event.workflow_run.id }}
+          WATCHED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+          WATCHED_WORKFLOW: ${{ github.event.workflow_run.name }}
+          WATCHED_EVENT: ${{ github.event.workflow_run.event }}
+          WATCHED_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WATCHED_ACTOR: ${{ github.event.workflow_run.actor.login }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          IS_FORK: ${{ github.event.workflow_run.head_repository.fork }}
+        run: bun run --no-env-file scripts/ci/notify_failure.ts

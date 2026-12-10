@@ -29,7 +29,7 @@ publishing. They move into scope once the operator is on main; edit
 
 ## Required repo secrets
 
-Set under **Settings → Secrets and variables → Actions → Repository secrets**:
+Set under **Settings → Environments → `ci-notify` → Environment secrets** (deployment branches: `main` only; the job names `environment: ci-notify`, and a repository-level secret of the same name still resolves until it is deleted). See [ci_failure_paging.md](./ci_failure_paging.md). Previously: **Settings → Secrets and variables → Actions → Repository secrets**:
 
 - `TELEGRAM_BOT_TOKEN` — the bot token (NOT a user-bot token, keep it in the keychain locally,
   never in the repo).

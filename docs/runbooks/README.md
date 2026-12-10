@@ -13,6 +13,7 @@ Evidence ledger and OpenAPI citations use **filename only** (for example `operat
 | [bun_runtime_regressions.md](./bun_runtime_regressions.md)                                         | Bun runtime regression checks and pin verification                                         |
 | [bun_server_runtime_shapes_runbook.md](./bun_server_runtime_shapes_runbook.md)                     | Bun `Server`, WebSocket handlers, TLS, replay shapes                                       |
 | [capture_weblog.md](./capture_weblog.md)                                                           | Account-scoped `getWebLog` capture for pending accounts (`--capture-pending`, `--from`)    |
+| [ci_failure_paging.md](./ci_failure_paging.md)                                                     | CI failure paging (`notify.yml`, `ci-notify` environment, self-test)                       |
 | [cdn-pin-update.md](./cdn-pin-update.md)                                                           | Pinned CDN SRI hash update SOP                                                             |
 | [cloudflare_r2_and_api_runbook.md](./cloudflare_r2_and_api_runbook.md)                             | R2 sync, API tokens, reporting pipeline archive                                            |
 | [desk_credential_registry.md](./desk_credential_registry.md)                                       | Names-only desk key/credential registry, owners, `check:credential-registry`               |

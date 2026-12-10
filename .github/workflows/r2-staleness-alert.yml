@@ -40,6 +40,10 @@ jobs:
   check-r2-freshness:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    # Secrets live in the `ci-notify` environment (deployment branches: main only) so a branch
+    # workflow cannot read them. Repository-level secrets of the same name keep working until they
+    # are removed after the environment is populated.
+    environment: ci-notify
     steps:
       - name: Checkout (shallow)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
