@@ -178,9 +178,11 @@ function usd(value: number | null): string {
 /**
  * Boundary-safe clip for Telegram HTML: truncates to `budget` chars (including the
  * ellipsis) without severing an entity (`&amp;` → `&am`), a tag (`<b>` → `<b`), or a
- * surrogate pair — any of which makes Telegram reject the whole message. A severed
- * card must never be producible, because a permanently unparseable card would fail
- * identically on every retry.
+ * surrogate pair — any of which makes Telegram reject the whole message. Containers
+ * opened before the cut (`<b>`, `<blockquote …>`) are re-closed after the ellipsis
+ * in reverse order, so the result is always tag-balanced. A severed card must never
+ * be producible, because a permanently unparseable card would fail identically on
+ * every retry.
  */
 export function clipTickerHtml(
   text: string,
@@ -198,7 +200,39 @@ export function clipTickerHtml(
   if (entity !== null) cut = cut.slice(0, entity.index);
   const lastLt = cut.lastIndexOf("<");
   if (lastLt > cut.lastIndexOf(">")) cut = cut.slice(0, lastLt);
-  return `${cut}…`;
+  // Re-close containers opened before the cut (innermost first) so the
+  // result stays tag-balanced; without this a clipped <blockquote> card
+  // loses its closing tag and Telegram rejects it permanently.
+  const open: string[] = [];
+  for (const match of cut.matchAll(/<(\/?)([a-zA-Z][\w-]*)[^>]*>/g)) {
+    const closing = match[1] === "/";
+    const name = (match[2] ?? "").toLowerCase();
+    if (closing) {
+      const at = open.lastIndexOf(name);
+      if (at !== -1) open.splice(at, 1);
+    } else {
+      open.push(name);
+    }
+  }
+  const closers = open
+    .slice()
+    .reverse()
+    .map((name) => `</${name}>`)
+    .join("");
+  const body = `${cut}…`;
+  // The closers must fit the budget too; shrink the body (re-running the
+  // boundary guards) rather than exceed it.
+  if (body.length + closers.length <= effectiveBudget)
+    return `${body}${closers}`;
+  let shrunk = cut.slice(0, Math.max(0, effectiveBudget - 1 - closers.length));
+  const shrunkCode = shrunk.charCodeAt(shrunk.length - 1);
+  if (shrunkCode >= 0xd800 && shrunkCode <= 0xdbff)
+    shrunk = shrunk.slice(0, -1);
+  const shrunkEntity = /&[A-Za-z0-9#]{0,10}$/.exec(shrunk);
+  if (shrunkEntity !== null) shrunk = shrunk.slice(0, shrunkEntity.index);
+  const shrunkLt = shrunk.lastIndexOf("<");
+  if (shrunkLt > shrunk.lastIndexOf(">")) shrunk = shrunk.slice(0, shrunkLt);
+  return `${shrunk}…${closers}`;
 }
 
 /**
@@ -207,8 +241,9 @@ export function clipTickerHtml(
  * header, then aligned label rows — Account, Placed At, Wager, Type, and the
  * money lines — then the legs from `ShortDesc`. All row text is HTML-escaped;
  * the whole card is clipped to the message budget because one parlay's legs
- * can exceed Telegram's cap, and clipping a blockquote keeps it valid because
- * the clipper never severs a tag (see `clipTickerHtml`).
+ * can exceed Telegram's cap, and clipping keeps it valid because the clipper
+ * never severs a tag and re-closes containers opened before the cut —
+ * including this blockquote (see `clipTickerHtml`).
  */
 export function formatTickerRowHtml(row: F402TickerRow): string {
   const { legs } = parseShortDesc(row.shortDesc);

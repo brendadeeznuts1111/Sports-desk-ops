@@ -160,7 +160,20 @@ describe("formatTickerRowHtml", () => {
     const longLeg = "X".repeat(6000);
     const html = formatTickerRowHtml(row({ shortDesc: longLeg }));
     expect(html.length).toBeLessThanOrEqual(3800);
-    expect(html.endsWith("…")).toBe(true);
+    expect(html.endsWith("…</blockquote>")).toBe(true);
+  });
+
+  test("clipped cards stay tag-balanced at every clip boundary (audit reproduction)", () => {
+    // Audit finding 1: clipping dropped the closing </blockquote>, so every
+    // over-budget card was rejected by Telegram and retried forever.
+    for (let pad = 3400; pad <= 3950; pad += 1) {
+      const html = formatTickerRowHtml(
+        row({ shortDesc: `${"Y".repeat(pad)} & <b> ${"Z".repeat(400)}` }),
+      );
+      expect(html.startsWith("<blockquote expandable>")).toBe(true);
+      expect(html.endsWith("</blockquote>")).toBe(true);
+      expect((html.match(/<\/blockquote>/g) ?? []).length).toBe(1);
+    }
   });
 
   test("clipping never severs an entity or tag (audit reproduction)", () => {
