@@ -9,7 +9,7 @@
  */
 
 import { join } from "node:path";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { canonicalJson, encodeUtf8, isPlainObject, sha256Hex } from "./json.ts";
 import {
   assertReadOnly,
@@ -234,7 +234,7 @@ export async function loadMockFixtures(
   }
   const fixtures: MockFixture[] = [];
   for (const file of files) {
-    const text = await readFile(join(directory, file), "utf8");
+    const text = await Bun.file(join(directory, file)).text();
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);

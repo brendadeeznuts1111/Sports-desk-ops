@@ -15,7 +15,7 @@
  *   bun run scripts/capture/capture_deleted_wagers_45d.ts [--days 45]
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -550,12 +550,11 @@ async function main(): Promise<void> {
     await mkdir(dirname(resolve(root, p)), { recursive: true });
   }
 
-  await writeFile(
+  await Bun.write(
     resolve(root, outRedacted),
     `${JSON.stringify(redacted, null, 2)}\n`,
-    "utf8",
   );
-  await writeFile(
+  await Bun.write(
     resolve(root, outTargets),
     `${JSON.stringify(
       {
@@ -569,12 +568,10 @@ async function main(): Promise<void> {
       null,
       2,
     )}\n`,
-    "utf8",
   );
-  await writeFile(
+  await Bun.write(
     resolve(root, outSummary),
     `${JSON.stringify(summaryPayload, null, 2)}\n`,
-    "utf8",
   );
 
   // Also mirror to $HOME/code/sportsdesk-ops/scratch/f402-deleted-wagers if it exists
@@ -584,12 +581,11 @@ async function main(): Promise<void> {
   );
   try {
     await mkdir(mainScratchDir, { recursive: true });
-    await writeFile(
+    await Bun.write(
       join(mainScratchDir, "envelope.redacted.json"),
       `${JSON.stringify(redacted, null, 2)}\n`,
-      "utf8",
     );
-    await writeFile(
+    await Bun.write(
       join(mainScratchDir, "probe-targets.json"),
       `${JSON.stringify(
         {
@@ -603,12 +599,10 @@ async function main(): Promise<void> {
         null,
         2,
       )}\n`,
-      "utf8",
     );
-    await writeFile(
+    await Bun.write(
       join(mainScratchDir, "summary-45d.json"),
       `${JSON.stringify(summaryPayload, null, 2)}\n`,
-      "utf8",
     );
   } catch {
     // ignore: optional scratch mirror write is skipped if main checkout is read-only

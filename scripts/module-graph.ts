@@ -17,14 +17,8 @@
  *   bun scripts/module-graph.ts <file|dir> [options]
  */
 
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-} from "node:fs";
-import { relative, resolve, dirname, extname, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { relative, resolve, dirname, extname, join, sep } from "node:path";
 import { builtinModules } from "node:module";
 import { Transpiler, resolveSync } from "bun";
 
@@ -141,30 +135,24 @@ export function collectEntryFiles(target: string): string[] {
     throw new Error(`Target path is neither file nor directory: ${target}`);
   }
 
+  // `dot: false` skips every dot-named file or directory (including `.nsh`) at any depth, and
+  // `followSymlinks: false` skips symlinks, as the hand-rolled walk did.
   const entries: string[] = [];
-  function walk(dir: string) {
-    const files = readdirSync(dir, { withFileTypes: true });
-    for (const file of files) {
-      if (
-        file.name.startsWith(".") ||
-        file.name === "node_modules" ||
-        file.name === "dist" ||
-        file.name === ".nsh"
-      ) {
-        continue;
-      }
-      const full = join(dir, file.name);
-      if (file.isDirectory()) {
-        walk(full);
-      } else if (
-        file.isFile() &&
-        SUPPORTED_EXTENSIONS.has(extname(file.name).toLowerCase())
-      ) {
-        entries.push(full);
-      }
+  for (const rel of new Bun.Glob("**/*").scanSync({
+    cwd: abs,
+    onlyFiles: true,
+    dot: false,
+    followSymlinks: false,
+  })) {
+    if (
+      rel.split(sep).some((part) => part === "node_modules" || part === "dist")
+    ) {
+      continue;
+    }
+    if (SUPPORTED_EXTENSIONS.has(extname(rel).toLowerCase())) {
+      entries.push(join(abs, rel));
     }
   }
-  walk(abs);
   return entries.sort();
 }
 
