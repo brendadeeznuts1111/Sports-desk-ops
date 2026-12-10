@@ -18,6 +18,7 @@ import {
 } from "../lib/metric_metadata.ts";
 import { DEFAULT_QUEUE_READINESS_POLICY } from "../lib/queue_readiness.ts";
 import type { Anomaly, RuleName } from "./rules.ts";
+import { escapeCsvCell as csvCell } from "../lib/shared_primitives.ts";
 
 export const REVIEW_VERDICTS = [
   "confirmed",
@@ -682,10 +683,6 @@ export function reviewProgress(
     verdicts,
     rules,
   };
-}
-
-function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
 /** The reviewer's tracker, separate from the measurement report. */
