@@ -21,6 +21,7 @@ import {
   type Sha256Hex,
   type SqlDomain,
 } from "../design/domain-branded-types.ts";
+import { isRecord as isObjectRecord } from "./shared_primitives.ts";
 
 export type ArtifactDataDomainId =
   | "market-feed"
@@ -160,10 +161,6 @@ export interface ArtifactProvenanceEnvelope {
   readonly slaSeconds: number | null;
   readonly stale: boolean;
   readonly partial: boolean;
-}
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function getArtifactDomainContract(

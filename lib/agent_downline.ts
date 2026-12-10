@@ -7,6 +7,7 @@
  */
 
 import { finiteNumberOrNull as num, round1, round2 } from "./number_math.ts";
+import { trimmedTextOrNull as str } from "./shared_primitives.ts";
 
 export interface AgentDownlineRollup {
   readonly agent: string;
@@ -38,9 +39,6 @@ export interface AgentDownlineIndex {
   readonly byAgent: ReadonlyMap<string, AgentDownlineRollup>;
   readonly meta: Record<string, unknown> | null;
 }
-
-const str = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 
 export async function loadAgentDownline(
   path: string,

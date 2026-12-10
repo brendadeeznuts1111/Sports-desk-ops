@@ -17,6 +17,7 @@ import {
   activeWagerObservationSlicesForSettlementCount,
   patternProvability,
 } from "../lib/fantasy402_wager_universe_scope.ts";
+import { splitJsonFlag as parseGlobal } from "../lib/cli_args.ts";
 
 type GlobalOpts = { json: boolean };
 
@@ -52,16 +53,6 @@ Options:
 
 Exit: 0 ok · 1 usage
 `);
-}
-
-function parseGlobal(argv: string[]): { rest: string[]; opts: GlobalOpts } {
-  const opts: GlobalOpts = { json: false };
-  const rest: string[] = [];
-  for (const a of argv) {
-    if (a === "--json") opts.json = true;
-    else rest.push(a);
-  }
-  return { rest, opts };
 }
 
 function loadBatchFixture(path: string): SettlementPollBatch {

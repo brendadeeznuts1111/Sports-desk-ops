@@ -3,6 +3,8 @@
  * `GENERAL` is the flat agent tree; `PLAYERS` may include plaintext passwords — redact before logs.
  */
 
+import { toFiniteNumberOrNaN as num } from "./number_math.ts";
+
 export type F402AgentTypeWire = "A" | "M" | (string & {});
 
 /** Commission / product rate columns on `GENERAL` rows (PascalCase on wire). */
@@ -185,11 +187,6 @@ export interface AgentTreeGeneralRow {
 
 export function trimPaddedField(raw: string | undefined): string {
   return (raw ?? "").trim();
-}
-
-function num(value: unknown): number {
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 function rateOrZero(value: unknown): number {

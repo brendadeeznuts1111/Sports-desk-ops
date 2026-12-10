@@ -14,7 +14,9 @@ import {
 import {
   F402_PULL_DEFAULT_INTERVAL_MS,
   F402PullerError,
+  downlineAgentIds,
   eachUtcDateInclusive,
+  filterCustomerIds,
   formatGradedDate,
   loadCheckpoint,
   type F402PullPhase,
@@ -221,33 +223,6 @@ export async function mapPool<T, R>(
     },
   );
   await Promise.all(workers);
-  return out;
-}
-
-export function filterCustomerIds(
-  customerIds: readonly string[],
-  accounts: readonly string[],
-): string[] {
-  if (accounts.length === 0) return [...customerIds];
-  const allow = new Set(accounts.map((id) => id.toLowerCase()));
-  return customerIds.filter((id) => allow.has(id.toLowerCase()));
-}
-
-export function downlineAgentIds(
-  general: readonly { readonly agentId: string; readonly level: number }[],
-  rootAgentId: string,
-): string[] {
-  const root = rootAgentId.trim().toLowerCase();
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const row of general) {
-    const id = row.agentId.trim();
-    if (id === "" || id.toLowerCase() === root) continue;
-    const key = id.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(id);
-  }
   return out;
 }
 

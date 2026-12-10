@@ -4,6 +4,7 @@ import {
   computeWilson95,
   type ConfidenceInterval,
 } from "./f402_ccc88412_decision_instrument.ts";
+import { roundTo } from "./number_math.ts";
 
 /** Gap below which two distinct tickets count toward a sub-5s timing signal. */
 export const SUB5S_GAP_SECONDS = 5.0;
@@ -47,11 +48,6 @@ export interface TicketTimingEvidence {
   readonly duplicateTicketRowsCount: number;
   readonly batchWriterRowsExcludedCount: number;
   readonly unparseableTimestampRowsCount: number;
-}
-
-function roundTo(val: number, digits = 4): number {
-  const factor = 10 ** digits;
-  return Math.round(val * factor) / factor;
 }
 
 /**

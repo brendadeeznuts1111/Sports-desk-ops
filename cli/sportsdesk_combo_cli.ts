@@ -24,6 +24,7 @@ import {
   formatLeadLagReport,
   summarizeVenueLeadLag,
 } from "../lib/venue_lead_lag.ts";
+import { splitJsonFlag as parseGlobal } from "../lib/cli_args.ts";
 
 type GlobalOpts = { json: boolean };
 
@@ -46,16 +47,6 @@ Examples:
   bun run combo ingest --db ./combo.sqlite --side polymarket --fixture tests/fixtures/canonical-combo-polymarket.json
   bun run combo lead-lag --db ./combo.sqlite
 `);
-}
-
-function parseGlobal(argv: string[]): { rest: string[]; opts: GlobalOpts } {
-  const opts: GlobalOpts = { json: false };
-  const rest: string[] = [];
-  for (const a of argv) {
-    if (a === "--json") opts.json = true;
-    else rest.push(a);
-  }
-  return { rest, opts };
 }
 
 type IngestFixture = {

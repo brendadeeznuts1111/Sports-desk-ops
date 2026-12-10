@@ -19,6 +19,7 @@ import {
   type CatalogValidationResult,
   validateFantasy402SportCatalog,
 } from "../catalog/fantasy402_sport_catalog.ts";
+import { splitJsonFlag as parseGlobal } from "../lib/cli_args.ts";
 
 type GlobalOpts = {
   json: boolean;
@@ -91,16 +92,6 @@ Examples:
   bun run catalog refresh --from ./probe.json --propose --out ./fixture.proposed.json
   bun run catalog refresh --from ./probe.json --force --i-know-this-is-a-domain-decision
 `);
-}
-
-function parseGlobal(args: string[]): { rest: string[]; opts: GlobalOpts } {
-  const opts: GlobalOpts = { json: false };
-  const rest: string[] = [];
-  for (const a of args) {
-    if (a === "--json") opts.json = true;
-    else rest.push(a);
-  }
-  return { rest, opts };
 }
 
 function requireFlag(

@@ -91,6 +91,20 @@ export function argvFlagValue(
   return fallback;
 }
 
+/** Pull every `--json` out of `argv`; the remaining tokens keep their order. */
+export function splitJsonFlag(argv: readonly string[]): {
+  rest: string[];
+  opts: { json: boolean };
+} {
+  const opts = { json: false };
+  const rest: string[] = [];
+  for (const a of argv) {
+    if (a === "--json") opts.json = true;
+    else rest.push(a);
+  }
+  return { rest, opts };
+}
+
 export function wantsHelp(args: ParsedArgs): boolean {
   return hasFlag(args, "--help", "-h");
 }

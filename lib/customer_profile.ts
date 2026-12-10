@@ -61,6 +61,7 @@ import {
   type WagerTiming,
 } from "./signatures/index.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
+import { trimmedText as text } from "./shared_primitives.ts";
 
 export {
   compareSignatures,
@@ -425,8 +426,6 @@ export function isSyntheticCustomerId(customerId: string): boolean {
 
 const num = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
-const text = (value: unknown): string =>
-  typeof value === "string" ? value.trim() : "";
 const key = (value: unknown): string => text(value).toUpperCase();
 
 function addBucket(
