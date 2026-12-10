@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
 /** Fill the customer book from the projected roster, matched to live positions. Local only. */
-import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -27,7 +26,7 @@ const norm = (value: unknown): string =>
     ? value.trim().toUpperCase().replace(/\.+$/, "")
     : "";
 
-const roster = JSON.parse(await readFile(values.roster, "utf8")) as {
+const roster = JSON.parse(await Bun.file(values.roster).text()) as {
   agents: Array<{ agentId: string; level: number | null; type: string | null }>;
   players: Array<{
     customerId: string;
@@ -35,7 +34,7 @@ const roster = JSON.parse(await readFile(values.roster, "utf8")) as {
     agent: string | null;
   }>;
 };
-const profiles = JSON.parse(await readFile(values.profiles, "utf8")) as {
+const profiles = JSON.parse(await Bun.file(values.profiles).text()) as {
   profiles: Array<{
     customerId: string;
     positions?: Array<{ risk_usd?: number }>;
@@ -107,5 +106,7 @@ const out = {
   },
   customers,
 };
-await writeFile(values.out, `${JSON.stringify(out, null, 2)}\n`);
+await Bun.write(values.out, `${JSON.stringify(out, null, 2)}\n`, {
+  createPath: false,
+});
 console.log(JSON.stringify(out.summary));
