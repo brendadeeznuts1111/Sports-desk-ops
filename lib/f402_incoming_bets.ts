@@ -32,7 +32,7 @@ import {
 } from "./f402_replay_transport.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import { BET_TICKER_OPERATION } from "./live_wagers.ts";
-import { isRecord } from "./shared_primitives.ts";
+import { errorMessage, isRecord } from "./shared_primitives.ts";
 
 const BET_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
 const PROXY_ENV = "F402_REPLAY_PROXY_URL";
@@ -161,10 +161,6 @@ function dedupeRows(rows: readonly IncomingBetRecord[]): IncomingBetRecord[] {
 interface LiveFetchResult {
   readonly rows: IncomingBetRecord[];
   readonly diagnostic: IncomingBetsDiagnostic;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function isTimeout(error: unknown): boolean {

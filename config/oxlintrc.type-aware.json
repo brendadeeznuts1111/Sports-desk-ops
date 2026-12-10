@@ -13,7 +13,135 @@
     "typescript/no-unsafe-enum-comparison": "error",
     "typescript/no-unsafe-unary-minus": "error",
     "typescript/no-useless-default-assignment": "error",
-    "typescript/return-await": ["error", "error-handling-correctness-only"]
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    "typescript/no-floating-promises": "error",
+    "bun/no-cast-to-brand": [
+      "error",
+      {
+        "branded": [
+          { "module": "lib/brand", "type": "Sha256Hex" },
+          { "module": "lib/brand", "type": "IsoTime" },
+          { "module": "lib/brand", "type": "SqlTableName" },
+          { "module": "lib/brand", "type": "SqlColumnName" },
+          { "module": "lib/brand", "type": "SqlIndexName" },
+          { "module": "lib/brand", "type": "SqlDomain" },
+          { "module": "lib/brand", "type": "JsonText" },
+          { "module": "lib/brand", "type": "ContractPriceCents" },
+          { "module": "lib/brand", "type": "ContractCount" },
+          { "module": "design/domain-branded-types", "type": "Cents" },
+          { "module": "design/domain-branded-types", "type": "Dollars" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "CustomerIdentifier"
+          },
+          { "module": "design/domain-branded-types", "type": "CustomerId" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "PaddedCustomerId"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "AgentIdentifier"
+          },
+          { "module": "design/domain-branded-types", "type": "AgentId" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "TicketIdentifier"
+          },
+          { "module": "design/domain-branded-types", "type": "TicketId" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "BetGroupIdentifier"
+          },
+          { "module": "design/domain-branded-types", "type": "BetGroupId" },
+          { "module": "design/domain-branded-types", "type": "EpochSec" },
+          { "module": "design/domain-branded-types", "type": "EpochMs" },
+          { "module": "design/domain-branded-types", "type": "ColorHexInt" },
+          { "module": "design/domain-branded-types", "type": "ParlayLegCount" },
+          { "module": "design/domain-branded-types", "type": "RotationNumber" },
+          { "module": "design/domain-branded-types", "type": "AmericanOdds" },
+          { "module": "design/domain-branded-types", "type": "HalfPointLine" },
+          { "module": "design/domain-branded-types", "type": "SharpScore" },
+          { "module": "design/domain-branded-types", "type": "BasisPoints" },
+          { "module": "design/domain-branded-types", "type": "SettledCents" },
+          { "module": "design/domain-branded-types", "type": "LifetimeCents" },
+          { "module": "design/domain-branded-types", "type": "LineHundredths" },
+          { "module": "design/domain-branded-types", "type": "EpochDays" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "DurationMilliseconds"
+          },
+          { "module": "design/domain-branded-types", "type": "BitSet32" },
+          {
+            "module": "design/domain-branded-types",
+            "type": "TransportBridgeBitMask32"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "BridgeChannelPackedWord32"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "CustomerPackedHandle32"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "CustomerPackedHandle64"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "CustomerPackedKey64"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "ComboPackedKey15"
+          },
+          {
+            "module": "design/domain-branded-types",
+            "type": "ChannelPackedHandle32"
+          },
+          { "module": "design/domain-branded-types", "type": "IsoDateTimeUtc" },
+          { "module": "design/domain-branded-types", "type": "Sha256Hex" },
+          { "module": "lib/live_bets", "type": "AgentKey" },
+          { "module": "lib/live_bets", "type": "TicketKey" },
+          { "module": "lib/live_bets", "type": "CustomerKey" },
+          { "module": "lib/audit_run_id", "type": "AuditRunId" },
+          { "module": "lib/token_automation", "type": "ProfileId" },
+          { "module": "lib/units", "type": "Millis" },
+          { "module": "lib/units", "type": "Bytes" },
+          { "module": "lib/units", "type": "Seconds" },
+          { "module": "lib/units", "type": "Count" },
+          { "module": "lib/urls", "type": "FileURL" },
+          { "module": "lib/urls", "type": "SqliteURL" },
+          { "module": "lib/urls", "type": "HttpsURL" },
+          { "module": "lib/urls", "type": "HttpsURLAt" },
+          { "module": "lib/urls", "type": "DatabaseURL" },
+          { "module": "lib/urls", "type": "ManifestURL" },
+          { "module": "lib/combo_identity", "type": "LineHundredths" },
+          { "module": "lib/wager_soa", "type": "WagerSpreadColumn" },
+          { "module": "lib/wager_soa", "type": "WagerTotalColumn" },
+          { "module": "lib/wager_soa", "type": "WagerOddsColumn" },
+          { "module": "lib/markdown_react_ssr", "type": "MarkdownText" },
+          { "module": "lib/markdown_react_ssr", "type": "RenderedHtml" },
+          {
+            "module": "lib/plive_report_semantics",
+            "type": "TicketStakeCents"
+          },
+          { "module": "lib/plive_report_semantics", "type": "ToWinCents" },
+          { "module": "lib/plive_report_semantics", "type": "ActionCents" },
+          { "module": "lib/plive_report_semantics", "type": "PlayerNetCents" },
+          { "module": "lib/plive_report_semantics", "type": "BookProfitCents" },
+          {
+            "module": "lib/fantasy402_hierarchy_cold_ingest",
+            "type": "AgentRowIdx15"
+          },
+          {
+            "module": "services/live_bets_typed_server",
+            "type": "WagerNumber64"
+          }
+        ]
+      }
+    ]
   },
   "overrides": [
     {

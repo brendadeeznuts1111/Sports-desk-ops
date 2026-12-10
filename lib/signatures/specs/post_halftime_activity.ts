@@ -14,6 +14,7 @@ import type {
   PostHalftimeActivitySignature,
   SecondHalfSportSlice,
 } from "../types.ts";
+import { wagerKeyOf } from "../types.ts";
 
 export interface MutableSportSlice {
   twoHalfCount: number;
@@ -33,16 +34,6 @@ export interface PostHalftimeState {
     Basketball: MutableSportSlice;
     Other: MutableSportSlice;
   };
-}
-
-function wagerKeyOf(
-  ticket: NormalizedObservationTicket,
-  fallbackIndex: number,
-): string {
-  const gk = ticket.wagerGroupKey?.trim();
-  if (gk) return gk;
-  const tn = ticket.ticketNumber.trim();
-  return tn !== "" ? `TICKET:${tn}` : `LEG:${fallbackIndex}`;
 }
 
 export function isExplicitSecondHalfPeriod(canonicalPeriod: string): boolean {

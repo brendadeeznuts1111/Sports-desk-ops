@@ -5,7 +5,7 @@
  *   bun run capture:ingest-deleted-transactions --in response.json
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import {
@@ -57,12 +57,8 @@ async function main(): Promise<void> {
     await mkdir(dirname(resolve(p)), { recursive: true });
   }
 
-  await writeFile(
-    resolve(outPath),
-    `${JSON.stringify(envelope, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(
+  await Bun.write(resolve(outPath), `${JSON.stringify(envelope, null, 2)}\n`);
+  await Bun.write(
     resolve(outSummary),
     `${JSON.stringify(
       {
@@ -75,7 +71,6 @@ async function main(): Promise<void> {
       null,
       2,
     )}\n`,
-    "utf8",
   );
 
   console.log(

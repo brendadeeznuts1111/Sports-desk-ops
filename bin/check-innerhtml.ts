@@ -32,6 +32,7 @@ import { loadCdnManifest } from "../lib/f402_cdn_pin.ts";
 import type { CdnManifest } from "../lib/f402_cdn_pin.ts";
 import { findSriIssues } from "../lib/f402_sri.ts";
 import { BunModuleBindings } from "../lib/bun_module_bindings.ts";
+import { escapeRegExp as escapeRegexIdent } from "../lib/shared_primitives.ts";
 
 const { values, positionals } = parseArgs({
   options: { verbose: { type: "boolean", default: false } },
@@ -48,10 +49,6 @@ const EXTERNAL_ASSET_TAG_RE =
 const SAFE_STATIC_LITERAL_RE = /^(['"])(?:\\+.|(?!\1)[^\\])*\1$/;
 const MARKDOWN_SINK_RE =
   /\b(?:(?:globalThis\.)?Bun\.markdown)\.(?:html|render)\s*\(/;
-
-function escapeRegexIdent(ident: string): string {
-  return ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /**
  * Sink patterns for this file: `Bun.markdown.*` plus every local the file binds to the same

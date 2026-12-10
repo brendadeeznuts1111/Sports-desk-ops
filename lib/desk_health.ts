@@ -1,3 +1,5 @@
+import { asRecord as asObject } from "./json_fetch.ts";
+import { finiteNumberOrNull as numberOrNull } from "./number_math.ts";
 /**
  * @file lib/desk_health.ts
  * @description Machine-readable data health for the desk panels.
@@ -167,18 +169,8 @@ interface ProbeResult {
   readonly error: string | null;
 }
 
-function asObject(value: unknown): JsonObject | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonObject)
-    : null;
-}
-
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function boolOrNull(value: unknown): boolean | null {

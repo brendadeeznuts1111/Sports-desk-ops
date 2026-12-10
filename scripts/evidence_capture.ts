@@ -20,7 +20,6 @@
  *   F402_LIVE_CAPTURE=1 bun run scripts/evidence_capture.ts --mode live --dry-run
  */
 
-import { readFile } from "node:fs/promises";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { join } from "node:path";
 import {
@@ -881,7 +880,7 @@ async function loadOpenApiDocument(deps: CliDeps): Promise<unknown> {
   if (deps.loadOpenApi !== undefined) return deps.loadOpenApi();
   const path = join(deps.rootDir, "docs", "openapi.json");
   try {
-    const text = await readFile(path, "utf8");
+    const text = await Bun.file(path).text();
     return JSON.parse(text) as unknown;
   } catch (error) {
     deps.stderr(

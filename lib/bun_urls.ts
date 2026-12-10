@@ -15,6 +15,7 @@ import {
   catalogDescriptorForSymbol,
   resolveCatalogReference,
 } from "./bun_catalog_url.ts";
+import { escapeRegExp } from "./shared_primitives.ts";
 
 export const BUN_ORIGIN = "https://bun.com" as const;
 
@@ -456,10 +457,6 @@ for (const [key, path] of Object.entries(BUN_KNOWN_REFERENCE_SYMBOLS)) {
   if (!REFERENCE_SYMBOL_LOWER.has(lower)) {
     REFERENCE_SYMBOL_LOWER.set(lower, path);
   }
-}
-
-function escapeRegExp(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const REFERENCE_SYMBOL_ALTERNATION = Object.keys(BUN_KNOWN_REFERENCE_SYMBOLS)

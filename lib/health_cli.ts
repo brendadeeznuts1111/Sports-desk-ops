@@ -12,6 +12,8 @@ import type {
   HealthStatus,
   NormalizedAlertMetrics,
 } from "../packages/backend/src/health.ts";
+import { asRecord } from "./json_fetch.ts";
+import { finiteNumberOrNull as numOrNull } from "./number_math.ts";
 
 export interface HealthCliFlags {
   readonly port: number;
@@ -194,18 +196,8 @@ Examples:
   ./bin/dx health --port 4024 --watch --interval 3`;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function strOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
-}
-
-function numOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function boolOr(value: unknown, fallback: boolean): boolean {

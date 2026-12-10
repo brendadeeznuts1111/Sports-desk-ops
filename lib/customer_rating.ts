@@ -34,6 +34,10 @@ import type {
   NormalizedObservationTicket,
   WagerTiming,
 } from "./signatures/types.ts";
+import {
+  finiteNumberOrNull as finiteRatingNum,
+  round1,
+} from "./number_math.ts";
 
 export type CustomerSharpnessTier =
   "ELITE_SHARP" | "SHARP" | "SEMI_SHARP" | "RECREATIONAL" | "SQUARE";
@@ -153,10 +157,6 @@ export interface RatedIncomingWager {
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(Math.max(val, min), max);
-}
-
-function round1(val: number): number {
-  return Math.round(val * 10) / 10;
 }
 
 /**
@@ -633,10 +633,6 @@ export function rateCustomerFromTickets(
       return formatCustomerRating(this, 1, { colors: false });
     },
   };
-}
-
-function finiteRatingNum(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function inferTicketPeriodDescription(

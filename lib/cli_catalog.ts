@@ -11,6 +11,7 @@
 
 import { join } from "node:path";
 import { clipDisplay } from "./terminal_format.ts";
+import { escapeRegExp } from "./shared_primitives.ts";
 
 export const CLI_README_BEGIN =
   "<!-- BEGIN GENERATED BUN X CATALOG (run bun run cli:readme) -->";
@@ -165,10 +166,6 @@ export function renderCliCatalogMarkdown(
     `Run \`bun run cli:bins\` (or \`./bin/dx scripts --bins [--json | --yaml]\`) to inspect all ${rows.length} workspace CLI mappings and verify \`node_modules/.bin/\` symlink status.`,
   );
   return lines.join("\n");
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** Replace the marker-delimited catalog in a README; markers must appear exactly once. */

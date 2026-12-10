@@ -5,7 +5,7 @@
  * them, and the loader refuses any file that still has sensitive keys.
  */
 
-import { readFile } from "node:fs/promises";
+import { finiteNumberOrNull as num } from "./number_math.ts";
 
 export interface ProjectedRosterAgent {
   readonly agentId: string;
@@ -50,9 +50,6 @@ const SENSITIVE_KEYS = [
 
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-const num = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
-
 /** Structural projection: only agent/player identity and hierarchy fields survive. */
 export function projectUsersRoster(raw: unknown): ProjectedUsersRoster {
   if (raw === null || typeof raw !== "object") {
@@ -151,9 +148,7 @@ const matchKeys = (value: string): string[] => {
 export async function loadProjectedUsersRoster(
   path: string,
 ): Promise<UsersRosterIndex> {
-  const roster = assertProjectedRoster(
-    JSON.parse(await readFile(path, "utf8")),
-  );
+  const roster = assertProjectedRoster(JSON.parse(await Bun.file(path).text()));
   const byAgent = new Map<string, ProjectedRosterAgent>();
   for (const agent of roster.agents) {
     byAgent.set(normalizeRosterId(agent.agentId), agent);

@@ -64,7 +64,7 @@ export const ROOT_ENTRY_ALLOWLIST: Readonly<Record<string, string>> = {
   cli: "First-party sportsdesk_*_cli.ts CLI entrypoints.",
   client: "Browser-side security-seams preload overlay and portal auth script.",
   config:
-    "Runtime capture/slab configs and fail-on-growth CI ratchet baselines (floating-promises, hygiene).",
+    "Runtime capture/slab configs, fail-on-growth CI hygiene baselines, and native lint suppressions.",
   "dashboard.md":
     "Live surveillance dashboard template read directly from checkout root by bin/dx, backend, and UI panels.",
   data: "Committed agent-tree, registry, contest, and profile snapshot datasets.",

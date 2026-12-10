@@ -1,3 +1,5 @@
+import { asRecord } from "./json_fetch.ts";
+import { finiteNumberOrNull as numberOrNull } from "./number_math.ts";
 /**
  * GSLive Manager Tools `users-report` control plane.
  *
@@ -109,12 +111,6 @@ export interface UsersReportCapture extends UsersReportRequest {
   /** Manager session provenance (env`, `keychain`, `session-file`, …), never a cookie. */
   readonly sessionSource: string;
   readonly report: RedactedUsersReport;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function redactCell(value: unknown): RedactedCell {
@@ -482,10 +478,6 @@ export interface UsersReportControlView {
   } | null;
   readonly candidateCount: number;
   readonly note: string | null;
-}
-
-function numberOrNull(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function stringOrNull(value: unknown): string | null {

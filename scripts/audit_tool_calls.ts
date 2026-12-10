@@ -20,6 +20,7 @@ import fs from "node:fs";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
+import { asRecord as record } from "../lib/json_fetch.ts";
 
 interface Call {
   readonly name: string;
@@ -137,12 +138,6 @@ async function decompress(file: string): Promise<string | null> {
     );
     return null;
   }
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function messageText(message: Record<string, unknown>): string {

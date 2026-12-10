@@ -23,6 +23,7 @@ import {
 } from "./f402_cdn_assets.ts";
 import { missingExternalViewGuardAnchors } from "./f402_client_seams.ts";
 import { PROBE_HOST } from "./f402_hierarchy_config.ts";
+import { escapeMarkdownTableCell as escapeMdCell } from "./shared_primitives.ts";
 
 export const CDN_MANIFEST_PATH = join(
   import.meta.dir,
@@ -725,10 +726,6 @@ export interface DriftedBundleRow {
   readonly pinnedBytes: number | null;
   readonly liveBytes: number | null;
   readonly detail: string;
-}
-
-function escapeMdCell(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
 function formatByteDelta(

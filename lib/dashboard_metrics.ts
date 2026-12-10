@@ -39,6 +39,7 @@ import {
   collectDocCitations,
   type Citation,
 } from "../scripts/check_spec_citations.ts";
+import { finiteNumberOrNull as finiteNumber } from "./number_math.ts";
 
 /** Bumped when a consumer-visible field changes meaning. Envelope-level, not per-section. */
 export const DASHBOARD_SUMMARY_SCHEMA_VERSION = 1;
@@ -118,11 +119,6 @@ export interface FeedSummary {
   readonly reason?: string;
   readonly command: string;
   readonly counts: FeedCounts;
-}
-
-/** A finite number, or `null`. Never `NaN`/`Infinity` in a response body. */
-function finiteNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function finiteInteger(value: unknown): number | null {

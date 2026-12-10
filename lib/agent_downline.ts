@@ -6,7 +6,7 @@
  * feed; the artifact labels it as such. Missing agents stay absent, never zero.
  */
 
-import { readFile } from "node:fs/promises";
+import { finiteNumberOrNull as num, round1, round2 } from "./number_math.ts";
 
 export interface AgentDownlineRollup {
   readonly agent: string;
@@ -39,8 +39,6 @@ export interface AgentDownlineIndex {
   readonly meta: Record<string, unknown> | null;
 }
 
-const num = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 
@@ -49,7 +47,7 @@ export async function loadAgentDownline(
 ): Promise<AgentDownlineIndex | null> {
   let raw: unknown;
   try {
-    raw = JSON.parse(await readFile(path, "utf8"));
+    raw = JSON.parse(await Bun.file(path).text());
   } catch (err) {
     console.warn(
       "[agent_downline] failed to read or parse agent downline JSON:",
@@ -213,9 +211,6 @@ interface ExposureAccumulator {
   riskBySport: Map<string, number>;
   riskByWriter: Map<string, number>;
 }
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 /**
  * Open-position exposure per agent subtree, split into the agent's own customers and its downline.

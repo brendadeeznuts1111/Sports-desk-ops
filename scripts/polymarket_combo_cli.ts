@@ -32,6 +32,7 @@ import {
   type ComboEvent,
   type ComboPrice,
 } from "../lib/polymarket_combo.ts";
+import { argvFlagValue as flag } from "../lib/cli_args.ts";
 
 const HELP = `Polymarket CFB combo helper
 
@@ -75,18 +76,6 @@ Notes:
   • backtest computes realized PnL from SPLIT cost vs REDEEM/MERGE/SELL payout; open combos are
     excluded from realized totals, and --all-venues skips CFB game attribution.
   • Public APIs only; no key.`;
-
-function flag(
-  args: readonly string[],
-  names: readonly string[],
-  fallback: string,
-): string {
-  for (const name of names) {
-    const index = args.indexOf(name);
-    if (index !== -1 && index + 1 < args.length) return args[index + 1]!;
-  }
-  return fallback;
-}
 
 /** Shared `uniqueness` / `verify-subset` options. `gate` is the only per-run difference. */
 function comboUniquenessOptions(

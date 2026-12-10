@@ -21,6 +21,7 @@
  */
 
 import type { GradedWagerRow } from "./customer_wager_artifacts.ts";
+import { round2 } from "./number_math.ts";
 
 /** More legs than this and the permutation search stops being cheap; the card is left unsolved. */
 export const MAX_CARD_LEGS = 8;
@@ -133,8 +134,6 @@ const median = (values: readonly number[]): number => {
     ? ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2
     : (sorted[mid] ?? 0);
 };
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 /** Binomial coefficient; small n only, which is all a card needs. */
 function combinations(n: number, k: number): number {

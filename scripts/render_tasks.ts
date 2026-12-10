@@ -22,6 +22,7 @@
 
 import { useColor } from "../lib/ansi_color.ts";
 import { padDisplay, wrapDisplay } from "../lib/terminal_format.ts";
+import { argvFlagValue as flag } from "../lib/cli_args.ts";
 
 const IFRAME_TITLE = "Remaining tasks — SportsDesk ops";
 
@@ -57,18 +58,6 @@ const PARSER_OPTIONS = {
   // Stable HTML for artifact diffs.
   collapseWhitespace: true,
 } as const;
-
-function flag(
-  args: readonly string[],
-  names: readonly string[],
-  fallback: string,
-): string {
-  for (const name of names) {
-    const index = args.indexOf(name);
-    if (index !== -1 && index + 1 < args.length) return args[index + 1]!;
-  }
-  return fallback;
-}
 
 const args = process.argv.slice(2);
 const source = flag(args, ["--source"], "docs/REMAINING_TASKS.md");

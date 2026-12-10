@@ -54,6 +54,7 @@ import {
   INSPECT_VISIBILITIES,
   type InspectVisibility,
 } from "../lib/inspect_redactor.ts";
+import { escapeMarkdownTableCell as markdownCell } from "../lib/shared_primitives.ts";
 import {
   DEFAULT_ASSET_ROOT,
   TOOL_VERSION,
@@ -813,10 +814,6 @@ function printText(
       `${failures} asset(s) failed a decode, budget or thumbnail check.`,
     );
   }
-}
-
-function markdownCell(value: string): string {
-  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
 function markdownCode(value: string): string {

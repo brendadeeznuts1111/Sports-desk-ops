@@ -6,7 +6,7 @@
  *   curl ... | bun run capture:ingest-customer-admin-list
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import {
@@ -55,15 +55,10 @@ async function main(): Promise<void> {
 
   await mkdir(dirname(outRedacted), { recursive: true });
   await mkdir(dirname(outSummary), { recursive: true });
-  await writeFile(
-    outRedacted,
-    `${JSON.stringify(redacted, null, 2)}\n`,
-    "utf8",
-  );
-  await writeFile(
+  await Bun.write(outRedacted, `${JSON.stringify(redacted, null, 2)}\n`);
+  await Bun.write(
     outSummary,
     `${JSON.stringify({ schemaVersion: 1, kind: "customer-admin-list-summary", ...summary }, null, 2)}\n`,
-    "utf8",
   );
 
   console.log(

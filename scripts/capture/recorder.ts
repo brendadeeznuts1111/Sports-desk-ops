@@ -12,7 +12,7 @@
  * evidence pointers stable and idempotent.
  */
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import {
   canonicalJson,
@@ -482,7 +482,7 @@ export async function readCaptureManifest(
 ): Promise<CaptureManifest | null> {
   let text: string;
   try {
-    text = await readFile(join(root, MANIFEST_FILE), "utf8");
+    text = await Bun.file(join(root, MANIFEST_FILE)).text();
   } catch {
     // ignore: missing capture manifest returns null
     return null;
@@ -520,7 +520,7 @@ export async function loadCaptureStore(
   const captures: LoadedCapture[] = [];
   for (const entry of manifest.captures) {
     const absolutePath = join(root, ...entry.file.split("/"));
-    const text = await readFile(absolutePath, "utf8");
+    const text = await Bun.file(absolutePath).text();
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -895,6 +895,6 @@ export function assertCaptureManifest(value: unknown): CaptureManifest {
 
 async function atomicWriteText(path: string, text: string): Promise<void> {
   const tmpPath = `${path}.tmp-${process.pid}-${Date.now().toString(36)}`;
-  await writeFile(tmpPath, text, "utf8");
+  await Bun.write(tmpPath, text, { createPath: false });
   await rename(tmpPath, path);
 }

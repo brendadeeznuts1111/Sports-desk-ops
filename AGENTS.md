@@ -139,11 +139,14 @@ with `bun run audit:tool-calls`.
 **Bun toolchain**
 
 - **Linting is native `bun lint` on canary only.** Stable 1.4.5 has no native linter (`bun lint`
-  runs the package `"lint"` script). `lint:check` / `lint:canary` / `lint:bun` resolve `BUN_LINT_BIN`
+  runs the package `"lint"` script). `lint:check` / `lint:canary` resolve `BUN_LINT_BIN`
   or `bun-canary` and exit 2 if absent (`bun run lint:native:doctor` prints candidate probes). CI's
   required `lint-native` job runs `lint:native` (`config/oxlintrc.json` via `bunfig.toml`, carrying
   Bun-only `bun/*` and `bun:test/*` rules) and `lint:native:type-aware`
-  (`config/oxlintrc.type-aware.json`, after `bun run nsh:check`). `config/oxlintrc.oxlint.json` is
+  (`config/oxlintrc.type-aware.json`, after `bun run nsh:check`) on one pinned, integrity-checked
+  canary build (`BUN_CANARY_*` in `.github/workflows/ci.yml`). Existing `no-floating-promises` and
+  `bun/no-cast-to-brand` hits live in `config/lint-suppressions.json`: a new hit fails (fix it), and
+  a fixed one fails until `bun run lint:suppressions:prune` removes it. `config/oxlintrc.oxlint.json` is
   the derived stock-oxlint projection (`bun run lint:portable` / `bun run lint:portable:write`). Pin
   stays exact across `.bun-version`, `engines.bun`, `packageManager`, and `@types/bun`.
 - **`bun:bundle` AST constraint:** `feature()` from `"bun:bundle"` may appear only directly inside an

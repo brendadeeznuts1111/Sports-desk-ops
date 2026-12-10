@@ -52,6 +52,27 @@
     "unicorn/no-abusive-eslint-disable": "error",
     "unicorn/require-module-attributes": "error",
     "unicorn/prefer-array-flat-map": "error",
-    "unicorn/prefer-native-coercion-functions": "error"
+    "unicorn/prefer-native-coercion-functions": "error",
+    "no-implied-eval": "error",
+    "no-prototype-builtins": "error",
+    "radix": "error",
+    "no-case-declarations": "error",
+    "prefer-promise-reject-errors": "error",
+    "no-unexpected-multiline": "error",
+    "no-return-assign": "error",
+    "no-extend-native": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/prefer-ts-expect-error": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "oxc/no-accumulating-spread": "error",
+    "oxc/approx-constant": "error",
+    "oxc/misrefactored-assign-op": "error",
+    "unicorn/no-instanceof-builtins": "error",
+    "unicorn/no-useless-promise-resolve-reject": "error",
+    "unicorn/prefer-date-now": "error",
+    "unicorn/explicit-timer-delay": "error",
+    "no-empty": "error",
+    "no-sequences": "error"
   }
 }

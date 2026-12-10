@@ -19,6 +19,7 @@ import {
   parseStaleTicketInput,
   StaleCohortInputError,
 } from "../lib/stale_line_cohort.ts";
+import { argvFlagValue as flagValue } from "../lib/cli_args.ts";
 
 const HELP = `Stale-line / post-move bet cohort detector
 
@@ -37,18 +38,6 @@ or when status=CANCELLED and it was graded (settledAt) before being cancelled.
 
 Columns (case/punctuation insensitive): customer, agent, ticketId, eventId, market, period, side,
 priceAmerican, stakeUsd, placedAt, settledAt, canceledAt, status, staleNote, notedBy, ip.`;
-
-function flagValue(
-  args: readonly string[],
-  names: readonly string[],
-  fallback: string,
-): string {
-  for (const name of names) {
-    const index = args.indexOf(name);
-    if (index !== -1 && index + 1 < args.length) return args[index + 1]!;
-  }
-  return fallback;
-}
 
 function main(): void {
   const args = process.argv.slice(2);

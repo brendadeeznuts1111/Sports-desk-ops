@@ -15,6 +15,7 @@ import type {
   FootballKeyNumberDisciplineSignature,
   NormalizedObservationTicket,
 } from "../types.ts";
+import { wagerKeyOf } from "../types.ts";
 
 export interface FootballKeyNumberState {
   onKey: number;
@@ -28,16 +29,6 @@ export interface FootballKeyNumberState {
   liveCount: number;
   customerLegs: number;
   distinctWagers: Set<string>;
-}
-
-function wagerKeyOf(
-  ticket: NormalizedObservationTicket,
-  fallbackIndex: number,
-): string {
-  const gk = ticket.wagerGroupKey?.trim();
-  if (gk) return gk;
-  const tn = ticket.ticketNumber.trim();
-  return tn !== "" ? `TICKET:${tn}` : `LEG:${fallbackIndex}`;
 }
 
 /**

@@ -1,3 +1,5 @@
+import { round2 } from "./number_math.ts";
+import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/customer_book_normalize.ts
  * @description Repairs the internal inconsistencies in the demo customer book.
@@ -25,19 +27,9 @@ export interface NormalizeResult<T> {
   readonly changes: readonly NormalizeChange[];
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function num(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : Number.NaN;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 /** Returns new rows plus the list of changed fields. Input rows are not mutated. */

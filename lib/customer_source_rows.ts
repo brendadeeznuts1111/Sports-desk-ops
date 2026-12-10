@@ -18,16 +18,10 @@ import { positionIdentity } from "./position_identity.ts";
 import { isF402VipFlag } from "./f402_vip_flag.ts";
 import { extractRotationFromText } from "./rotation_normalizer.ts";
 import { usdFromWireCents } from "./wire_money.ts";
+import { asRecord as asRow } from "./json_fetch.ts";
+import { finiteNumberOrNull as finite } from "./number_math.ts";
 
 type JsonRow = Record<string, unknown>;
-
-const asRow = (value: unknown): JsonRow | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRow)
-    : null;
-
-const finite = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
 
 const text = (value: unknown): string | null => {
   if (typeof value !== "string") return null;

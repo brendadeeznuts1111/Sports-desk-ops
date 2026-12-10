@@ -9,6 +9,7 @@
  */
 
 import type { F402Session } from "./f402_session.ts";
+import { finiteNumberOrNull as numberOrNull } from "./number_math.ts";
 
 /** Minimal fetch face the probe needs; the global fetch and the replay transport both satisfy it. */
 export type F402ProbeFetch = (
@@ -89,9 +90,6 @@ const cleanText = (value: unknown): string =>
   text(value)
     .replace(/[^\x20-\x7E\u00BD]/g, "")
     .trim();
-
-const numberOrNull = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
 
 const firstNonEmpty = (...candidates: unknown[]): string => {
   for (const c of candidates) {

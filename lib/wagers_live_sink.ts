@@ -13,6 +13,7 @@ import {
   type WagersHistoryTotals,
 } from "../scripts/gslive_wagers_by_state.ts";
 import { R2S3Client } from "./r2_s3_client.ts";
+import { errorMessage } from "./shared_primitives.ts";
 
 export const WAGERS_LIVE_CHANNEL = "gslive-wagers";
 export const WAGERS_LIVE_EVENT_SCHEMA_VERSION = 1;
@@ -65,10 +66,6 @@ export interface WagersLiveSinkOptions {
 export interface WagersLiveSink {
   publishLiveBets(outcome: WagersLiveOutcome): Promise<WagersLiveSinkResult>;
   publishR2(outcome: WagersLiveOutcome): Promise<WagersLiveSinkResult>;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function gatewayDefaultUrl(
