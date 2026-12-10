@@ -202,34 +202,43 @@ export function clipTickerHtml(
 }
 
 /**
- * One Telegram HTML card for a ticker row: login, wager number, time, type, channel,
- * money, and every leg from `ShortDesc`. All row text is HTML-escaped; the whole card
- * is clipped to the message budget because one parlay's legs can exceed Telegram's cap.
+ * One Telegram HTML card for a ticker row, rendered as a single expandable
+ * blockquote (the dark panel with the blue left rail on Telegram clients):
+ * header, then aligned label rows — Account, Placed At, Wager, Type, and the
+ * money lines — then the legs from `ShortDesc`. All row text is HTML-escaped;
+ * the whole card is clipped to the message budget because one parlay's legs
+ * can exceed Telegram's cap, and clipping a blockquote keeps it valid because
+ * the clipper never severs a tag (see `clipTickerHtml`).
  */
 export function formatTickerRowHtml(row: F402TickerRow): string {
   const { legs } = parseShortDesc(row.shortDesc);
   const lines: string[] = [
-    `🚨 <b>New live bet</b> — <code>${Bun.escapeHTML(row.login)}</code>`,
-    `━━━━━━━━━━━━━━━━━━━━`,
-    `<b>Wager:</b> <code>${Bun.escapeHTML(row.wagerNumber || "—")}</code>` +
+    `<b>LIVE BET</b>`,
+    `<b>Account:</b> ${Bun.escapeHTML(row.login)}`,
+    `<b>Placed At:</b> ${Bun.escapeHTML(row.insertedAt || "—")}`,
+    `<b>Wager:</b> ${Bun.escapeHTML(row.wagerNumber || "—")}` +
       (row.ticketNumber !== "" && row.ticketNumber !== row.wagerNumber
-        ? ` · <b>Ticket:</b> <code>${Bun.escapeHTML(row.ticketNumber)}</code>`
+        ? ` · Ticket ${Bun.escapeHTML(row.ticketNumber)}`
         : ""),
-    `<b>Time:</b> ${Bun.escapeHTML(row.insertedAt || "—")} · <b>Type:</b> <code>${Bun.escapeHTML(row.wagerType || "—")}</code> · <b>Channel:</b> ${Bun.escapeHTML(row.ticketWriter || "—")}`,
-    `<b>Risk:</b> ${usd(row.amountWagered)} · <b>To win:</b> ${usd(row.toWinAmount)} · <b>Volume:</b> ${usd(row.volumeAmount)}`,
+    `<b>Type:</b> ${Bun.escapeHTML(row.wagerType || "—")} · ${Bun.escapeHTML(row.ticketWriter || "—")}`,
+    `<b>Risk:</b> ${usd(row.amountWagered)}`,
+    `<b>To Win:</b> ${usd(row.toWinAmount)}`,
+    `<b>Volume:</b> ${usd(row.volumeAmount)}`,
   ];
   if (row.vip !== "") {
     lines.push(`<b>VIP:</b> ${Bun.escapeHTML(row.vip)}`);
   }
   if (legs.length > 0) {
-    lines.push(`<b>Legs (${legs.length}):</b>`);
+    lines.push(`<b>Legs (${legs.length})</b>`);
     legs.forEach((leg, index) => {
       lines.push(`${index + 1}. ${Bun.escapeHTML(leg.raw)}`);
     });
   } else if (row.shortDesc !== "") {
-    lines.push(`<b>Legs:</b> ${Bun.escapeHTML(row.shortDesc)}`);
+    lines.push(`<b>Legs</b> ${Bun.escapeHTML(row.shortDesc)}`);
   }
-  return clipTickerHtml(lines.join("\n"));
+  return clipTickerHtml(
+    `<blockquote expandable>${lines.join("\n")}</blockquote>`,
+  );
 }
 
 /** Telegram numeric chat ids: users positive, groups/channels negative. `@names` are rejected. */

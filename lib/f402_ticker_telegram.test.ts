@@ -127,19 +127,30 @@ describe("formatTickerRowHtml", () => {
         shortDesc: "Team <script> & Co -5.5 / Game / Spread / Pick",
       }),
     );
-    expect(html).toContain("<code>A&lt;B</code>");
+    expect(html).toContain("<b>Account:</b> A&lt;B");
     expect(html).toContain("Team &lt;script&gt; &amp; Co");
     expect(html).not.toContain("<script>");
     expect(html).toContain("$3,500");
     expect(html).toContain("$2,188");
-    expect(html).toContain("<code>9101</code>");
+    expect(html).toContain("<b>Wager:</b> 9101");
+  });
+
+  test("renders as one expandable blockquote card with aligned label rows", () => {
+    const html = formatTickerRowHtml(row());
+    expect(html.startsWith("<blockquote expandable>")).toBe(true);
+    expect(html.endsWith("</blockquote>")).toBe(true);
+    expect(html).toContain("<b>LIVE BET</b>");
+    expect(html).toContain("<b>Placed At:</b> 2026-12-09 14:32:11");
+    expect(html).toContain("<b>Risk:</b> $3,500");
+    expect(html).toContain("<b>To Win:</b> $2,188");
+    expect(html).toContain("<b>Volume:</b> $3,500");
   });
 
   test("numbers the legs and handles missing money", () => {
     const html = formatTickerRowHtml(
       row({ amountWagered: null, toWinAmount: null, volumeAmount: null }),
     );
-    expect(html).toContain("<b>Legs (2):</b>");
+    expect(html).toContain("<b>Legs (2)</b>");
     expect(html).toContain("1. ");
     expect(html).toContain("2. ");
     expect(html).toContain("<b>Risk:</b> —");

@@ -142,7 +142,8 @@ describe("f402_ticker_telegram_daemon CLI", () => {
     });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("would send (wager 9101)");
-    expect(result.stdout).toContain("<code>WATCH1</code>");
+    expect(result.stdout).toContain("<b>Account:</b> WATCH1");
+    expect(result.stdout).toContain("<blockquote expandable>");
     expect(result.stdout).not.toContain("OTHER9");
     expect(result.stderr).toContain("baseline watched=1 rows=2");
   });
