@@ -25,6 +25,7 @@ import {
   printHelp,
   wantsHelp,
 } from "../../lib/cli_args.ts";
+import { devBindHostname } from "../../lib/dev_bind_host.ts";
 import { CaptureStore } from "../capture/recorder.ts";
 import { redactHeaders } from "../capture/redact.ts";
 import type { HttpMethod } from "../capture/types.ts";
@@ -271,8 +272,10 @@ if (import.meta.main) {
   const promoteStore =
     promoteDir !== "" ? new CaptureStore({ root: promoteDir }) : null;
 
+  const hostname = devBindHostname();
   const server = Bun.serve({
     port,
+    hostname,
     async fetch(request) {
       const { response } = await handleProxyRequest(request, {
         allow,
@@ -285,7 +288,7 @@ if (import.meta.main) {
   });
 
   console.error(
-    `proxy:record: http://127.0.0.1:${server.port} · allow ${[...allow].join(",")} · journal ${journal}${promoteDir ? ` · promote ${promoteDir}` : ""}`,
+    `proxy:record: http://${hostname}:${server.port} · allow ${[...allow].join(",")} · journal ${journal}${promoteDir ? ` · promote ${promoteDir}` : ""}`,
   );
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {

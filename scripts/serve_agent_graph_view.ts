@@ -5,6 +5,7 @@
  *   bun run graph:agent:view
  */
 import { join } from "node:path";
+import { devBindHostname } from "../lib/dev_bind_host.ts";
 
 import {
   defaultAgentGraphViewPaths,
@@ -17,6 +18,7 @@ const PORT = Number(Bun.env.GRAPH_VIEW_PORT ?? "9876");
 
 const server = Bun.serve({
   port: PORT,
+  hostname: devBindHostname(),
   fetch: (req) => handleAgentGraphViewRequest(req, paths),
 });
 

@@ -10,6 +10,7 @@
  * `lib/dashboard_static.ts`, shared with the daemon's `/app` route. This script only adds the API
  * proxy and the TLS opt-in.
  */
+import { devBindHostname } from "../lib/dev_bind_host.ts";
 import { pickApiTarget } from "../lib/dashboard_preview_routing.ts";
 import { serveDashboardAsset } from "../lib/dashboard_static.ts";
 import { decodeBinaryFrameText } from "../src/lib/binary_type.ts";
@@ -27,6 +28,7 @@ const tls =
 
 const server = Bun.serve({
   port: PORT,
+  hostname: devBindHostname(),
   ...(tls ? { tls } : {}),
   error(err) {
     if ((err as { code?: string }).code === "ENOENT") {
