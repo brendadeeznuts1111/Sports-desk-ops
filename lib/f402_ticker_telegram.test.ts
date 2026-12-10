@@ -269,6 +269,100 @@ describe("WatchedTickerTracker", () => {
   });
 });
 
+describe("pollWatchedTickerOnce sender faults", () => {
+  test("a throwing sender is a transport fault: batch stops, row retries next poll", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    const attempted: string[] = [];
+    let shouldThrow = true;
+    const send = async (r: F402TickerRow): Promise<TelegramSendResult> => {
+      attempted.push(r.wagerNumber);
+      if (shouldThrow) throw new Error("sender exploded");
+      return { ok: true };
+    };
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([
+        row({ wagerNumber: "9102" }),
+        row({ wagerNumber: "9103" }),
+      ]),
+      tracker,
+      watermark: 9101,
+      send,
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      expect(outcome.error).toBe("sender exploded");
+      expect(outcome.failedWagerNumber).toBe("9102");
+      expect(outcome.sent).toBe(0);
+    }
+    // Transport-class: the second row was never attempted.
+    expect(attempted).toEqual(["9102"]);
+
+    shouldThrow = false;
+    const retry = await pollWatchedTickerOnce({
+      probe: probeReturning([
+        row({ wagerNumber: "9102" }),
+        row({ wagerNumber: "9103" }),
+      ]),
+      tracker,
+      watermark: outcome.watermark,
+      send,
+    });
+    expect(retry.status).toBe("sent");
+    expect(attempted).toEqual(["9102", "9102", "9103"]);
+  });
+
+  test("credential-shaped sender errors are scrubbed before surfacing", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([row({ wagerNumber: "9105" })]),
+      tracker,
+      watermark: 9101,
+      send: async () => {
+        throw new Error(
+          "POST https://api.telegram.org/bot123456:SECRETTOKEN/sendMessage failed Authorization: Bearer abcdefghij session=xyz98765",
+        );
+      },
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      expect(outcome.error).not.toContain("SECRETTOKEN");
+      expect(outcome.error).not.toContain("abcdefghij");
+      expect(outcome.error).not.toContain("xyz98765");
+    }
+  });
+
+  test("a non-Error throw from the sender is stringified, not propagated", async () => {
+    const tracker = new WatchedTickerTracker(["WATCH01"]);
+    await pollWatchedTickerOnce({
+      probe: probeReturning([row()]),
+      tracker,
+      send: async () => ({ ok: true }),
+    });
+    const outcome = await pollWatchedTickerOnce({
+      probe: probeReturning([row({ wagerNumber: "9104" })]),
+      tracker,
+      watermark: 9101,
+      send: async () => {
+        throw "plain string failure";
+      },
+    });
+    expect(outcome.status).toBe("send_failed");
+    if (outcome.status === "send_failed") {
+      expect(outcome.error).toBe("plain string failure");
+    }
+  });
+});
+
 describe("pollWatchedTickerOnce malformed-wager handoff (cross-seam)", () => {
   test("non-numeric wagerNumber alerts once, then commits without freezing", async () => {
     const tracker = new WatchedTickerTracker(["WATCH01"]);
