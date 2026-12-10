@@ -13,6 +13,7 @@ import type {
   InPlayActivitySignature,
   NormalizedObservationTicket,
 } from "../types.ts";
+import { wagerKeyOf } from "../types.ts";
 
 export interface InPlayActivityState {
   liveCount: number;
@@ -23,16 +24,6 @@ export interface InPlayActivityState {
   totalRiskUsd: number;
   seenRiskWagers: Set<string>;
   distinctWagers: Set<string>;
-}
-
-function wagerKeyOf(
-  ticket: NormalizedObservationTicket,
-  fallbackIndex: number,
-): string {
-  const gk = ticket.wagerGroupKey?.trim();
-  if (gk) return gk;
-  const tn = ticket.ticketNumber.trim();
-  return tn !== "" ? `TICKET:${tn}` : `LEG:${fallbackIndex}`;
 }
 
 export function isLiveOrHalftimeTicket(
