@@ -13,12 +13,6 @@ export const PROFILE_CODE_MODE_DEFAULT_REALM = "guest" as const;
 
 export type ProfileCodeModeRealm = "guest" | "host";
 
-export const PROFILE_CODE_MODE_GUEST_TOOLS = [
-  "query_profiles",
-  "get_profile",
-  "get_profile_summary",
-] as const;
-
 export function createProfileCodeModeGuestCell(
   code: string,
   options?: RunGuestCellOptions,

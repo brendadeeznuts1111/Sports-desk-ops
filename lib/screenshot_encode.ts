@@ -273,18 +273,6 @@ export async function encodeScreenshotDataUrl(
   };
 }
 
-/**
- * Off-thread native `.write(dest)` terminal on `Bun.Image`.
- */
-export async function writeScreenshot(
-  dest: string,
-  input: ImageBinaryInput,
-  options: EncodeOptions,
-): Promise<number> {
-  const encoded = buildConfiguredImage(input, options);
-  return await encoded.write(dest);
-}
-
 /** Format a data URI (`data:image/<fmt>;base64,...`) from base64 screenshot output. */
 export function toScreenshotDataUri(
   base64: string,

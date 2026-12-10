@@ -31,9 +31,6 @@ export interface CustomerRecord {
 export type CustomerSource =
   "live" | "artifact" | "demo-book" | "fixture" | "capture" | "dod6-spine";
 
-export const LIVE_SOURCES: ReadonlySet<CustomerSource> =
-  new Set<CustomerSource>(["live", "capture"]);
-
 export type CustomerDatabase = InstanceType<typeof Bun.SQL>;
 
 const CUSTOMER_SOURCES: ReadonlySet<string> = new Set([

@@ -17,7 +17,6 @@
 
 import { classifyDelayElapsedSec } from "./gslive_bet_event_log.ts";
 import {
-  agentHierarchy,
   ipGraphSummary,
   listIpClusters,
   type FraudBetRecord,
@@ -1788,12 +1787,4 @@ export function findingsForSubject(
         item.subject.kind === "agent" ||
         item.subject.kind === "book"),
   );
-}
-
-/** Hierarchy helper re-exported for the CLI dossier payload. */
-export function dossierHierarchy(
-  perception: FraudPerception,
-  agentId: string | null,
-): ReturnType<typeof agentHierarchy> {
-  return agentHierarchy(perception.agentIndex, agentId);
 }

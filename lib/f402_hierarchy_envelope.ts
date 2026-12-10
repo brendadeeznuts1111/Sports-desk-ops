@@ -95,17 +95,6 @@ export async function filterHierarchyJsonStream(
   return parseListAgentsByAgentEnvelope(JSON.parse(out.trim()));
 }
 
-/** Count players without parsing the full array into normalized rows. */
-export function countPlayersInJsonText(bodyText: string): number | null {
-  try {
-    const parsed = JSON.parse(bodyText.trim()) as { PLAYERS?: unknown };
-    return Array.isArray(parsed.PLAYERS) ? parsed.PLAYERS.length : null;
-  } catch {
-    // ignore: non-JSON body has no PLAYERS array count
-    return null;
-  }
-}
-
 export interface HierarchyRequestFields {
   readonly agentID: string;
   readonly agentType: string;

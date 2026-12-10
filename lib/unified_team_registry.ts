@@ -209,14 +209,6 @@ export class UnifiedTeamRegistry {
   }
 }
 
-export function resolveRegistryTeamSide(
-  league: League,
-  teams: readonly string[],
-  sideTeam: string | null = null,
-): RegistryTeamSide {
-  return getUnifiedTeamRegistry().resolveTeamSide(league, teams, sideTeam);
-}
-
 let cached: UnifiedTeamRegistry | null = null;
 
 export function loadUnifiedTeamRegistry(

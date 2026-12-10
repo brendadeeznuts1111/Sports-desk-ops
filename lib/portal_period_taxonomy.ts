@@ -516,10 +516,8 @@ export function normalizeWager(w: RawWagerInput): NormalizedWagerRecord {
 }
 
 // ============================================================================
-// Canonical Function Aliases & Bun.inspect Inspection Tooling
+// Bun.inspect Inspection Tooling
 // ============================================================================
-
-export const normalizeWagerRecord = normalizeWager;
 
 export function formatNormalizedWagerInspect(
   w: NormalizedWagerRecord,

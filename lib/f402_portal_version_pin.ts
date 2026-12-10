@@ -55,39 +55,6 @@ export async function fetchLiveVersionJs(
   return { text, sha256 };
 }
 
-export async function checkPinnedVersionDrift(
-  baseUrl: string,
-): Promise<{ ok: boolean; pinned: string; live: string; artifact: string }> {
-  const manifest = await loadPinnedManifest();
-  const artifact = "app/setting/version.js";
-  const pinned = manifest.artifacts[artifact]?.sha256;
-  if (pinned === undefined) {
-    throw new Error(`manifest missing ${artifact}`);
-  }
-  const live = await fetchLiveVersionJs(baseUrl);
-  return {
-    ok: live.sha256 === pinned,
-    pinned,
-    live: live.sha256,
-    artifact,
-  };
-}
-
-export async function checkPinnedManagerDrift(
-  baseUrl: string,
-  bust = "1.0.280",
-): Promise<{ ok: boolean; pinned: string; live: string }> {
-  const manifest = await loadPinnedManifest();
-  const pinned = manifest.artifacts["app/manager/manager.js"]?.sha256;
-  if (pinned === undefined) throw new Error("manifest missing manager.js");
-  const url = `${baseUrl.replace(/\/$/, "")}/app/manager/manager.js?bust=${bust}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`manager.js fetch ${res.status}`);
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const live = await sha256HexFileBytes(bytes);
-  return { ok: live === pinned, pinned, live };
-}
-
 export async function recordPinnedArtifactDrift(
   auditDbPath: string,
   baseUrl: string,

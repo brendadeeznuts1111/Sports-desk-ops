@@ -11,7 +11,6 @@ import {
   type SqlDomain,
 } from "./brand.ts";
 import { count, type Count } from "./units.ts";
-import { isSsotTableName } from "./ssot_table_name.ts";
 import { VENUE_REGISTRY } from "./domain_venue_registry.ts";
 
 export { sqlCol, sqlDomain, sqlIndex, sqlTable };
@@ -674,12 +673,6 @@ export function flattenSchemaSummary(
 
 export type KnownSqliteTableName =
   (typeof SPORTSDESK_SQLITE_TABLES)[number]["name"];
-
-export function isKnownSqliteTableName(
-  name: string,
-): name is KnownSqliteTableName {
-  return isSsotTableName(name);
-}
 
 export function getTableSchema(
   tableName: KnownSqliteTableName | string,

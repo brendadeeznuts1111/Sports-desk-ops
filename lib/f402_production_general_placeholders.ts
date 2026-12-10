@@ -24,14 +24,6 @@ export function replacePaddedWireLabel(
   return `${token}${" ".repeat(trailingSpaces)}`;
 }
 
-/** @deprecated Use {@link replacePaddedWireLabel}. */
-export function fitWireFieldWidth(
-  token: string,
-  previousRaw: string | undefined,
-): string {
-  return replacePaddedWireLabel(token, previousRaw);
-}
-
 /** One placeholder per row index within each Level (stable for oracle replay). */
 export function applyProductionGeneralPlaceholders(
   general: readonly ListAgentsByAgentGeneralWireRow[],

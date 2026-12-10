@@ -16,7 +16,6 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { Glob } from "bun";
 import { join } from "node:path";
 import { isRecord } from "./shared_primitives.ts";
 
@@ -106,16 +105,6 @@ function specPathsOf(spec: unknown): Set<string> {
   return new Set(Object.keys(spec["paths"]));
 }
 
-const SKIP_DIRS = [
-  "node_modules/",
-  "lib/.tmp",
-  "dist/",
-  ".git/",
-  "Scratch/",
-  // Case-sensitive checkouts keep the lowercase spelling; skip both rather than read scratch text.
-  "scratch/",
-] as const;
-
 /** Where a citation may be looked up, in order. */
 const CITATION_ROOTS = [
   "",
@@ -160,21 +149,6 @@ export function resolveCitation(
   const base = file.split("/").pop() ?? file;
   const hit = index?.get(base);
   return hit === undefined ? undefined : join(root, hit);
-}
-
-/** Basename → repo-relative path, for citations that outlived a directory move. */
-export function basenameIndex(root: string): Map<string, string> {
-  const index = new Map<string, string>();
-  const ambiguous = new Set<string>();
-  for (const path of new Glob("**/*").scanSync({ cwd: root, dot: false })) {
-    if (SKIP_DIRS.some((dir) => path.startsWith(dir))) continue;
-    const base = path.split("/").pop() ?? path;
-    // Two files with the same basename make the lookup a guess, so neither is returned.
-    if (index.has(base)) ambiguous.add(base);
-    else index.set(base, path);
-  }
-  for (const base of ambiguous) index.delete(base);
-  return index;
 }
 
 /**

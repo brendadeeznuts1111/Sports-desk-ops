@@ -174,10 +174,6 @@ export function loadMarketTypeRegistry(
   return cached;
 }
 
-export function resetMarketTypeRegistryCache(): void {
-  cached = null;
-}
-
 const normalizeLabel = (raw: string): string =>
   raw.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.+$/, "");
 

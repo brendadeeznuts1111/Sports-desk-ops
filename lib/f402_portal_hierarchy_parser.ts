@@ -2,10 +2,7 @@
  * TypeScript port of pinned `baseHeriarchy` (manager.js) — diff target for portal oracle.
  */
 
-import {
-  normalizeNested,
-  type PortalGeneralRow,
-} from "./f402_portal_hierarchy_oracle.ts";
+import { type PortalGeneralRow } from "./f402_portal_hierarchy_oracle.ts";
 
 export interface PortalHierarchyParserContext {
   readonly masterId: string;
@@ -307,8 +304,4 @@ function slot(parent: SparseNode, key: string): SparseNode {
 function emptySparseArray(): SparseNode {
   const keyed: SparseNode = {};
   return Object.assign([], keyed);
-}
-
-export function normalizeParserNested(value: unknown): unknown {
-  return normalizeNested(value);
 }

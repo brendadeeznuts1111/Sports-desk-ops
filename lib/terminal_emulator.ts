@@ -921,10 +921,6 @@ export const KNOWN_CUSTOMERS: readonly TerminalCustomerRecord[] = [
 export const KNOWN_CUSTOMER_MAP: ReadonlyMap<string, TerminalCustomerRecord> =
   new Map(KNOWN_CUSTOMERS.map((c) => [c.id.toUpperCase(), c]));
 
-export const KNOWN_CUSTOMER_IDS: readonly string[] = KNOWN_CUSTOMERS.map(
-  (c) => c.id,
-);
-
 const ANSI_COLOR_MAP: Record<number, string> = {
   30: "#64748b",
   31: "#f87171",
