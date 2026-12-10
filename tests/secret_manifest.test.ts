@@ -11,7 +11,12 @@ import {
   explainUnregistered,
   scanEnvReads,
 } from "../lib/secret_audit.ts";
-import { manifestStatus, SECRET_ENV_NAMES } from "../lib/secret_env.ts";
+import {
+  manifestStatus,
+  SECRET_ENV_GROUPS,
+  SECRET_ENV_NAMES,
+} from "../lib/secret_env.ts";
+import { readFileSync } from "node:fs";
 import {
   getSecretsForGroup,
   manifestNames,
@@ -86,6 +91,60 @@ describe("secret manifest invariants", () => {
     for (const secret of getSecretsForGroup("telegram")) {
       expect(secret.inject).toBe(true);
       expect(secret.keychainName).toBe(String(secret.envName));
+    }
+  });
+
+  test("a group injects only what its consumers read: Diffusion credentials are not in `gslive`", () => {
+    const gslive = getSecretsForGroup("gslive").map((secret) => secret.envName);
+    expect(gslive).not.toContain("GS_DIFFUSION_PASSWORD");
+    const diffusion = getSecretsForGroup("gsdiffusion").map(
+      (secret) => secret.envName,
+    );
+    expect(new Set(diffusion)).toEqual(
+      new Set([
+        "GS_DIFFUSION_URL",
+        "GS_DIFFUSION_USERNAME",
+        "GS_DIFFUSION_PASSWORD",
+      ]),
+    );
+    expect(SECRET_ENV_GROUPS["gslive"]).toEqual(["GSLIVE_SESSION_ID"]);
+    expect(SECRET_ENV_GROUPS["gsdiffusion"]).toHaveLength(3);
+    // `--with gslive` (every manager script) must not carry the feed password.
+    expect(SECRET_ENV_GROUPS["gslive"]).not.toContain("GS_DIFFUSION_PASSWORD");
+  });
+
+  test("a variable with a declared `consumers` list is read only by those files", () => {
+    const declared = SECRET_MANIFEST.filter(
+      (secret) => secret.consumers !== undefined,
+    );
+    expect(declared.length).toBeGreaterThan(0);
+    const tracked = Bun.spawnSync(["git", "ls-files", "*.ts", "*.tsx"], {
+      cwd: ROOT,
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter(
+        (file) =>
+          file !== "" &&
+          !file.startsWith("tests/") &&
+          !/\.(test|spec)\.tsx?$/.test(file) &&
+          !file.endsWith(".d.ts") &&
+          file !== "lib/secret_manifest.ts",
+      );
+    for (const secret of declared) {
+      const allowed = secret.consumers ?? [];
+      const readers = tracked.filter((file) =>
+        new RegExp(`\\b${secret.envName}\\b`).test(
+          readFileSync(path.join(ROOT, file), "utf8"),
+        ),
+      );
+      const stray = readers.filter(
+        (file) => !allowed.some((prefix) => file.startsWith(prefix)),
+      );
+      expect(stray, `${secret.envName} is read outside its consumers`).toEqual(
+        [],
+      );
+      expect(readers.length).toBeGreaterThan(0);
     }
   });
 

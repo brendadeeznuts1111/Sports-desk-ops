@@ -87,7 +87,8 @@ if (url === "" || username === "" || password === "") {
     [
       "probe_gs_team_names: the Diffusion feed is not configured; nothing was sampled.",
       "Set GS_DIFFUSION_URL, GS_DIFFUSION_USERNAME and GS_DIFFUSION_PASSWORD",
-      "(register them via `bun run secrets:env set` / the keychain; see lib/secret_manifest.ts).",
+      "(register them via `bun run secrets:env set` / the keychain; see lib/secret_manifest.ts;",
+      "inject only these with `./bin/dx exec --with gsdiffusion -- bun run scripts/probe_gs_team_names.ts`).",
       "The vendor supplies the Diffusion URL; it is not recorded in this repository.",
     ].join("\n"),
   );

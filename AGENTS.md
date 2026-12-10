@@ -264,6 +264,9 @@ flags).
 
 - **Production is read-only unless the task is explicitly a deploy.** Probe with `./bin/dx`; never
   mutate live data to make a number look right.
+- **Inject the narrowest set.** Prefer `--with NAME` over a group: a group hands every member to the
+  child, so a secret with one consumer has its own group (`gsdiffusion`) and a `consumers` entry in
+  `lib/secret_manifest.ts` that a test enforces.
 - **Tests never read the real keychain.** `./bin/dx exec --with <group|NAME>` reads it for any name
   missing from the environment, and no source scan sees a shell wrapper. A test may call it only
   with every requested name already set in the spawned environment (see `tests/dx_cli.test.ts`);

@@ -20,6 +20,7 @@ export type SecretGroup =
   | "pages"
   | "blob"
   | "gslive"
+  | "gsdiffusion"
   | "daemon"
   | "telegram"
   | "f402"
@@ -38,6 +39,12 @@ export interface SecretDefinition {
    * read the keychain themselves, so injecting them would undo their policy gate.
    */
   readonly inject: boolean;
+  /**
+   * Repo-relative path prefixes of the only source that may read this variable. Optional: set it
+   * where a secret has one consumer, so `tests/secret_manifest.test.ts` fails when a second
+   * reader appears and the narrow group would no longer match who needs the value.
+   */
+  readonly consumers?: readonly string[];
   /** Pre-rename names, still read and never written. */
   readonly aliases?: readonly string[];
   readonly description: string;
@@ -107,24 +114,27 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
   {
     envName: "GS_DIFFUSION_URL",
     keychainName: "GS_DIFFUSION_URL",
-    groups: ["gslive"],
+    groups: ["gsdiffusion"],
     inject: true,
+    consumers: ["scripts/probe_gs_team_names.ts"],
     description:
       "Ganchrow Diffusion feed URL for @ganchrowsci/gs-sdk (vendor-supplied)",
   },
   {
     envName: "GS_DIFFUSION_USERNAME",
     keychainName: "GS_DIFFUSION_USERNAME",
-    groups: ["gslive"],
+    groups: ["gsdiffusion"],
     inject: true,
+    consumers: ["scripts/probe_gs_team_names.ts"],
     description:
       "Ganchrow Diffusion feed username (paired with GS_DIFFUSION_PASSWORD)",
   },
   {
     envName: "GS_DIFFUSION_PASSWORD",
     keychainName: "GS_DIFFUSION_PASSWORD",
-    groups: ["gslive"],
+    groups: ["gsdiffusion"],
     inject: true,
+    consumers: ["scripts/probe_gs_team_names.ts"],
     description:
       "Ganchrow Diffusion feed password; the team-name probe fails closed without it",
   },
