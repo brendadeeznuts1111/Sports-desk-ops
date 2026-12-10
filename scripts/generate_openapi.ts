@@ -43,18 +43,13 @@
  */
 
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
-import {
-  existsSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { countLines } from "../lib/text_count.ts";
 
 import { captureRecordDigest } from "./apply_captures.ts";
+import { listCaptureFiles } from "./apply_captures.ts";
 import { checkLedger, checkOpenApi } from "./verify_docs.ts";
 import type { CheckOutcome } from "./verify_docs.ts";
 import {
@@ -4138,54 +4133,6 @@ interface LiveCaptureRecord {
 interface CaptureStoreLoad {
   readonly captures: readonly LiveCaptureRecord[];
   readonly problems: readonly string[];
-}
-
-const NON_CAPTURE_FILES = new Set(["manifest.json", "run.json"]);
-const NON_CAPTURE_DIRS = new Set([
-  "catalog",
-  "pending-500s",
-  "schema",
-  "runtime",
-]);
-
-function isCaptureFileName(name: string): boolean {
-  if (!name.endsWith(".json")) return false;
-  if (NON_CAPTURE_FILES.has(name)) return false;
-  if (name.startsWith("applied-")) return false;
-  if (name.startsWith("_")) return false;
-  return true;
-}
-
-/** Recursively collect capture JSON files in deterministic (sorted) order. */
-function listCaptureFiles(dir: string): string[] {
-  const found: string[] = [];
-  const walk = (current: string): void => {
-    let entries: string[];
-    try {
-      entries = readdirSync(current).sort();
-    } catch {
-      // ignore: unreadable directory stops recursive file walk cleanly
-      return;
-    }
-    for (const entry of entries) {
-      const full = join(current, entry);
-      let directory = false;
-      try {
-        directory = statSync(full).isDirectory();
-      } catch {
-        // ignore: skip broken symlink or vanished entry during walk
-        continue;
-      }
-      if (directory) {
-        // Non-endpoint artifact directories (catalog, pending-500s, schema, runtime)
-        // are not upgradeable ledger operations.
-        if (NON_CAPTURE_DIRS.has(entry)) continue;
-        walk(full);
-      } else if (isCaptureFileName(entry)) found.push(full);
-    }
-  };
-  walk(dir);
-  return found;
 }
 
 interface ParsedCaptureRecord {

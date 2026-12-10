@@ -4,6 +4,7 @@ import {
   escapeCsvCell,
   escapeMarkdownTableCell,
   escapeRegExp,
+  escapeXmlText,
 } from "./shared_primitives.ts";
 
 describe("errorMessage", () => {
@@ -63,5 +64,24 @@ describe("escapeCsvCell", () => {
     expect(escapeCsvCell('say "hi"')).toBe('"say ""hi"""');
     expect(escapeCsvCell("line\nbreak")).toBe('"line\nbreak"');
     expect(escapeCsvCell("cr\rhere")).toBe('"cr\rhere"');
+  });
+});
+
+describe("escapeXmlText", () => {
+  test("leaves text without markup characters unchanged", () => {
+    expect(escapeXmlText("plain text")).toBe("plain text");
+    expect(escapeXmlText("")).toBe("");
+  });
+
+  test("escapes all five XML entities, ampersand first", () => {
+    expect(escapeXmlText(`A & B <c> "d" 'e'`)).toBe(
+      "A &amp; B &lt;c&gt; &quot;d&quot; &apos;e&apos;",
+    );
+    expect(escapeXmlText("&lt;")).toBe("&amp;lt;");
+  });
+
+  test("writes an apostrophe as &apos;, not a numeric reference", () => {
+    expect(escapeXmlText("'")).toBe("&apos;");
+    expect(escapeXmlText("'")).not.toContain("&#");
   });
 });

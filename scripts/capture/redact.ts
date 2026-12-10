@@ -173,7 +173,7 @@ const SENSITIVE_NAME_SOURCE =
 const SENSITIVE_NAME_FULL = `(?:[\\w.]*[_.-])?(?:${SENSITIVE_NAME_SOURCE})(?:[_.-]?(?:id|key|token|value))?`;
 
 const SENSITIVE_PAIR_RE = new RegExp(
-  `(?<![\\w.-])(${SENSITIVE_NAME_FULL})(\\s*=\\s*)("[^"\\n]+"|'[^'\\n]+'|[^\\s;&,"']{6,})`,
+  `(?<![\\w.-])(${SENSITIVE_NAME_FULL})(\\s*=\\s*)("[^"\\n]+"|'[^'\\n]+'|"[^"\\n]*|'[^'\\n]*|[^\\s;&,"']{6,})`,
   "gi",
 );
 
@@ -198,6 +198,15 @@ const SENSITIVE_JSON_PAIR_RE = new RegExp(
   `("${SENSITIVE_NAME_FULL}"\\s*:\\s*)"(?:[^"\\\\]|\\\\.){6,}"`,
   "gi",
 );
+
+/**
+ * Password/secret JSON pairs have no length floor (mirrors
+ * `SHORT_SECRET_PAIR_RE` for the `=` form): `{"password":"abc12"}` is
+ * still a credential. Scoped to the password/secret/passwd/pwd names
+ * only, so ordinary short JSON string values are untouched.
+ */
+const SHORT_SECRET_JSON_PAIR_RE =
+  /("(?:[\w.]*[_.-])?(?:password|passwd|pwd|secret)"\s*:\s*)"(?:[^"\\]|\\.)+"/gi;
 
 /** Name-only test that decides a `;`-separated group is a cookie header. */
 const SENSITIVE_NAME_RE = new RegExp(
@@ -304,8 +313,43 @@ export function scanPii(text: string): PiiFinding[] {
  * returned untouched, and the six-character floor plus the placeholder check
  * keep short and already-redacted values alone.
  */
+/**
+ * Splits a cookie group on `;` outside single/double quotes, so a quoted
+ * value containing `;` stays one segment (backslash escapes honored).
+ * Quote state never carries across the split points it creates.
+ */
+function splitCookieSegments(text: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (quote !== null) {
+      current += ch;
+      if (ch === "\\" && i + 1 < text.length) {
+        current += text[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ";") {
+      segments.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  segments.push(current);
+  return segments;
+}
+
 function redactCookieGroups(text: string): string {
-  const segments = text.split(";");
+  const segments = splitCookieSegments(text);
   if (!segments.some((segment) => SENSITIVE_NAME_RE.test(segment))) {
     return text;
   }
@@ -319,6 +363,32 @@ function redactCookieGroups(text: string): string {
             : `${name}${assign}${REDACTED}`,
       ),
     )
+    .map((segment) => {
+      // Sensitive names have no length floor (mirrors the short-secret pair
+      // rule): `session=abc12` inside a group must lose its value even
+      // though the group-wide assignment above requires six characters.
+      // Non-sensitive siblings keep their values untouched.
+      const m = /^(\s*)([\w.$-]+)(\s*=\s*)([^\s;,"']*)(.*)$/.exec(segment);
+      if (m === null) return segment;
+      const indent = m[1];
+      const name = m[2];
+      const assign = m[3];
+      const value = m[4];
+      const tail = m[5] ?? "";
+      if (
+        indent === undefined ||
+        name === undefined ||
+        assign === undefined ||
+        value === undefined
+      ) {
+        return segment;
+      }
+      if (!new RegExp(`^${SENSITIVE_NAME_FULL}$`, "i").test(name)) {
+        return segment;
+      }
+      if (value === "" || PLACEHOLDER_VALUE_RE.test(value)) return segment;
+      return `${indent}${name}${assign}${REDACTED}${tail}`;
+    })
     .join(";");
 }
 
@@ -357,6 +427,10 @@ export function redactString(text: string): string {
     SHORT_SECRET_PAIR_RE,
     (_match, name: string, assign: string, value: string) =>
       redactPairValue(name, assign, value),
+  );
+  out = out.replace(
+    SHORT_SECRET_JSON_PAIR_RE,
+    (_match, prefix: string) => `${prefix}"${REDACTED}"`,
   );
   return out;
 }
@@ -587,7 +661,17 @@ export function redactError(
     message = "unknown error";
   }
 
-  let out = message;
+  // Single-line contract: collapse CR/LF (and other C0 controls except tab)
+  // before any pattern pass, so embedded text can never forge log lines.
+  // Written as a code-point filter rather than a control-char regex
+  // (the lint gate bans the regex form).
+  let out = [...message]
+    .map((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f ? " " : ch;
+    })
+    .join("")
+    .replace(/ {2,}/g, " ");
   for (const secret of extraSecrets) {
     if (secret.length < 4) continue;
     out = out.split(secret).join(REDACTED);

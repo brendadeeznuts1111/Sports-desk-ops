@@ -184,6 +184,22 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
       "Public https URL of the Mini App served at /miniapp (also used as a deep-link base)",
   },
   {
+    envName: "TELEGRAM_TICKER_BOT_TOKEN",
+    keychainName: "TELEGRAM_TICKER_BOT_TOKEN",
+    groups: ["telegram"],
+    inject: true,
+    description:
+      "Dedicated live-bet ticker bot token (separate @BotFather bot; Telegram fixes the shape)",
+  },
+  {
+    envName: "TELEGRAM_TICKER_CHAT_ID",
+    keychainName: "TELEGRAM_TICKER_CHAT_ID",
+    groups: ["telegram"],
+    inject: true,
+    description:
+      "Numeric destination chat for the dedicated live-bet ticker bot (find it with --discover-chat)",
+  },
+  {
     envName: "F402_AGENT_ID",
     keychainName: "f402-agent-id",
     groups: ["f402"],
