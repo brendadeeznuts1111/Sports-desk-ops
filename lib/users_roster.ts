@@ -6,6 +6,7 @@
  */
 
 import { readFile } from "node:fs/promises";
+import { finiteNumberOrNull as num } from "./number_math.ts";
 
 export interface ProjectedRosterAgent {
   readonly agentId: string;
@@ -50,9 +51,6 @@ const SENSITIVE_KEYS = [
 
 const str = (value: unknown): string | null =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : null;
-const num = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
-
 /** Structural projection: only agent/player identity and hierarchy fields survive. */
 export function projectUsersRoster(raw: unknown): ProjectedUsersRoster {
   if (raw === null || typeof raw !== "object") {

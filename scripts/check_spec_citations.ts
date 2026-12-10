@@ -29,6 +29,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { escapeRegExp } from "../lib/shared_primitives.ts";
 
 /** Every document whose citations are audited. The ledger's own anchor registry is excluded. */
 export const CITING_DOCS = [
@@ -325,10 +326,6 @@ export function planAnchorSync(
     });
   }
   return moves.sort((a, b) => a.from.localeCompare(b.from));
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** The `start` or `start-end` part of a citation key. */

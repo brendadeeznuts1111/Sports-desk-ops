@@ -17,6 +17,7 @@ import {
   loadBunTypesDeclarations,
   suppressSummaryDefects,
 } from "../lib/bun_globals_map_summaries.ts";
+import { escapeRegExp } from "../lib/shared_primitives.ts";
 
 const SOURCE = "https://bun.sh/reference/bun";
 const ROOT = join(import.meta.dir, "..");
@@ -139,10 +140,6 @@ const ALGOLIA_KIND: Readonly<Record<Kind, string>> = {
   variable: "variable",
   namespace: "namespace",
 };
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /** First child `<div>` block after `start`, with balanced nesting. */
 function firstChildDivBlock(html: string, start: number): string {

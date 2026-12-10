@@ -40,6 +40,7 @@ import {
   type WagerTickProducer,
 } from "../lib/wager_tick_producer.ts";
 import type { WagerTickInput } from "../lib/wager_telemetry_hub.ts";
+import { errorMessage } from "../lib/shared_primitives.ts";
 
 const WAGER_POLL_INTERVAL_MS = 5_000;
 const ALERT_INTERVAL_MS = 60_000;
@@ -94,10 +95,6 @@ function intervalFrom(
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
   return Math.min(Math.max(Math.round(parsed), min), max);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Named fields only: the wire row is external JSON and every value is validated later. */

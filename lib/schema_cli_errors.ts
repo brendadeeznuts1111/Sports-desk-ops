@@ -8,6 +8,7 @@ import {
 } from "./schema_brand_error.ts";
 import { SchemaUnknownTableError } from "./schema_unknown_table_error.ts";
 import { SchemaValidationError } from "./schema_validation_error.ts";
+import { escapeRegExp } from "./shared_primitives.ts";
 
 export function ssotFileUrl(): FileURL {
   return asFileURL(
@@ -23,10 +24,6 @@ export function registryFileUrl(): FileURL {
       protocol: "file:";
     },
   );
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** 1-based line number for editor jump. */
