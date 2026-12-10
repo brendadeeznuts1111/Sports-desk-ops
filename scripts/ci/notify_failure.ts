@@ -181,6 +181,11 @@ async function retryAfterMs(res: Response): Promise<number | null> {
   }
 }
 
+/** Replace every occurrence of `secret` so an error detail can never carry the bot token. */
+export function scrubSecret(text: string, secret: string): string {
+  return secret.length >= 4 ? text.split(secret).join("***") : text;
+}
+
 export interface PostOptions {
   readonly botToken: string;
   readonly chatId: string;
@@ -212,7 +217,10 @@ export async function postMessage(
         }),
       });
     } catch (error) {
-      detail = `network error: ${error instanceof Error ? error.message : String(error)}`;
+      detail = scrubSecret(
+        `network error: ${error instanceof Error ? error.message : String(error)}`,
+        opts.botToken,
+      );
       if (attempt < MAX_ATTEMPTS) await pause(RETRY_BASE_MS * attempt);
       continue;
     }

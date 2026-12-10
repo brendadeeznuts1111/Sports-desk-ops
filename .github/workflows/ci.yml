@@ -628,16 +628,29 @@ jobs:
     needs: [market-index, verify-changed, code-mode, verify, cdn-pin-drift]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # Least privilege: the job token only reads contents (for the checkout). It gets no write scope
+    # on anything, so even a compromised step cannot push, comment or edit the repository.
+    permissions:
+      contents: read
     steps:
       # Deliberately no `bun install`: the cases this reports on include a broken lockfile or a
       # bad dependency pin, and the notifier must run when the install is what failed.
+      #
+      # The notifier is checked out from the PR's BASE commit (the pushed commit on push and
+      # schedule runs), never the PR head. This job holds TELEGRAM_BOT_TOKEN, and a same-repo PR
+      # could otherwise replace scripts/ci/notify_failure.ts and read it. The script is
+      # self-contained (node builtins only), so the base copy runs on its own.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 1
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+      # The only step that sees the Telegram secrets (checkout and setup-bun above do not). The
+      # script never prints them, scrubs the token from any error detail, and `--no-env-file`
+      # keeps a stray .env from adding variables.
       - name: Notify the desk
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -646,7 +659,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
-        run: bun run scripts/ci/notify_failure.ts
+        run: bun run --no-env-file scripts/ci/notify_failure.ts
 
   telegram-health:
     # Daily cheap getMe liveness probe so a rotated or revoked TELEGRAM_BOT_TOKEN is caught

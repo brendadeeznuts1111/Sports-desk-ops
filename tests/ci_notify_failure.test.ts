@@ -26,6 +26,7 @@ import {
   parseNeeds,
   postMessage,
   renderFailureMessage,
+  scrubSecret,
   writeStepSummary,
 } from "../scripts/ci/notify_failure.ts";
 import {
@@ -305,6 +306,34 @@ describe("postMessage", () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.detail).toContain("ECONNRESET");
+  });
+});
+
+describe("token scrubbing", () => {
+  const FAKE = `123456789:${"FakeTokenFixture0123456789abcdefgh"}`;
+
+  test("scrubSecret removes every occurrence and ignores trivial secrets", () => {
+    expect(scrubSecret(`a ${FAKE} b ${FAKE}`, FAKE)).toBe("a *** b ***");
+    expect(scrubSecret("abc", "")).toBe("abc");
+    expect(scrubSecret("abc", "ab")).toBe("abc");
+  });
+
+  test("a network error that echoes the request URL never leaks the token", async () => {
+    const fetchFn = (async (url: string) => {
+      throw new Error(`Unable to connect to ${url}`);
+    }) as unknown as typeof fetch;
+    const result = await postMessage("hi", {
+      botToken: FAKE,
+      chatId: "c",
+      fetchFn,
+      sleepFn: noSleep,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.detail).not.toContain(FAKE);
+      expect(result.detail).not.toContain("FakeTokenFixture");
+      expect(result.detail).toContain("***");
+    }
   });
 });
 

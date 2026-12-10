@@ -8,7 +8,10 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 
 interface WorkflowStep {
+  readonly name?: string;
   readonly uses?: string;
+  readonly run?: string;
+  readonly env?: Readonly<Record<string, unknown>>;
   readonly with?: Readonly<Record<string, unknown>>;
 }
 
@@ -17,6 +20,7 @@ interface WorkflowService {
 }
 
 interface WorkflowJob {
+  readonly permissions?: unknown;
   readonly "timeout-minutes"?: number;
   readonly services?: Readonly<Record<string, WorkflowService>>;
   readonly steps?: readonly WorkflowStep[];
@@ -74,6 +78,38 @@ describe("GitHub workflow hardening", () => {
       }
     });
   }
+
+  test("the ci.yml notify job holds the Telegram secrets with least privilege", async () => {
+    const text = await Bun.file(".github/workflows/ci.yml").text();
+    const document = Bun.YAML.parse(text) as WorkflowDocument;
+    const notify = document.jobs?.["notify"];
+    expect(notify).toBeDefined();
+    // Explicit, read-only job token.
+    expect(notify?.permissions).toEqual({ contents: "read" });
+    const steps = notify?.steps ?? [];
+    // The notifier comes from the base commit, not the PR head that could replace it.
+    const checkout = steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(String(checkout?.with?.["ref"])).toContain(
+      "github.event.pull_request.base.sha",
+    );
+    // Secrets reach exactly one step, as step-level env only.
+    const withSecrets = steps.filter((step) =>
+      JSON.stringify(step).includes("secrets."),
+    );
+    expect(withSecrets).toHaveLength(1);
+    const [notifyStep] = withSecrets;
+    expect(Object.keys(notifyStep?.env ?? {})).toEqual(
+      expect.arrayContaining(["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]),
+    );
+    expect(notifyStep?.run).toContain("--no-env-file");
+    // No secret is ever interpolated into a script body or echoed.
+    expect(notifyStep?.run).not.toContain("${{");
+    expect(notifyStep?.run).not.toMatch(/\b(echo|printf|cat)\b/);
+    const notifyJobText = JSON.stringify(notify);
+    expect(notifyJobText).not.toContain("secrets.GITHUB_TOKEN");
+  });
 
   test("Dependabot covers GitHub Actions and Bun", async () => {
     const dependabot = Bun.YAML.parse(
