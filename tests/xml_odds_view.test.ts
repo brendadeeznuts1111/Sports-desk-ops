@@ -5,16 +5,17 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 
 import {
-  createXmlOddsArena,
   formatLineHundredths,
-  hydrateCompactXmlDocIntoArena,
   isXmlOddsLineUnknown,
   loadXmlOddsSoaFeed,
   readXmlOddsRow,
+  XML_ODDS_ROW_LIMIT,
   xmlOddsFeedCount,
   xmlOddsFeedSummary,
+  xmlOddsRows,
   xmlOddsRowsHeader,
   xmlOddsUnknownLineCount,
   type XmlOddsFeed,
@@ -24,6 +25,8 @@ import {
   hydrateXmlOddsFeedIntoSoA,
   type XmlOddsFeedColumnStore,
 } from "../src/lib/xml_feed_spine_hydrator.ts";
+
+const ROOT = join(import.meta.dir, "..");
 
 describe("xml odds SoA read model", () => {
   test("the local column shape and the hydrator's store stay mutually assignable", () => {
@@ -154,93 +157,47 @@ describe("xml odds SoA read model", () => {
     expect(feed.eventId32Col.length).toBe(1000);
   });
 
-  test("hydrateCompactXmlDocIntoArena packs Bun.XML compact feed into pre-allocated columns", () => {
-    const arena = createXmlOddsArena(4);
-    const written = hydrateCompactXmlDocIntoArena(
-      {
-        feed: {
-          event: [
-            { "@id": "42", "@comboKey": "17", "@line": "3.5" },
-            { "@id": "43", "@wagerType": "2", "@line": "-1.10" },
-          ],
-        },
-      },
-      arena,
-    );
-    expect(written).toBe(2);
-    expect(arena.count).toBe(2);
-    expect(readXmlOddsRow(arena, 0)).toEqual({
-      index: 0,
-      eventId: 42,
-      comboKey: 17,
-      lineHundredths: 350,
-      lineKnown: true,
-      line: "3.50",
-    });
-    expect(readXmlOddsRow(arena, 1)).toEqual({
-      index: 1,
-      eventId: 43,
-      comboKey: 2,
-      lineHundredths: -110,
-      lineKnown: true,
-      line: "-1.10",
-    });
-  });
-
-  test("hydrateCompactXmlDocIntoArena fails closed on capacity overflow", () => {
-    const arena = createXmlOddsArena(1);
-    expect(() =>
-      hydrateCompactXmlDocIntoArena(
-        {
-          feed: {
-            event: [
-              { "@id": "1", "@line": "1.0" },
-              { "@id": "2", "@line": "2.0" },
-            ],
-          },
-        },
-        arena,
+  test("the desk has no XML hydrator of its own and never re-parses raw XML", async () => {
+    const view = await import("../packages/nsh-desk/xml_odds_view.ts");
+    expect(
+      Object.keys(view).filter((name) =>
+        /hydrat|arena|parse(?!XmlOddsSoa)/i.test(name),
       ),
-    ).toThrow("ERR_DOD_CSR_CONSERVATION_BREACH");
-    // A rejected frame must not leave a committed prefix in the arena.
-    expect(arena.count).toBe(0);
-    expect(arena.eventId32Col[0]).toBe(0);
+    ).toEqual([]);
+    const [viewSrc, storeSrc] = await Promise.all([
+      Bun.file(join(ROOT, "packages/nsh-desk/xml_odds_view.ts")).text(),
+      Bun.file(join(ROOT, "packages/nsh-desk/store.ts")).text(),
+    ]);
+    for (const src of [viewSrc, storeSrc]) {
+      expect(src).not.toContain("hydrateCompactXmlDocIntoArena");
+      expect(src).not.toContain('["@line"]');
+      expect(src).not.toMatch(/Bun\.XML|XMLParser|DOMParser/);
+    }
+    expect(storeSrc).not.toContain("/api/parse-xml");
+    expect(storeSrc).toContain("loadXmlOddsSoaFeed(base)");
   });
 
-  test("hydrateCompactXmlDocIntoArena keeps the @line tri-state (no -11000 scaling)", () => {
-    const arena = createXmlOddsArena(4);
-    const written = hydrateCompactXmlDocIntoArena(
-      {
-        feed: {
-          event: [
-            { "@id": "1", "@comboKey": "3", "@line": "-110" },
-            { "@id": "2", "@comboKey": "4", "@line": "48" },
-            { "@id": "3", "@comboKey": "5", "@line": "-3.5" },
-          ],
-        },
-      },
-      arena,
+  test("row views are bounded by XML_ODDS_ROW_LIMIT and read straight from the columns", () => {
+    const feed = createXmlOddsFeedColumnStore(XML_ODDS_ROW_LIMIT + 500);
+    feed.count = XML_ODDS_ROW_LIMIT + 500;
+    feed.eventId32Col[XML_ODDS_ROW_LIMIT - 1] = 77;
+    const rows = xmlOddsRows(feed);
+    expect(rows).toHaveLength(XML_ODDS_ROW_LIMIT);
+    expect(rows.at(-1)?.eventId).toBe(77);
+    expect(xmlOddsRowsHeader(feed)).toBe(
+      `Showing first ${XML_ODDS_ROW_LIMIT} of ${XML_ODDS_ROW_LIMIT + 500}`,
     );
-    expect(written).toBe(3);
-    expect(arena.lineUnknownCount).toBe(2);
-    expect(isXmlOddsLineUnknown(arena, 0)).toBe(true);
-    expect(isXmlOddsLineUnknown(arena, 1)).toBe(true);
-    expect(isXmlOddsLineUnknown(arena, 2)).toBe(false);
-    // The old scaling (`-110` -> `-11000`) is gone: the column keeps the 0 sentinel.
-    expect(arena.lineHundredthsI32Col[0]).toBe(0);
-    expect(arena.lineHundredthsI32Col[1]).toBe(0);
-    expect(readXmlOddsRow(arena, 0).line).toBe("—");
-    expect(readXmlOddsRow(arena, 1).line).toBe("—");
-    expect(readXmlOddsRow(arena, 2).line).toBe("-3.50");
-    // An all-known arena writes no flags and counts no unknown lines.
-    const knownArena = createXmlOddsArena(1);
-    hydrateCompactXmlDocIntoArena(
-      { feed: { event: { "@id": "9", "@line": "3.5" } } },
-      knownArena,
-    );
-    expect(knownArena.lineUnknownCount).toBe(0);
-    expect(xmlOddsUnknownLineCount(knownArena)).toBe(0);
-    expect(xmlOddsRowsHeader(knownArena)).toBe("1 row");
+    expect(xmlOddsRows(null)).toEqual([]);
+  });
+
+  test("the table materialises row views once per column generation, not per render", async () => {
+    const src = await Bun.file(
+      join(ROOT, "packages/nsh-desk/ui/DataView.tsx"),
+    ).text();
+    const table = src.slice(src.indexOf("export function DeskXmlOddsTable"));
+    expect(table).toContain("memoFeed === feed");
+    expect(table).toContain("memoRevision === revision");
+    expect(table.match(/xmlOddsRows\(/g)).toHaveLength(1);
   });
 
   test("a legacy arena with no lineUnknown fields reads as all known", () => {
