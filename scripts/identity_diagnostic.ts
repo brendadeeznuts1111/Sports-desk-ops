@@ -20,6 +20,7 @@
 import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { asRecord } from "../lib/json_fetch.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DEFAULTS = {
@@ -139,14 +140,9 @@ async function readJson(path: string): Promise<unknown | null> {
   try {
     return await file.json();
   } catch {
+    // ignore: optional diagnostic JSON file returns null when absent or invalid
     return null;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 async function loadAdmin(path: string): Promise<AdminData | null> {
@@ -225,7 +221,11 @@ function loadCustomerIndex(path: string): CustomerIndexData | null {
     } finally {
       db.close();
     }
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[identity_diagnostic] failed to query readonly SQLite customers table:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -286,6 +286,7 @@ async function loadProbeResults(
   try {
     entries = await readdir(path);
   } catch {
+    // ignore: missing capture directory returns accumulated results
     return results;
   }
   for (const file of entries) {

@@ -41,6 +41,8 @@
  */
 
 /** Which side of a pair a price is, where the market type names them. */
+import { isRecord } from "./shared_primitives.ts";
+
 export type PpmSideRole = "over" | "under" | "quoted" | "other";
 
 /** What a market's `o` keys name. */
@@ -86,10 +88,6 @@ export interface PpmMarketPrices {
 export interface PpmEventPrices {
   readonly eventId: string;
   readonly markets: readonly PpmMarketPrices[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

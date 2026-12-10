@@ -559,6 +559,7 @@ async function main(): Promise<void> {
       console.error(weblogPublishDataWindowLogLine(rollup.window.toMs));
       const publicStatus = await fetch(
         `${client.publicBase}/${published.dailyKey}`,
+        { signal: AbortSignal.timeout(15_000) },
       )
         .then((r) => r.status)
         .catch(() => -1);

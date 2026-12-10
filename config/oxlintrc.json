@@ -1,0 +1,89 @@
+{
+  "categories": {
+    "correctness": "warn"
+  },
+  "rules": {
+    "eqeqeq": ["error", "smart"],
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "semver",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "compare-versions",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "semver-compare",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          },
+          {
+            "name": "node-semver",
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          }
+        ],
+        "patterns": [
+          {
+            "group": ["semver/*", "semver/**"],
+            "message": "Use native Bun.semver (Bun.semver.satisfies / Bun.semver.order); see docs/engineering-standards.md."
+          }
+        ]
+      }
+    ],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/await-thenable": "error",
+    "typescript/no-misused-promises": "error",
+    "no-eval": "error",
+    "no-debugger": "error",
+    "no-unused-vars": "error",
+    "unicorn/no-useless-spread": "error",
+    "unicorn/prefer-modern-math-apis": "error",
+    "unicorn/throw-new-error": "error",
+    "typescript/no-array-delete": "error",
+    "typescript/no-for-in-array": "error",
+    "typescript/no-unsafe-enum-comparison": "error",
+    "no-self-compare": "error",
+    "no-constant-condition": "error",
+    "preserve-caught-error": "warn",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/require-module-attributes": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-native-coercion-functions": "error",
+    "bun:test/prefer-snapshot-hint": "error",
+    "bun:test/no-large-snapshots": "error",
+    "bun:test/no-interpolation-in-snapshots": "error",
+    "bun/no-literal-temp-dir": "error",
+    "bun/fast-check-no-unseeded-random": "error",
+    "bun/no-array-just-to-count": "error",
+    "bun/jsx-no-forbidden-nesting": [
+      "error",
+      {
+        "pairs": [
+          { "outer": "a", "inner": "a" },
+          { "outer": "a", "inner": "button" },
+          { "outer": "Link", "inner": "Button" },
+          { "outer": "a", "inner": "DeskButton" },
+          { "outer": "a", "inner": "DeskIconButton" },
+          { "outer": "button", "inner": "a" },
+          { "outer": "button", "inner": "button" },
+          { "outer": "button", "inner": "DeskButton" },
+          { "outer": "button", "inner": "DeskIconButton" },
+          { "outer": "DeskButton", "inner": "a" },
+          { "outer": "DeskButton", "inner": "button" },
+          { "outer": "DeskButton", "inner": "DeskButton" },
+          { "outer": "DeskButton", "inner": "DeskIconButton" },
+          { "outer": "DeskIconButton", "inner": "a" },
+          { "outer": "DeskIconButton", "inner": "button" },
+          { "outer": "DeskIconButton", "inner": "DeskButton" },
+          { "outer": "DeskIconButton", "inner": "DeskIconButton" },
+          { "outer": "form", "inner": "form" },
+          { "outer": "label", "inner": "label" }
+        ]
+      }
+    ]
+  }
+}

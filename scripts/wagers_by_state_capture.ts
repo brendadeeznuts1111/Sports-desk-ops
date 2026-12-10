@@ -139,10 +139,11 @@ import {
   bucketBy,
   buildBetReportBody,
   computeGroupSizes,
+  deskDayBounds,
   filterLabels,
   formatElapsed,
   groupValue,
-  parseDateArg,
+  parseDateArgYmd,
   parseFilters,
   parseFormat,
   parseGroupBy,
@@ -191,6 +192,7 @@ export function redactPayloadForTrace(body: string): string {
   try {
     parsed = JSON.parse(body);
   } catch {
+    // ignore: non-JSON response body is returned verbatim
     return body;
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -248,6 +250,7 @@ export function describeJsonShape(text: string): string {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body formatted as unparseable byte-count summary
     return `unparseable (${text.length} B)`;
   }
   return describeValue(parsed, 0);
@@ -259,6 +262,7 @@ function describeRowCoverage(text: string): string | null {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // ignore: non-JSON body returns null when extracting structured field
     return null;
   }
   let rows: unknown[] | null = null;
@@ -625,8 +629,11 @@ export async function runLiveCapture(
         run,
         config.keepRuns ?? DEFAULT_KEEP_RUNS,
       );
-    } catch {
-      // A journal write failure must not mask the capture result.
+    } catch (err) {
+      console.warn(
+        "[wagers_capture] capture journal write failed:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   };
 
@@ -1104,6 +1111,37 @@ async function fetchBetReport(
   return await postJsonWithRetry(url, cookie, body, "getBetReport", retry);
 }
 
+export interface StateReportDeskWindow {
+  readonly fromYmd: string;
+  readonly toYmd: string;
+  readonly fromDay: Date;
+  readonly toDay: Date;
+  readonly fromEpoch: number;
+  readonly toEpoch: number;
+  readonly label: string;
+}
+
+/** Resolve `--from` / `--to` into explicit `America/Chicago` desk-day bounds and epoch seconds. */
+export function resolveStateReportDeskWindow(
+  fromRaw: string,
+  toRaw: string,
+): StateReportDeskWindow | null {
+  const fromYmd = parseDateArgYmd(fromRaw);
+  const toYmd = parseDateArgYmd(toRaw);
+  if (fromYmd === null || toYmd === null) return null;
+  const fromBounds = deskDayBounds(fromYmd);
+  const toBounds = deskDayBounds(toYmd);
+  return {
+    fromYmd,
+    toYmd,
+    fromDay: fromBounds.start,
+    toDay: toBounds.end,
+    fromEpoch: Math.floor(fromBounds.start.getTime() / 1000),
+    toEpoch: Math.floor(toBounds.end.getTime() / 1000),
+    label: `${fromYmd} → ${toYmd}`,
+  };
+}
+
 export async function runStateReport(argsIn: readonly string[]): Promise<void> {
   // `bin/dx` forwards a literal `--` (Bun swallows `--flag=value` without it); drop it here.
   const args: string[] = argsIn[0] === "--" ? argsIn.slice(1) : [...argsIn];
@@ -1169,9 +1207,11 @@ Exit codes:
     process.exit(1);
   }
 
-  const from = parseDateArg(fromArg.slice("--from=".length));
-  const to = parseDateArg(toArg.slice("--to=".length));
-  if (!from || !to) {
+  const window = resolveStateReportDeskWindow(
+    fromArg.slice("--from=".length),
+    toArg.slice("--to=".length),
+  );
+  if (window === null) {
     console.error(
       "wagers-by-state-live: invalid --from/--to date (use M/D/YYYY or YYYY-MM-DD)",
     );
@@ -1180,15 +1220,7 @@ Exit codes:
 
   const gsid = requireGsid("wagers-by-state-live");
 
-  // Epoch seconds for start of `from` day and end of `to` day (local time).
-  const fromDay = new Date(from);
-  fromDay.setHours(0, 0, 0, 0);
-  const toDay = new Date(to);
-  toDay.setHours(23, 59, 59, 999);
-  const fromEpoch = Math.floor(fromDay.getTime() / 1000);
-  const toEpoch = Math.floor(toDay.getTime() / 1000);
-
-  const label = `${from.toISOString().slice(0, 10)} → ${to.toISOString().slice(0, 10)}`;
+  const { fromDay, toDay, fromEpoch, toEpoch, label } = window;
 
   const activeLabels = filterLabels(cfg, filters);
   const filterTxt = activeLabels.length ? ` (${activeLabels.join(", ")})` : "";

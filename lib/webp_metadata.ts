@@ -31,6 +31,7 @@
  */
 import type { int32 } from "bun";
 import { Int32 } from "./int32.ts";
+import { sha256Hex } from "./shared_primitives.ts";
 
 export type WebpErrorCode =
   | "ERR_WEBP_EMPTY"
@@ -486,10 +487,6 @@ const KNOWN_TOP_LEVEL = new Set([
 ]);
 function isKnownTopLevel(fourcc: string): boolean {
   return KNOWN_TOP_LEVEL.has(fourcc);
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
 function toBytes(input: Uint8Array | ArrayBuffer): Uint8Array {

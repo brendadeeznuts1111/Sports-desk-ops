@@ -69,7 +69,7 @@ Raw payloads from Fantasy402 (`customer/report/report.js`, `manager/report/help-
 | **Identity & Network** | **5 · Accounts by IP**      | `getWebLog (type="I", customerID="0", ip=<IP>)`                                       | Complete list of accounts observed on a target IP with first/last timestamps and operation counts.                                                                         | Run immediately when a new unlisted account (`MJ103`, `EJ8835`) appears on a known syndicate IP (`104.28.34.12`) to catch **Bet #1 in `<320ms`**.                                                            |
 | **Identity & Network** | **6 · Activity overlap**    | `getWebLog (A/I)` × `getBetTicker (InsertDateTime)`                                   | Overlap duration (`s`) and strict distinction between **`CONFIRMED_CONCURRENT_SESSION_OVERLAP`** (bounded sessions) and **`NEARBY_POINT_EVENTS_WITHOUT_SESSION_OVERLAP`**. | Only execute **Cross-Office Beard-Ring Freeze** when `CONFIRMED_CONCURRENT_SESSION_OVERLAP` (`>0s` bounded session intersection) or synchronized same-ROT execution (`<=15s`) is confirmed.                  |
 | **Cross-Market**       | **7 · Wager comparison**    | `api/Report/Pending` (`getLineGame`) ↔ Polymarket `/positions?user=<0x>`              | Event (`ROT`), period, side, `LineHundredths` delta (`Δ`), timestamp delta (`Δt`), `matchReasons`, and `uncertaintyFlags`.                                                 | • If `Δ > 0` across Key `3/7` (`SHARP_STILL_BETTER`): **Step F402 board line** (`-125/-125` Vig Curtain).<br/>• If DGS `ROT+5000` Alt+ML same-game parlay (`Probit ρ >= 0.65`): **Block correlated subset**. |
-| **Risk & Exposure**    | **8 · Settled net**         | `getGradedWagerByCustomer` + `getGrading` + `getTransactions`                         | Customer P/L by period (`24H/7D/4WK`) and currency (`USD`/`USDC`) with Free-Play zero-loss principal & ledger adjustments separated.                                       | Identify high-CLV extractors (`+$42.8K` on `MJ102`, `+$89.4K` on `BGD101`) and apply **`+15c` Spread / `+20c` Derivative Vig Shading** (`bun sportsdesk_cli.ts wire vig`).                                   |
+| **Risk & Exposure**    | **8 · Settled net**         | `getGradedWagerByCustomer` + `getGrading` + `getTransactions`                         | Customer P/L by period (`24H/7D/4WK`) and currency (`USD`/`USDC`) with Free-Play zero-loss principal & ledger adjustments separated.                                       | Identify high-CLV extractors (`+$42.8K` on `MJ102`, `+$89.4K` on `BGD101`) and apply **`+15c` Spread / `+20c` Derivative Vig Shading** (`bun cli/sportsdesk_cli.ts wire vig`).                               |
 | **Risk & Exposure**    | **9 · Pending exposure**    | `api/Report/Pending` + `getPendingByTicket`                                           | Unique parent tickets (`TicketNumber-WagerNumber`), reporting **Stake**, **Potential Payout**, and **Defined Liability** separately.                                       | Size your **CLOB TWAP / Wintermute RFQ hedge** strictly against **Defined Liability** (after `ALERT` twin removal and Free-Play zero-stake adjustment), never raw leg row sums.                              |
 | **Data Integrity**     | **10 · Reconciliation**     | `getDailyFiguresByCustomer` vs `getGradedWagerByCustomer` vs `getTransactions`        | `matchedTotalsCents`, itemized `explainedDifferences` (`MANUAL_LEDGER_ADJUSTMENT`, `FREE_PLAY_PRINCIPAL_EXCLUSION`), and `unresolvedGapCents`.                             | Verify `unresolvedGapCents === 0` before weekly agent settlement. Any non-zero `unresolvedGapCents` raises `UNRESOLVED_GAP_ALERT` and halts automated payout export.                                         |
 
@@ -87,18 +87,18 @@ Raw payloads from Fantasy402 (`customer/report/report.js`, `manager/report/help-
 ./bin/dx modes 10
 
 # 3. Export full 10-Mode structured JSON for downstream automation
-bun sportsdesk_cli.ts modes --json
+bun cli/sportsdesk_cli.ts modes --json
 
 # 4. Run Per-Office & Cross-Office IP-Tracker Cluster Report (13 offices)
 ./bin/dx iptracker
 
 # 5. Execute Ban-Hammer Profile Clamp (11-char padded customerID + direct office agentOwner)
-bun sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col MaxBet --val 1000
-bun sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col Delay --val 6
-bun sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col Allow1H2HQtr --val 0
+bun cli/sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col MaxBet --val 1000
+bun cli/sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col Delay --val 6
+bun cli/sportsdesk_cli.ts wire mutate -c MJ102 -a MJ2026 --col Allow1H2HQtr --val 0
 
 # 6. Apply +15c Spread / +20c Derivative Vig Shading (20-char padded sportType)
-bun sportsdesk_cli.ts wire vig -c ABC700 -s Basketball --spread 15 --derivative 20
+bun cli/sportsdesk_cli.ts wire vig -c ABC700 -s Basketball --spread 15 --derivative 20
 
 # 7. Poll live feeds and publish updated 6-Tab Portal & rich-metadata images to Cloudflare R2
 ./bin/dx deploy

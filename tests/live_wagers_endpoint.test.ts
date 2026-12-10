@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resetArtifactCache } from "../lib/artifact_cache.ts";
 import { startServer } from "../services/sportsdesk_webview_server.ts";
 
 /**
@@ -174,17 +175,27 @@ describe("GET /api/live-wagers source selection", () => {
   afterAll(() => {
     server.stop(true);
     rmSync(dir, { recursive: true, force: true });
+    resetArtifactCache();
   });
+
+  // Explicit monotonic mtime per write prevents coarse-tick mtime collisions across
+  // same-length JSON rewrites in `cachedJsonFile`.
+  let nextMtimeMs = Date.parse("2026-11-01T12:00:00Z");
 
   const reset = () => {
     rmSync(join(dir, "bet-ticker.json"), { force: true });
     rmSync(join(dir, "live-wagers.json"), { force: true });
+    resetArtifactCache();
   };
-  const write = (name: string, body: unknown) =>
-    Bun.write(
-      join(dir, name),
+  const write = async (name: string, body: unknown, mtime?: Date) => {
+    const filePath = join(dir, name);
+    await Bun.write(
+      filePath,
       typeof body === "string" ? body : JSON.stringify(body),
     );
+    const ts = mtime ?? new Date((nextMtimeMs += 1000));
+    utimesSync(filePath, ts, ts);
+  };
   const get = async (path = "api/live-wagers") => {
     const res = await fetch(`${server.url}${withSource(path, "auto")}`);
     return { status: res.status, body: (await res.json()) as Body };
@@ -213,11 +224,38 @@ describe("GET /api/live-wagers source selection", () => {
   });
 
   test("equal observation times prefer the capture", async () => {
+    const tiedAt = "2026-11-01T12:00:00Z";
+    const tiedMtime = new Date(tiedAt);
+
     reset();
-    await write("bet-ticker.json", list("2026-11-01T12:00:00Z", 1));
-    await write("live-wagers.json", list("2026-11-01T12:00:00Z", 2));
-    const { body } = await get();
-    expect(body.wagers?.map((w) => w.wagerNumber)).toEqual([1]);
+    await write("bet-ticker.json", list(tiedAt, 1), tiedMtime);
+    await write("live-wagers.json", list(tiedAt, 2), tiedMtime);
+    const tied = await get();
+    expect(tied.body.wagers?.map((w) => w.wagerNumber)).toEqual([1]);
+    expect(tied.body.skipped).toEqual([
+      {
+        path: "data/live-wagers.json",
+        reason: "older than data/bet-ticker.json",
+      },
+    ]);
+
+    // Even when the paste file has a newer mtime, equal recorded observation times still prefer the capture.
+    reset();
+    await write("bet-ticker.json", list(tiedAt, 1), tiedMtime);
+    await write(
+      "live-wagers.json",
+      list(tiedAt, 2),
+      new Date(tiedMtime.getTime() + 60_000),
+    );
+    const pasteNewerMtime = await get();
+    expect(pasteNewerMtime.body.wagers?.map((w) => w.wagerNumber)).toEqual([1]);
+
+    // Equal mtimes on undated files also prefer the capture.
+    reset();
+    await write("bet-ticker.json", list(null, 1), tiedMtime);
+    await write("live-wagers.json", list(null, 2), tiedMtime);
+    const undatedTie = await get();
+    expect(undatedTie.body.wagers?.map((w) => w.wagerNumber)).toEqual([1]);
   });
 
   test("a capture without a LIST array falls back to the paste", async () => {
@@ -254,9 +292,8 @@ describe("GET /api/live-wagers source selection", () => {
 
   test("an old file is stale, dated by its mtime when it records no time", async () => {
     reset();
-    await write("live-wagers.json", list(null, 2));
     const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000);
-    utimesSync(join(dir, "live-wagers.json"), twoHoursAgo, twoHoursAgo);
+    await write("live-wagers.json", list(null, 2), twoHoursAgo);
     const { body } = await get();
     expect(body.freshness?.asOfFrom).toBe("file-mtime");
     expect(body.freshness?.stale).toBe(true);
@@ -280,7 +317,7 @@ describe("GET /api/live-wagers source selection", () => {
     const halfHourAgo = new Date(Date.now() - 30 * 60 * 1000).toISOString();
     await write("bet-ticker.json", list(halfHourAgo, 1));
     // What a checkout does to a local artifact: no observedAt, mtime now.
-    await write("live-wagers.json", list(null, 2));
+    await write("live-wagers.json", list(null, 2), new Date());
     const { body } = await get();
     expect(body.wagers?.map((w) => w.wagerNumber)).toEqual([1]);
     expect(body.skipped).toEqual([

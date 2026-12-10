@@ -8,12 +8,14 @@ import {
   classifyLinkSpecifier,
   collectOverrideCatalogRefs,
   auditWorkspaceSelfContainment,
+  hasGlobMeta,
   inspectWorkspaceInstallLayout,
   inspectWorkspaces,
   lockWorkspaceDependencies,
   lockWorkspaceNames,
   lockWorkspaceVersions,
   resolveWorkspaces,
+  staticWorkspaceParent,
 } from "../lib/pm_policy.ts";
 
 /** The oracle is the bun.lock that `bun install` writes for the fixture, not a hand-kept list. */
@@ -423,5 +425,14 @@ describe("workspace extglob patterns", () => {
     expect(
       Object.keys((await resolveWorkspaces(root)).workspaces).sort(),
     ).toEqual(["", "packages/kept"]);
+  });
+
+  test("staticWorkspaceParent preserves route group and detects extglob parents", () => {
+    expect(staticWorkspaceParent("app/(marketing)/*")).toBe("app/(marketing)");
+    expect(staticWorkspaceParent("packages/!(internal)")).toBe("packages");
+    expect(staticWorkspaceParent("app/(marketing)")).toBeNull();
+    expect(staticWorkspaceParent("!(internal)/*")).toBeNull();
+    expect(hasGlobMeta("app/(marketing)/page.tsx")).toBe(false);
+    expect(hasGlobMeta("!(x)")).toBe(true);
   });
 });

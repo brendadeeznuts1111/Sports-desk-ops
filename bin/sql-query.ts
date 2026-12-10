@@ -173,7 +173,7 @@ export async function runReadOnlySql(options: {
             try {
               void pending.cancel();
             } catch {
-              // The awaited query below reports the cancellation failure.
+              // ignore: awaited query below reports the cancellation failure
             }
           }, timeoutSeconds * 1000)
         : undefined;

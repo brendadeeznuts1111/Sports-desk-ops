@@ -6,6 +6,7 @@ import {
   detectBunReleaseChannel,
   isBunReleaseChannel,
 } from "@sportsdesk-ops/contracts/bun-release-channel";
+import { bunLintDoctorJson } from "../scripts/lint_native.ts";
 
 describe("BunReleaseChannel contract", () => {
   test("closes the union to stable and canary without colliding with wager channels", () => {
@@ -17,7 +18,7 @@ describe("BunReleaseChannel contract", () => {
     expect(isBunReleaseChannel(null)).toBe(false);
   });
 
-  test("classifies Bun semver strings and live runtime accurately", () => {
+  test("classifies Bun semver strings, live runtime, and lint_native doctor channel", () => {
     const cases: readonly [string, BunReleaseChannel][] = [
       ["1.4.5", "stable"],
       ["1.4.5+a7733435c", "stable"],
@@ -34,5 +35,8 @@ describe("BunReleaseChannel contract", () => {
     expect(live.version).toBe(Bun.version);
     expect(isBunReleaseChannel(live.channel)).toBe(true);
     expect(live.revision).toBe(Bun.revision);
+
+    const doctor = bunLintDoctorJson({});
+    expect(doctor.channel).toBe(live.channel);
   });
 });

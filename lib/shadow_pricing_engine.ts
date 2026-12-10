@@ -1091,7 +1091,7 @@ export async function loadShadowPricingArena(options?: {
       db.run("PRAGMA cache_size = -64000;");
       db.run("PRAGMA temp_store = MEMORY;");
     } catch {
-      // signal-honesty: intentional-readonly-pragma-fallback
+      // ignore: readonly SQLite pragma fallback (signal-honesty: intentional-readonly-pragma-fallback)
     }
 
     let rows: TaxonomyRawRow[];

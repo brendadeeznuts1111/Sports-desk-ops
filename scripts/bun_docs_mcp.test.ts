@@ -107,6 +107,25 @@ describe("Bun docs MCP client", () => {
     });
     expect((await probeBunDocsMcp(client)).requiredToolsPresent).toBe(false);
   });
+
+  test("passes an AbortSignal timeout and reports non-JSON HTTP 200 payloads clearly", async () => {
+    let seenSignal: AbortSignal | null | undefined;
+    const htmlClient = new BunDocsMcp(
+      "http://mcp.test",
+      async (_url, init) => {
+        seenSignal = init.signal;
+        return new Response("<html><body>proxy error</body></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      },
+      2_500,
+    );
+    await expect(htmlClient.listTools()).rejects.toThrow(
+      /MCP tools\/list returned invalid JSON payload \(HTTP 200, content-type=text\/html\)/,
+    );
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+  });
 });
 
 describe("MCP tool-error and audit semantics", () => {

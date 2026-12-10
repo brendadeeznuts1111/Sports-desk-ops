@@ -1,3 +1,4 @@
+import { round2 } from "./number_math.ts";
 /**
  * @file lib/polymarket_ingest.ts
  * @description Live Polymarket positions ingestion for the graph feed (Data API **v2**).
@@ -340,8 +341,6 @@ export function resolveRetryDelayMs(
   return Math.min(Math.max(base, 0), Math.max(maxMs, 0));
 }
 
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-
 /**
  * Aggregate math for one wallet, over rows whose own `status` is exactly `"OPEN"`.
  *
@@ -417,7 +416,7 @@ async function describeHttpError(response: Response): Promise<string> {
       }
     }
   } catch {
-    // Unreadable error body: the status alone is still a useful failure.
+    // ignore: unreadable error response body still surfaces HTTP status
   }
   return detail === "" ? base : `${base}: ${detail}`;
 }

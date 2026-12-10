@@ -12,7 +12,8 @@
     "./router": "./src/router.ts"
   },
   "files": [
-    "src"
+    "src/**",
+    "!src/**/*.{test,spec}.{ts,tsx}"
   ],
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",

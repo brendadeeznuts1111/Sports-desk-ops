@@ -136,11 +136,14 @@ bun run sim
 Repository lint uses native `bun lint`, which ships on canary builds but
 not on the pinned stable Bun 1.4.5. `bun run lint:check` is the read-only gate and
 `bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
-`bun-canary`, or `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
+`bun-canary`, `$BUN_INSTALL/bin/bun`, `~/.bun-canary/bin/bun`, or
+`~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
 `lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
 (`bun run nsh:check`; install `nsh` with `bash scripts/ci/install-nsh.sh`).
 CI's lint gate is the required `lint-native` job; `bun run verify:fast` fails
 when it cannot lint changed files (`--no-lint` is an explicit opt-out).
+`bun run lint:native:doctor` (or `bun run scripts/lint_native.ts --print-resolved`)
+lists every candidate and its probe result.
 
 Run `bun run format` to format the repository or `bun run format:check` for a
 read-only check; `bun run format:changed` checks formatting and semantics only
@@ -369,7 +372,9 @@ Fantasy402 manager API are not on this server.
 - `sportsdesk_wagers` — the v2 wager-state snapshot
 - `sportsdesk_markets` — staged combo, bridge, and backtest reports
 - `sportsdesk_ticker`, `sportsdesk_links`, `sportsdesk_endpoints`,
-  `sportsdesk_weblogs`, `sportsdesk_console_depth`, `sportsdesk_terminal_profile`
+  `sportsdesk_weblogs`, `sportsdesk_console_depth`, `sportsdesk_terminal_profile`,
+  `sportsdesk_search` (ranked, paginated search over `docs/agent-index.json`:
+  skills, runbooks, docs, scripts, `./bin/dx` commands, and MCP tools)
 
 Opening the repo loads [`.cursor/mcp.json`](.cursor/mcp.json): `type` `stdio`,
 command `bun`, argument `${workspaceFolder}/scripts/mcp_desk_server.ts`. The

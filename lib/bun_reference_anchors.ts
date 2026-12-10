@@ -166,6 +166,7 @@ export class BunReferenceAnchors {
         /^https?:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`,
       );
     } catch {
+      // ignore: malformed URL candidate returns null
       return null;
     }
     if (!BunReferenceAnchors.HOSTS.has(url.hostname)) return null;

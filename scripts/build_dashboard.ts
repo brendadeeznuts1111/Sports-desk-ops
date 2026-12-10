@@ -4,7 +4,8 @@
  *
  * Compiles `src/dashboard/index.html` (including CSS Houdini tokens from `tokens.generated.css`,
  * `dashboard.css`, and React 18 TypeScript entrypoints) with compile-time `bun:bundle` feature flags
- * (`prod` | `dev` | `test`) and emits `build-manifest.json` without external bundlers.
+ * (`prod` | `dev` | `test`) and emits the pinned `search-index.json` /
+ * `search-index.bin` assets plus `build-manifest.json` without external bundlers.
  */
 
 import { mkdirSync } from "node:fs";
@@ -23,6 +24,13 @@ import {
 } from "../lib/build_constants.ts";
 import { runBunBuild } from "./build.ts";
 import { slabConfigGuard } from "./build_plugins/slab_config_guard.ts";
+import {
+  SEARCH_INDEX_BINARY_FILE,
+  SEARCH_INDEX_MANIFEST_FILE,
+  writeSearchIndexAssets,
+  type SearchIndexAssetSummary,
+} from "../packages/sportsdesk-ops/src/dashboard/search_index_asset.ts";
+import { deriveSearchIndexTableFromBunTypes } from "../packages/sportsdesk-ops/src/dashboard/search_index_table.ts";
 
 export interface DashboardBuildOptions {
   readonly target?: BuildTarget | undefined;
@@ -51,6 +59,7 @@ export interface DashboardBuildManifest {
   readonly bunVersion: string;
   readonly bunRevision: string;
   readonly builtOn: string;
+  readonly searchIndex: SearchIndexAssetSummary;
   readonly artifacts: readonly DashboardArtifactSummary[];
 }
 
@@ -69,7 +78,7 @@ function resolveGitCommit(): string {
       if (commit !== "") return commit;
     }
   } catch {
-    // A source archive has no .git; the build must still succeed.
+    // ignore: source archive without .git falls back to unknown commit hash
   }
   return "unknown";
 }
@@ -109,7 +118,12 @@ export async function buildEnhancedDashboard(
     );
   }
 
-  const artifacts: DashboardArtifactSummary[] = await Promise.all(
+  const searchIndex = await writeSearchIndexAssets(
+    deriveSearchIndexTableFromBunTypes({ startDir: import.meta.dir }),
+    outdir,
+  );
+
+  const bundleArtifacts: DashboardArtifactSummary[] = await Promise.all(
     result.outputs.map(async (output): Promise<DashboardArtifactSummary> => {
       const buf = new Uint8Array(await output.arrayBuffer());
       const sha256 = new Bun.CryptoHasher("sha256").update(buf).digest("hex");
@@ -145,6 +159,24 @@ export async function buildEnhancedDashboard(
     }),
   );
 
+  const searchArtifacts: DashboardArtifactSummary[] = [
+    {
+      fileName: SEARCH_INDEX_MANIFEST_FILE,
+      kind: "search-index-manifest",
+      bytes: searchIndex.manifestBytes,
+      contentHash: null,
+      sha256: searchIndex.manifestSha256,
+    },
+    {
+      fileName: SEARCH_INDEX_BINARY_FILE,
+      kind: "search-index-binary",
+      bytes: searchIndex.binaryBytes,
+      contentHash: null,
+      sha256: searchIndex.binarySha256,
+    },
+  ];
+  const artifacts = [...bundleArtifacts, ...searchArtifacts];
+
   const elapsedMs = Number((performance.now() - start).toFixed(2));
   const manifest: DashboardBuildManifest = {
     schemaVersion: 1,
@@ -157,6 +189,7 @@ export async function buildEnhancedDashboard(
     bunVersion: stamp.bunVersion,
     bunRevision: stamp.bunRevision,
     builtOn: stamp.platform,
+    searchIndex,
     artifacts,
   };
 
@@ -298,6 +331,9 @@ if (import.meta.main) {
         `   📦 ${artifact.fileName} (${artifact.kind}, ${sizeKb} KB)`,
       );
     }
+    console.log(
+      `   🔎 search index: ${manifest.searchIndex.rowCount} rows across ${manifest.searchIndex.symbolCount} symbols`,
+    );
     console.log(`   📄 ${resolve(outdir, "build-manifest.json")}\n`);
   }
 }

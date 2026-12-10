@@ -74,7 +74,11 @@ export async function fetchIngestionFeedHttpMeta(
       contentType: res.headers.get("content-type"),
       contentLength: len ? Number(len) : null,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[ingestion_feed_provenance] HEAD probe failed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

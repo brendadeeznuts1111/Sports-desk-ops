@@ -21,7 +21,7 @@
  * Bearer authentication unless explicitly disabled for local CLI inspection.
  */
 
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -99,6 +99,7 @@ import {
   provenanceCssForColor,
 } from "./provenance_palette.ts";
 import { LoopbackAddress } from "./loopback.ts";
+import { McpToolHandler } from "./mcp_tool_handler.ts";
 import { SPORT_CATEGORIES, sportCategoryFor } from "./sport_taxonomy.ts";
 import {
   DOCPROXY_DEFAULT_TIMEOUT_MS,
@@ -130,6 +131,7 @@ import {
   manifestKey,
   type LiveStreamId,
 } from "./r2_chunk_manifest.ts";
+import { round2 as roundCurrencyUsd } from "./number_math.ts";
 
 export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
   new URL("..", import.meta.url),
@@ -137,6 +139,20 @@ export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
 
 export const SPORTSDESK_MCP_SERVER_NAME = "sportsdesk-ops" as const;
 export const SPORTSDESK_MCP_SERVER_VERSION = "1.0.0" as const;
+
+export const SPORTSDESK_MCP_TOOL_NAMES = [
+  "get_channel_provenance",
+  "get_bridge_channel_catalog",
+  "check_sor_slippage",
+  "decode_nsh_frame",
+  "get_trading_desk_kpis_and_sport_tree",
+  "get_live_line_trading_board",
+  "get_active_bet_blotter",
+  "get_liability_and_polymarket_liquidity",
+  "resolve_ppm_feed_endpoint",
+  "inspect_f402_server_timestamp",
+  "get_r2_manifest_contract",
+] as const;
 
 /** Default soft-limit slippage warning threshold (25 bps) before SOR-1 hard rejection. */
 export const SOR_DEFAULT_SOFT_LIMIT_BPS = 25 as const;
@@ -735,38 +751,9 @@ export function runGetChannelProvenanceTool(
     };
   } catch (error) {
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    const errorCode =
-      error instanceof SportsdeskMcpWireError
-        ? error.errorCode
-        : "invalid_provenance_query";
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode,
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "invalid_provenance_query");
   }
 }
 
@@ -1107,41 +1094,16 @@ export function runGetBridgeChannelCatalogTool(
               errorCode: `GATE_0${error.gate}_${error.section}`,
               gate: error.gate,
               section: error.section,
-              message: error.message,
+              message: McpToolHandler.redactErrorText(error.message),
             }),
           },
         ],
       };
     }
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "bridge_catalog_error",
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "bridge_catalog_error");
   }
 }
 
@@ -1289,19 +1251,10 @@ function quantizeSlippageBpsFailClosed(rawBps: number): number {
 }
 
 function slippagePolicyValidationError(message: string): CallToolResult {
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          ok: false,
-          errorCode: "invalid_slippage_policy",
-          message,
-        }),
-      },
-    ],
-  };
+  return McpToolHandler.errorResult(
+    new Error(message),
+    "invalid_slippage_policy",
+  );
 }
 
 export function runCheckSorSlippageTool(
@@ -1465,20 +1418,12 @@ export function runCheckSorSlippageTool(
       };
     }
   } else if (observedSlippageBps === null) {
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "missing_slippage_input",
-            message:
-              "Provide either slippageBps or asks (with optional budgetUsd) to evaluate SOR-1 slippage.",
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(
+      new Error(
+        "Provide either slippageBps or asks (with optional budgetUsd) to evaluate SOR-1 slippage.",
+      ),
+      "missing_slippage_input",
+    );
   }
 
   let blockReason: string | null = walkBlockReason;
@@ -1679,19 +1624,12 @@ export function runDecodeNshFrameTool(
   try {
     const bytes = decodeWirePayloadToBytes(input.payload, input.encoding);
     if (bytes.byteLength > NSH_FRAME_BYTE_LENGTH) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: "oversized_frame",
-              message: `NSH frame must be exactly ${NSH_FRAME_BYTE_LENGTH} bytes (got ${bytes.byteLength})`,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(
+        new Error(
+          `NSH frame must be exactly ${NSH_FRAME_BYTE_LENGTH} bytes (got ${bytes.byteLength})`,
+        ),
+        "oversized_frame",
+      );
     }
 
     const frame = readNshBinaryFrame(bytes);
@@ -1781,49 +1719,9 @@ export function runDecodeNshFrameTool(
     };
   } catch (error) {
     if (error instanceof NshFrameCodecError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.code,
-              message: error.message,
-            }),
-          },
-        ],
-      };
+      return McpToolHandler.errorResult(error, error.code);
     }
-    if (error instanceof SportsdeskMcpWireError) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({
-              ok: false,
-              errorCode: error.errorCode,
-              message: error.message,
-            }),
-          },
-        ],
-      };
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            ok: false,
-            errorCode: "invalid_encoding",
-            message,
-          }),
-        },
-      ],
-    };
+    return McpToolHandler.errorResult(error, "invalid_encoding");
   }
 }
 
@@ -1843,10 +1741,6 @@ const POLYMARKET_ASK_LEVEL_SCHEMA = z.object({
   price: z.number().gt(0).lt(1),
   size: z.number().positive().max(1_000_000_000_000),
 });
-
-function roundCurrencyUsd(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 function roundBasisPointsRatioPct(bps: number): number {
   return Math.round(bps) / 100;
@@ -1897,26 +1791,7 @@ function mcpToolErrorResult(
   error: unknown,
   fallbackCode: string,
 ): CallToolResult {
-  const errorCode =
-    error instanceof SportsdeskMcpWireError
-      ? error.errorCode
-      : error instanceof NshFrameCodecError
-        ? error.code
-        : fallbackCode;
-  const message = error instanceof Error ? error.message : String(error);
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          ok: false,
-          errorCode,
-          message,
-        }),
-      },
-    ],
-  };
+  return McpToolHandler.errorResult(error, fallbackCode);
 }
 
 export const GET_TRADING_DESK_KPIS_AND_SPORT_TREE_INPUT = {
@@ -3767,10 +3642,7 @@ export class SportsdeskMcpCoreHelperTools {
   private constructor() {}
 
   private static ok(payload: Record<string, unknown>): CallToolResult {
-    return {
-      structuredContent: payload,
-      content: [{ type: "text", text: JSON.stringify(payload) }],
-    };
+    return McpToolHandler.ok(payload);
   }
 
   /** `resolvePpmFeedUrl` with process env excluded; override URLs must be credential-free `wss:`. */
@@ -3829,17 +3701,21 @@ export class SportsdeskMcpCoreHelperTools {
   static inspectF402ServerTimestamp(
     input: InspectF402ServerTimestampInput,
   ): CallToolResult {
-    const epochMs = parseF402ServerTimestampMs(input.timestamp);
-    const valid = Number.isFinite(epochMs);
-    return SportsdeskMcpCoreHelperTools.ok({
-      timestamp: input.timestamp,
-      valid,
-      epochMs: valid ? epochMs : null,
-      isoUtc: valid ? new Date(epochMs).toISOString() : null,
-      serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
-      serverTimeZone: F402_SERVER_TIME_ZONE,
-      isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
-    });
+    try {
+      const epochMs = parseF402ServerTimestampMs(input.timestamp);
+      const valid = Number.isFinite(epochMs);
+      return SportsdeskMcpCoreHelperTools.ok({
+        timestamp: input.timestamp,
+        valid,
+        epochMs: valid ? epochMs : null,
+        isoUtc: valid ? new Date(epochMs).toISOString() : null,
+        serverDateYmd: valid ? f402ServerDateYmd(epochMs) : null,
+        serverTimeZone: F402_SERVER_TIME_ZONE,
+        isVip: input.vip === undefined ? null : isF402VipFlag(input.vip),
+      });
+    } catch (error) {
+      return mcpToolErrorResult(error, "invalid_f402_timestamp");
+    }
   }
 
   /** Chunk manifest + latest pointer + document-proxy read contract, all from the source modules. */
@@ -4146,7 +4022,7 @@ export type McpAuthVerificationResult =
     };
 
 function sha256Bytes(input: string): Buffer {
-  return createHash("sha256").update(input, "utf8").digest();
+  return Bun.CryptoHasher.hash("sha256", input);
 }
 
 export function verifyMcpBearerAuth(
@@ -4504,7 +4380,7 @@ export class SportsdeskMcpHttpPolicy {
         body = JSON.stringify(parsed);
       }
     } catch {
-      // Not JSON after all: pass the original text through unchanged.
+      // ignore: non-JSON RPC error text passed through unchanged
     }
     const headers = new Headers(response.headers);
     headers.delete("content-length");

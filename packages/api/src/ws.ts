@@ -145,7 +145,7 @@ export function createDashboardWebSocketHandler<TWs extends WsLike>(
           }
         }
       } catch {
-        // signal-honesty: intentional-ignore-nonjson-ws-ping
+        // ignore: non-JSON WebSocket ping frames are discarded (signal-honesty: intentional-ignore-nonjson-ws-ping)
       }
     },
     close(ws: TWs) {

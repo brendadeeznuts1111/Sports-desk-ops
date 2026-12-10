@@ -213,7 +213,11 @@ async function fetchPnlWindow(
     const row = asRecord(record?.data);
     if (row === null) return { amount: null, name: null };
     return { amount: num(row.pnl), name: str(row.user_name) || null };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[polymarket_profile] Polymarket leaderboard request failed; returning null rank:",
+      err instanceof Error ? err.message : String(err),
+    );
     return { amount: null, name: null };
   }
 }

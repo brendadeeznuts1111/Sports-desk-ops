@@ -62,6 +62,8 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { isRecord } from "../lib/shared_primitives.ts";
+export { isRecord };
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                  */
@@ -287,14 +289,6 @@ export interface ApplyResult {
   readonly auditRecord: string | null;
   readonly errors: readonly string[];
   readonly warnings: readonly string[];
-}
-
-/* -------------------------------------------------------------------------- */
-/* Small typed readers                                                        */
-/* -------------------------------------------------------------------------- */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readString(
@@ -613,6 +607,7 @@ export function loadManifestIndex(capturesDir: string): ManifestIndex {
     try {
       entries = readdirSync(current);
     } catch {
+      // ignore: unreadable directory stops recursion cleanly
       return;
     }
     for (const entry of entries.sort()) {
@@ -621,6 +616,7 @@ export function loadManifestIndex(capturesDir: string): ManifestIndex {
       try {
         isDir = statSync(full).isDirectory();
       } catch {
+        // ignore: skip dangling symlink or vanished entry during directory walk
         continue;
       }
       if (isDir) {
@@ -957,6 +953,7 @@ export function listCaptureFiles(dir: string): string[] {
     try {
       entries = readdirSync(current);
     } catch {
+      // ignore: unreadable directory stops recursion cleanly
       return;
     }
     for (const entry of entries.sort()) {
@@ -965,6 +962,7 @@ export function listCaptureFiles(dir: string): string[] {
       try {
         isDir = statSync(full).isDirectory();
       } catch {
+        // ignore: skip dangling symlink or vanished entry during directory walk
         continue;
       }
       if (isDir) {
@@ -1164,7 +1162,7 @@ export function buildPlan(input: BuildPlanInput): Plan {
         });
         tierReason = derived.reason;
       } catch {
-        // Legacy records without 5-axis fields keep undefined tierReason.
+        // ignore: legacy capture records without 5-axis provenance keep undefined tierReason
       }
     }
     plannedRows.add(key);

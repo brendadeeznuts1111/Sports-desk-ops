@@ -41,6 +41,7 @@ import {
   type GroupIntegrityPolicy,
   type GroupIntegritySummary,
 } from "./fraud_integrity.ts";
+import { asRecord } from "./json_fetch.ts";
 
 /* -------------------------------------------------------------------------- */
 /* Constants                                                                   */
@@ -52,14 +53,14 @@ export const FRAUD_CONFIG_REL_PATH = "config/fraud-model.json";
 export const FRAUD_MODEL_FIT_COMMAND =
   "bun run cli/sportsdesk_fraud_cli.ts model fit --write --json";
 /** The command an operator runs to refresh the missing GSLive WebLog activity artifact. */
-export const GSLIVE_WEBLOG_ACTIVITY_COMMAND = GSLIVE_WEBLOG_REFRESH_COMMAND;
+const GSLIVE_WEBLOG_ACTIVITY_COMMAND = GSLIVE_WEBLOG_REFRESH_COMMAND;
 /** Largest file this module will re-hash on discovery; bigger sources need a sha256 sidecar. */
 const MAX_INLINE_SHA256_BYTES = 2 * 1024 * 1024;
 
 export type Provenance =
   "live-api" | "api-log-rollup" | "derived" | "fixture" | "missing";
 
-export type FraudSourceId =
+type FraudSourceId =
   | "gslive_bet_report"
   | "gslive_wagers_by_state"
   | "f402_live_bets"
@@ -234,7 +235,7 @@ export interface FraudFinding {
   readonly insufficientData: boolean;
 }
 
-export interface WeblogPostureFile {
+interface WeblogPostureFile {
   readonly path: string;
   readonly ageSeconds: number | null;
   readonly sha256: string | null;
@@ -243,14 +244,14 @@ export interface WeblogPostureFile {
   readonly error: string | null;
 }
 
-export interface WeblogGate {
+interface WeblogGate {
   readonly gate: string;
   readonly status: "pass" | "fail";
   readonly detail: string;
 }
 
 /** F402 WebLog rollup posture: counts only. Account attribution is unavailable from a rollup. */
-export interface WeblogPosture {
+interface WeblogPosture {
   readonly kind: "f402-weblog";
   readonly sourcePath: string;
   readonly generatedAtIso: string | null;
@@ -292,7 +293,7 @@ export interface WeblogPosture {
 }
 
 /** F402 live ticket, normalized to the watchlist vocabulary. */
-export interface TicketEvent {
+interface TicketEvent {
   readonly source: "f402_live_bets" | "f402_live_wagers";
   readonly ticketId: string | null;
   readonly wagerNumber: string | null;
@@ -310,7 +311,7 @@ export interface TicketEvent {
   readonly status: string | null;
 }
 
-export interface FraudTickets {
+interface FraudTickets {
   readonly bets: readonly TicketEvent[];
   readonly wagers: readonly TicketEvent[];
   readonly betsCapturedAt: string | null;
@@ -327,7 +328,7 @@ export interface AgentIndexEntry {
   readonly sequence: number | null;
 }
 
-export interface FraudAgentIndex {
+interface FraudAgentIndex {
   readonly sourcePath: string;
   readonly treePath: string | null;
   readonly agentCount: number;
@@ -339,7 +340,7 @@ export interface FraudAgentIndex {
   }[];
 }
 
-export interface SuspectAuditSummary {
+interface SuspectAuditSummary {
   readonly path: string;
   readonly generatedAt: string | null;
   readonly targetAccount: string | null;
@@ -353,7 +354,7 @@ export interface SuspectAuditSummary {
   readonly note: string;
 }
 
-export interface WeblogCaptureSummary {
+interface WeblogCaptureSummary {
   readonly path: string;
   readonly capturedAt: string | null;
   readonly status: number | null;
@@ -365,7 +366,7 @@ export interface WeblogCaptureSummary {
   readonly note: string;
 }
 
-export interface CorpusWindow {
+interface CorpusWindow {
   readonly fromEpochSec: number | null;
   readonly toEpochSec: number | null;
   readonly fromIso: string | null;
@@ -375,7 +376,7 @@ export interface CorpusWindow {
   readonly measuredToIso: string | null;
 }
 
-export interface IpClusterNode {
+interface IpClusterNode {
   readonly tag: string;
   readonly masked: string;
   readonly prefix24: string;
@@ -448,7 +449,7 @@ export interface FraudPerception {
 /* Config (config/fraud-model.json; built-in defaults when absent)             */
 /* -------------------------------------------------------------------------- */
 
-export interface FraudCorpusConfig {
+interface FraudCorpusConfig {
   readonly primaryRelPath: string;
   readonly fallbackRelPaths: readonly string[];
   readonly sha256SidecarRelPath: string;
@@ -456,7 +457,7 @@ export interface FraudCorpusConfig {
   readonly staleAfterSeconds: number | null;
 }
 
-export interface FraudSourceConfig {
+interface FraudSourceConfig {
   readonly relPath: string | null;
   readonly relDir: string | null;
   readonly altRelPath: string | null;
@@ -465,7 +466,7 @@ export interface FraudSourceConfig {
   readonly staleAfterSeconds: number | null;
 }
 
-export interface FraudDetectorConfig {
+interface FraudDetectorConfig {
   readonly sharedIpMinAccounts: number;
   readonly sharedIpTop: number;
   readonly accountFanoutMinIps: number;
@@ -753,12 +754,6 @@ export const DEFAULT_FRAUD_CONFIG: FraudPluginConfig = {
     },
   ],
 };
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function finiteNumber(value: unknown): number | null {
   const parsed =
@@ -1291,10 +1286,6 @@ export function ipPrefixKeyOf(rawIp: string): string | null {
   return null;
 }
 
-export function isBotRingIp(rawIp: string): boolean {
-  return classifyIp(rawIp.trim()) === "BOT_RING_140_248";
-}
-
 /** Datacenter/relay class for one address (classification rules live in lib/f402_weblog.ts). */
 export function ipClassOf(rawIp: string): string {
   const ip = rawIp.trim();
@@ -1325,14 +1316,14 @@ export function dollarsToCents(value: unknown): number | null {
   return Math.round(parsed * 100);
 }
 
-export type TicketOutcome = "win" | "lose" | "void" | "open";
+type TicketOutcome = "win" | "lose" | "void" | "open";
 
 /**
  * Ticket outcome from `ticketResultCents` (`betGroupResult`). The lifecycle `state` column is not
  * an outcome: `state=2` covers won, lost and void tickets alike, and `state=1` marks open tickets
  * whose result is still null. Absent (older fixtures) is `open`, never a loss.
  */
-export function ticketOutcomeOf(
+function ticketOutcomeOf(
   ticketResultCents: number | null | undefined,
 ): TicketOutcome {
   const cents = ticketResultCents ?? null;
@@ -1343,7 +1334,7 @@ export function ticketOutcomeOf(
 }
 
 /** Numeric code for the model: win=1, lose=0, void=0.5, open/unknown=0. */
-export function ticketOutcomeCode(
+function ticketOutcomeCode(
   ticketResultCents: number | null | undefined,
 ): number {
   const outcome = ticketOutcomeOf(ticketResultCents);
@@ -1474,6 +1465,7 @@ async function statFile(
     const info = await stat(path);
     return { mtime: info.mtime, bytes: info.size };
   } catch {
+    // ignore: missing artifact file returns null metadata
     return null;
   }
 }
@@ -1487,6 +1479,7 @@ async function hashFile(
     if (info.size > maxBytes) return null;
     return sha256Hex(await Bun.file(path).text());
   } catch {
+    // ignore: missing or unreadable file returns null SHA-256
     return null;
   }
 }
@@ -1521,6 +1514,7 @@ async function readSha256Sidecar(
           namesTarget: chosen.path === targetRelPath,
         };
   } catch {
+    // ignore: optional SHA-256 sidecar file returns null when absent
     return null;
   }
 }
@@ -2393,7 +2387,7 @@ async function loadLiveSource(
 }
 
 /** One recorded outcome of `bun run gslive:weblogs:refresh` (written by the refresh script). */
-export interface GsliveWeblogRefreshJournal {
+interface GsliveWeblogRefreshJournal {
   readonly schemaVersion: number;
   readonly source: "gslive_weblogs";
   readonly command: string;
@@ -2406,7 +2400,7 @@ export interface GsliveWeblogRefreshJournal {
   readonly artifactWritten: boolean;
 }
 
-export const GSLIVE_WEBLOG_REFRESH_JOURNAL_FILENAME = "refresh-journal.json";
+const GSLIVE_WEBLOG_REFRESH_JOURNAL_FILENAME = "refresh-journal.json";
 
 function isRefreshJournal(value: unknown): value is GsliveWeblogRefreshJournal {
   if (typeof value !== "object" || value === null) return false;
@@ -2440,8 +2434,12 @@ async function readGsliveWeblogRefreshJournal(
     );
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await Bun.file(journalPath).text());
-    } catch {
+      parsed = await Bun.file(journalPath).json();
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable or corrupt fraud journal JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
     if (!isRefreshJournal(parsed)) continue;
@@ -2922,8 +2920,6 @@ export const SETTLEMENT_VERIFICATION = {
   note: "Ownership and financial-field integrity are validated from captured rows; settlement correctness needs a same-book settlement ledger that is not available.",
 } as const;
 
-export type SettlementVerification = typeof SETTLEMENT_VERIFICATION;
-
 /** Raw row fields the integrity pass reads; compact copies keep the cohort in memory small. */
 function compactIntegrityRow(
   raw: unknown,
@@ -2950,6 +2946,7 @@ async function sha256FileStreaming(path: string): Promise<string | null> {
     for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
     return hasher.digest("hex");
   } catch {
+    // ignore: missing or unreadable file returns null streaming SHA-256
     return null;
   }
 }
@@ -2990,8 +2987,11 @@ export async function loadGroupIntegrityCohort(
         ),
         ...(sha256 === null ? {} : { sha256 }),
       });
-    } catch {
-      // An unreadable capture contributes no rows; if none can be read the cohort is unavailable.
+    } catch (err) {
+      console.warn(
+        "[fraud_logs] skipping unreadable fraud cohort capture file:",
+        err instanceof Error ? err.message : String(err),
+      );
       continue;
     }
   }
@@ -3166,13 +3166,13 @@ export interface BetsFilters {
   readonly includeBots: boolean;
 }
 
-export interface VocabularyBreakdownRow {
+interface VocabularyBreakdownRow {
   /** API value exactly as sent; null means the source did not carry the field. */
   readonly value: string | null;
   readonly rows: number;
 }
 
-export interface BetsAggregate {
+interface BetsAggregate {
   readonly rows: number;
   readonly accounts: number;
   readonly agents: number;
@@ -3365,7 +3365,7 @@ export function listIpClusters(
   return clusters.slice(0, limit);
 }
 
-export interface IpGraphSummary {
+interface IpGraphSummary {
   readonly distinctIps: number;
   readonly sharedIps: number;
   readonly accountsMultiIp: number;
@@ -3431,7 +3431,7 @@ export function listPrefixClusters(
 /* Dossier helpers                                                             */
 /* -------------------------------------------------------------------------- */
 
-export interface DossierHierarchy {
+interface DossierHierarchy {
   readonly agentId: string | null;
   readonly parentAgent: string | null;
   readonly level: number | null;

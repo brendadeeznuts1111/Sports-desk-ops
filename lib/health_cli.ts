@@ -12,6 +12,7 @@ import type {
   HealthStatus,
   NormalizedAlertMetrics,
 } from "../packages/backend/src/health.ts";
+import { asRecord } from "./json_fetch.ts";
 
 export interface HealthCliFlags {
   readonly port: number;
@@ -194,12 +195,6 @@ Examples:
   ./bin/dx health --port 4024 --watch --interval 3`;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function strOrNull(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
@@ -219,6 +214,7 @@ function normalizeHttpOrigin(raw: string, flagName: string): string | null {
   try {
     parsed = new URL(trimmed);
   } catch {
+    // ignore: malformed URL argument returns null for CLI validation
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
@@ -265,6 +261,7 @@ function portFromUrl(rawUrl: string): number {
     }
     return u.protocol === "https:" ? 443 : 80;
   } catch {
+    // ignore: malformed dashboard URL falls back to DEFAULT_DASHBOARD_PORT
     return DEFAULT_DASHBOARD_PORT;
   }
 }

@@ -193,6 +193,7 @@ export function safeHref(href: unknown): string | undefined {
   try {
     return new URL(href).protocol === "https:" ? href : undefined;
   } catch {
+    // ignore: malformed link href returns undefined
     return undefined;
   }
 }

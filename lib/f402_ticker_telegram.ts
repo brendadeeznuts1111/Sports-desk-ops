@@ -30,6 +30,7 @@ import {
 import { drainF402BetTicker } from "./f402_bet_ticker_drain.ts";
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
 import { parseShortDesc } from "./live_wagers.ts";
+import { LoopbackAddress } from "./loopback.ts";
 
 export const TELEGRAM_TICKER_BOT_TOKEN_ENV =
   "TELEGRAM_TICKER_BOT_TOKEN" as const;
@@ -472,6 +473,7 @@ export function resolveTelegramApiBase(
   try {
     url = new URL(raw);
   } catch {
+    // ignore: an unparseable base URL is an invalid base; null makes callers fail closed
     return null;
   }
   if (url.username !== "" || url.password !== "") return null;
@@ -479,19 +481,10 @@ export function resolveTelegramApiBase(
   // request URL (`…?x=1/bot<token>/…`); reject it here instead of failing later
   // as a confusing content error.
   if (url.search !== "" || url.hash !== "") return null;
-  // Bun's URL keeps IPv6 brackets in hostname ("[::1]"); strip them, and accept
-  // both the compressed and expanded spellings of the IPv6 loopback. One
-  // trailing dot is canonicalized away ("localhost." is the same host).
-  const hostname = url.hostname
-    .toLowerCase()
-    .replace(/^\[/, "")
-    .replace(/\]$/, "")
-    .replace(/\.$/, "");
-  const loopback =
-    hostname === "127.0.0.1" ||
-    hostname === "localhost" ||
-    hostname === "::1" ||
-    hostname === "0:0:0:0:0:0:0:1";
+  // The one fail-closed loopback policy (lib/loopback.ts): accepts localhost,
+  // the 127.0.0.0/8 family, ::1 in both spellings, IPv4-mapped loopback, and
+  // one trailing DNS root dot.
+  const loopback = LoopbackAddress.isHostname(url.hostname);
   if (url.protocol === "https:" || (url.protocol === "http:" && loopback)) {
     // Return the normalized href (scheme/host lowercased, IPv6 compressed,
     // default port dropped), never the caller's raw spelling, so the string
@@ -556,7 +549,7 @@ export async function sendTickerTelegramMessage(
           );
         }
       } catch {
-        // Keep the default backoff.
+        // ignore: unreadable 429 body keeps the default 5s backoff above
       }
       return {
         ok: false,
@@ -572,7 +565,7 @@ export async function sendTickerTelegramMessage(
         if (typeof body.description === "string")
           description = body.description;
       } catch {
-        // Keep the HTTP status.
+        // ignore: unreadable error body keeps the HTTP-status description above
       }
       return { ok: false, error: description, failureClass: "content" };
     }

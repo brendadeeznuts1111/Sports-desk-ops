@@ -45,6 +45,7 @@ export function readStoredDensity(
   try {
     return parseDensity(storage.getItem(DENSITY_STORAGE_KEY));
   } catch {
+    // ignore: storage access blocked or restricted
     return null;
   }
 }
@@ -59,6 +60,7 @@ export function writeStoredDensity(
     storage.setItem(DENSITY_STORAGE_KEY, density);
     return true;
   } catch {
+    // ignore: storage write blocked or quota exceeded
     return false;
   }
 }

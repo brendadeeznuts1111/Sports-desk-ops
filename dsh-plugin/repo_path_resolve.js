@@ -37,7 +37,7 @@ export function resolveConfiguredRepoPath(rawRepoPath) {
         return BUNDLE_PARENT;
       }
     } catch {
-      // fall through
+      // ignore: parent package.json missing or unreadable; fall through to explicit repoPath error
     }
   }
   throw new Error(`repoPath is required. ${REPO_PATH_HELP}`);

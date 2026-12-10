@@ -74,7 +74,7 @@ const makeDefaultFactory =
     return {
       fetch: (url: string, init?: RequestInit) => session.fetch(url, init),
       close: async () => {
-        await session.close();
+        session.close();
       },
     };
   };
@@ -275,7 +275,7 @@ export class HttpSession {
       try {
         await session.close();
       } catch {
-        // Closing must never mask a capture error.
+        // ignore: session close must never mask an upstream capture error
       }
     }
   }

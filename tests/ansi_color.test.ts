@@ -28,6 +28,13 @@ describe("useColor", () => {
     ).toBe(true);
     expect(
       useColor({
+        isTTY: false,
+        enableANSIColors: false,
+        env: { FORCE_COLOR: "" },
+      }),
+    ).toBe(true);
+    expect(
+      useColor({
         isTTY: true,
         enableANSIColors: true,
         env: { FORCE_COLOR: "0" },

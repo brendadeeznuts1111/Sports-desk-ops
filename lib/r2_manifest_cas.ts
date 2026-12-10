@@ -4,9 +4,12 @@
  * content-addressed chunk writer, and governance guards for `sportsdesk-ops-reports`.
  */
 
+import { z } from "zod";
 import { readStrictUtf8R2Object } from "./r2_text.ts";
 import { R2PreconditionFailedError, R2S3Client } from "./r2_s3_client.ts";
 import { R2_PUBLIC_BASE } from "./r2_staleness.ts";
+
+const R2ManifestPayloadSchema = z.record(z.string(), z.unknown());
 
 export const R2_BUCKET = "sportsdesk-ops-reports" as const;
 
@@ -254,8 +257,15 @@ export async function probeR2ManifestState<T>(
   }
 
   try {
-    const payload = JSON.parse(rawText) as T;
-    return { exists: true, etag, payload };
+    const rawParsed: unknown = JSON.parse(rawText);
+    const parsed = R2ManifestPayloadSchema.safeParse(rawParsed);
+    if (!parsed.success) {
+      console.warn(
+        `[r2_manifest_cas] unexpected manifest JSON shape for ${manifestKey}: ${parsed.error.message}`,
+      );
+      return { exists: true, etag, payload: rawParsed as T };
+    }
+    return { exists: true, etag, payload: parsed.data as T };
   } catch (cause) {
     throw new R2ManifestCasError(
       "ERR_R2_SINK_BACKPRESSURE",
@@ -310,7 +320,7 @@ export async function writeContentAddressedChunkWithRetry(
       };
     }
   } catch {
-    // Fall through to idempotent chunk upload attempts.
+    // ignore: absent chunk HEAD falls through to idempotent CAS chunk upload
   }
 
   let lastError: unknown;

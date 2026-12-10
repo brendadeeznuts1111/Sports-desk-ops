@@ -7,8 +7,12 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { join } from "node:path";
+import {
+  type BunReleaseChannel,
+  detectBunReleaseChannel,
+} from "@sportsdesk-ops/contracts/bun-release-channel";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 /**
  * `--type-aware` loads every tsconfig in the tree, and `packages/nsh-desk/tsconfig.json`
@@ -48,7 +52,18 @@ export async function ensureNshDeskTypes(root: string): Promise<string | null> {
   return null;
 }
 
-export function hasNativeBunLint(bin: string, probeDir = tmpdir()): boolean {
+export type BunLintProbe = "native" | "not-native" | "missing";
+
+export interface BunLintCandidateReport {
+  readonly bin: string;
+  readonly probe: BunLintProbe;
+}
+
+/** Classify one candidate without assuming it is an absolute path. */
+export function probeBunLintBin(
+  bin: string,
+  probeDir = tmpdir(),
+): BunLintProbe {
   try {
     const res = spawnSyncBounded([bin, "lint", "--help"], {
       cwd: probeDir,
@@ -56,11 +71,85 @@ export function hasNativeBunLint(bin: string, probeDir = tmpdir()): boolean {
       stdout: "pipe",
       stderr: "pipe",
     });
-    if (res.exitCode !== 0) return false;
-    const out = new TextDecoder().decode(res.stdout);
-    return out.includes("Usage: bun lint");
+    if (res.exitCode !== 0) return "not-native";
+    const out = `${new TextDecoder().decode(res.stdout)}${new TextDecoder().decode(res.stderr)}`;
+    return out.includes("Usage: bun lint") ? "native" : "not-native";
   } catch {
-    return false;
+    // ignore: non-executable or incompatible lint binary probe returns missing/not-native
+    return existsSync(bin) ? "not-native" : "missing";
+  }
+}
+
+export function hasNativeBunLint(bin: string, probeDir = tmpdir()): boolean {
+  return probeBunLintBin(bin, probeDir) === "native";
+}
+
+export function probeBunLintCandidates(
+  env: Readonly<Record<string, string | undefined>> = Bun.env,
+): BunLintCandidateReport[] {
+  return candidateBunLintBins(env).map((bin) => ({
+    bin,
+    probe: probeBunLintBin(bin),
+  }));
+}
+
+/** Human-readable diagnostics; no writes and no network. */
+export function formatBunLintDoctor(
+  env: Readonly<Record<string, string | undefined>> = Bun.env,
+): string {
+  const reports = probeBunLintCandidates(env);
+  const native =
+    reports.find((report) => report.probe === "native")?.bin ?? null;
+  const lines = [
+    `Bun ${Bun.version} (${process.platform}/${process.arch})`,
+    `native lint: ${native === null ? "unavailable" : "available"}`,
+    `resolved: ${native ?? "(none)"}`,
+    `BUN_LINT_BIN: ${env.BUN_LINT_BIN?.trim() || "(unset)"}`,
+    `BUN_INSTALL: ${env.BUN_INSTALL?.trim() || "(unset)"}`,
+    `HOME: ${env.HOME?.trim() || "(unset)"}`,
+    "candidates:",
+    ...reports.map((report) => `  [${report.probe}] ${report.bin}`),
+  ];
+  if (native === null) {
+    lines.push(
+      "provision: install a canary build under $HOME/.bun-canary, put `bun-canary` on PATH,",
+      "           set BUN_INSTALL to an isolated canary install, or set BUN_LINT_BIN.",
+    );
+  }
+  return lines.join("\n");
+}
+
+export function bunLintDoctorJson(
+  env: Readonly<Record<string, string | undefined>> = Bun.env,
+): {
+  readonly bun: string;
+  readonly channel: BunReleaseChannel;
+  readonly native: boolean;
+  readonly resolved: string | null;
+  readonly candidates: readonly BunLintCandidateReport[];
+} {
+  const candidates = probeBunLintCandidates(env);
+  const resolved =
+    candidates.find((candidate) => candidate.probe === "native")?.bin ?? null;
+  return {
+    bun: Bun.version,
+    channel: detectBunReleaseChannel(Bun.version),
+    native: resolved !== null,
+    resolved,
+    candidates,
+  };
+}
+
+function pushCanaryEntries(candidates: string[], binDir: string): void {
+  if (!existsSync(binDir)) return;
+  try {
+    const entries = readdirSync(binDir)
+      .filter((name) => name.startsWith("bun-canary"))
+      .sort()
+      .reverse();
+    for (const entry of entries) candidates.push(join(binDir, entry));
+  } catch {
+    // ignore: unreadable bin dirs are skipped in restricted environments
   }
 }
 
@@ -76,26 +165,19 @@ export function candidateBunLintBins(
   const whichCanary = Bun.which("bun-canary", { PATH: env.PATH ?? "" });
   if (whichCanary) candidates.push(whichCanary);
 
+  const install = env.BUN_INSTALL?.trim();
+  if (install) {
+    // `BUN_INSTALL=... bun upgrade --canary` writes `<install>/bin/bun`.
+    candidates.push(join(install, "bin", "bun"));
+    pushCanaryEntries(candidates, join(install, "bin"));
+  }
+
   const home = env.HOME?.trim();
   if (home) {
-    const canaryInstallBin = join(home, ".bun-canary", "bin", "bun");
-    if (existsSync(canaryInstallBin)) {
-      candidates.push(canaryInstallBin);
-    }
-    const binDir = join(home, ".bun", "bin");
-    if (existsSync(binDir)) {
-      try {
-        const entries = readdirSync(binDir)
-          .filter((name) => name.startsWith("bun-canary"))
-          .sort()
-          .reverse();
-        for (const entry of entries) {
-          candidates.push(join(binDir, entry));
-        }
-      } catch {
-        // Ignore unreadable home bin dir in restricted environments
-      }
-    }
+    // Isolated official installer: BUN_INSTALL="$HOME/.bun-canary" ... | bash
+    candidates.push(join(home, ".bun-canary", "bin", "bun"));
+    pushCanaryEntries(candidates, join(home, ".bun-canary", "bin"));
+    pushCanaryEntries(candidates, join(home, ".bun", "bin"));
   }
 
   return [...new Set(candidates)];
@@ -111,6 +193,28 @@ export function resolveNativeBunLintBin(
 }
 
 if (import.meta.main) {
+  const args = Bun.argv.slice(2);
+  const doctor = args.find(
+    (arg) => arg === "--doctor" || arg.startsWith("--doctor="),
+  );
+  if (doctor !== undefined) {
+    if (doctor === "--doctor=json" || args.includes("--json")) {
+      console.log(JSON.stringify(bunLintDoctorJson(), null, 2));
+    } else {
+      console.log(formatBunLintDoctor());
+    }
+    process.exit(0);
+  }
+  if (args.includes("--print-resolved")) {
+    const resolved = resolveNativeBunLintBin();
+    if (resolved === null) {
+      console.error("(none)");
+      process.exit(2);
+    }
+    console.log(resolved);
+    process.exit(0);
+  }
+
   const bin = resolveNativeBunLintBin();
   if (bin === null) {
     console.error(
@@ -119,7 +223,6 @@ if (import.meta.main) {
     process.exit(2);
   }
 
-  const args = Bun.argv.slice(2);
   if (args.includes("--type-aware")) {
     const problem = await ensureNshDeskTypes(join(import.meta.dir, ".."));
     if (problem !== null) {

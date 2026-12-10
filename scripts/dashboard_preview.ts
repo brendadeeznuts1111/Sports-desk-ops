@@ -87,7 +87,7 @@ const server = Bun.serve({
           );
         }
       } catch {
-        // Ignore malformed preview client frames.
+        // ignore: malformed preview WebSocket client frame is discarded
       }
     },
   },

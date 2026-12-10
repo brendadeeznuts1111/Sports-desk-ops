@@ -11,9 +11,11 @@
 import { parseArgs } from "node:util";
 import type { Server } from "bun";
 import { LoopbackAddress } from "../lib/loopback.ts";
+import { McpToolHandler } from "../lib/mcp_tool_handler.ts";
 import {
   SPORTSDESK_MCP_SERVER_NAME,
   SPORTSDESK_MCP_SERVER_VERSION,
+  SPORTSDESK_MCP_TOOL_NAMES,
   SportsdeskMcpDiscovery,
   SportsdeskMcpWireError,
   createSportsdeskMcpHttpHandler,
@@ -60,17 +62,7 @@ export function formatStandaloneMcpHelp(): string {
     "  -h, --help                 Show this help message and exit",
     "",
     "Read-only MCP Tools (readOnlyHint=true, destructiveHint=false):",
-    "  - get_channel_provenance",
-    "  - get_bridge_channel_catalog",
-    "  - check_sor_slippage",
-    "  - decode_nsh_frame",
-    "  - get_trading_desk_kpis_and_sport_tree",
-    "  - get_live_line_trading_board",
-    "  - get_active_bet_blotter",
-    "  - get_liability_and_polymarket_liquidity",
-    "  - resolve_ppm_feed_endpoint",
-    "  - inspect_f402_server_timestamp",
-    "  - get_r2_manifest_contract",
+    ...SPORTSDESK_MCP_TOOL_NAMES.map((name) => `  - ${name}`),
     "",
     "Environment:",
     "  SPORTSDESK_ADMIN_TOKEN     Required Bearer token when --no-auth is not set",
@@ -271,7 +263,7 @@ export function startStandaloneMcpServer(
     port: resolvedPort,
     async stop(closeActiveConnections = true): Promise<void> {
       await mcpHandler.closeAll();
-      server.stop(closeActiveConnections);
+      await server.stop(closeActiveConnections);
     },
   };
 }
@@ -281,7 +273,9 @@ if (import.meta.main) {
   try {
     config = parseSportsdeskMcpCliArgs(process.argv.slice(2));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = McpToolHandler.redactErrorText(
+      error instanceof Error ? error.message : String(error),
+    );
     console.error(`[sportsdesk-mcp] ${message}`);
     process.exit(EXIT_USAGE);
   }
@@ -329,7 +323,10 @@ if (import.meta.main) {
     handle
       .stop(true)
       .catch((err: unknown) => {
-        console.error("[sportsdesk-mcp] shutdown error:", err);
+        const message = McpToolHandler.redactErrorText(
+          err instanceof Error ? err.message : String(err),
+        );
+        console.error(`[sportsdesk-mcp] shutdown error: ${message}`);
       })
       .finally(() => {
         process.exit(EXIT_OK);

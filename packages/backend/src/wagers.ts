@@ -509,7 +509,7 @@ export function createDevLiveWagersLoader(options: DevLiveWagersLoaderOptions) {
             return result;
           }
         } catch {
-          // signal-honesty: intentional-fallback-next-wagers-fixture
+          // ignore: invalid wagers candidate falls through to next candidate (signal-honesty: intentional-fallback-next-wagers-fixture)
         }
       }
       return { rows: [], source: null };

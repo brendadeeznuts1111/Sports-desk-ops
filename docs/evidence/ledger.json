@@ -1861,7 +1861,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:624-707",
+          "source": "services/blob_and_live_bets_server.ts:629-712",
           "kind": "implementation",
           "note": "Bearer-auth presigned redirect; key validated before presigning; 400/401/502 paths implemented."
         }
@@ -1878,7 +1878,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:624-707",
+          "source": "services/blob_and_live_bets_server.ts:629-712",
           "kind": "implementation",
           "note": "Bearer-auth bounded upload: size caps, image allowlist, Bun.Image maxPixels, no upscaling, deterministic WebP, width/height metadata."
         }
@@ -1895,7 +1895,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:796-814",
+          "source": "services/blob_and_live_bets_server.ts:801-819",
           "kind": "implementation",
           "note": "Bearer-auth DELETE checks existence (404 when absent), removes the stored object, and returns 204; delete failures are 502."
         }
@@ -1912,7 +1912,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:537-561",
+          "source": "services/blob_and_live_bets_server.ts:542-566",
           "kind": "implementation",
           "note": "Bearer-auth ticket issuance: HMAC {exp, nonce}, pending allowlist cap 4096, 429 when full."
         }
@@ -1929,7 +1929,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:562-608",
+          "source": "services/blob_and_live_bets_server.ts:567-613",
           "kind": "implementation",
           "note": "Bearer-auth publish: bounded body, channel regex, JSON serialization, Server.publish subscriber count."
         }
@@ -1946,7 +1946,7 @@
       "capturedResponse": false,
       "evidence": [
         {
-          "source": "services/blob_and_live_bets_server.ts:815-844",
+          "source": "services/blob_and_live_bets_server.ts:820-849",
           "kind": "implementation",
           "note": "Upgrade requires an issued unused ticket via query or Sec-WebSocket-Protocol, echoes live-bets.v1, bounded JSON messages and channel validation."
         }
@@ -2517,11 +2517,11 @@
   "citationAnchors": {
     "services/sportsdesk_webview_server.ts:259-278": "return LoopbackAddress.isPeer(address);",
     "services/sportsdesk_webview_server.ts:847-861": "export function resolveAllowedOrigins(",
-    "services/blob_and_live_bets_server.ts:537-561": "\"/api/v1/ws-tickets\": {",
-    "services/blob_and_live_bets_server.ts:562-608": "\"/api/v1/live-bets\": {",
-    "services/blob_and_live_bets_server.ts:624-707": "\"/api/v1/blobs/:key\": {",
-    "services/blob_and_live_bets_server.ts:796-814": "DELETE: async (request: BunRequest<\"/api/v1/blobs/:key\">) => {",
-    "services/blob_and_live_bets_server.ts:815-844": "\"/ws/live-bets\": (request: Request",
+    "services/blob_and_live_bets_server.ts:542-566": "\"/api/v1/ws-tickets\": {",
+    "services/blob_and_live_bets_server.ts:567-613": "\"/api/v1/live-bets\": {",
+    "services/blob_and_live_bets_server.ts:629-712": "\"/api/v1/blobs/:key\": {",
+    "services/blob_and_live_bets_server.ts:801-819": "DELETE: async (request: BunRequest<\"/api/v1/blobs/:key\">) => {",
+    "services/blob_and_live_bets_server.ts:820-849": "\"/ws/live-bets\": (request: Request",
     "services/sportsdesk_webview_server.ts:3498-3507": "if (pathname === \"/api/agents/search\") {",
     "services/sportsdesk_telegram_bot.ts:80-84": "export const REPORT_TYPES = [",
     "catalog/fantasy402_sport_catalog.ts:133-140": "export type CatalogDigestSet = {",

@@ -52,10 +52,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.BuildConfig (type)",
     evidence: [
+      "test:tests/bun_bundler_dynamic_import_tree_shaking.test.ts",
       "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_reference_symbols.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
-      "test:tests/bun_urls.test.ts",
     ],
   },
   {
@@ -87,6 +87,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.BunPlugin (type)",
     evidence: [
+      "test:tests/bun_bundler_plugin_contract.test.ts",
       "test:tests/bun_compile_build.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
     ],
@@ -154,10 +155,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.gc",
     evidence: [
+      "test:tests/bun_test_config.test.ts",
       "test:tests/bun_test_patterns.test.ts",
       "test:tests/f402_bet_ticker_delta.test.ts",
       "test:tests/nsh_frame_evidence.test.ts",
-      "test:tests/rbac_scope_retention.test.ts",
     ],
   },
   {
@@ -361,6 +362,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.SpawnOptions (type)",
     evidence: [
       "test:tests/bun_globals_map_summaries.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bun_shapes_types.test-d.ts",
     ],
@@ -372,9 +374,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.spawnSync",
     evidence: [
       "test:lib/wagers_capture_config.test.ts",
+      "test:tests/agent_guards.test.ts",
+      "test:tests/agent_text.test.ts",
       "test:tests/ansi_color.test.ts",
-      "test:tests/audit_bun_glob_scan.test.ts",
-      "test:tests/audit_fetch_options.test.ts",
     ],
   },
   {
@@ -500,9 +502,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.color",
     evidence: [
       "test:tests/bun_formats_and_utilities.test.ts",
+      "test:tests/markdown_task_ledger.test.ts",
       "test:tests/token_automation.test.ts",
       "test:tests/token_theme_registry.test.ts",
-      "test:tests/token_watch_theme_store.test.ts",
     ],
   },
   {
@@ -666,10 +668,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "data",
     heading: "Bun.Glob",
     evidence: [
+      "test:tests/agent_guards.test.ts",
+      "test:tests/agent_text.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_builtin_replacements.test.ts",
-      "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_reference_symbols.test.ts",
     ],
   },
   {
@@ -689,6 +691,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "data",
     heading: "Bun.ImportKind (type)",
     evidence: [
+      "test:tests/bun_catalog_url.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
       "test:tests/bun_shapes_types.test-d.ts",
       "test:tests/bun_urls.test.ts",
@@ -713,7 +716,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:JSON5",
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
-      "test:tests/bun_v144_hardened_surfaces.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -725,7 +728,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_radix_literal_rounding.test.ts",
-      "test:tests/language_coverage.test.ts",
+      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -746,10 +749,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "data",
     heading: "Bun.semver",
     evidence: [
+      "test:tests/agent_guards.test.ts",
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_cli_flags.test.ts",
       "test:tests/bun_compile_build.test.ts",
-      "test:tests/bun_config_policy.test.ts",
     ],
   },
   {
@@ -771,9 +774,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.Transpiler",
     evidence: [
       "surface:Transpiler",
+      "test:packages/contracts/src/weblog_detectors.test.ts",
       "test:tests/nsh_desk_contract.test.ts",
       "test:tests/status_page.test.ts",
-      "test:workers/ppm-live-ticks/tests/ppm_live_ticks_worker.test.ts",
     ],
   },
   {
@@ -879,7 +882,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:S3Client",
       "test:scripts/r2_manifest_cas_promote.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_s3client_contract.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {
@@ -890,8 +893,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_runtime_contracts.test.ts",
       "test:tests/bun_s3client_contract.test.ts",
+      "test:tests/bun_s3file_contract.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
-      "test:tests/f402_bet_ticker_sink.test.ts",
     ],
   },
   {
@@ -951,10 +954,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "storage",
     heading: "Bun.secrets",
     evidence: [
+      "test:tests/agent_guards.test.ts",
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_eval_patterns.test.ts",
       "test:tests/bun_module_anchors.test.ts",
-      "test:tests/bun_urls.test.ts",
     ],
   },
   {
@@ -997,6 +1000,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.ArrayBufferSink",
+    status: "declared-only",
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
@@ -1127,7 +1131,6 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.inflateSync",
-    status: "declared-only",
     evidence: [
       "test:tests/bun_compression_contract.test.ts",
       "test:tests/bun_modules_surface.test.ts",
@@ -1258,7 +1261,6 @@ export const BUN_SHAPES: readonly BunShape[] = [
     kind: "value",
     subsystem: "crypto",
     heading: "Bun.SHA256",
-    status: "declared-only",
     evidence: [
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/bun_runtime_contracts.test.ts",
@@ -1392,7 +1394,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:lib/preflight.test.ts",
       "test:tests/audit_bun_glob_scan.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_runtime_contracts.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {
@@ -1520,7 +1522,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:tests/bench_server.test.ts",
       "test:tests/blob_and_live_bets_server.test.ts",
       "test:tests/bun_capabilities.test.ts",
-      "test:tests/bun_shapes_manifest.test.ts",
+      "test:tests/bun_catalog_url.test.ts",
     ],
   },
   {
@@ -1531,8 +1533,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/binary_type.test.ts",
       "test:tests/blob_and_live_bets_server.test.ts",
+      "test:tests/bun_module_types.test.ts",
       "test:tests/bun_reference_symbols.test.ts",
-      "test:tests/bun_shapes_manifest.test.ts",
     ],
   },
   {
@@ -1638,7 +1640,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "test:lib/wagers_capture_config.test.ts",
       "test:scripts/gslive_wagers_by_state.test.ts",
       "test:scripts/wagers_by_state_history.test.ts",
-      "test:tests/agent_tree_hierarchy.test.ts",
+      "test:tests/agent_guards.test.ts",
     ],
   },
   {
@@ -1673,8 +1675,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:lib/f402_portal_runtime_pin.test.ts",
       "test:scripts/wagers_by_state_capture.test.ts",
+      "test:tests/agent_guards.test.ts",
       "test:tests/blob_ingest.test.ts",
-      "test:tests/build_constants_registry.test.ts",
     ],
   },
   {
@@ -1711,6 +1713,7 @@ export const BUN_SUBMODULE_SHAPES: readonly BunSubmoduleSymbol[] = [
     kind: "value",
     evidence: [
       "surface:bun:jsc.heapStats",
+      "test:tests/bun_test_config.test.ts",
       "test:tests/f402_bet_ticker_delta.test.ts",
     ],
   },
@@ -1818,6 +1821,7 @@ export const BUN_WEB_GLOBAL_SHAPES: readonly BunWebGlobalShape[] = [
     category: "encoding",
     topic: "Base64",
     expectedTypeof: "function",
+    status: "declared-only",
     note: "Base64 decode.",
   },
   {
@@ -1875,7 +1879,6 @@ export const BUN_WEB_GLOBAL_SHAPES: readonly BunWebGlobalShape[] = [
     category: "http",
     topic: "Multipart",
     expectedTypeof: "function",
-    status: "declared-only",
     note: "Multipart form container (`FormData.from`).",
   },
   {

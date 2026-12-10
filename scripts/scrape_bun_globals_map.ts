@@ -1,13 +1,15 @@
 /**
  * Scrape the Bun global catalog into a symbol → href → type/value map.
  *
- * The catalog page lists 331 symbols. Each detail page carries a `data-algolia-id` wrapper whose
- * signature block is the declaration/type (function signature, `const …: …`, `type … = …`). This
- * script fetches both, then writes JSON, a colour-coded Markdown table, and a colour-coded HTML map.
+ * The catalog page lists the Bun surface by section (`functions`, `classes`, `interfaces`, `types`,
+ * `variables`, `namespaces`). Each detail page carries a `data-algolia-id` wrapper whose signature
+ * block is the declaration/type (function signature, `const …: …`, `type … = …`). This script
+ * fetches both, then writes JSON, a colour-coded Markdown table, and a colour-coded HTML map.
  */
 import { join } from "node:path";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
+  canonicalBunSymbol,
   mergeGeneratedMeta,
   preserveHandAnnotations,
 } from "../lib/bun_globals_map_apply.ts";
@@ -247,10 +249,13 @@ async function worker(): Promise<void> {
 
     const html = await page(row.href);
     const idMatch = /data-algolia-id="([^"]+)"/.exec(html);
-    const symbol = idMatch?.[1] ?? `globals.bun.${row.name}`;
+    // The page wrapper still carries the upstream spelling (`bun.diff`); the row key stays the
+    // map's canonical `globals.bun.*` shape.
+    const pageSymbol = idMatch?.[1] ?? `globals.bun.${row.name}`;
+    const symbol = canonicalBunSymbol(pageSymbol);
     const extracted = signatureFrom(
       html,
-      symbol,
+      pageSymbol,
       row.kind,
       row.summary,
       row.display,

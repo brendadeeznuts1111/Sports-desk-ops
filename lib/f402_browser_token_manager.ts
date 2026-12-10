@@ -49,13 +49,15 @@ export interface BootstrapPasswordAnswer {
 /** Decode JWT `exp` (seconds) from unpadded base64url payload. */
 export function decodeJwtExp(jwt: string): number | null {
   try {
-    let payload = jwt.split(".")[1];
+    const payload = jwt.split(".")[1];
     if (payload === undefined || payload === "") return null;
-    payload = payload.replace(/-/g, "+").replace(/_/g, "/");
-    payload += "=".repeat((4 - (payload.length % 4)) % 4);
-    const exp = (JSON.parse(atob(payload)) as { exp?: unknown }).exp;
+    const json = new TextDecoder().decode(
+      Uint8Array.fromBase64(payload, { alphabet: "base64url" }),
+    );
+    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
     return typeof exp === "number" ? exp * 1000 : null;
   } catch {
+    // ignore: malformed JWT payload returns null expiration
     return null;
   }
 }

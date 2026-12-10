@@ -746,6 +746,7 @@ function lastJsonObject(text: string): unknown | null {
   try {
     return JSON.parse(last) as unknown;
   } catch {
+    // ignore: non-JSON final stdout line returns null for structured summary parse
     return null;
   }
 }
@@ -785,7 +786,7 @@ function defaultSpawnJob(
       try {
         proc.kill(9);
       } catch {
-        // The process may have exited between the timeout and the kill.
+        // ignore: child process may have exited between timeout and SIGKILL
       }
     }, job.timeoutMs);
     try {
@@ -804,7 +805,11 @@ function defaultReadArtifact(): NonNullable<
     if (job.artifactPath === undefined) return lastJsonObject(job.stdout);
     try {
       return JSON.parse(readFileSync(job.artifactPath, "utf8")) as unknown;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[bridge_rollup_cron] failed to read or parse bridge job artifact JSON:",
+        err instanceof Error ? err.message : String(err),
+      );
       return null;
     }
   };
@@ -999,7 +1004,11 @@ export function parseBridgeRollupState(raw: unknown): BridgeCycleState | null {
 function readState(path: string): BridgeCycleState | null {
   try {
     return parseState(JSON.parse(readFileSync(path, "utf8")) as unknown);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bridge_rollup_cron] failed to read or parse bridge rollup state file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1190,9 +1199,24 @@ export async function runBridgeRollupCycle(
   let gsliveSessionReady: boolean | null = null;
   let gsliveSessionError: string | null = null;
 
+  const warnSkippedBridgeJob = (job: BridgeRollupJobSpec): void => {
+    const credentialNames =
+      job.requiredEnv.length > 0
+        ? job.requiredEnv
+        : GSLIVE_SESSION_JOB_IDS.has(job.id)
+          ? ["GSLIVE_SESSION_ID"]
+          : F402_SESSION_JOB_IDS.has(job.id)
+            ? ["F402_AGENT_ID", "F402_BEARER_TOKEN"]
+            : ["session"];
+    console.warn(
+      `[bridge_rollup_cron] skipping job ${job.id} (${job.label}): missing credentials (${credentialNames.join(", ")})`,
+    );
+  };
+
   for (const job of selected) {
     if (F402_SESSION_JOB_IDS.has(job.id)) {
       if (f402SessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1210,6 +1234,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           f402SessionReady = false;
           f402SessionError = `F402 auth failed: ${describeError(error)}`;
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1225,6 +1250,7 @@ export async function runBridgeRollupCycle(
 
     if (GSLIVE_SESSION_JOB_IDS.has(job.id)) {
       if (gsliveSessionReady === false) {
+        warnSkippedBridgeJob(job);
         jobs.push({
           id: job.id,
           label: job.label,
@@ -1242,6 +1268,7 @@ export async function runBridgeRollupCycle(
         } catch (error) {
           gsliveSessionReady = false;
           gsliveSessionError = gsliveSessionFailureMessage(error);
+          warnSkippedBridgeJob(job);
           jobs.push({
             id: job.id,
             label: job.label,
@@ -1257,6 +1284,7 @@ export async function runBridgeRollupCycle(
 
     const decision = await credentials.check(job);
     if (!decision.ok) {
+      warnSkippedBridgeJob(job);
       jobs.push({
         id: job.id,
         label: job.label,

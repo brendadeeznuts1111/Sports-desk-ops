@@ -19,6 +19,7 @@
 import * as readline from "node:readline";
 import { Readable } from "node:stream";
 import { useColor } from "./ansi_color.ts";
+import { defineInspect } from "./cli_inspect.ts";
 import type { Cents } from "../design/domain-branded-types.ts";
 import { parseAsCents } from "../design/domain-branded-types.ts";
 import {
@@ -788,7 +789,7 @@ export async function streamAndAggregateMarketEdges(
         }
       }
     } catch {
-      // Not a single JSON document, fall through to line-by-line streaming
+      // ignore: non-single-JSON file falls through to JSONL line streaming
     }
   }
 
@@ -814,8 +815,11 @@ export async function streamAndAggregateMarketEdges(
         if (!trimmed) continue;
         try {
           records.push(JSON.parse(trimmed));
-        } catch {
-          // Skip malformed lines
+        } catch (err) {
+          console.warn(
+            "[market_edge_engine] skipping malformed JSONL line in market edge input:",
+            err instanceof Error ? err.message : String(err),
+          );
         }
       }
     } finally {
@@ -1048,18 +1052,12 @@ export class MarketEdgeInspection {
     this.options = options;
   }
 
-  [Bun.inspect.custom](
-    _depth: number,
-    opts: Parameters<typeof Bun.inspect>[1] & {
-      readonly maxArrayLength?: number | undefined;
-    } = {},
-  ): string {
-    const colors = opts?.colors ?? useColor();
-    const maxArrayLength =
-      typeof opts?.maxArrayLength === "number"
-        ? opts.maxArrayLength
-        : this.options.top;
-    const compact = Boolean(opts?.compact ?? this.options.compact);
+  readonly [Bun.inspect.custom] = defineInspect((_depth, opts) => {
+    // Bun's hook context never contains `compact` or `maxArrayLength`; those are
+    // constructor/CLI options, not Bun.inspect inputs. Reading them here was dead code.
+    const colors = opts.colors ?? useColor();
+    const maxArrayLength = this.options.top;
+    const compact = Boolean(this.options.compact);
     const ranked = this.options.ranked !== false;
     const columns = this.options.columns;
 
@@ -1070,7 +1068,7 @@ export class MarketEdgeInspection {
       ranked,
       columns,
     });
-  }
+  });
 
   toJSON() {
     return {

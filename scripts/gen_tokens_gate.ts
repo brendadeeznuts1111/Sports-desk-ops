@@ -15,6 +15,7 @@ import {
   GEN_TOKEN_EMISSION_TARGETS,
   type GenTokenEmissionManifest,
 } from "../lib/gen_tokens/emission_targets.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 const rootDir = path.resolve(import.meta.dir, "..");
 
@@ -25,7 +26,7 @@ const gitEnv = {
 };
 
 function git(args: string[]): { ok: boolean; stdout: string } {
-  const r = Bun.spawnSync(["git", ...args], {
+  const r = spawnSyncBounded(["git", ...args], {
     cwd: rootDir,
     stdout: "pipe",
     stderr: "pipe",
@@ -35,7 +36,7 @@ function git(args: string[]): { ok: boolean; stdout: string } {
 }
 
 function run(cmd: string, args: string[]): number {
-  const r = Bun.spawnSync([cmd, ...args], {
+  const r = spawnSyncBounded([cmd, ...args], {
     cwd: rootDir,
     stdin: "inherit",
     stdout: "inherit",
@@ -58,8 +59,10 @@ function loadManifest(): GenTokenEmissionManifest | null {
     return JSON.parse(
       fs.readFileSync(manifestPath, "utf-8"),
     ) as GenTokenEmissionManifest;
-  } catch {
-    return null;
+  } catch (err) {
+    throw new Error("corrupt gen:tokens emission manifest JSON", {
+      cause: err,
+    });
   }
 }
 
@@ -70,7 +73,7 @@ function main(): number {
     console.error(
       "::error::generated token outputs are dirty — commit or stash before running gen:tokens:gate",
     );
-    Bun.spawnSync(["git", "diff", "--stat", "--", ...allPaths], {
+    spawnSyncBounded(["git", "diff", "--stat", "--", ...allPaths], {
       cwd: rootDir,
       stdin: "inherit",
       stdout: "inherit",
@@ -101,7 +104,7 @@ function main(): number {
     [GEN_TOKENS_GATE_ENV]: "1",
     [GEN_TOKENS_GATE_RUN_ID_ENV]: gateRunId,
   };
-  const gen = Bun.spawnSync(["bun", "run", "gen:tokens"], {
+  const gen = spawnSyncBounded(["bun", "run", "gen:tokens"], {
     cwd: rootDir,
     stdin: "inherit",
     stdout: "inherit",
@@ -141,7 +144,7 @@ function main(): number {
       console.error(
         `::error::${target.repoPath} does not match gen:tokens output — run \`bun run gen:tokens\` and commit (do not hand-edit generated files)`,
       );
-      Bun.spawnSync(["git", "diff", "--", target.repoPath], {
+      spawnSyncBounded(["git", "diff", "--", target.repoPath], {
         cwd: rootDir,
         stdin: "inherit",
         stdout: "inherit",

@@ -57,6 +57,7 @@ import type { ParsedMarket } from "./bet_market_parse.ts";
 import { parseShortDesc } from "./live_wagers.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { isF402VipFlag } from "./f402_vip_flag.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export type FlagSeverity = "info" | "low" | "medium" | "high" | "critical";
 
@@ -329,14 +330,6 @@ export type RuleLoadResult =
       errors: readonly string[];
       path: string;
     };
-
-// -------------------------------------------------------------------------------------------------
-// Scalar helpers
-// -------------------------------------------------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
@@ -1614,7 +1607,7 @@ function compareLeaf(op: string, actual: unknown, expected: unknown): boolean {
       try {
         return new RegExp(expected).test(actual);
       } catch {
-        // Unreachable for a parsed pack (the regex is compiled at validation); fail closed.
+        // ignore: invalid regex fails closed (unreachable for validated flag packs)
         return false;
       }
     case "exists":

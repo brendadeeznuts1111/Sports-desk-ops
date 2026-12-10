@@ -116,7 +116,7 @@ one Utils listing.
 | Safe console of envelopes      | `lib/f402_hierarchy_envelope_view.ts` — `Bun.inspect.custom` + `lib/f402_hierarchy_redact.ts`              |
 | Capture log                    | `lib/f402_hierarchy_redact_log.ts` — File I/O `Bun.file().writer()`, `F402_CAPTURE_LOG`                    |
 | Boot dedupe                    | `lib/f402_hierarchy_dedupe.ts` — `Bun.deepEquals(last, next, true)`                                        |
-| Tree hash / fingerprint        | `lib/f402_hierarchy_hash.ts` — **`crypto.subtle.digest("SHA-256")`** (portable)                            |
+| Tree hash / fingerprint        | `lib/f402_hierarchy_hash.ts` — **`Bun.CryptoHasher.hash("sha256", …, "hex")`** (async)                     |
 | At-rest pack                   | `lib/f402_hierarchy_pack.ts` — **`Bun.zstdCompress`** (async)                                              |
 | PLAYERS memory evidence        | `lib/f402_hierarchy_memory.ts` — `estimateShallowMemoryUsageOf` on one row (`bun:jsc`)                     |
 | Collisions / level drift       | `lib/f402_hierarchy_agents.ts` → `F402_AUDIT_DB` quarantine                                                |

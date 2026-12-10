@@ -1,3 +1,4 @@
+import { asRecord } from "./json_fetch.ts";
 /**
  * GSLive Manager Tools `users-report` control plane.
  *
@@ -111,12 +112,6 @@ export interface UsersReportCapture extends UsersReportRequest {
   readonly report: RedactedUsersReport;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function redactCell(value: unknown): RedactedCell {
   if (value === null || value === undefined) return null;
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
@@ -127,6 +122,7 @@ function redactCell(value: unknown): RedactedCell {
   try {
     return `sha256:${usersReportStringHash(JSON.stringify(value))}`;
   } catch {
+    // ignore: unserializable value returns deterministic sentinel hash
     return "sha256:unserializable";
   }
 }
@@ -498,6 +494,7 @@ export async function sha256FileHex(path: string): Promise<string | null> {
     for await (const chunk of Bun.file(path).stream()) hasher.update(chunk);
     return hasher.digest("hex");
   } catch {
+    // ignore: missing file returns null SHA-256
     return null;
   }
 }

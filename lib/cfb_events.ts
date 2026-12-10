@@ -92,7 +92,7 @@ async function cachedEvents(
         }
       }
     } catch {
-      // fall through to fetch or to the offline error
+      // ignore: missing or corrupt event cache falls through to live fetch or offline error
     }
   }
 

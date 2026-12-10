@@ -350,6 +350,7 @@
       var instance = typeof Log === "function" ? new Log() : Log;
       return instance && typeof instance.write === "function" ? instance : null;
     } catch {
+      // ignore: optional vendor Log module may fail to instantiate before portal boot
       return null;
     }
   }
@@ -373,6 +374,7 @@
         });
         pending[i].flushed = true;
       } catch {
+        // ignore: vendor log sink write failure leaves pending entry buffered for retry
         return;
       }
     }
@@ -415,6 +417,7 @@
     try {
       return typeof Security === "function" ? new Security() : Security;
     } catch {
+      // ignore: optional vendor Security module may fail to instantiate before portal boot
       return null;
     }
   }

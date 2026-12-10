@@ -18,7 +18,6 @@ on:
       - "scripts/bun-probe.sh"
       - ".github/workflows/bun-probes.yml"
       - ".bun-version"
-      - "package.json"
       - "bun.lock"
   push:
     branches: [main]

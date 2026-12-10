@@ -58,7 +58,7 @@ export async function resolveBlobApiToken(
     const stored = await SecretsService.get(Bun.secrets, "BLOB_API_TOKEN");
     return stored?.trim() ?? "";
   } catch {
-    // Locked or timed-out keychain falls back to empty token.
+    // ignore: locked or timed-out keychain falls back to empty token
     return "";
   }
 }

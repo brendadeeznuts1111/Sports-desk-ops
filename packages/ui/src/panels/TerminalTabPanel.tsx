@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { renderAnsiReact } from "../ansi.tsx";
 import { styles } from "../dashboard_styles.ts";
 import { formatBytes } from "../format_bytes.ts";
+import { countLines } from "../text_count.ts";
 import { suggestTerminalCommands } from "../terminal_catalog.ts";
 import {
   formatTerminalTranscript,
@@ -550,8 +551,7 @@ export function TerminalTabPanel({
               )}
             </div>
             {!filterResult.active &&
-              item.stdout.split("\n").length >
-                TERMINAL_OUTPUT_PREVIEW_LINES && (
+              countLines(item.stdout) > TERMINAL_OUTPUT_PREVIEW_LINES && (
                 <div
                   style={{
                     padding: "6px 12px 10px",
@@ -575,7 +575,7 @@ export function TerminalTabPanel({
                   >
                     {expandedEntries.includes(idx)
                       ? "Collapse output"
-                      : `Show all ${item.stdout.split("\n").length} lines`}
+                      : `Show all ${countLines(item.stdout)} lines`}
                   </button>
                 </div>
               )}

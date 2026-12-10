@@ -224,6 +224,7 @@ export async function scanBunImageAssetFiles(
         .map((entry) => entry.name);
     }
   } catch {
+    // ignore: missing or unreadable image directory returns empty frozen inventory
     return Object.freeze({
       files: Object.freeze([]),
       total: 0,

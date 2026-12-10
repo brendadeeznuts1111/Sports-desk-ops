@@ -64,7 +64,7 @@ function closeQuietly(ws: PreviewSocket, code: number, reason?: string): void {
   try {
     ws.close(code, reason);
   } catch {
-    // The socket is already unusable; forgetting it is the part that matters.
+    // ignore: already-closed preview WebSocket needs no further teardown
   }
 }
 

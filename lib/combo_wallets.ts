@@ -56,7 +56,7 @@ export async function seedWalletsFromTrades(
           wallets.add(wallet.toLowerCase());
       }
     } catch {
-      // a market with no trades is normal
+      // ignore: market with no trades or transient 404 is skipped during wallet discovery
     }
   });
   return wallets;
@@ -87,8 +87,11 @@ export async function seedWalletsFromLeaderboard(
         if (/^0x[0-9a-fA-F]{40}$/.test(wallet))
           wallets.add(wallet.toLowerCase());
       }
-    } catch {
-      // leaderboard is a best-effort seed
+    } catch (err) {
+      console.warn(
+        "[combo_wallets] Polymarket leaderboard seed fetch failed:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   return wallets;

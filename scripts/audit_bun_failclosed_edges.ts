@@ -663,6 +663,7 @@ function scanRepositoryHazards(root: string, findings: Finding[]): void {
     try {
       text = readFileSync(join(root, rel), "utf8");
     } catch {
+      // ignore: skip unreadable or binary file during source scan
       continue;
     }
 
@@ -714,7 +715,7 @@ function scanRepositoryHazards(root: string, findings: Finding[]): void {
           }
         }
       } catch {
-        // malformed package.json is the package-manager gate's job
+        // ignore: malformed package.json is checked by the package-manager gate
       }
     }
   }

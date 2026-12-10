@@ -93,7 +93,7 @@ export function createCustomerRowFinder<
         const found = byId.get(normId);
         if (found) return found;
       } catch {
-        // signal-honesty: intentional-fallback-invalid-json-candidate
+        // ignore: invalid enriched JSON candidate falls through (signal-honesty: intentional-fallback-invalid-json-candidate)
       }
     }
 
@@ -122,7 +122,7 @@ export function createCustomerRowFinder<
         const found = byId.get(normId);
         if (found) return found;
       } catch {
-        // signal-honesty: intentional-fallback-invalid-profiles-json
+        // ignore: invalid profiles JSON falls through (signal-honesty: intentional-fallback-invalid-profiles-json)
       }
     }
 
@@ -153,7 +153,7 @@ export function createCustomerRowFinder<
         const found = byId.get(normId);
         if (found) return found;
       } catch {
-        // signal-honesty: intentional-fallback-invalid-harvested-json
+        // ignore: invalid harvested JSON falls through (signal-honesty: intentional-fallback-invalid-harvested-json)
       }
     }
 
@@ -185,7 +185,7 @@ export function createCustomerRowFinder<
           (stripped !== normId ? byId.get(stripped) : undefined);
         if (found) return found;
       } catch {
-        // signal-honesty: intentional-fallback-invalid-backtest-json
+        // ignore: invalid backtest JSON falls through (signal-honesty: intentional-fallback-invalid-backtest-json)
       }
     }
 
@@ -246,7 +246,7 @@ export function createCustomerRowFinder<
           return enriched as unknown as TRow;
         }
       } catch {
-        // signal-honesty: intentional-fallback-invalid-live-wagers-json
+        // ignore: invalid live-wagers JSON falls through (signal-honesty: intentional-fallback-invalid-live-wagers-json)
       }
     }
 

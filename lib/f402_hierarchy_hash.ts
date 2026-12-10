@@ -1,6 +1,7 @@
 /**
- * Hierarchy hashes — Web Crypto (`crypto.subtle`) for portable SHA-256.
- * (Bun.CryptoHasher lives under Hashing docs, not Utils.)
+ * Hierarchy hashes — async SHA-256 hex via `Bun.CryptoHasher.hash`.
+ * The Promise return stays so callers that await these helpers are unchanged.
+ * Measured on Bun 1.4.5: hex output matches `crypto.subtle.digest("SHA-256")`.
  */
 
 import type { ListAgentsByAgentEnvelope } from "./f402_list_agents_by_agent.ts";
@@ -20,25 +21,17 @@ function stableReplacer(_key: string, val: unknown): unknown {
   return out;
 }
 
-function bytesToHex(bytes: ArrayBuffer): string {
-  return Buffer.from(bytes).toString("hex");
-}
-
 export async function sha256Hex(
   data: Uint8Array<ArrayBuffer> | string,
 ): Promise<string> {
-  const bytes =
-    typeof data === "string" ? new TextEncoder().encode(data) : data;
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return bytesToHex(digest);
+  return Bun.CryptoHasher.hash("sha256", data, "hex");
 }
 
 /** Short fingerprint for pre-dedupe (first 8 bytes of SHA-256). */
 export async function fastBodyFingerprint(
   body: Uint8Array<ArrayBuffer>,
 ): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", body);
-  return bytesToHex(digest).slice(0, 16);
+  return Bun.CryptoHasher.hash("sha256", body, "hex").slice(0, 16);
 }
 
 export async function envelopeTreeHash(

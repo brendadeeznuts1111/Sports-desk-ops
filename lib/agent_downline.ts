@@ -7,6 +7,7 @@
  */
 
 import { readFile } from "node:fs/promises";
+import { round1, round2 } from "./number_math.ts";
 
 export interface AgentDownlineRollup {
   readonly agent: string;
@@ -50,7 +51,11 @@ export async function loadAgentDownline(
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(path, "utf8"));
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[agent_downline] failed to read or parse agent downline JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
   if (raw === null || typeof raw !== "object") return null;
@@ -209,9 +214,6 @@ interface ExposureAccumulator {
   riskBySport: Map<string, number>;
   riskByWriter: Map<string, number>;
 }
-
-const round2 = (value: number): number => Math.round(value * 100) / 100;
-const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 /**
  * Open-position exposure per agent subtree, split into the agent's own customers and its downline.

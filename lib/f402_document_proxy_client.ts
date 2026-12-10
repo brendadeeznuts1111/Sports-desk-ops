@@ -335,7 +335,7 @@ async function readServerCode(response: Response): Promise<string | null> {
       return body.error;
     }
   } catch {
-    // Not a document-proxy error body; the status alone classifies it.
+    // ignore: non-JSON proxy error body falls back to HTTP status classification
   }
   return null;
 }

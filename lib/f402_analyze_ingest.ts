@@ -478,8 +478,11 @@ function loadCustomerAdminMap(path: string): Map<
       if (id === "") continue;
       out.set(id, extrasFromRaw(row as Record<string, unknown>));
     }
-  } catch {
-    // Optional enrichment; a malformed extra file must not fail ingest.
+  } catch (err) {
+    console.warn(
+      "[f402_analyze_ingest] skipping malformed optional customer-admin enrichment file:",
+      err instanceof Error ? err.message : String(err),
+    );
   }
   return out;
 }
@@ -588,8 +591,11 @@ function loadCreditLimits(inDir: string): Map<string, number> {
         const limit = parseCreditLimitCents(row.CreditLimit);
         if (id !== "" && limit !== null) out.set(id, limit);
       }
-    } catch {
-      // Optional enrichment; a malformed extra file must not fail ingest.
+    } catch (err) {
+      console.warn(
+        "[f402_analyze_ingest] skipping malformed optional customer-admin limits file:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
   return out;
@@ -895,6 +901,7 @@ function loadWagers(inDir: string): WagerRow[] {
     try {
       list = extract(payload);
     } catch {
+      // ignore: non-matching payload shape skips extractor in multi-extractor loop
       return;
     }
     for (const raw of list) {
@@ -937,6 +944,7 @@ function loadWagers(inDir: string): WagerRow[] {
             unknown
           >[];
         } catch {
+          // ignore: non-figure-date payload falls back to graded row extraction
           return extractGradedRows(payload);
         }
       },

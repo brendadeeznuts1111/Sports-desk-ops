@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   F402_CANONICAL_MUTATION_URL,
   F402_CANONICAL_VIG_URL,
@@ -207,6 +209,41 @@ describe("scripts/audit_hostnames", () => {
     expect(hosts.has("api.elections.kalshi.com")).toBe(true);
     expect(hosts.has("bun.sh")).toBe(true);
     expect(rows.every((r) => r.role !== "unclassified")).toBe(true);
+  });
+
+  test("auditRepositoryHostnames skips generated worker-configuration.d.ts but still catches new unclassified hosts in real source", async () => {
+    const root = mkdtempSync(join(tmpdir(), "audit-hostnames-"));
+    try {
+      for (const dir of [
+        "lib",
+        "src",
+        "services",
+        "workers/sample",
+        "scripts",
+        "packages",
+        "config",
+      ]) {
+        mkdirSync(join(root, dir), { recursive: true });
+      }
+      writeFileSync(
+        join(root, "workers/sample/worker-configuration.d.ts"),
+        "/** @see https://developer.mozilla.org/en-US/docs/Web/API */\ndeclare interface GeneratedEnv {}\n",
+      );
+      writeFileSync(
+        join(root, "lib/probe.ts"),
+        'export const ROGUE_URL = "https://rogue-unclassified-feed.biz/v1/odds";\n',
+      );
+
+      const rows = await auditRepositoryHostnames({ root });
+      const unclassified = rows.filter((r) => r.role === "unclassified");
+      expect(unclassified.map((r) => r.host)).toEqual([
+        "rogue-unclassified-feed.biz",
+      ]);
+      expect(unclassified[0]?.sources).toEqual(["lib/probe.ts"]);
+      expect(rows.some((r) => r.host === "developer.mozilla.org")).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("registry and ruleset agree on every registered host in AUDITED_ENDPOINTS_CACHE", () => {

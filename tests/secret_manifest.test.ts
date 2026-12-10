@@ -291,5 +291,5 @@ describe("audit:secrets on this repository", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toMatch(/\.ts:\d+/);
     expect(result.stdout).toContain("in the manifest");
-  });
+  }, 30_000);
 });

@@ -15,7 +15,12 @@ import {
   resetEnvelopeDedupe,
 } from "./f402_hierarchy_dedupe.ts";
 import { HierarchyEnvelopeView } from "./f402_hierarchy_envelope_view.ts";
-import { envelopeTreeHash, stableStringify } from "./f402_hierarchy_hash.ts";
+import {
+  envelopeTreeHash,
+  fastBodyFingerprint,
+  sha256Hex,
+  stableStringify,
+} from "./f402_hierarchy_hash.ts";
 import { redactUnknown } from "./f402_hierarchy_redact.ts";
 import { withTrace } from "./f402_hierarchy_trace.ts";
 import { parseListAgentsByAgentEnvelope } from "./f402_list_agents_by_agent.ts";
@@ -59,6 +64,15 @@ describe("f402 hierarchy bun-native", () => {
         { AgentID: "A2 ", Login: "same", SeqNumber: 2, Level: 1 },
       ]),
     ).toThrow(/collisions/);
+  });
+
+  test("sha256Hex and fastBodyFingerprint match SHA-256 of abc", async () => {
+    expect(await sha256Hex("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+    expect(await fastBodyFingerprint(new TextEncoder().encode("abc"))).toBe(
+      "ba7816bf8f01cfea",
+    );
   });
 
   test("stableStringify + envelopeTreeHash deterministic", async () => {

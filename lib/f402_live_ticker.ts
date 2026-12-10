@@ -36,6 +36,7 @@ import {
   BET_TICKER_OPERATION,
   LIVE_TICKER_SOURCE_PREFIX,
 } from "./live_wagers.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** `getBetTicker` (tier A live request+response); same URL the capture script records. */
 export const F402_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
@@ -64,6 +65,7 @@ export function resolveWireProvenBearerHeader(
     });
     return `Bearer ${token}`;
   } catch {
+    // ignore: optional bearer token resolution returns undefined when unavailable
     return undefined;
   }
 }
@@ -129,10 +131,6 @@ export interface LiveTickerFetchResult {
   /** Transport that produced the rows; `null` when no rows were fetched. */
   readonly transport: string | null;
   readonly diagnostic: LiveTickerDiagnostic;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** `{LIST: [...]}` (getBetTicker), a bare array, or the probe's `data`/`rows` envelopes. */
@@ -201,6 +199,7 @@ async function resolveAgentId(
   try {
     return (await readSecret())?.trim() || null;
   } catch {
+    // ignore: locked or unavailable keychain secret returns null
     return null;
   }
 }

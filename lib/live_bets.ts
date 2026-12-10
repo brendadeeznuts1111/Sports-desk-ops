@@ -604,7 +604,8 @@ export function extractRowsFromPreview(preview: string): PendingRow[] {
       const parsed: unknown = JSON.parse(preview.slice(i, end));
       if (isRow(parsed)) rows.push(parsed);
     } catch {
-      break; // Truncated by the preview limit: stop, do not invent the tail.
+      // ignore: truncated preview JSON stops scanning without inventing tail rows
+      break;
     }
     i = end;
   }
@@ -1204,7 +1205,8 @@ export function dedupeParentPendingTickets(
       status === "won"
         ? asSettledCents(toWinCents)
         : status === "lost"
-          ? asSettledCents(-stakeCents)
+          ? // oxlint-disable-next-line typescript/no-unsafe-unary-minus -- bet-path live_bets settlement left unchanged; Cents is a branded integer
+            asSettledCents(-stakeCents)
           : asSettledCents(0);
 
     const hasCoercionError =

@@ -45,6 +45,18 @@ export type ArtifactFormatter = (
   paths: readonly string[],
 ) => boolean | Promise<boolean>;
 
+/**
+ * Canonical map key for a scraped detail-page `data-algolia-id`.
+ *
+ * Upstream changed the attribute value from `globals.bun.*` to `bun.*` (measured 2026-12-08;
+ * e.g. `/reference/bun/diff` now exposes `bun.diff`). The committed map's key space, its hand
+ * annotations and metadata records, and `runtimeNameOf` all derive the runtime member from the
+ * `globals.bun.*` shape, so normalize the new spelling back before comparing or writing.
+ */
+export function canonicalBunSymbol(raw: string): string {
+  return raw.startsWith("bun.") ? `globals.${raw}` : raw;
+}
+
 export interface ApplyOptions {
   readonly rowsPath: string;
   readonly metaPath: string;
@@ -108,13 +120,35 @@ export function normalizeRecord(
   };
 }
 
+/**
+ * Package-relative declaration provenance for the committed metadata.
+ *
+ * `loadBunTypesDeclarations` returns checkout-relative paths, which are stable only when
+ * `bun install` materializes the package inside the checkout (the usual `node_modules/.bun/…`
+ * store). An install with a custom `--cache-dir` links the package out of the checkout, so the
+ * relative path traverses `..` into a machine-specific cache. The suffix after the package name
+ * is stable for every layout:
+ * `node_modules/.bun/bun-types@1.4.5/node_modules/bun-types/s3.d.ts` and
+ * `../../private/tmp/bun-cache/links/bun-types@1.4.5/node_modules/bun-types/s3.d.ts` both become
+ * `bun-types/s3.d.ts`.
+ */
+function packageRelativeDeclarations(
+  relativeFiles: readonly string[],
+): readonly string[] {
+  return relativeFiles.map((path) => {
+    const marker = "/bun-types/";
+    const index = path.lastIndexOf(marker);
+    return index < 0 ? path : `bun-types/${path.slice(index + marker.length)}`;
+  });
+}
+
 function bunTypesOf(declarations: BunTypesDeclarations): {
   package: string;
   files: readonly string[];
 } {
   return {
     package: declarations.package,
-    files: declarations.relativeFiles,
+    files: packageRelativeDeclarations(declarations.relativeFiles),
   };
 }
 

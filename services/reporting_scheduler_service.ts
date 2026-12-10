@@ -197,7 +197,11 @@ function readAgentTreeSummary(): AgentTreeSummary | null {
       activeSubAgents: nodes.filter((n) => n.t === "A" && n.a === true).length,
       masters: nodes.filter((n) => n.t === "M").length,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[reporting_scheduler] failed to read agent tree summary:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -226,7 +230,11 @@ function readLatestBridgeState(): BridgeRollupCycleResult | null {
       jobs: parsed.jobs,
       alerts: parsed.alerts,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[reporting_scheduler] failed to read bridge rollup state:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -237,7 +245,11 @@ function readLatestLiveSummary(): LivePositionsPulseSummary | null {
     return JSON.parse(
       readFileSync(SUMMARY_JSON_PATH, "utf8"),
     ) as LivePositionsPulseSummary;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[reporting_scheduler] failed to read live positions summary:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -1095,6 +1107,13 @@ export async function startBotDaemon(): Promise<void> {
     return;
   }
   if (status.tokenConfigured) await bot.startPolling();
+  if (bot.pollingFatalError !== null) {
+    // A dead token also fails every scheduled send: stop the schedules and exit non-zero so the
+    // supervisor (and the operator) sees a failed daemon, not a quiet one.
+    console.error(`[Telegram] daemon exiting: ${bot.pollingFatalError}`);
+    shutdown();
+    process.exitCode = 1;
+  }
 }
 
 if (import.meta.main) {

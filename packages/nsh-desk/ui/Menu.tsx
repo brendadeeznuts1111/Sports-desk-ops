@@ -67,6 +67,7 @@ function safeShortcutLabel(shortcut: string | undefined): string {
   try {
     return keymap.label(shortcut);
   } catch {
+    // ignore: unsupported shortcut syntax falls back to raw shortcut label
     return shortcut;
   }
 }

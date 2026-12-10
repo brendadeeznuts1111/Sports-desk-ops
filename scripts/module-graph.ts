@@ -199,6 +199,7 @@ export function buildModuleGraph(
       content = readFileSync(current, "utf8");
       sizeBytes = Buffer.byteLength(content, "utf8");
     } catch {
+      // ignore: skip unreadable module path during dependency graph walk
       continue;
     }
 
@@ -281,7 +282,7 @@ export function buildModuleGraph(
           try {
             resolved = realpathSync(resolved);
           } catch {
-            // keep as resolved
+            // ignore: keep unresolved path when realpathSync fails
           }
           const relDep = relative(repoRoot, resolved);
           internalDeps.add(relDep);

@@ -98,6 +98,11 @@ const BEHAVIOR_METADATA: Readonly<Record<string, BehaviorMetadata>> = {
     docsPage: "/docs/test/code-coverage",
     shapes: [],
   },
+  "bun-test-isolate": {
+    title: "bun test --isolate per-file isolation",
+    docsPage: "/docs/test",
+    shapes: [],
+  },
   "publish-recursive": {
     title: "bun publish --recursive workspace publishing",
     docsPage: "/docs/cli/publish",
@@ -219,6 +224,11 @@ const BEHAVIOR_METADATA: Readonly<Record<string, BehaviorMetadata>> = {
     title: "FileBlob.image() lazy decode, resize, encode and write",
     docsPage: "/reference/bun/FileBlob",
     shapes: ["Image"],
+  },
+  "bundler-dynamic-import-tree-shaking": {
+    title: "Bundler tree-shakes string-literal import()/require() results",
+    docsPage: "/docs/bundler/index",
+    shapes: [],
   },
 };
 

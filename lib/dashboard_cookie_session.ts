@@ -1,3 +1,4 @@
+import { LoopbackAddress } from "./loopback.ts";
 import { asOrigin } from "./origin.ts";
 
 type StoredSessionCookie = {
@@ -120,6 +121,7 @@ function createCookieStore(
     try {
       parsed = Bun.Cookie.parse(raw);
     } catch {
+      // ignore: malformed session cookie fails closed to null
       return null;
     }
     // Never trust parser defaults for Path or its relative Max-Age expiration.
@@ -268,10 +270,7 @@ export function createSessionClient(
       throw new RangeError(`${name} must be a nonnegative safe integer`);
     }
   }
-  const loopback =
-    base.hostname === "localhost" ||
-    base.hostname === "[::1]" ||
-    /^127\.\d+\.\d+\.\d+$/.test(base.hostname);
+  const loopback = LoopbackAddress.isHostname(base.hostname);
   const secureOrigin =
     base.protocol === "https:" ||
     (opts.allowInsecureLocalhost === true && loopback);

@@ -2,11 +2,14 @@
  * @file lib/db.ts
  * @description Env-gated, TLS-aware PostgreSQL connection pool via `import { env, sql, SQL } from "bun"`.
  *
- * Resolution order:
- *  1. `env.DATABASE_URL` when set: parses host/password to enforce the non-local empty-password
- *     and TLS guards, and reuses `sql` (`Bun.sql`) when TLS policy matches or constructs an explicit
- *     `new SQL(url, { tls, idleTimeout, max })` pool.
- *  2. `env.PGHOST` / `PGPORT` / `PGUSER` / `PGPASSWORD` / `PGDATABASE`: constructs `new SQL(...)`.
+ * Resolution order (pinned Bun docs, "Database Environment Variables"):
+ *  1. A connection URL from the environment, in Bun's PostgreSQL order: `DATABASE_URL`,
+ *     `TLS_DATABASE_URL`, `POSTGRES_URL`, `PGURL`, `PG_URL`, `TLS_POSTGRES_DATABASE_URL`. The
+ *     `TLS_*` names imply at least `sslmode=require`; `PGDATABASE` still overrides the URL database.
+ *  2. PostgreSQL field variables (`PGHOST`, `PGPORT`, `PGUSERNAME`/`PGUSER`/`USER`/`USERNAME`,
+ *     `PGPASSWORD`, `PGDATABASE`, `PGAPPNAME`, `PGSSLMODE`, `PGCHANNELBINDING`,
+ *     `PGCONNECT_TIMEOUT`): constructs `new SQL(...)`.
+ * Either way the non-local empty-password guard and the repo TLS hardening below still apply.
  *
  * Connect timeout precedence: `?connect_timeout=` in `DATABASE_URL`, then
  * `SPORTSDESK_DB_CONNECT_TIMEOUT`, then libpq's `PGCONNECT_TIMEOUT`, then 10 s.
@@ -22,9 +25,10 @@ import { checkServerIdentity as nodeCheckServerIdentity } from "node:tls";
 import type { PeerCertificate } from "node:tls";
 
 import { env, sql as defaultBunSql, SQL } from "bun";
+import { LoopbackAddress } from "./loopback.ts";
 
 export const isLocalDbHost = (host: string): boolean =>
-  host === "localhost" || host === "127.0.0.1" || host === "::1";
+  LoopbackAddress.isHostname(host);
 
 export const DEFAULT_DB_CONNECT_TIMEOUT_SECONDS = 10;
 
@@ -181,6 +185,114 @@ const required = (k: keyof Bun.Env): string => {
   return v;
 };
 
+/** PostgreSQL connection-URL environment names, in Bun's documented precedence order. */
+const PG_URL_ENV_VARIABLES = [
+  "DATABASE_URL",
+  "TLS_DATABASE_URL",
+  "POSTGRES_URL",
+  "PGURL",
+  "PG_URL",
+  "TLS_POSTGRES_DATABASE_URL",
+] as const;
+
+export type DbUrlEnvVariable = (typeof PG_URL_ENV_VARIABLES)[number];
+
+export interface DbEnvUrl {
+  readonly url: string;
+  readonly variable: DbUrlEnvVariable;
+  /** `TLS_*` URL variables ask for at least `sslmode=require`. */
+  readonly tlsImplied: boolean;
+}
+
+/** First non-empty PostgreSQL connection URL from the documented environment chain. */
+export function resolveDbEnvUrl(
+  source: Record<string, string | undefined> = env,
+): DbEnvUrl | null {
+  for (const variable of PG_URL_ENV_VARIABLES) {
+    const trimmed = source[variable]?.trim();
+    if (trimmed !== undefined && trimmed !== "") {
+      return {
+        url: trimmed,
+        variable,
+        tlsImplied: variable.startsWith("TLS_"),
+      };
+    }
+  }
+  return null;
+}
+
+export type DbSslMode =
+  "disable" | "allow" | "prefer" | "require" | "verify-ca" | "verify-full";
+
+const DB_SSL_MODES: ReadonlySet<string> = new Set([
+  "disable",
+  "allow",
+  "prefer",
+  "require",
+  "verify-ca",
+  "verify-full",
+]);
+
+/** `PGSSLMODE` (default `disable`); an unknown mode fails closed instead of silently downgrading. */
+export function resolveDbSslMode(
+  source: Record<string, string | undefined> = env,
+): DbSslMode {
+  const raw = source.PGSSLMODE?.trim().toLowerCase();
+  if (raw === undefined || raw === "") return "disable";
+  if (!DB_SSL_MODES.has(raw)) {
+    throw new Error(
+      "lib/db.ts: PGSSLMODE must be disable, allow, prefer, require, verify-ca or verify-full",
+    );
+  }
+  return raw as DbSslMode;
+}
+
+export interface DbEnvFields {
+  readonly host: string;
+  readonly port: number;
+  readonly username: string | null;
+  readonly password: string | null;
+  readonly database: string | null;
+  readonly applicationName: string | null;
+}
+
+/** PostgreSQL field-variable defaults from the pinned Bun docs. */
+export function resolveDbEnvFields(
+  source: Record<string, string | undefined> = env,
+): DbEnvFields {
+  const trimmed = (value: string | undefined): string | null => {
+    const clean = value?.trim();
+    return clean === undefined || clean === "" ? null : clean;
+  };
+  const username =
+    trimmed(source.PGUSERNAME) ??
+    trimmed(source.PGUSER) ??
+    trimmed(source.USER) ??
+    trimmed(source.USERNAME);
+  return {
+    host: trimmed(source.PGHOST) ?? "localhost",
+    port: positiveInteger(source.PGPORT) ?? 5432,
+    username,
+    password: source.PGPASSWORD ?? null,
+    // Bun's documented exception: PGDATABASE beats the URL database; its default is the username.
+    database: trimmed(source.PGDATABASE) ?? username,
+    applicationName: trimmed(source.PGAPPNAME),
+  };
+}
+
+/** True when an environment URL or PGSSLMODE asks for TLS even on a local host. */
+export function dbEnvRequiresTls(
+  url: DbEnvUrl | null,
+  sslMode: DbSslMode,
+): boolean {
+  if (url?.tlsImplied === true) return true;
+  return (
+    sslMode === "require" ||
+    sslMode === "verify-ca" ||
+    sslMode === "verify-full"
+  );
+}
+
 let _sqlInstance: SQL | null = null;
 let _usingDefaultGlobal = false;
 
@@ -188,13 +300,17 @@ export function createConfiguredSql(): {
   readonly db: SQL;
   readonly isDefaultGlobal: boolean;
 } {
-  const databaseUrl = env.DATABASE_URL?.trim();
-  if (databaseUrl !== undefined && databaseUrl !== "") {
+  const envUrl = resolveDbEnvUrl(env);
+  const sslMode = resolveDbSslMode(env);
+  const databaseUrl = envUrl?.url;
+  if (databaseUrl !== undefined) {
     let parsed: URL;
     try {
       parsed = new URL(databaseUrl);
     } catch {
-      throw new Error("lib/db.ts: invalid DATABASE_URL");
+      throw new Error(
+        `lib/db.ts: invalid ${envUrl?.variable ?? "DATABASE_URL"}`,
+      );
     }
     const host = parsed.hostname || "localhost";
     const local = isLocalDbHost(host);
@@ -204,9 +320,10 @@ export function createConfiguredSql(): {
         `lib/db.ts: PGPASSWORD required for non-local host ${host}`,
       );
     }
-    const forceTls = env.SPORTSDESK_DB_TLS === "1";
+    const forceTls =
+      env.SPORTSDESK_DB_TLS === "1" || dbEnvRequiresTls(envUrl, sslMode);
     // When connecting locally without forced TLS, Bun's built-in `Bun.sql` default client
-    // already points at `DATABASE_URL`.
+    // already points at the environment URL (and applies PGDATABASE/PGSSLMODE natively).
     if (local && !forceTls) {
       return { db: defaultBunSql, isDefaultGlobal: true };
     }
@@ -220,12 +337,21 @@ export function createConfiguredSql(): {
       parsed.searchParams.get("connect_timeout"),
     );
     const pool = resolveDbPoolOptions(parsed.searchParams);
+    // Documented exception: PGDATABASE takes priority over the database in the URL.
+    const databaseOverride = env.PGDATABASE?.trim();
+    const applicationName = resolveDbEnvFields(env).applicationName;
     return {
       db: new SQL(databaseUrl, {
         tls,
         ...pool,
         connectionTimeout,
         channelBinding,
+        ...(databaseOverride === undefined || databaseOverride === ""
+          ? {}
+          : { database: databaseOverride }),
+        ...(applicationName === null
+          ? {}
+          : { connection: { application_name: applicationName } }),
         onconnect: (err) => {
           if (err) console.error("[db] connect failed:", err.message);
         },
@@ -234,11 +360,12 @@ export function createConfiguredSql(): {
     };
   }
 
-  const host = env.PGHOST ?? "localhost";
+  const fields = resolveDbEnvFields(env);
+  const host = fields.host;
   const local = isLocalDbHost(host);
 
-  const user = required("PGUSER");
-  const password = required("PGPASSWORD");
+  const user = fields.username ?? required("PGUSER");
+  const password = fields.password ?? required("PGPASSWORD");
 
   if (!local && password === "") {
     throw new Error(
@@ -246,7 +373,8 @@ export function createConfiguredSql(): {
     );
   }
 
-  const forceTls = env.SPORTSDESK_DB_TLS === "1";
+  const forceTls =
+    env.SPORTSDESK_DB_TLS === "1" || dbEnvRequiresTls(null, sslMode);
   const tls = resolveDbTlsConfig(env, { local, forceTls });
   const channelBinding = resolveDbChannelBinding(env);
   const connectionTimeout = resolveDbConnectionTimeout(env);
@@ -255,14 +383,17 @@ export function createConfiguredSql(): {
   return {
     db: new SQL({
       hostname: host,
-      port: Number(env.PGPORT ?? 5432),
+      port: fields.port,
       username: user,
       password,
-      database: env.PGDATABASE ?? "myapp",
+      database: fields.database ?? user,
       tls,
       ...pool,
       connectionTimeout,
       channelBinding,
+      ...(fields.applicationName === null
+        ? {}
+        : { connection: { application_name: fields.applicationName } }),
       onconnect: (err) => {
         if (err) console.error("[db] connect failed:", err.message);
       },

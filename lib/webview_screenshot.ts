@@ -20,6 +20,7 @@
  * path is unit-testable without a display server.
  */
 
+import { LoopbackAddress } from "./loopback.ts";
 import {
   assertWebpMetadata,
   isWebpMetadataError,
@@ -162,12 +163,6 @@ function invalid(message: string): never {
   throw new WebviewShotError("ERR_WEBVIEW_SHOT_INVALID_OPTIONS", message);
 }
 
-function isLoopback(hostname: string): boolean {
-  return (
-    hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]"
-  );
-}
-
 /** Validate a capture URL: absolute http(s), no credentials, `http:` only on loopback. */
 export function validateCaptureUrl(raw: string): URL {
   let url: URL;
@@ -180,7 +175,7 @@ export function validateCaptureUrl(raw: string): URL {
     invalid(`url protocol ${url.protocol} is not http(s)`);
   if (url.username !== "" || url.password !== "")
     invalid("url must not carry credentials");
-  if (url.protocol === "http:" && !isLoopback(url.hostname))
+  if (url.protocol === "http:" && !LoopbackAddress.isHostname(url.hostname))
     invalid("plain http is only allowed for loopback hosts");
   return url;
 }
@@ -405,7 +400,7 @@ export async function captureWebpScreenshot(
     try {
       current.close();
     } catch {
-      // Already closed (e.g. by the timeout); nothing left to release.
+      // ignore: webview may already be closed after timeout
     }
   };
   const timeout = new Promise<never>((_, reject) => {

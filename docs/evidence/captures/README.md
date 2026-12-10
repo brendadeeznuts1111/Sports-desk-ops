@@ -1,8 +1,7 @@
 # Evidence capture store — LIVE ONLY
 
 This directory is the sanctioned home for **live** capture records: the evidence that can
-upgrade a ledger row from tier B to tier A. It is intentionally empty (apart from this file
-and `.gitkeep`) until the first live run. Do not commit mock or offline captures here.
+upgrade a ledger row from tier B to tier A. Do not commit mock or offline captures here.
 
 - **Mock/offline fixtures stay under `tests/fixtures/captures/`** (owned by the capture
   tooling). Mock records can never upgrade an evidence tier and `apply_captures` refuses
@@ -15,7 +14,6 @@ and `.gitkeep`) until the first live run. Do not commit mock or offline captures
 ```
 docs/evidence/captures/
   README.md                        # this file
-  .gitkeep                         # keeps the empty live store tracked
   manifest.json                    # created by the first live run; indexes captureHash per file
   <YYYY-MM-DD>/
     <slug>.<method>.json           # capture record, schemaVersion 1

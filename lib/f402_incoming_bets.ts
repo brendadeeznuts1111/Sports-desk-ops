@@ -32,6 +32,7 @@ import {
 } from "./f402_replay_transport.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import { BET_TICKER_OPERATION } from "./live_wagers.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 const BET_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
 const PROXY_ENV = "F402_REPLAY_PROXY_URL";
@@ -96,10 +97,6 @@ export interface IncomingBetsResult {
   agentId: string | null;
   rows: IncomingBetRecord[];
   diagnostic: IncomingBetsDiagnostic;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** `{LIST: [...]}` (getBetTicker), a bare array, or the probe's `data`/`rows` envelopes. */
@@ -334,7 +331,11 @@ async function readJsonFile(path: string): Promise<unknown | null> {
   try {
     const text = await readFile(path, "utf8");
     return JSON.parse(text) as unknown;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_incoming_bets] failed to read or parse incoming bets JSON file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

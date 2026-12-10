@@ -7,20 +7,14 @@
  * that is a runtime failure in the browser; this plugin moves the same assertion
  * to the build.
  *
- * Bun 1.4.4 supports pre-parsed `exports` from `onLoad` ONLY with the companion
- * `loader: "object"` discriminator (measured 2026-11-14; without it the build
- * fails with "onLoad plugins must return an object with \"contents\" as a string
- * or Uint8Array"). This guard still returns the original text with the `toml`
- * loader because that preserves the built-in loader's export shape: the default
- * export is the whole config plus a named export per top-level key. The object
- * form exposes only the keys handed to it and no default export, so switching
- * would silently drop `import cfg from "…toml"` consumers. Validation is what the
- * guard is for, and it happens either way; tree-shaking is identical (measured:
- * importing one top-level key drops the others on both paths).
+ * The callback returns `undefined` after validation. Bun then falls back to the
+ * built-in TOML loader, which preserves the default export and named top-level
+ * exports, and the plugin never returns `contents`. That keeps the guard usable
+ * under `--disallow-code-generation-from-strings=strict`, which refuses
+ * contents-returning plugins.
  *
- * Scope note: this is a BUILD-time plugin. The same text+toml shape under the
- * runtime `Bun.plugin` produced a module with no exports in a 2026-11-14 probe,
- * while the object form worked there. The guard does not rely on the runtime path.
+ * Scope note: this is a BUILD-time plugin; the runtime `Bun.plugin()` path is
+ * not used here.
  */
 import type { BunPlugin } from "bun";
 
@@ -45,7 +39,8 @@ export const slabConfigGuard: BunPlugin = {
           );
         }
       }
-      return { contents: text, loader: "toml" };
+      // Fall through to Bun's TOML loader after validation.
+      return undefined;
     });
   },
 };

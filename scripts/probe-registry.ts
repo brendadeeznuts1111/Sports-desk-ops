@@ -162,6 +162,7 @@ function sanitise(url: string): string {
       return parsed.toString();
     return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
   } catch {
+    // ignore: malformed URL falls back to raw input string
     return url;
   }
 }

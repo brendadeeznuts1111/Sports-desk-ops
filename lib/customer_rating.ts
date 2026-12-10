@@ -29,11 +29,12 @@ import {
   renderAnsiMarkdown,
   type AnsiTheme,
 } from "./canonical_osc8_links.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import type {
   NormalizedObservationTicket,
   WagerTiming,
 } from "./signatures/types.ts";
+import { round1 } from "./number_math.ts";
 
 export type CustomerSharpnessTier =
   "ELITE_SHARP" | "SHARP" | "SEMI_SHARP" | "RECREATIONAL" | "SQUARE";
@@ -116,7 +117,7 @@ export interface CustomerRating {
   readonly summary: string;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
@@ -146,17 +147,13 @@ export interface RatedIncomingWager {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(Math.max(val, min), max);
-}
-
-function round1(val: number): number {
-  return Math.round(val * 10) / 10;
 }
 
 /**
@@ -553,10 +550,7 @@ export function rateCustomerFromObservations(
     recommendedAction,
     autoExecute: false,
     summary,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatCustomerRating(this, depth, options);
     },
     toString(): string {
@@ -629,10 +623,7 @@ export function rateCustomerFromTickets(
     recommendedAction: "ACCEPT",
     autoExecute: false,
     summary: `Customer ${normId}: UNRATED (0 tickets)`,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatCustomerRating(this, depth, options);
     },
     toString(): string {
@@ -984,10 +975,7 @@ export function rateIncomingWager(
     message,
     wagerKelly,
     autoExecute: false,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatRatedIncomingWager(this, depth, options);
     },
     toString(): string {

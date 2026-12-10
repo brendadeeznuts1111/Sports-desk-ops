@@ -113,6 +113,7 @@ export function normalizeAssetUrl(rawUrl: string): string {
   try {
     url = new URL(rawUrl);
   } catch {
+    // ignore: malformed URL string returned unchanged
     return rawUrl;
   }
   for (const key of CREDENTIAL_QUERY_KEYS) {
@@ -126,6 +127,7 @@ export function assetRole(url: string): AssetRole {
   try {
     parsed = new URL(url);
   } catch {
+    // ignore: malformed URL falls back to default portal-js bucket label
     return "portal-js";
   }
   if (parsed.host === "telegram.org") return "telegram-web-app";
@@ -137,6 +139,7 @@ export function isSriIneligibleUrl(url: string): boolean {
   try {
     return (NO_CORS_HOSTS as readonly string[]).includes(new URL(url).host);
   } catch {
+    // ignore: malformed URL fails closed to non-no-cors host
     return false;
   }
 }
@@ -172,6 +175,7 @@ export function extractCssReferences(
     try {
       resolved = new URL(value, baseUrl);
     } catch {
+      // ignore: unresolvable relative asset reference is skipped
       return;
     }
     if (resolved.protocol !== "http:" && resolved.protocol !== "https:") {

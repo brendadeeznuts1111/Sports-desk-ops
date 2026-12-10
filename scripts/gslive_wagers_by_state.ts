@@ -61,6 +61,7 @@ import {
   wrapDisplay,
 } from "../lib/terminal_format.ts";
 import { JSONL, argv, env, file as bunFile, randomUUIDv7, write } from "bun";
+import { round1 as formatAgeMinutes, round2 } from "../lib/number_math.ts";
 
 /** Observed GSLive wager states, in report order. */
 export const GSLIVE_STATE_ORDER = [
@@ -2424,7 +2425,11 @@ export async function readWagersArtifactCapturedAt(
       })
       .safeParse(await file.json());
     return parsed.success ? parsed.data.source.capturedAt : null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[gslive_wagers_by_state] failed to parse snapshot capturedAt timestamp:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -2567,10 +2572,6 @@ export interface WagersDeltaInput {
   readonly toCapturedAt: string;
 }
 
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
 /** Ticket turnover + per-state movement against the previous capture (counts only). */
 export function computeWagersDelta(
   input: WagersDeltaInput,
@@ -2645,10 +2646,6 @@ function signedNumber(value: number): string {
 function signedPct(pct: number): string {
   const rounded = Math.round(pct * 10) / 10;
   return rounded > 0 ? `+${rounded}%` : `${rounded}%`;
-}
-
-function formatAgeMinutes(minutes: number): number {
-  return Math.round(minutes * 10) / 10;
 }
 
 interface PendingBucketSelection {

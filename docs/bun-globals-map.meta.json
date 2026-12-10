@@ -1,12 +1,12 @@
 {
-  "scrapedAt": "2026-11-04T23:48:54.757Z",
-  "bunVersion": "1.4.4",
-  "bunVersionWithSha": "v1.4.4 (38afee6c8)",
+  "scrapedAt": "2026-12-08T00:58:56.652Z",
+  "bunVersion": "1.4.5",
+  "bunVersionWithSha": "v1.4.5 (a7733435c)",
   "sourceBuild": "bun.sh docs",
   "source": "https://bun.sh/reference/bun",
   "symbolNormalization": "data-algolia-id",
-  "kindRowCount": 331,
-  "distinctSymbolCount": 323,
+  "kindRowCount": 335,
+  "distinctSymbolCount": 327,
   "mergedExcess": 8,
   "merged": [
     {
@@ -41,16 +41,17 @@
   "expectedKindRows": {
     "function": 49,
     "class": 28,
-    "interface": 124,
+    "interface": 127,
     "type": 83,
     "variable": 22,
-    "namespace": 25
+    "namespace": 26
   },
   "signatureCounts": {
-    "type": 207,
-    "value": 124
+    "type": 210,
+    "value": 125
   },
   "urlShapeMigration": "2026-11-14: /reference/globals/bun/* -> /reference/bun/* (old shape now 404); rows unchanged",
+  "dataAlgoliaIdMigration": "2026-12-08: detail-page data-algolia-id changed from `globals.bun.*` to `bun.*` (e.g. `bun.diff`); `canonicalBunSymbol` normalizes it back to the map key shape `globals.bun.*` so rows, hand annotations and metadata stay stable",
   "post144Rows": {
     "note": "bun.sh docs are newer than the pinned runtime. These rows have no declaration in bun-types@1.4.4; their summaries are prefixed. Checked 2026-11-15 against bun-types@1.4.4 and the 1.4.4 / 1.4.5-canary.1 binaries (supply-chain binary diff DERIVED-14, DERIVED-25, DERIVED-65).",
     "symbols": [
@@ -112,24 +113,6 @@
       "upstreamSummary": "EventTarget is a DOM interface implemented by objects that can receive events and may have listeners for them. [MDN Reference](https://developer.mozilla.org/docs/Web/API/EventTarget)"
     },
     {
-      "symbol": "globals.bun.FileBlob",
-      "reason": "inherited-from-base",
-      "detail": "BunFile",
-      "upstreamSummary": "[`Blob`](https://developer.mozilla.org/en-US/docs/Web/API/Blob) powered by the fastest system calls available for operating on files. This Blob is lazy: it does no work until you read from it. - `size` is not valid until the contents of the file are read at least once. - `type` is auto-set based on the file extension when possible"
-    },
-    {
-      "symbol": "globals.bun.TCPSocket",
-      "reason": "inherited-from-base",
-      "detail": "Socket",
-      "upstreamSummary": "A TCP or TLS socket connection. Sockets are created with `Bun.connect()` or accepted by a `Bun.listen()` server."
-    },
-    {
-      "symbol": "globals.bun.TLSSocket",
-      "reason": "inherited-from-base",
-      "detail": "Socket",
-      "upstreamSummary": "A TCP or TLS socket connection. Sockets are created with `Bun.connect()` or accepted by a `Bun.listen()` server."
-    },
-    {
       "symbol": "globals.bun.BunRequest",
       "reason": "inherited-from-base",
       "detail": "Request",
@@ -142,37 +125,55 @@
       "upstreamSummary": "An event which takes place in the DOM. [MDN Reference](https://developer.mozilla.org/docs/Web/API/Event)"
     },
     {
+      "symbol": "globals.bun.FileBlob",
+      "reason": "inherited-from-base",
+      "detail": "BunFile",
+      "upstreamSummary": "[`Blob`](https://developer.mozilla.org/en-US/docs/Web/API/Blob) powered by the fastest system calls available for operating on files. This Blob is lazy: it does no work until you read from it. - `size` is not valid until the contents of the file are read at least once. - `type` is auto-set based on the file extension when possible"
+    },
+    {
       "symbol": "globals.bun.NetworkSink",
       "reason": "inherited-from-base",
       "detail": "FileSink",
       "upstreamSummary": "Fast incremental writer for files and pipes. This uses the same interface as ArrayBufferSink, but writes to a file or pipe."
+    },
+    {
+      "symbol": "globals.bun.TCPSocket",
+      "reason": "inherited-from-base",
+      "detail": "Socket",
+      "upstreamSummary": "A TCP or TLS socket connection. Sockets are created with `Bun.connect()` or accepted by a `Bun.listen()` server."
+    },
+    {
+      "symbol": "globals.bun.TLSSocket",
+      "reason": "inherited-from-base",
+      "detail": "Socket",
+      "upstreamSummary": "A TCP or TLS socket connection. Sockets are created with `Bun.connect()` or accepted by a `Bun.listen()` server."
     }
   ],
   "bunTypes": {
-    "package": "bun-types@1.4.4",
+    "package": "bun-types@1.4.5",
     "files": [
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/index.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/globals.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/s3.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/fetch.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/bun.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/extensions.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/devserver.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/ffi.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/html-rewriter.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/jsc.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/sqlite.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/test.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/wasm.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/overrides.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/deprecated.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/redis.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/shell.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/serve.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/sql.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/security.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/bundle.d.ts",
-      "node_modules/.bun/bun-types@1.4.4/node_modules/bun-types/bun.ns.d.ts"
+      "bun-types/index.d.ts",
+      "bun-types/globals.d.ts",
+      "bun-types/s3.d.ts",
+      "bun-types/fetch.d.ts",
+      "bun-types/bun.d.ts",
+      "bun-types/extensions.d.ts",
+      "bun-types/devserver.d.ts",
+      "bun-types/ffi.d.ts",
+      "bun-types/html-rewriter.d.ts",
+      "bun-types/jsc.d.ts",
+      "bun-types/sqlite.d.ts",
+      "bun-types/test.d.ts",
+      "bun-types/wasm.d.ts",
+      "bun-types/overrides.d.ts",
+      "bun-types/deprecated.d.ts",
+      "bun-types/redis.d.ts",
+      "bun-types/shell.d.ts",
+      "bun-types/serve.d.ts",
+      "bun-types/sql.d.ts",
+      "bun-types/security.d.ts",
+      "bun-types/bundle.d.ts",
+      "bun-types/bun.ns.d.ts"
     ]
   }
 }

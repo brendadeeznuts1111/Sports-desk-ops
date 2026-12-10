@@ -3,9 +3,16 @@
  * @description Unit and mock-runner contract tests for scripts/verify_lint_surface.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   DEFAULT_DOMAIN_TARGETS,
   ERROR_CODES,
@@ -24,12 +31,33 @@ import {
   type CmdResult,
 } from "../scripts/verify_lint_surface.ts";
 
+const ROOT = resolve(import.meta.dir, "..");
+
 const okResult = (stdout = "", stderr = ""): CmdResult => ({
   code: 0,
   signalCode: null,
   stdout,
   stderr,
 });
+
+/** Every rule named by the merged oxlint configs must exist in the printed catalog. */
+function configuredRuleNames(): string[] {
+  const names = new Set<string>();
+  for (const file of [
+    "config/oxlintrc.json",
+    "config/oxlintrc.type-aware.json",
+  ]) {
+    const parsed = JSON.parse(readFileSync(resolve(ROOT, file), "utf8")) as {
+      rules?: Record<string, unknown>;
+      overrides?: Array<{ rules?: Record<string, unknown> }>;
+    };
+    for (const rule of Object.keys(parsed.rules ?? {})) names.add(rule);
+    for (const override of parsed.overrides ?? []) {
+      for (const rule of Object.keys(override.rules ?? {})) names.add(rule);
+    }
+  }
+  return [...names];
+}
 
 describe("verify_lint_surface pure parsers", () => {
   test("normalizeRuleName maps @typescript-eslint/*, eslint/*, and bun-test/*", () => {
@@ -45,11 +73,12 @@ describe("verify_lint_surface pure parsers", () => {
     );
   });
 
-  test("extractCatalogRuleNames handles string, name/rule, and oxlint scope/value objects", () => {
+  test("extractCatalogRuleNames handles string, name/rule/id+aliases, and oxlint scope/value objects", () => {
     const names = extractCatalogRuleNames([
       "preserve-caught-error",
       { name: "bun/no-literal-temp-dir" },
       { rule: "@typescript-eslint/no-require-imports" },
+      { id: "unicorn/no-null", aliases: ["u/no-null"] },
       { scope: "eslint", value: "eqeqeq" },
       { scope: "typescript", value: "no-explicit-any" },
       { scope: "bun-test", value: "prefer-snapshot-hint" },
@@ -57,9 +86,13 @@ describe("verify_lint_surface pure parsers", () => {
     expect(names.has("preserve-caught-error")).toBe(true);
     expect(names.has("bun/no-literal-temp-dir")).toBe(true);
     expect(names.has("typescript/no-require-imports")).toBe(true);
+    expect(names.has("unicorn/no-null")).toBe(true);
+    expect(names.has("u/no-null")).toBe(true);
     expect(names.has("eqeqeq")).toBe(true);
     expect(names.has("typescript/no-explicit-any")).toBe(true);
     expect(names.has("bun:test/prefer-snapshot-hint")).toBe(true);
+    expect(extractCatalogRuleNames("not json").size).toBe(0);
+    expect(extractCatalogRuleNames({ rules: {} }).size).toBe(0);
   });
 
   test("isRuleActive recognizes Bun deny/warn/error/1/2 and rejects off/allow/0", () => {
@@ -118,6 +151,34 @@ describe("verify_lint_surface pure parsers", () => {
     ]);
     expect("CLOUDFLARE_API_TOKEN" in env).toBe(false);
   });
+
+  test("the merged repo config still carries every required active rule and domain target", async () => {
+    for (const target of DEFAULT_DOMAIN_TARGETS) {
+      expect(existsSync(resolve(ROOT, target)), target).toBe(true);
+    }
+    // Lint policy moved out of bunfig.toml `[lint.rules]` into config/oxlintrc.json,
+    // which bunfig `[lint].config` points native lint at.
+    const bunfig = await Bun.file(resolve(ROOT, "bunfig.toml")).text();
+    expect(bunfig).toContain("[lint]");
+    expect(bunfig).toContain('config = "./config/oxlintrc.json"');
+    expect(bunfig).not.toContain("[lint.rules]");
+
+    const oxlint = JSON.parse(
+      readFileSync(resolve(ROOT, "config/oxlintrc.json"), "utf8"),
+    ) as { rules?: Record<string, unknown> };
+    for (const rule of REQUIRED_ACTIVE_RULES) {
+      expect(isRuleActive(oxlint.rules?.[rule]), rule).toBe(true);
+    }
+  });
+
+  test("package.json exposes the canary preflight entrypoint the CI job runs", () => {
+    const pkg = JSON.parse(
+      readFileSync(resolve(ROOT, "package.json"), "utf8"),
+    ) as { scripts?: Record<string, string> };
+    expect(pkg.scripts?.["verify:lint-surface"]).toBe(
+      "bun run scripts/verify_lint_surface.ts",
+    );
+  });
 });
 
 describe("verifyLintSurface orchestration", () => {
@@ -129,26 +190,10 @@ describe("verifyLintSurface orchestration", () => {
   });
 
   test("passes all 4 stages on real repo config with mock canary runner", async () => {
+    // The mock catalog is the union of what the merged configs declare plus the
+    // required policy rules, so a config edit does not silently go unverified.
     const allRepoRules = [
-      ...REQUIRED_ACTIVE_RULES,
-      "typescript/no-array-delete",
-      "typescript/no-duplicate-type-constituents",
-      "typescript/no-for-in-array",
-      "typescript/no-meaningless-void-operator",
-      "typescript/no-unsafe-enum-assignment",
-      "typescript/no-unsafe-enum-comparison",
-      "typescript/no-useless-default-assignment",
-      "typescript/return-await",
-      "typescript/no-base-to-string",
-      "typescript/no-floating-promises",
-      "typescript/restrict-template-expressions",
-      "typescript/no-redundant-type-constituents",
-      "typescript/require-array-sort-compare",
-      "typescript/await-thenable",
-      "typescript/no-misused-spread",
-      "typescript/no-implied-eval",
-      "typescript/unbound-method",
-      "typescript/no-unsafe-unary-minus",
+      ...new Set([...configuredRuleNames(), ...REQUIRED_ACTIVE_RULES]),
     ];
     const activeMap = Object.fromEntries(
       REQUIRED_ACTIVE_RULES.map((rule) => [
@@ -248,5 +293,119 @@ describe("verifyLintSurface orchestration", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("verify_lint_surface CLI preflight", () => {
+  function makeFakeCanary(catalog: string): {
+    readonly dir: string;
+    readonly bin: string;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "fake-bun-canary-"));
+    const bin = join(dir, "bun");
+    const script = `#!/bin/sh
+DIR="@D@(dirname "@D@0")"
+case "@D@*" in
+  *"lint --help"*) echo "Usage: bun lint";;
+  *"--rules -f json"*) cat "@D@DIR/catalog.json";;
+  *"--explain"*) echo "rule docs";;
+  *"--print-config"*) cat "@D@DIR/print-config.json";;
+  *"--doctor"*) echo "bun lint doctor: clean";;
+  *) echo "ok";;
+esac
+exit 0
+`.replaceAll("@D@", "$");
+    writeFileSync(bin, script);
+    chmodSync(bin, 0o755);
+    writeFileSync(join(dir, "catalog.json"), catalog);
+    writeFileSync(
+      join(dir, "print-config.json"),
+      JSON.stringify({
+        rules: Object.fromEntries(
+          REQUIRED_ACTIVE_RULES.map((rule) => [rule, "deny"]),
+        ),
+      }),
+    );
+    return { dir, bin };
+  }
+
+  function runFakePreflight(
+    catalog: string,
+    args: readonly string[] = [],
+  ): {
+    readonly code: number;
+    readonly stdout: string;
+    readonly stderr: string;
+  } {
+    const fake = makeFakeCanary(catalog);
+    try {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          "--no-env-file",
+          "scripts/verify_lint_surface.ts",
+          ...args,
+        ],
+        {
+          cwd: ROOT,
+          env: {
+            ...process.env,
+            BUN_LINT_BIN: fake.bin,
+            NO_COLOR: "1",
+            FORCE_COLOR: "0",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      return {
+        code: result.exitCode,
+        stdout: result.stdout.toString("utf8"),
+        stderr: result.stderr.toString("utf8"),
+      };
+    } finally {
+      rmSync(fake.dir, { recursive: true, force: true });
+    }
+  }
+
+  test("four-stage preflight passes against a deterministic fake canary", () => {
+    const catalog = JSON.stringify(
+      configuredRuleNames().map((name) => ({ name })),
+    );
+    const result = runFakePreflight(catalog);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("lint:verify-surface: PASS");
+  });
+
+  test("preflight returns EXIT_DATAERR (65) when a merged-config rule is missing from the catalog", () => {
+    const names = configuredRuleNames();
+    const missing = names[0]!;
+    const catalog = JSON.stringify(
+      names.filter((name) => name !== missing).map((name) => ({ name })),
+    );
+    const result = runFakePreflight(catalog);
+    expect(result.code).toBe(65);
+    expect(result.stderr).toContain("ERR_LINT_UNKNOWN_RULE");
+    expect(result.stderr).toContain(missing);
+  });
+
+  test("preflight returns EXIT_SOFTWARE (70) for malformed catalog output", () => {
+    const result = runFakePreflight("not json");
+    expect(result.code).toBe(70);
+    expect(result.stderr).toContain("ERR_LINT_CATALOG_FAILED");
+  });
+
+  test("CLI fails closed with EXIT_UNAVAILABLE (69) when no native bun lint binary is present", () => {
+    const res = Bun.spawnSync(
+      [process.execPath, "--no-env-file", "scripts/verify_lint_surface.ts"],
+      {
+        cwd: ROOT,
+        env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent-home-no-canary" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(res.exitCode).toBe(EXIT_UNAVAILABLE);
+    expect(res.stderr.toString("utf8")).toContain("ERR_OPS_BINARY_MISSING");
   });
 });

@@ -27,6 +27,12 @@ export class LoopbackAddress {
     "::ffff:127.0.0.1",
   ]);
 
+  /** Canonical IPv4 loopback literal for bind hosts and probe URLs. */
+  static readonly IPV4 = "127.0.0.1";
+
+  /** Canonical loopback hostname for browser/SSR URL fallbacks. */
+  static readonly HOSTNAME = "localhost";
+
   private static readonly MAPPED_PREFIX = "::ffff:";
 
   private constructor() {}
@@ -87,6 +93,7 @@ export class LoopbackAddress {
       }
       return LoopbackAddress.isHostHeader(parsed.host);
     } catch {
+      // ignore: malformed origin URL fails closed as non-loopback
       return false;
     }
   }

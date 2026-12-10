@@ -651,6 +651,11 @@ describe("bridge rollup cycle", () => {
       "{root}/scratch/bridge-rollup/weblog.json",
     ]);
     expect(byId("weblog").requiredEnv).toEqual([]);
+    expect(
+      BRIDGE_ROLLUP_JOBS.filter((job) => job.requiredEnv.length === 0)
+        .map((job) => job.id)
+        .sort(),
+    ).toEqual(["wagers-publish", "weblog"]);
   });
 
   test("keeps the other schedule's alerts in state across subset cycles", async () => {
@@ -992,5 +997,47 @@ describe("bridge job failure surfacing", () => {
     });
     expect(result.jobs[0]?.ok).toBe(false);
     expect(result.jobs[0]?.error).toContain("HTTP 401");
+  });
+
+  test("warns on skipped bridge jobs using credential names only (Refs #673)", async () => {
+    const root = makeRoot();
+    const secretSentinel = "SUPER_SECRET_DO_NOT_LOG_VALUE_98765";
+    const warnings: string[] = [];
+    const origWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    };
+    try {
+      await runBridgeRollupCycle({
+        root,
+        env: { UNRELATED_SECRET: secretSentinel },
+        jobs: ["bridge3a", "bridge3c"],
+        ensureGsliveSession: async () => {},
+        ensureF402Session: async () => {},
+        spawnJob: async () => ({
+          exitCode: 0,
+          stdout: "",
+          stderr: "",
+          timedOut: false,
+        }),
+        readArtifact: async () => null,
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3a") && w.includes("F402_AGENT_ID"),
+      ),
+    ).toBe(true);
+    expect(
+      warnings.some(
+        (w) => w.includes("bridge3c") && w.includes("GSLIVE_SESSION_ID"),
+      ),
+    ).toBe(true);
+    for (const line of warnings) {
+      expect(line).not.toContain(secretSentinel);
+    }
   });
 });

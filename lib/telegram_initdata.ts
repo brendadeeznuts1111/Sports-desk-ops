@@ -104,13 +104,11 @@ export function verifyTelegramInitData(
   const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join("\n");
 
   // secret_key = HMAC_SHA256(key="WebAppData", message=bot_token)
-  const secretKey = crypto
-    .createHmac("sha256", "WebAppData")
+  const secretKey = new Bun.CryptoHasher("sha256", "WebAppData")
     .update(botToken)
     .digest();
-  // hash = HMAC_SHA256(key=secret_key, message=data_check_string), lower-hex.
-  const expected = crypto
-    .createHmac("sha256", secretKey)
+  // hash = HMAC_SHA256(key=secret_key, message=data_check_string), raw bytes.
+  const expected = new Bun.CryptoHasher("sha256", secretKey)
     .update(dataCheckString)
     .digest();
 
@@ -158,6 +156,7 @@ function parseUser(raw: string | null): InitDataUser | null {
   try {
     parsed = JSON.parse(raw);
   } catch {
+    // ignore: malformed Telegram initData user JSON fails closed to null
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
@@ -193,6 +192,7 @@ function parseChatId(raw: string | null): string | null {
   try {
     parsed = JSON.parse(raw);
   } catch {
+    // ignore: malformed Telegram initData chat JSON fails closed to null
     return null;
   }
   if (typeof parsed !== "object" || parsed === null) return null;
@@ -215,12 +215,10 @@ export function signInitDataForTest(
     .filter(([key]) => key !== "hash")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const dataCheckString = pairs.map(([k, v]) => `${k}=${v}`).join("\n");
-  const secretKey = crypto
-    .createHmac("sha256", "WebAppData")
+  const secretKey = new Bun.CryptoHasher("sha256", "WebAppData")
     .update(botToken)
     .digest();
-  const hash = crypto
-    .createHmac("sha256", secretKey)
+  const hash = new Bun.CryptoHasher("sha256", secretKey)
     .update(dataCheckString)
     .digest("hex");
   const params = new URLSearchParams();

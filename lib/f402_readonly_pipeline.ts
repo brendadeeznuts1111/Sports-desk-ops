@@ -195,8 +195,11 @@ export function parseFigureDateWagersText(text: string): FigureDateWager[] {
       if (trimmed === "") continue;
       try {
         rows.push(JSON.parse(trimmed) as FigureDateWager);
-      } catch {
-        // A torn or partial JSONL line; the other rows still join.
+      } catch (err) {
+        console.warn(
+          "[f402_readonly_pipeline] skipping torn or malformed figure-date JSONL line:",
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
     return rows;

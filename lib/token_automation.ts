@@ -11,6 +11,7 @@
 import { Database } from "bun:sqlite";
 import { rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { Brand } from "./brand.ts";
 import { parseColorInput } from "./bun_profiled_terminal.ts";
 import { openSportsdeskSqlite } from "./sportsdesk_sqlite.ts";
 import {
@@ -47,10 +48,8 @@ export interface GeneratedProfileBundle {
   readonly generatedTsModule: string;
 }
 
+/** GFM tables/strikethrough/tasklists are native defaults on the pin; only autolinks is opted in. */
 const GFM_PARSER_OPTS = {
-  tables: true,
-  strikethrough: true,
-  tasklists: true,
   autolinks: true,
 } as const;
 
@@ -612,6 +611,7 @@ export async function readBunfigConsoleDepth(
       Bun.TOML.parse(await Bun.file(path).text()),
     );
   } catch {
+    // ignore: missing or unparseable bunfig.toml returns null console depth
     return null;
   }
 }
@@ -715,7 +715,7 @@ export async function runCodegenSubcommand(
 }
 
 /** Branded profile id; only `assertProfileId` may mint one. */
-export type ProfileId = string & { readonly __brand: "ProfileId" };
+export type ProfileId = Brand<string, "ProfileId">;
 
 export interface RegistryColorRow {
   readonly profile_id: ProfileId;

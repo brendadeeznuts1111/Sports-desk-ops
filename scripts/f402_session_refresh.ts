@@ -154,7 +154,7 @@ async function spawnMint(
           captured += slice.length;
         }
       } catch {
-        // Cancelled below, or the pipe closed with an error; the classification still proceeds.
+        // ignore: stderr pipe may close or cancel after child exit; classification continues
       }
     })();
 
@@ -171,7 +171,7 @@ async function spawnMint(
     try {
       await reader.cancel();
     } catch {
-      // Already closed.
+      // ignore: stderr reader may already be closed
     }
     await readTask;
 
@@ -231,6 +231,7 @@ async function resolveRenewAgentId(): Promise<string | null> {
       )?.trim() ?? "";
     return keychainAgent === "" ? null : keychainAgent;
   } catch {
+    // ignore: locked or unavailable keychain returns null agentId
     return null;
   }
 }
@@ -250,6 +251,7 @@ function readJournalTicksTail(path: string, limit = 32): RefreshFailureTick[] {
   try {
     text = readFileSync(path, "utf8");
   } catch {
+    // ignore: missing session refresh history log returns empty list
     return [];
   }
   const ticks: RefreshFailureTick[] = [];
@@ -261,6 +263,7 @@ function readJournalTicksTail(path: string, limit = 32): RefreshFailureTick[] {
     try {
       raw = JSON.parse(line);
     } catch {
+      // ignore: skip malformed JSONL line in refresh history log
       continue;
     }
     if (!isRecord(raw) || raw.kind !== "f402-session-refresh") continue;
@@ -285,9 +288,11 @@ async function main(): Promise<RefreshExit> {
   let session: Awaited<ReturnType<typeof readF402Session>> | null = null;
   try {
     session = readF402Session();
-  } catch {
-    // `readF402Session` is already defensive; a throw here would be a bug in that reader. Fall
-    // through with `session = null` so the decider classifies as "missing".
+  } catch (err) {
+    console.warn(
+      "[f402_session_refresh] readF402Session threw unexpectedly; treating session as missing:",
+      err instanceof Error ? err.message : String(err),
+    );
   }
 
   const decision = decideRefresh(session, nowMs, options.graceMs);

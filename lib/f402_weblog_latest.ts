@@ -48,7 +48,11 @@ export type WeblogLocal = WeblogLocalSuccess | WeblogLocalFailure;
 function readJson(path: string): Record<string, unknown> | null {
   try {
     return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_weblog_latest] failed to read or parse weblog JSON file:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -83,7 +87,7 @@ function localCandidates(root: string): string[] {
       );
     }
   } catch {
-    /* ignore unreadable dirs */
+    // ignore: skip missing or unreadable scratch/weblog directory
   }
   return candidates;
 }

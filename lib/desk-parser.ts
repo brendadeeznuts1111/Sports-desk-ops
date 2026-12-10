@@ -174,7 +174,7 @@ function formatDiagnosticValue(value: unknown): string {
     const serialized = JSON.stringify(value);
     return serialized ?? String(value);
   } catch {
-    // signal-honesty: intentional-cyclic-diagnostic-fallback
+    // ignore: cyclic object falls back to Bun.inspect (signal-honesty: intentional-cyclic-diagnostic-fallback)
     return Bun.inspect(value, { depth: 2 });
   }
 }
@@ -655,7 +655,7 @@ export function coercePlainDate(
       try {
         return { value: Temporal.PlainDate.from(datePrefix), ok: true };
       } catch {
-        // signal-honesty: intentional-invalid-date-coercion-diagnostic
+        // ignore: invalid date prefix falls through to diagnostic path (signal-honesty: intentional-invalid-date-coercion-diagnostic)
       }
     }
   }
@@ -1808,7 +1808,7 @@ export function recordDeskRiskEvaluation(
       },
     });
   } catch {
-    // signal-honesty: intentional-audit-fs-isolation
+    // ignore: audit write isolated from evaluation path (signal-honesty: intentional-audit-fs-isolation)
   }
   return { evaluation, telemetry };
 }

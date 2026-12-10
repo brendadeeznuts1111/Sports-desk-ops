@@ -977,11 +977,12 @@ function ansi256ToCss(index: number): string | undefined {
 /**
  * Parses raw terminal text with ANSI SGR escape codes and OSC 8 hyperlinks into structured segments.
  */
-/* eslint-disable no-control-regex */
 export function parseAnsiSegments(raw: string): AnsiSegment[] {
   const segments: AnsiSegment[] = [];
+  /* eslint-disable no-control-regex -- ANSI SGR and OSC 8 sequences require control characters */
   const tokenRegex =
     /\x1b]8;[a-zA-Z0-9;=:\-_.]*;([^\x1b\x07\\]*)(?:\x1b\\|\x07)|\x1b\[([0-9;]*)m/g;
+  /* eslint-enable no-control-regex */
 
   let lastIndex = 0;
   let currentColor: string | undefined;
@@ -2432,10 +2433,9 @@ async function executeTerminalQueryInner(
         KEY_NUMBER_BUYER_PROFILES.get(upperId) ??
         HALF_POINT_HOOK_SYNDICATE_PROFILES.get(upperId);
       if (keyProf) {
-        const inspectFn = keyProf[Bun.inspect.custom];
         const customOutput =
-          typeof inspectFn === "function"
-            ? String(inspectFn.call(keyProf, 0, {}))
+          typeof keyProf[Bun.inspect.custom] === "function"
+            ? String(Bun.inspect(keyProf, { colors: false }))
             : String(keyProf);
         const stdout = [
           `\x1b[1;36m🎯 SPORTSDESK BEHAVIORAL PROFILE: ${upperId}\x1b[0m`,
@@ -2703,7 +2703,7 @@ async function executeTerminalQueryInner(
         }
       }
     } catch {
-      // Ignored
+      // ignore: optional backtest leaderboard enrichment skipped if unreadable
     }
 
     if (matches.length === 0) {

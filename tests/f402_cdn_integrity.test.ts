@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -12,13 +13,20 @@ import {
   discoverAppModuleGraph,
   extractAmdModuleIds,
   extractRequirePaths,
+  formatDriftedBundlesSummaryTable,
   loadCdnManifest,
   parseCdnManifest,
   pinnedAssetFetchUrl,
   requireAliasUrl,
+  sha256Hex,
   sriFor,
 } from "../lib/f402_cdn_pin.ts";
-import type { CdnAssetPin, CdnManifest } from "../lib/f402_cdn_pin.ts";
+import type {
+  CdnAssetPin,
+  CdnManifest,
+  DriftedBundleRow,
+} from "../lib/f402_cdn_pin.ts";
+import { PINNED_MANAGER_BUST } from "../lib/f402_hierarchy_config.ts";
 import { applySriToHtml, findSriIssues } from "../lib/f402_sri.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -56,6 +64,12 @@ function manifest(assets: Record<string, CdnAssetPin>): CdnManifest {
 describe("sriFor", () => {
   test("matches the published sha384 of an empty response", async () => {
     expect(await sriFor(new Uint8Array(0))).toBe(EMPTY_SRI);
+  });
+
+  test("sha256Hex is lowercase SHA-256 of abc", async () => {
+    expect(await sha256Hex(new TextEncoder().encode("abc"))).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
   });
 });
 
@@ -415,4 +429,76 @@ describe("pinned repository manifest", () => {
       ),
     ).toThrow();
   });
+});
+
+describe("formatDriftedBundlesSummaryTable (Refs #675)", () => {
+  test("renders a Markdown table of drifted bundles with byte deltas and escaped cells", () => {
+    const rows: DriftedBundleRow[] = [
+      {
+        kind: "byte_drift",
+        url: "https://www.fantasy402.com/app/manager/manager.js",
+        pinnedBytes: 100_121,
+        liveBytes: 100_350,
+        detail: "sha256 82c3d4ec9b5d… -> 999999999999…",
+      },
+      {
+        kind: "unpinned",
+        url: "https://cdn.example/new.js",
+        pinnedBytes: null,
+        liveBytes: null,
+        detail: "loaded by manager.html | absent from manifest",
+      },
+    ];
+    const table = formatDriftedBundlesSummaryTable(rows, {
+      vendorVersion: "1.0.287",
+      documentUrl: "https://www.fantasy402.com/manager.html",
+    });
+
+    expect(table).toContain("## CDN drift summary (2 drifted bundle(s))");
+    expect(table).toContain("Pinned vendor version: `1.0.287`");
+    expect(table).toContain(
+      "| `byte_drift` | `https://www.fantasy402.com/app/manager/manager.js` | 100121 | 100350 | +229 |",
+    );
+    expect(table).toContain(
+      "| `unpinned` | `https://cdn.example/new.js` | — | — | — | loaded by manager.html \\| absent from manifest |",
+    );
+  });
+});
+
+describe("CDN pin version agreement (Refs #675)", () => {
+  function readRunbookVersion(): string {
+    const runbook = readFileSync(
+      join(ROOT, "docs/runbooks/cdn-pin-update.md"),
+      "utf8",
+    );
+    const match = /currently\s+`(\d+\.\d+\.\d+)`/.exec(runbook);
+    if (!match?.[1]) {
+      throw new Error(
+        "could not parse vendor version from docs/runbooks/cdn-pin-update.md",
+      );
+    }
+    return match[1];
+  }
+
+  test("code default, runbook version, and manifest vendorVersion all parse as semver-like strings", async () => {
+    const pinned = await loadCdnManifest();
+    const runbookVersion = readRunbookVersion();
+    expect(PINNED_MANAGER_BUST).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(runbookVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pinned.vendorVersion).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  // Expected-fail: today the three sources disagree — code default (`PINNED_MANAGER_BUST`) is
+  // `1.0.280`, `docs/runbooks/cdn-pin-update.md` says `1.0.281`, and
+  // `verification/manager-boot-oracle/pinned/cdn-manifest.json` has `vendorVersion: "1.0.287"`.
+  // Do not re-pin here; tracked in #675.
+  test.failing(
+    "code default, runbook version, and cdn-manifest vendorVersion agree (today: 1.0.280 code vs 1.0.281 runbook vs 1.0.287 manifest)",
+    async () => {
+      const pinned = await loadCdnManifest();
+      const runbookVersion = readRunbookVersion();
+      expect(PINNED_MANAGER_BUST).toBe(pinned.vendorVersion);
+      expect(runbookVersion).toBe(pinned.vendorVersion);
+    },
+  );
 });

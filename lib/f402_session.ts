@@ -78,6 +78,7 @@ function modeIsPrivate(path: string): boolean {
   try {
     return (statSync(path).mode & 0o077) === 0;
   } catch {
+    // ignore: missing or unstatable session file fails closed to insecure permissions
     return false;
   }
 }
@@ -142,6 +143,7 @@ export function readF402Session(
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
+    // ignore: missing or unreadable session file returns null
     return null;
   }
   return parseF402SessionValue(parsed, options?.now ?? Date.now());
@@ -171,7 +173,7 @@ export function writeF402Session(
     try {
       unlinkSync(temp);
     } catch {
-      // Nothing to clean up; surface the original failure below.
+      // ignore: temp file cleanup must not mask original atomic write failure
     }
     throw error;
   }

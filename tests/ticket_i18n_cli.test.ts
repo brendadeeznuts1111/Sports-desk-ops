@@ -1,3 +1,4 @@
+import { countLines } from "../lib/text_count.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -193,7 +194,7 @@ describe("ui.json diagnostics", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("L-998  All Action");
     expect(stdout).toContain("L-330  Customer Performance");
-    expect(stdout.split("\n").length).toBeGreaterThan(5);
+    expect(countLines(stdout)).toBeGreaterThan(5);
   });
 
   test("a non-capture --from-html is refused with a clear message", async () => {

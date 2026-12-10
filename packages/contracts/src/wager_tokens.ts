@@ -50,7 +50,7 @@ export const composite = (fg: string, a: number, bg: string): string => {
       B = Bun.color(bg, "{rgb}") as { r: number; g: number; b: number } | null;
     }
   } catch {
-    // Fail through to pure-TS hex parser
+    // ignore: Bun.color failed; fall through to pure-TS hex parser
   }
 
   if (!F) F = parseHex(fg);

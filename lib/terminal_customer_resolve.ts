@@ -56,6 +56,7 @@ async function allLiveWagerRows(): Promise<readonly JsonRow[]> {
       try {
         return liveWagerRows(await file.json());
       } catch {
+        // ignore: missing or unreadable live-wagers file returns empty rows
         return [];
       }
     })();
@@ -448,7 +449,7 @@ export async function resolveTerminalCustomer(
       (p) => p.customerId.trim().toUpperCase() === norm,
     );
   } catch {
-    // signal-honesty: rankings artifact optional for terminal profile
+    // ignore: optional rankings artifact skipped on read failure (signal-honesty: rankings artifact optional)
   }
 
   const row = await customerRowFinder().findCustomerRow(norm);

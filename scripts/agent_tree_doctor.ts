@@ -27,6 +27,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { readHierarchyRows } from "../lib/live_bets.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { asRecord as record } from "../lib/json_fetch.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -77,6 +79,7 @@ async function readJson(target: string): Promise<unknown | null> {
   try {
     return (await Bun.file(target).json()) as unknown;
   } catch {
+    // ignore: optional diagnostic JSON file returns null when missing or unreadable
     return null;
   }
 }
@@ -87,14 +90,9 @@ export async function sha256Hex(target: string): Promise<string | null> {
     const bytes = await Bun.file(target).arrayBuffer();
     return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   } catch {
+    // ignore: optional file hash returns null when file is missing
     return null;
   }
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function text(value: unknown): string | null {
@@ -186,7 +184,7 @@ async function runRebuild(
   const indexOut = path.join(dir, "agent-index.json");
   const argv = [...job.args, "--out", treeOut, "--index-out", indexOut];
   try {
-    const proc = Bun.spawnSync({
+    const proc = spawnSyncBounded({
       cmd: [job.bin, ...argv],
       cwd: root,
       stdout: "ignore",
@@ -194,6 +192,7 @@ async function runRebuild(
     });
     if (proc.exitCode !== 0) return null;
   } catch {
+    // ignore: optional doctor subprocess failure returns null
     return null;
   }
   const [treeThere, indexThere] = await Promise.all([
@@ -682,6 +681,7 @@ async function readLiveStatus(): Promise<unknown | null> {
     if (!response.ok) return null;
     return (await response.json()) as unknown;
   } catch {
+    // ignore: daemon status probe returns null when server is offline
     return null;
   }
 }

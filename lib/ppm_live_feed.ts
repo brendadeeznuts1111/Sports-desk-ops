@@ -19,6 +19,8 @@
  * separate concern, so the mapper can be tested against captured bytes.
  */
 
+import { isRecord } from "./shared_primitives.ts";
+
 export type PpmFeedErrorCode = "invalid_payload" | "invalid_fixture";
 
 export class PpmFeedError extends Error {
@@ -86,10 +88,6 @@ export interface PpmAllEventsSnapshot {
     readonly fixtures: number;
     readonly unresolved: number;
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function toId(key: string, dimension: string): number {

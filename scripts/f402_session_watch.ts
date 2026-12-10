@@ -20,6 +20,7 @@ import {
   evaluateSessionWatch,
 } from "../lib/f402_session_watch.ts";
 import { resolveTelegramCredentials } from "../lib/telegram_alert_sender.ts";
+import { DEFAULT_TELEGRAM_TIMEOUT_MS } from "../lib/threshold_alert_engine.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DEFAULT_JOURNAL = join(ROOT, "scratch", "f402-session-refresh.jsonl");
@@ -76,6 +77,7 @@ async function readJournal(
   try {
     mtimeMs = statSync(path).mtimeMs;
   } catch {
+    // ignore: missing watch log file returns null mtime and empty lines
     return { mtimeMs: null, lines: [] };
   }
   let text = "";
@@ -92,7 +94,7 @@ async function readJournal(
 }
 
 /** POST one plain-text message to Telegram. Never throws; the caller classifies the result. */
-async function sendTelegram(
+export async function sendTelegram(
   botToken: string,
   chatId: string,
   text: string,
@@ -108,6 +110,9 @@ async function sendTelegram(
           text,
           disable_web_page_preview: true,
         }),
+        // Bound a hung Bot API call; only the error message is returned, never the error object
+        // (its `.path` carries the bot token).
+        signal: AbortSignal.timeout(DEFAULT_TELEGRAM_TIMEOUT_MS),
       },
     );
     const body = (await response.json()) as {
@@ -166,11 +171,13 @@ async function main(): Promise<number> {
   return EXIT.alert;
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch((error: unknown) => {
-    console.error(
-      `f402_session_watch: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    process.exit(EXIT.error);
-  });
+if (import.meta.main) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((error: unknown) => {
+      console.error(
+        `f402_session_watch: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      process.exit(EXIT.error);
+    });
+}

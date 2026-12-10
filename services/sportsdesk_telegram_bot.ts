@@ -13,10 +13,10 @@
  *     Midday Steam Pulse, and Evening Settlement Recaps.
  *  5. Interactive Chat Commands: /start, /miniapp, /report, /forensics, /watchlist, /check <ID>, /alert_test.
  */
-
 import crypto from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { z } from "zod";
 
 export interface WatchListAccount {
   readonly customerId: string;
@@ -88,6 +88,15 @@ export const REPORT_TYPES = [
 export type ReportGenerator = (type: ScheduledReportTask["reportType"]) => {
   readonly contentHtml: string;
 };
+
+const TelegramApiResultSchema = z
+  .object({
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    description: z.string().optional(),
+    error_code: z.number().optional(),
+  })
+  .passthrough();
 
 interface TelegramApiResult<T> {
   readonly ok: boolean;
@@ -202,6 +211,7 @@ export class SportsDeskTelegramService {
   private readonly scheduledReports: ScheduledReportTask[] = [];
   private readonly fetchSession: Pick<Bun.FetchSession, "fetch" | "close">;
   private reportGenerator: ReportGenerator | null = null;
+  private fatalPollingError: string | null = null;
   private readonly pollingMachine = createStateMachine<TelegramPollingSnapshot>(
     {
       graph: TELEGRAM_POLLING_GRAPH,
@@ -290,7 +300,11 @@ export class SportsDeskTelegramService {
       });
       await res.body?.cancel();
       return true;
-    } catch {
+    } catch (err) {
+      console.warn(
+        "[telegram_bot] API reachability probe failed:",
+        err instanceof Error ? err.message : String(err),
+      );
       return false;
     }
   }
@@ -1151,7 +1165,11 @@ export class SportsDeskTelegramService {
       .flatMap((line): TelegramActivityEntry[] => {
         try {
           return [JSON.parse(line) as TelegramActivityEntry];
-        } catch {
+        } catch (err) {
+          console.warn(
+            "[telegram_bot] skipping malformed activity log line:",
+            err instanceof Error ? err.message : String(err),
+          );
           return [];
         }
       });
@@ -1211,7 +1229,15 @@ export class SportsDeskTelegramService {
             : AbortSignal.timeout(timeoutMs),
         },
       );
-      return (await res.json()) as TelegramApiResult<T>;
+      const raw: unknown = await res.json();
+      const parsed = TelegramApiResultSchema.safeParse(raw);
+      if (!parsed.success) {
+        console.warn(
+          `[telegram_bot] unexpected Telegram API response shape for ${method}: ${parsed.error.message}`,
+        );
+        return raw as TelegramApiResult<T>;
+      }
+      return parsed.data as TelegramApiResult<T>;
     } catch (err) {
       return {
         ok: false,
@@ -1294,6 +1320,11 @@ export class SportsDeskTelegramService {
     return this.pollingMachine.kind;
   }
 
+  /** Why the last poll loop stopped on a permanent auth error (401/403); null otherwise. */
+  public get pollingFatalError(): string | null {
+    return this.fatalPollingError;
+  }
+
   /** Registers TELEGRAM_WEBHOOK_URL with Telegram; refuses without a secret so the endpoint can authenticate callers. */
   public async setWebhook(): Promise<{ ok: boolean; description?: string }> {
     if (!this.webhookUrl) {
@@ -1335,6 +1366,7 @@ export class SportsDeskTelegramService {
 
     const abort = new AbortController();
     let offset = 0;
+    this.fatalPollingError = null;
     console.log("[Telegram] Polling for updates (Ctrl+C to stop)");
 
     let loop!: Promise<void>;
@@ -1353,6 +1385,16 @@ export class SportsDeskTelegramService {
           );
           if (abort.signal.aborted) break;
           if (!res.ok) {
+            // A revoked/invalid token never recovers on its own: stop instead of retrying every
+            // 5s forever, and surface it so the daemon can exit non-zero (see pollingFatalError).
+            if (res.error_code === 401 || res.error_code === 403) {
+              const reason = res.description ?? "no description";
+              this.fatalPollingError = `getUpdates ${res.error_code}: ${reason}`;
+              console.error(
+                `[Telegram] getUpdates rejected (${res.error_code} ${reason}); the bot token is invalid or revoked. Polling stopped; rotate TELEGRAM_BOT_TOKEN.`,
+              );
+              break;
+            }
             console.error(`[Telegram] getUpdates failed: ${res.description}`);
             if (res.error_code === 409) break;
             await Bun.sleep(5_000);

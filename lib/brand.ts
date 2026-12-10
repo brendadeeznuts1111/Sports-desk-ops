@@ -20,6 +20,10 @@ export type SqlColumnName = Brand<string, "SqlColumnName">;
 export type SqlIndexName = Brand<string, "SqlIndexName">;
 export type SqlDomain = Brand<string, "SqlDomain">;
 export type JsonText = Brand<string, "JsonText">;
+/** Binary contract price in integer cents (1..99). */
+export type ContractPriceCents = Brand<number, "ContractPriceCents">;
+/** Non-negative binary contract count. */
+export type ContractCount = Brand<number, "ContractCount">;
 
 const SNAKE = /^[a-z][a-z0-9_]{0,62}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -105,4 +109,48 @@ export function isoTime<const T extends string>(
 export function jsonText(value: string): JsonText {
   if (value.length === 0) throw new TypeError("JsonText must be non-empty");
   return value as JsonText;
+}
+
+export function isContractPriceCents(
+  value: unknown,
+): value is ContractPriceCents {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 99
+  );
+}
+
+/** Validate and brand an integer binary contract price in cents (`1..99`). */
+export function contractPriceCents(value: number): ContractPriceCents {
+  if (!isContractPriceCents(value)) {
+    throw new RangeError(
+      `ContractPriceCents must be an integer in [1, 99] (got ${String(value)})`,
+    );
+  }
+  return value;
+}
+
+/** Convert a dollar probability in `(0, 1)` to integer `ContractPriceCents`, or `null` if out of bounds. */
+export function contractPriceCentsFromDollars(
+  dollars: number,
+): ContractPriceCents | null {
+  if (!Number.isFinite(dollars) || dollars <= 0 || dollars >= 1) return null;
+  const cents = Math.round(dollars * 100);
+  return isContractPriceCents(cents) ? cents : null;
+}
+
+export function isContractCount(value: unknown): value is ContractCount {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+/** Validate and brand a non-negative contract count. */
+export function contractCount(value: number): ContractCount {
+  if (!isContractCount(value)) {
+    throw new RangeError(
+      `ContractCount must be a finite number >= 0 (got ${String(value)})`,
+    );
+  }
+  return value;
 }

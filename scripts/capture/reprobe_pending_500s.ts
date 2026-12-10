@@ -125,7 +125,8 @@ async function latestScratchDir(root: string): Promise<string | null> {
     try {
       if (!statSync(join(root, rel)).isDirectory()) continue;
     } catch {
-      continue; // broken symlink or raced deletion
+      // ignore: skip broken symlink or vanished entry during scan
+      continue;
     }
     dirs.push(rel);
   }

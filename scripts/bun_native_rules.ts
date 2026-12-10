@@ -66,6 +66,7 @@ function readText(path: string): string | null {
   try {
     return readFileSync(path, "utf8");
   } catch {
+    // ignore: optional file reader returns null for missing paths
     return null;
   }
 }
@@ -74,6 +75,7 @@ function isRegularFile(path: string): boolean {
   try {
     return lstatSync(path).isFile();
   } catch {
+    // ignore: missing path returns false for isFile check
     return false;
   }
 }
@@ -100,6 +102,7 @@ export function envFiles(root: string): string[] {
   try {
     names = readdirSync(root);
   } catch {
+    // ignore: missing directory returns empty entry list
     return [];
   }
   return names
@@ -463,6 +466,7 @@ export function checkGlobalInstalls(root: string): RuleResult[] {
     try {
       if (statSync(full).size > 512_000) continue;
     } catch {
+      // ignore: skip vanished or unreadable file during rule scan
       continue;
     }
     const text = readText(full);

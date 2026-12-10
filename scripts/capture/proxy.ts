@@ -1,3 +1,4 @@
+import { countOccurrences } from "../../lib/text_count.ts";
 /**
  * Proxy handling for the capture data path.
  *
@@ -134,6 +135,7 @@ export function redactProxyUrl(input: string): string {
       url.username.length > 0 || url.password.length > 0 ? "<redacted>@" : "";
     return `${url.protocol}//${credentials}${url.host}`;
   } catch {
+    // ignore: malformed proxy URL fails closed to redacted placeholder
     return "<redacted>";
   }
 }
@@ -164,6 +166,7 @@ function hasUrlCredentials(value: string): boolean {
     );
     return url.username.length > 0 || url.password.length > 0;
   } catch {
+    // ignore: malformed proxy URL returns false for credential check
     return false;
   }
 }
@@ -234,7 +237,7 @@ function splitHostPort(entry: string): {
   const candidatePort = match[2];
   if (candidatePort === undefined) return { hostPart: entry, portPart: null };
   // Only treat it as host:port if the host part is not an unbracketed IPv6.
-  if (candidateHost.split(":").length > 2)
+  if (countOccurrences(candidateHost, ":") > 1)
     return { hostPart: entry, portPart: null };
   return {
     hostPart: candidateHost,

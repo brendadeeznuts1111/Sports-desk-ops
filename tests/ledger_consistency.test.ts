@@ -1,3 +1,4 @@
+import { countLines } from "../lib/text_count.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ describe("countFileLines", () => {
       for (const [idx, text] of cases.entries()) {
         const path = `${dir}/case-${idx}.txt`;
         writeFileSync(path, text);
-        expect(countFileLines(path)).toBe(text.split("\n").length);
+        expect(countFileLines(path)).toBe(countLines(text));
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -351,9 +352,7 @@ describe("the committed ledger", () => {
     // The regression, at full strength: counts, tag counts, prose total, surface flags, capture
     // references and file citations. It fails on the ledger as it stood (12 issues: 4 numbers,
     // 8 capture ids that named no capture).
-    const manifest = await loadManifestIndex(
-      resolve(ROOT, "docs/evidence/captures"),
-    );
+    const manifest = loadManifestIndex(resolve(ROOT, "docs/evidence/captures"));
     expect(
       auditLedger(ledger, spec, {
         root: ROOT,

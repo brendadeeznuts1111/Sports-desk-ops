@@ -109,7 +109,7 @@ if (typeof process !== "undefined" && typeof process.on === "function") {
       );
     });
   } catch {
-    // Unsupported environment fallback
+    // ignore: memoryPressure event listener is unsupported on older runtimes
   }
 }
 
@@ -739,7 +739,11 @@ async function computeUncachedBatchedRanking(
       try {
         const item = JSON.parse(line) as RawBetRow;
         processRow(item);
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[batch_rank_all_players] skipping malformed JSONL bet row:",
+          err instanceof Error ? err.message : String(err),
+        );
         continue;
       }
     }

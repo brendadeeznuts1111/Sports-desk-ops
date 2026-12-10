@@ -22,6 +22,7 @@ import {
   PlistXmlParseError,
   type PlistDict,
 } from "../lib/launchd_plist.ts";
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 
 import {
   flagValue,
@@ -151,7 +152,11 @@ function readPlistFacts(path: string): SessionDoctorFacts["agent"] {
   let xml = "";
   try {
     xml = readFileSync(path, "utf8");
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[f402_session_doctor] failed to read installed launchd plist:",
+      err instanceof Error ? err.message : String(err),
+    );
     return {
       plistPath: path,
       installed: true,
@@ -196,7 +201,7 @@ function readPlistFacts(path: string): SessionDoctorFacts["agent"] {
 }
 
 function gitOutput(tree: string, args: readonly string[]): string | null {
-  const proc = Bun.spawnSync({
+  const proc = spawnSyncBounded({
     cmd: ["git", "-C", tree, ...args],
     stdout: "pipe",
     stderr: "ignore",
@@ -359,6 +364,7 @@ async function readChromeFacts(
       failure: diagnosis.available === true ? null : diagnosis.failure,
     };
   } catch {
+    // ignore: Chrome backend diagnostic probe converts exceptions into structured failure report
     return { probed: true, available: false, failure: "probe-threw" };
   }
 }
@@ -372,6 +378,7 @@ async function agentIdResolvable(): Promise<boolean> {
       )?.trim() ?? "";
     return id !== "";
   } catch {
+    // ignore: locked or unavailable keychain reports agentId as absent
     return false;
   }
 }

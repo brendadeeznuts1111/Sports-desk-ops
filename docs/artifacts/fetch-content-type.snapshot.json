@@ -1,0 +1,558 @@
+{
+  "schemaVersion": 3,
+  "pinnedBunVersion": "1.4.5",
+  "bunVersion": "1.4.5",
+  "bunRevision": "a7733435cf40429e3b35c36072769df2052b80f1",
+  "runtime": {
+    "bun": {
+      "version": "1.4.5",
+      "revision": "a7733435cf40429e3b35c36072769df2052b80f1",
+      "pinned": "1.4.5"
+    },
+    "node": null
+  },
+  "platform": "darwin",
+  "arch": "arm64",
+  "captureMethod": "raw-tcp-socket-bun-listen",
+  "retrySafety": {
+    "freshSocketRetries": false,
+    "pooledKeepAliveRetries": true,
+    "replaysStaleAuthHeaders": true
+  },
+  "requests": [
+    {
+      "name": "string",
+      "category": "primitive",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint8Array",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "3",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint8Array.subarray(1,3)",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "ArrayBuffer",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "3",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "DataView",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint16Array",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "4",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Buffer.from",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(omitted type)",
+      "category": "blob",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(type: \"\")",
+      "category": "blob",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(type: null)",
+      "category": "blob",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(application/json)",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(application/json;charset=utf-8)",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null,
+      "notes": "no double charset"
+    },
+    {
+      "name": "Blob(application/json;charset=UTF-8)",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(Text/Plain)",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "text/plain",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(image/svg+xml)",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "image/svg+xml",
+      "contentLength": "6",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.Archive.blob()",
+      "category": "blob",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "10240",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(untyped).blob()",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "text/plain;charset=utf-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(untyped).arrayBuffer() -> Blob",
+      "category": "blob",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(Blob octet-stream).blob()",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/octet-stream",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(bytes, octet-stream hdr).blob()",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/octet-stream",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(bytes).text() re-encoded string",
+      "category": "primitive",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(bytes).bytes() -> Uint8Array",
+      "category": "buffer-source",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(json).blob()",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "11",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(sample.json)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "12",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(16KB .json)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "16384",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(32KB .json)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "32768",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(33KB .json)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "33792",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(1MB .json)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "1048576",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "fetch(new Request(string))",
+      "category": "primitive",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "fetch(new Request(Blob json))",
+      "category": "blob",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json;charset=utf-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(icon.svg)",
+      "category": "file",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "image/svg+xml",
+      "contentLength": "6",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Bun.file(sample.json).stream()",
+      "category": "stream",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": null,
+      "transferEncoding": "chunked",
+      "cacheControl": null
+    },
+    {
+      "name": "ReadableStream(bytes)",
+      "category": "stream",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": null,
+      "transferEncoding": "chunked",
+      "cacheControl": null
+    },
+    {
+      "name": "ReadableStream(bytes) + explicit Content-Type",
+      "category": "stream",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": null,
+      "transferEncoding": "chunked",
+      "cacheControl": null
+    },
+    {
+      "name": "ReadableStream(bytes) + Content-Type + Content-Length",
+      "category": "stream",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Response(bytes, octet-stream hdr).body piped",
+      "category": "stream",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "AsyncIterable(bytes)",
+      "category": "stream",
+      "contentTypeHeaderName": null,
+      "contentType": null,
+      "contentLength": null,
+      "transferEncoding": "chunked",
+      "cacheControl": null
+    },
+    {
+      "name": "URLSearchParams",
+      "category": "form",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/x-www-form-urlencoded;charset=UTF-8",
+      "contentLength": "3",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "URLSearchParams + explicit Content-Type",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "text/plain",
+      "contentLength": "3",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "FormData",
+      "category": "form",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "multipart/form-data; boundary=----WebKitFormBoundary<random>",
+      "contentLength": "<set>",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "FormData(Blob application/json part)",
+      "category": "form",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "multipart/form-data; boundary=----WebKitFormBoundary<random>",
+      "contentLength": "<set>",
+      "transferEncoding": null,
+      "cacheControl": null,
+      "notes": "part Content-Type=application/json;charset=utf-8"
+    },
+    {
+      "name": "FormData + manual Content-Type (broken)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "multipart/form-data",
+      "contentLength": "165",
+      "transferEncoding": null,
+      "cacheControl": null,
+      "notes": "header omits boundary while body still writes random boundary"
+    },
+    {
+      "name": "Blob(json) + explicit plain-object Content-Type",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/vnd.custom+json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(json) + Headers.set Content-Type",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Blob(json) + tuple-array Content-Type",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "string + Content-Type: \"\" (plain object)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "",
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "string + Content-Type: \"\" (Headers.set)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "",
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "string + Content-Type: \"\" (tuple array)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "",
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "string + Content-Type: undefined (plain object)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "undefined",
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "string + Content-Type: null (plain object)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "null",
+      "contentLength": "5",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint8Array + CONTENT-TYPE uppercase header",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint8Array + explicit mixed-case value (UTF-8)",
+      "category": "precedence",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "Text/Plain; Charset=UTF-8",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": null
+    },
+    {
+      "name": "Uint8Array PUT + Cache-Control",
+      "category": "cache-control",
+      "contentTypeHeaderName": "Content-Type",
+      "contentType": "application/json",
+      "contentLength": "2",
+      "transferEncoding": null,
+      "cacheControl": "public, max-age=3600"
+    }
+  ],
+  "responses": [
+    {
+      "name": "new Response(\"x\")",
+      "contentType": null
+    },
+    {
+      "name": "new Response(Uint8Array)",
+      "contentType": null
+    },
+    {
+      "name": "new Response(ArrayBuffer)",
+      "contentType": null
+    },
+    {
+      "name": "new Response(Buffer)",
+      "contentType": null
+    },
+    {
+      "name": "new Response(Blob untyped)",
+      "contentType": null
+    },
+    {
+      "name": "new Response(Blob json)",
+      "contentType": "application/json;charset=utf-8"
+    },
+    {
+      "name": "new Response(Blob svg)",
+      "contentType": "image/svg+xml"
+    },
+    {
+      "name": "new Response(Archive.blob())",
+      "contentType": null
+    },
+    {
+      "name": "new Response(URLSearchParams)",
+      "contentType": "application/x-www-form-urlencoded;charset=UTF-8"
+    },
+    {
+      "name": "new Response(FormData)",
+      "contentType": "multipart/form-data; boundary=----WebKitFormBoundary<random>"
+    },
+    {
+      "name": "new Response(ReadableStream)",
+      "contentType": null
+    },
+    {
+      "name": "new Response(Bun.file(sample.json))",
+      "contentType": "application/json;charset=utf-8"
+    },
+    {
+      "name": "new Response(Bun.file(icon.svg))",
+      "contentType": "image/svg+xml"
+    }
+  ]
+}

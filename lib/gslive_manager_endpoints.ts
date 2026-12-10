@@ -404,6 +404,7 @@ export async function fetchReportPeriods(options: {
   try {
     return parsePeriodVocabulary(JSON.parse(body));
   } catch {
+    // ignore: non-JSON period vocabulary response returns null
     return null;
   }
 }

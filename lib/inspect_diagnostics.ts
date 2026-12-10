@@ -17,6 +17,7 @@
 
 import { basename, isAbsolute, relative, resolve } from "node:path";
 
+import type { CliInspectContext } from "./cli_inspect.ts";
 import { formatByteCount } from "./format_bytes.ts";
 import { DEFAULT_MAX_PIXELS } from "./image_limits.ts";
 import {
@@ -27,7 +28,7 @@ import {
   sanitizeRouteRecord,
 } from "./inspect_redactor.ts";
 
-type InspectOptions = NonNullable<Parameters<typeof Bun.inspect>[1]>;
+type InspectOptions = CliInspectContext;
 
 const SGR = {
   elevatedBg: "\x1b[48;2;24;30;44m",
@@ -431,7 +432,7 @@ export class BunRequestDiagnostic {
       for (const [name] of jar) names.push(name);
       return Object.freeze(names);
     } catch {
-      // A cookie-jar parse error can quote the raw header, so only the sentinel is surfaced.
+      // ignore: cookie-jar parse error surfaces redacted sentinel instead of raw header
       return Object.freeze([UNREADABLE_COOKIE_JAR]);
     }
   }

@@ -59,6 +59,23 @@ describe("GitHub Actions YAML under YAML 1.2", () => {
     const runs = (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
     expect(runs).toContain("bin/check-innerhtml.ts");
     expect(runs).toContain("tests/dashboard_credentials.test.ts");
+    expect(runs).toContain("bun run artifacts:lock");
+    expect(runs).toContain("bun run check:route-surface");
+    expect(runs).toContain("bun run check:secrets");
+    expect(runs).toContain("bun run audit:secrets");
+    expect(runs).toContain("bun run audit:ops");
+    expect(runs).toContain("bun bin/check-fetch-init.ts");
+    expect(runs).toContain("bun bin/check-signal-honesty.ts");
+    expect(runs).toContain("bun run verify:manager-oracle-slices");
+    expect(runs).toContain("bun run gen:tokens:gate");
+    expect(runs).toContain("bun run test:docs");
+    expect(runs).toContain("bun run test:repo-policies");
+    expect(runs).toContain("bun run test:colocated");
+
+    const verifyRuns = (doc.jobs?.["verify"]?.steps ?? [])
+      .map((step) => step.run ?? "")
+      .join("\n");
+    expect(verifyRuns).toContain("bun run test:colocated");
   });
 });
 
@@ -81,4 +98,19 @@ test("dev pushes run changed verification against a valid main baseline", async 
   expect(text).toContain(
     "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
   );
+
+  const parsed = doc as {
+    jobs?: Record<string, { if?: string; steps?: Array<{ run?: string }> }>;
+  };
+  const verifyRuns = (parsed.jobs?.["verify"]?.steps ?? [])
+    .map((s) => s.run ?? "")
+    .join("\n");
+  expect(verifyRuns).not.toContain("pin:cdn");
+  const cdnJob = parsed.jobs?.["cdn-pin-drift"];
+  expect(cdnJob).toBeDefined();
+  expect(cdnJob?.if).toBe(
+    "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+  );
+  const cdnRuns = (cdnJob?.steps ?? []).map((s) => s.run ?? "").join("\n");
+  expect(cdnRuns).toContain("bun run pin:cdn");
 });

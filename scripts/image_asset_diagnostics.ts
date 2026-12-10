@@ -148,7 +148,7 @@ function resolveInputs(args: readonly string[]): readonly ResolvedInput[] {
       isDirectory = stat.isDirectory();
       isFile = stat.isFile();
     } catch {
-      // Not an existing path; a glob or a directory the scanner will report as empty.
+      // ignore: non-existent CLI path argument is handled as a glob or missing target below
     }
     if (isDirectory) return { label: arg, kind: "dir", dir: arg };
     if (isFile) return { label: arg, kind: "paths", paths: [arg] };

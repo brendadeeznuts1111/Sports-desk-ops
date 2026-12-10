@@ -478,6 +478,7 @@ export function sanitizeReferer(value: string): string {
       url.username.length > 0 || url.password.length > 0 ? `${REDACTED}@` : "";
     return `${url.protocol}//${userinfo}${url.host}${url.pathname}`;
   } catch {
+    // ignore: malformed URL fails closed to REDACTED placeholder
     return REDACTED;
   }
 }
@@ -559,6 +560,7 @@ export function redactUrlForLog(raw: string): string {
     const path = url.pathname.replace(/\d{2,}/g, ":id");
     return `${url.protocol}//${userinfo}${url.host}${path}`;
   } catch {
+    // ignore: malformed URL fails closed to REDACTED placeholder
     return REDACTED;
   }
 }

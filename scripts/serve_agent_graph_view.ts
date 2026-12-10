@@ -35,4 +35,4 @@ if (Bun.env.GRAPH_VIEW_NO_OPEN !== "1") {
 }
 
 console.error("[graph:agent:view] Ctrl+C to stop");
-await server.ref();
+server.ref();

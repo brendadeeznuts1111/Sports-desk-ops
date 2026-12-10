@@ -1,7 +1,10 @@
 /**
- * Host-realm Code Mode factory — MCP / desk spine only.
- * Profile snapshot tools live in the guest path (`quickjs_code_mode.ts`), not here.
+ * Sandboxed desk-spine Code Mode factory — MCP / desk spine only.
+ * Executes guest cells inside the QuickJS WASM sandbox (`lib/codemode_macro_sandbox.ts`)
+ * via `CodeModeRunner` with zero network/fs/env globals. Profile snapshot tools live in
+ * the dedicated profile guest path (`lib/quickjs_code_mode.ts`), not here.
  */
+import { resolve } from "node:path";
 import { z } from "zod";
 import {
   runCheckSorSlippageTool,
@@ -18,8 +21,44 @@ import {
   type WagerSoAMetrics,
 } from "./bridge_3c_reader.ts";
 import { CodeModeRunner } from "./code_mode.ts";
+import { McpToolHandler } from "./mcp_tool_handler.ts";
+import { WorkspacePathGuard } from "./workspace_path_guard.ts";
 
-/** Host runner: `Bun.Transpiler` + `AsyncFunction` — cells can reach Bun/process. */
+const REPO_ROOT = resolve(import.meta.dir, "..");
+const MAX_HOST_JSON_FILE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Explicit allowlisted workspace directories reachable by the `read_json_file`
+ * host binding. Guest code has zero direct filesystem access; only `.json`
+ * artifacts inside these directories may be read.
+ */
+const CODE_MODE_HOST_ALLOWED_JSON_DIRS = [
+  "data",
+  "docs",
+  "config",
+  "tests/fixtures",
+  "scratch",
+  "dist",
+] as const;
+
+function resolveAllowlistedJsonPath(
+  rawPath: string,
+  repoRoot: string = REPO_ROOT,
+): string {
+  return WorkspacePathGuard.resolveAllowlistedPath(rawPath, {
+    repoRoot,
+    allowedDirs: CODE_MODE_HOST_ALLOWED_JSON_DIRS,
+    allowedExtensions: [".json"],
+    bindingName: "read_json_file",
+    errorCode: "ERR_CODE_MODE_PATH_FORBIDDEN",
+  });
+}
+
+/**
+ * Sandboxed desk-spine runner: strips TypeScript via `Bun.Transpiler` and
+ * executes cells inside the isolated QuickJS WASM sandbox (`CodeModeRunner`),
+ * exposing only the 10 explicit allowlisted read-only desk/data bindings below.
+ */
 export function createSportsdeskCodeModeHostRunner(): CodeModeRunner {
   const runner = new CodeModeRunner();
 
@@ -108,14 +147,25 @@ export function createSportsdeskCodeModeHostRunner(): CodeModeRunner {
 
   runner.registerTool({
     name: "read_json_file",
-    description: "Reads and parses a local JSON file directly from disk.",
+    description:
+      "Allowlisted host binding: reads and parses a .json file confined to approved workspace data directories (data/, docs/, config/, tests/fixtures/, scratch/, dist/; max 2 MiB).",
     parameters: z.object({
       path: z.string(),
     }),
     handler: async (args: { path: string }) => {
-      const file = Bun.file(args.path);
+      const safePath = resolveAllowlistedJsonPath(args.path, REPO_ROOT);
+      const file = Bun.file(safePath);
       if (!(await file.exists())) {
-        throw new Error(`File not found: ${args.path}`);
+        throw new Error(
+          McpToolHandler.redactErrorText(
+            `ERR_CODE_MODE_FILE_NOT_FOUND: File not found: ${args.path}`,
+          ),
+        );
+      }
+      if (file.size > MAX_HOST_JSON_FILE_BYTES) {
+        throw new Error(
+          `ERR_CODE_MODE_FILE_TOO_LARGE: JSON file exceeds ${MAX_HOST_JSON_FILE_BYTES} byte limit.`,
+        );
       }
       return file.json();
     },

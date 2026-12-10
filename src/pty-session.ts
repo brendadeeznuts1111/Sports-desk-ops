@@ -38,6 +38,7 @@ async function loadDefaultLut(): Promise<
     };
     return generated.PROFILE_THEME_LUT ?? {};
   } catch {
+    // ignore: generated profile theme LUT is optional before codegen
     return {};
   }
 }
@@ -112,7 +113,7 @@ export async function spawnProfiledPty(
     process.stdin.on("data", onInput);
   }
 
-  proc.exited.finally(() => {
+  void proc.exited.finally(() => {
     process.stdout.off("resize", onResize);
     if (raw) {
       process.stdin.off("data", onInput);

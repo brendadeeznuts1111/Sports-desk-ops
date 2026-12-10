@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "metric": "handwritten-venue-unions",
+  "total": 8,
+  "files": {
+    "lib/canonical_combo_index.ts": 1,
+    "lib/execution_decision.ts": 1,
+    "lib/rbac_governance.ts": 2,
+    "lib/rebet_engine.ts": 2,
+    "lib/weight_tier_market_resolve.ts": 1,
+    "lib/weight_tier_stream_signals.ts": 1
+  }
+}

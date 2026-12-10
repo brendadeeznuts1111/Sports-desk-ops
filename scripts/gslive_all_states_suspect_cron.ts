@@ -324,7 +324,11 @@ export async function fetchLiveGSLiveBetReport(opts: {
     if (!res.ok) return null;
     const data = (await res.json()) as { bets?: unknown[] };
     return Array.isArray(data?.bets) ? data.bets : null;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[gslive_suspect_cron] ajax.php request failed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

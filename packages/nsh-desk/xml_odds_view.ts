@@ -324,7 +324,7 @@ function xmlOddsSoaFailureReason(status: number, bodyText: string): string {
       }
     }
   } catch {
-    // A non-JSON failure body is only a status; fall through to the HTTP reason.
+    // ignore: non-JSON failure body falls through to HTTP status message below
   }
   return `GET ${XML_ODDS_SOA_PATH} failed: HTTP ${status}`;
 }

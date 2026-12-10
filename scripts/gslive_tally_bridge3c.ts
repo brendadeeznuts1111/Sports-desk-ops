@@ -296,7 +296,9 @@ export async function runBridge3c(
   if (values["no-r2"]) process.exit(0);
 
   const result = await publishGsliveTallyRollup(rollup);
-  const publicStatus = await fetch(result.publicUrl)
+  const publicStatus = await fetch(result.publicUrl, {
+    signal: AbortSignal.timeout(15_000),
+  })
     .then((r) => r.status)
     .catch(() => -1);
   console.log(

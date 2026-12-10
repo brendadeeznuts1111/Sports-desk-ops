@@ -6,14 +6,14 @@ This guide details the integration of automated scheduled reporting and risk sur
 
 ## 1. Operational Scheduling Cadences (America/New_York)
 
-| Job ID                          | Cadence                | Cron Syntax (NYC) | Cron Syntax (UTC) | Output Format | Target Action / Script                                  | Operational Objective                                                                      |
-| :------------------------------ | :--------------------- | :---------------- | :---------------- | :------------ | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
-| **`hourly_snipers`**            | Hourly (:00)           | `0 * * * *`       | `0 * * * *`       | JSON          | `sportsdesk_cli.ts winners -p 24h`                      | Intra-day sniper surveillance; flags sharp accounts hitting max limits on opening numbers. |
-| **`morning_audit_bundle`**      | Daily 08:00 EDT        | `0 8 * * *`       | `0 12 * * *`      | Table         | `./run_reports.sh --format table`                       | Morning briefing generating the complete 7-report auditable surveillance bundle.           |
-| **`midday_steam_pulse`**        | Daily 13:00 EDT        | `0 13 * * *`      | `0 17 * * *`      | JSON          | `sportsdesk_cli.ts winners -p 7d --league NBA -m total` | Midday pulse detecting line moves, steam originations, and in-play velocity.               |
-| **`evening_settlement_recap`**  | Daily 23:00 EDT        | `0 23 * * *`      | `0 3 * * *`       | Table         | `./run_reports.sh --format table`                       | Daily settlement figures, net house hold deficit/profit, and 50% agent liability balances. |
-| **`weekly_settlement_rollup`**  | Monday 00:05 EDT       | `5 0 * * 1`       | `5 4 * * 1`       | CSV           | `./run_reports.sh --format csv`                         | Weekly 7-day settlement week rollup exported into timestamped CSV sheets.                  |
-| **`monthly_leaderboard_sweep`** | 1st of month 00:10 EDT | `10 0 1 * *`      | `10 4 1 * *`      | CSV           | `sportsdesk_cli.ts leaderboard -p month --limit 50`     | 30-day dual-sided leaderboard review and lifetime house hold pillar rankings.              |
+| Job ID                          | Cadence                | Cron Syntax (NYC) | Cron Syntax (UTC) | Output Format | Target Action / Script                                      | Operational Objective                                                                      |
+| :------------------------------ | :--------------------- | :---------------- | :---------------- | :------------ | :---------------------------------------------------------- | :----------------------------------------------------------------------------------------- |
+| **`hourly_snipers`**            | Hourly (:00)           | `0 * * * *`       | `0 * * * *`       | JSON          | `cli/sportsdesk_cli.ts winners -p 24h`                      | Intra-day sniper surveillance; flags sharp accounts hitting max limits on opening numbers. |
+| **`morning_audit_bundle`**      | Daily 08:00 EDT        | `0 8 * * *`       | `0 12 * * *`      | Table         | `./scripts/deploy/run_reports.sh --format table`            | Morning briefing generating the complete 7-report auditable surveillance bundle.           |
+| **`midday_steam_pulse`**        | Daily 13:00 EDT        | `0 13 * * *`      | `0 17 * * *`      | JSON          | `cli/sportsdesk_cli.ts winners -p 7d --league NBA -m total` | Midday pulse detecting line moves, steam originations, and in-play velocity.               |
+| **`evening_settlement_recap`**  | Daily 23:00 EDT        | `0 23 * * *`      | `0 3 * * *`       | Table         | `./scripts/deploy/run_reports.sh --format table`            | Daily settlement figures, net house hold deficit/profit, and 50% agent liability balances. |
+| **`weekly_settlement_rollup`**  | Monday 00:05 EDT       | `5 0 * * 1`       | `5 4 * * 1`       | CSV           | `./scripts/deploy/run_reports.sh --format csv`              | Weekly 7-day settlement week rollup exported into timestamped CSV sheets.                  |
+| **`monthly_leaderboard_sweep`** | 1st of month 00:10 EDT | `10 0 1 * *`      | `10 4 1 * *`      | CSV           | `cli/sportsdesk_cli.ts leaderboard -p month --limit 50`     | 30-day dual-sided leaderboard review and lifetime house hold pillar rankings.              |
 
 ---
 
@@ -214,7 +214,7 @@ const steamJob = Bun.cron("0 17 * * *", async () => {
     "[Midday Pulse] Calculating steam originations and line moves...",
   );
   const proc = Bun.spawn(
-    ["./run_reports.sh", "--format", "json", "--sync-r2"],
+    ["./scripts/deploy/run_reports.sh", "--format", "json", "--sync-r2"],
     {
       stdout: "inherit",
       stderr: "inherit",
@@ -273,24 +273,24 @@ import {
 
 ```bash
 # Run all 7 reports immediately with table output
-./run_reports.sh --format table
+./scripts/deploy/run_reports.sh --format table
 
 # Run and automatically upload to Cloudflare R2
-./run_reports.sh --format table --sync-r2
+./scripts/deploy/run_reports.sh --format table --sync-r2
 
 # Run weekly CSV settlement export
-./run_reports.sh --format csv
+./scripts/deploy/run_reports.sh --format csv
 
 # Launch the interactive SportsDesk CLI cron runner
-bun sportsdesk_cli.ts cron --cadence hourly
+bun cli/sportsdesk_cli.ts cron --cadence hourly
 
 # Execute single-pass automated docs error finding & schema audit
-bun sportsdesk_cli.ts docs --audit
-# or: bun run docs:audit
+bun cli/sportsdesk_cli.ts docs --audit
+# or: bun run docs:audit:portal
 
 # Launch continuous in-process docs error audit surveillance daemon (hourly UTC)
-bun sportsdesk_cli.ts docs --watch
-# or: bun run docs:watch
+bun cli/sportsdesk_cli.ts docs --watch
+# or: bun run docs:audit:portal:watch
 ```
 
 ---

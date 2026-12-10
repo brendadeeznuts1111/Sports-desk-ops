@@ -146,7 +146,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
       hierRes,
       bunSurfRes,
       bunSnapRes,
-    ] = await Promise.all([
+    ] = [
       Bun.spawn([process.execPath, "x", "--no-install", "dx", "modes", "9"], {
         cwd: ROOT,
         stdout: "pipe",
@@ -217,7 +217,7 @@ describe("Zero root command scripts & bun x CLI workspace contract", () => {
         [process.execPath, "x", "--no-install", "bun-dts-snapshot", "--help"],
         { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
       ),
-    ]);
+    ];
 
     const [
       dxOut,

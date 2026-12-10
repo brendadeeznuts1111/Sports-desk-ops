@@ -2,7 +2,8 @@
 
 Owner: Lead. Freeze for `fraud-core` (lib + CLI + tests) and `fraud-ui` (Client half).
 Bundle: `dsh-plugin-security/` (package `dsh-plugin-sportsdesk-security`). Host half is Lead-owned.
-Tool namespace: `fraud_*` (the name `sportsdesk_security` is ALREADY TAKEN by the existing
+Tool namespace: one `fraud` tool whose `view` selects `status`, `bets`, `queue`, `ip_graph`,
+`weblog`, `patterns`, `explore`, `model`, `dossier` or `research` (the name `sportsdesk_security` is ALREADY TAKEN by the existing
 secrets/captures/identifiers scanner in `dsh-plugin/index.js:6137` — do not collide).
 
 ## Why
@@ -353,11 +354,12 @@ Data quality: `SOURCE_STALE`, `SOURCE_EPHEMERAL` (unmanifested corpus), `SUSPECT
 
 ## Host half (Lead)
 
-Tools (all shell `bun run cli/sportsdesk_fraud_cli.ts … --json --root <repoPath>`):
-`fraud_status`, `fraud_bets`, `fraud_queue`, `fraud_ip_graph`, `fraud_weblog`, `fraud_patterns`,
-`fraud_explore`, `fraud_model` (actions report/fit/score; `fit` requires exactly `confirm: true`),
-`fraud_dossier`, `fraud_research`. Read tools return the CLI payload unchanged on success;
-failure → `{ available: false, reason: <CLI code>, message, command, cli }`. `fraud_status`'s
+Tools (all shell `bun run cli/sportsdesk_fraud_cli.ts … --json --root <repoPath>`): one `fraud`
+tool whose required `view` is `status`, `bets`, `queue`, `ip_graph`, `weblog`, `patterns`,
+`explore`, `model` (actions report/fit/score; `fit` requires exactly `confirm: true`), `dossier` or
+`research`; an unknown `view` is refused with `invalid_arguments`. Read views return the CLI payload
+unchanged on success;
+failure → `{ available: false, reason: <CLI code>, message, command, cli }`. `status`'s
 description names every source id in canonical order and states the `sources[]` + `sourceMatrix`
 one-row-per-source contract (a missing source reports its reason; a null record count is not
 counted, never 0).
@@ -410,7 +412,7 @@ bun test tests/fraud_logs.test.ts tests/fraud_patterns.test.ts tests/fraud_model
   tests/fraud_cli.test.ts
 bun fmt --check lib/fraud_logs.ts lib/fraud_patterns.ts lib/fraud_model.ts \
   cli/sportsdesk_fraud_cli.ts config/fraud-model.json
-bun --bun run oxlint --deny-warnings lib/fraud_logs.ts lib/fraud_patterns.ts \
+bun run lint:check -- lib/fraud_logs.ts lib/fraud_patterns.ts \
   lib/fraud_model.ts cli/sportsdesk_fraud_cli.ts
 bun run cli/sportsdesk_fraud_cli.ts status --json
 bun run cli/sportsdesk_fraud_cli.ts patterns --json
@@ -422,7 +424,7 @@ fraud-ui:
 ```sh
 node --check dsh-plugin-security/client.js
 bun fmt --check dsh-plugin-security/client.js dsh-plugin-security/locale/*.json
-bun --bun run oxlint --deny-warnings dsh-plugin-security/client.js
+bun run lint:check -- dsh-plugin-security/client.js
 ```
 
 Acceptance: all commands exit 0 (or documented refusal), every answer carries source states and

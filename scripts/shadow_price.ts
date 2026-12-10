@@ -109,7 +109,7 @@ export function runShadowPricing(
     db.run("PRAGMA cache_size = -64000;"); // 64MB cache
     db.run("PRAGMA temp_store = MEMORY;");
   } catch {
-    // Ignore pragma failures on restricted instances
+    // ignore: SQLite performance pragmas are optional on restricted instances
   }
 
   try {

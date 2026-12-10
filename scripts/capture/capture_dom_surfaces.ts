@@ -35,6 +35,7 @@ import {
   type LiveArtifactSpec,
   type LiveCaptureRecord,
 } from "../../lib/live_capture.ts";
+import { sha256Hex } from "../../lib/shared_primitives.ts";
 
 const root = join(import.meta.dir, "../..");
 
@@ -62,10 +63,6 @@ function flagValue(args: readonly string[], name: string): string | null {
 
 function hasFlag(args: readonly string[], name: string): boolean {
   return args.includes(name);
-}
-
-function sha256Hex(text: string): string {
-  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
 }
 
 function failedRecord(

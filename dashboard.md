@@ -1,6 +1,6 @@
 # 📊 SportsDesk & Fantasy402 Real-Time Surveillance Dashboard
 
-> Live Risk Telemetry · Real-time Bettor Profiling & Sharp Rating · Desk Hotline: [Demodev Desk](https://t.me/demodevdeskbot)
+> Live Risk Telemetry · Real-time Bettor Profiling & Sharp Rating · Desk Hotline: [Desk OPS](https://t.me/DeskByOps_bot)
 
 ---
 
@@ -83,12 +83,12 @@
 
 > Resolver Backend: `system` (macOS non-blocking system API) · Cache: `256 entries` (30s TTL) · Auto-warmed via `dns.prefetch`
 
-| Endpoint Host                                 | Port  | Service Component                  | Pre-warm Status |
-| :-------------------------------------------- | :---: | :--------------------------------- | :-------------: |
-| `fantasy402.com`                              | `443` | Fantasy402 Manager Portal          | 🟢 `PREFETCHED` |
-| `pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` | `443` | Cloudflare R2 Public Gateway       | 🟢 `PREFETCHED` |
-| `api.telegram.org`                            | `443` | Telegram Bot API (@demodevdeskbot) | 🟢 `PREFETCHED` |
-| `clob.polymarket.com`                         | `443` | Polymarket CLOB Trading API        | 🟢 `PREFETCHED` |
+| Endpoint Host                                 | Port  | Service Component                 | Pre-warm Status |
+| :-------------------------------------------- | :---: | :-------------------------------- | :-------------: |
+| `fantasy402.com`                              | `443` | Fantasy402 Manager Portal         | 🟢 `PREFETCHED` |
+| `pub-d061f943df0e4477ba7ff200721eddb1.r2.dev` | `443` | Cloudflare R2 Public Gateway      | 🟢 `PREFETCHED` |
+| `api.telegram.org`                            | `443` | Telegram Bot API (@DeskByOps_bot) | 🟢 `PREFETCHED` |
+| `clob.polymarket.com`                         | `443` | Polymarket CLOB Trading API       | 🟢 `PREFETCHED` |
 
 ---
 
@@ -145,7 +145,7 @@ curl -sS http://127.0.0.1:4022/api/customers | jq '{cohorts, provenance}'
 
 ### 🧪 Bun test harness — runtime beats stale `@types/bun`
 
-Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --types`:
+Current pin: `Bun 1.4.5` (`a7733435c`). The table below was first measured on `1.4.4` (`38afee6c84…`). When TypeScript and `bun test` disagree, trust the runner and `./bin/dx bun --strict`:
 
 | Surface                                 | Declarations said                    | Runtime / tests use                                                     |
 | :-------------------------------------- | :----------------------------------- | :---------------------------------------------------------------------- |

@@ -48,6 +48,7 @@ import {
   buildGovernanceDashboardSection,
   buildGovernanceReport,
 } from "../lib/rbac_governance.ts";
+import { asRecord as rec } from "../lib/json_fetch.ts";
 
 interface ApiResult {
   readonly path: string;
@@ -58,12 +59,6 @@ interface ApiResult {
 }
 
 type Json = Record<string, unknown>;
-
-function rec(value: unknown): Json | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Json)
-    : null;
-}
 
 function arr(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];

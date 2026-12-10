@@ -19,6 +19,8 @@
     "./panels": "./src/panels/index.tsx",
     "./shadow-pricing": "./src/shadow_pricing/index.tsx",
     "./runtime-flags": "./src/runtime_flags.ts",
+    "./search-index-hash": "./src/search_index_hash.ts",
+    "./search-index-hydrator": "./src/search_index_hydrator.ts",
     "./terminal-catalog": "./src/terminal_catalog.ts",
     "./theme": "./src/theme.ts",
     "./styles": "./src/dashboard_styles.ts",
@@ -27,23 +29,22 @@
     "./styles/reset.css": "./src/styles/reset.css"
   },
   "files": [
-    "src",
+    "src/**",
+    "!src/**/*.{test,spec}.{ts,tsx}",
     "dist"
   ],
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",
     "lint": "bun run --cwd ../.. lint:canary -- packages/ui/src",
-    "test": "bun test --no-script --cwd ../.. tests/dashboard_ui_panels.test.tsx tests/dashboard_ui_hydration.test.tsx tests/dashboard_shadow_panel.test.tsx tests/dashboard_build_and_markdown.test.ts tests/workspace_packs.test.ts",
+    "test": "bun test --no-script --cwd ../.. tests/dashboard_ui_panels.test.tsx tests/dashboard_ui_hydration.test.tsx tests/dashboard_shadow_panel.test.tsx tests/dashboard_build_and_markdown.test.ts tests/workspace_packs.test.ts tests/search_index_hash.test.ts tests/search_index_hydrator.test.ts tests/quick_search_wire.test.ts",
     "build": "bun --cwd ../.. scripts/build_dashboard.ts"
   },
   "dependencies": {
     "@sportsdesk-ops/contracts": "workspace:*",
-    "react": "catalog:",
-    "react-dom": "catalog:"
+    "react": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "@types/react": "catalog:",
-    "@types/react-dom": "catalog:"
+    "@types/react": "catalog:"
   }
 }

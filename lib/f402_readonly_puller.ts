@@ -21,11 +21,6 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { replaceIpsInText, textContainsIp } from "./f402_ip_text.ts";
 
 import {
-  parseCustomerAdminListEnvelope,
-  redactCustomerAdminListEnvelope,
-  summarizeCustomerAdminList,
-} from "./f402_customer_admin_list.ts";
-import {
   parseDeletedTransactionHistoryEnvelope,
   summarizeDeletedTransactionHistory,
 } from "./f402_deleted_transaction_history.ts";
@@ -67,15 +62,15 @@ export const F402_PULL_DEFAULT_OUT_DIR = "/workspace/f402-pull";
 export const F402_PULL_DEFAULT_BASE_URL = "https://www.fantasy402.com";
 export const F402_PULL_BASE_URL_ENV = "F402_BASE_URL";
 export const F402_PULL_DEFAULT_INTERVAL_MS = 1000;
-export const F402_PULL_DEFAULT_REFRESH_AFTER_MS = 15 * 60_000;
-export const F402_PULL_CHECKPOINT_VERSION = 1 as const;
-export const F402_PULL_MAX_RETRIES = 5;
-export const F402_PULL_BACKOFF_CAP_MS = 30_000;
+const F402_PULL_DEFAULT_REFRESH_AFTER_MS = 15 * 60_000;
+const F402_PULL_CHECKPOINT_VERSION = 1 as const;
+const F402_PULL_MAX_RETRIES = 5;
+const F402_PULL_BACKOFF_CAP_MS = 30_000;
 
 export type F402PullPhase =
   "census" | "contract" | "transactions" | "weblog" | "wagers";
 
-export type F402PullerErrorCode =
+type F402PullerErrorCode =
   | "allowlist"
   | "auth"
   | "http"
@@ -173,7 +168,7 @@ export function containsRawIp(value: unknown): boolean {
   return false;
 }
 
-export interface PaceClock {
+interface PaceClock {
   now(): number;
   sleep(ms: number): Promise<void>;
 }
@@ -215,7 +210,7 @@ export function backoffDelayMs(
   return exp;
 }
 
-export interface F402PullCheckpoint {
+interface F402PullCheckpoint {
   readonly version: typeof F402_PULL_CHECKPOINT_VERSION;
   readonly phase: F402PullPhase;
   readonly agentId: string;
@@ -310,7 +305,7 @@ export function parseCheckpoint(raw: unknown): F402PullCheckpoint {
   };
 }
 
-export function checkpointPath(outDir: string): string {
+function checkpointPath(outDir: string): string {
   return join(outDir, "checkpoint.json");
 }
 
@@ -476,26 +471,12 @@ export function resolvePullBaseUrl(
   return F402_PULL_DEFAULT_BASE_URL;
 }
 
-export interface ManagerPostOptions {
-  readonly operation: PullReadOnlyOp;
-  readonly fields: Record<string, string>;
-  readonly session: F402Session;
-  readonly baseUrl?: string;
-  readonly fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
-  readonly timeoutMs?: number;
-}
-
 /** Controller for a puller op. Report is only used for verified Report reads. */
-export function pullOpController(
-  operation: PullReadOnlyOp,
-): "Manager" | "Report" {
+function pullOpController(operation: PullReadOnlyOp): "Manager" | "Report" {
   return operation === "getWagersByFigureDate" ? "Report" : "Manager";
 }
 
-export function buildPullUrl(
-  baseUrl: string,
-  operation: PullReadOnlyOp,
-): string {
+function buildPullUrl(baseUrl: string, operation: PullReadOnlyOp): string {
   const op = assertPullReadOnly(operation);
   const base = baseUrl.replace(/\/+$/, "");
   return `${base}/cloud/api/${pullOpController(op)}/${op}`;
@@ -521,7 +502,7 @@ export function formatGradedDate(isoDate: string): string {
   return `${match[2]}-${match[3]}-${match[1]}`;
 }
 
-export function buildFormBody(fields: Record<string, string>): string {
+function buildFormBody(fields: Record<string, string>): string {
   return new URLSearchParams(fields).toString();
 }
 
@@ -529,11 +510,11 @@ async function readResponseText(response: Response): Promise<string> {
   return await response.text();
 }
 
-export function isRetryableStatus(status: number): boolean {
+function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
-export interface PullClientOptions {
+interface PullClientOptions {
   readonly session: F402Session;
   readonly baseUrl?: string;
   readonly fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
@@ -675,7 +656,7 @@ export class F402PullClient {
   }
 }
 
-export interface HierarchyRow {
+interface HierarchyRow {
   readonly agentId: string;
   readonly masterAgentId: string;
   readonly level: number;
@@ -838,7 +819,7 @@ export interface SessionProvider {
   refresh(options?: RefreshF402SessionOptions): Promise<F402Session>;
 }
 
-export function defaultSessionProvider(): SessionProvider {
+function defaultSessionProvider(): SessionProvider {
   return {
     read: () => readF402Session(),
     async ensure(options) {
@@ -913,7 +894,7 @@ function nowIso(clock?: PaceClock): string {
   return new Date((clock ?? createPaceClock()).now()).toISOString();
 }
 
-export interface CensusResult {
+interface CensusResult {
   readonly agentCount: number;
   readonly playerCount: number;
   readonly maxLevel: number;
@@ -1031,7 +1012,7 @@ export async function runCensus(
   return result;
 }
 
-export interface ContractResult {
+interface ContractResult {
   readonly customerId: string;
   readonly datedStart: string;
   readonly datedCount: number;
@@ -1113,7 +1094,7 @@ export async function runContract(
   return result;
 }
 
-export interface TransactionsResult {
+interface TransactionsResult {
   readonly attempted: number;
   readonly completed: number;
   readonly skipped: number;
@@ -1197,7 +1178,7 @@ export async function runTransactions(
   return { attempted: customerIds.length, completed, skipped };
 }
 
-export interface WeblogResult {
+interface WeblogResult {
   readonly dates: readonly string[];
   readonly completed: number;
   readonly skipped: number;
@@ -1300,7 +1281,7 @@ function stringFields(
   return out;
 }
 
-export interface WagersResult {
+interface WagersResult {
   readonly pendingRows: number;
   readonly tickerRows: number;
   readonly gradedDates: readonly string[];
@@ -1453,7 +1434,7 @@ export async function runWagers(
       try {
         parseFigureDateWagersPayload(raw);
       } catch {
-        // Persist the raw body even if the envelope is unexpected.
+        // ignore: unexpected figure-date envelope shape still persists raw response body
       }
       writeRawJson(
         ctx.outDir,
@@ -1499,22 +1480,5 @@ export async function runWagers(
     figureDateAttempted,
     figureDateCompleted,
     figureDateSkipped,
-  };
-}
-
-/** Test helper: getCustomerAdmin / getPlayers remain callable and gated. */
-export async function postAllowlisted(
-  client: F402PullClient,
-  operation: PullReadOnlyOp,
-  fields: Record<string, string>,
-): Promise<unknown> {
-  return await client.post(operation, fields);
-}
-
-export function parseCustomerAdmin(payload: unknown) {
-  const parsed = parseCustomerAdminListEnvelope(payload);
-  return {
-    envelope: redactCustomerAdminListEnvelope(parsed),
-    summary: summarizeCustomerAdminList(parsed),
   };
 }

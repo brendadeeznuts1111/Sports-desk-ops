@@ -19,7 +19,6 @@
  *   bun scripts/validate_wagers_field_contract.ts
  */
 
-import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
 export type IssueLevel = "fail" | "warn";
@@ -328,7 +327,7 @@ export async function validateWagersFieldContract(
       continue;
     }
     const bytes = await file.bytes();
-    const sha = createHash("sha256").update(bytes).digest("hex");
+    const sha = Bun.SHA256.hash(bytes, "hex");
     if (typeof def.sha256 !== "string" || sha !== def.sha256) {
       issues.push({
         level: "fail",

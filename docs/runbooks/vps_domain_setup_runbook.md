@@ -1,6 +1,6 @@
 # SportsDesk & Fantasy402 Production VPS & Domain Deployment Runbook
 
-This guide details the deployment of the **SportsDesk & Fantasy402 Ops Daemon**, **Telegram Bot (@demodevdeskbot)**, **Telegram Mini App (TMA)**, and **Live Bettor Churn Dashboard** on your public domain or cloud VPS.
+This guide details the deployment of the **SportsDesk & Fantasy402 Ops Daemon**, **Telegram Bot (@DeskByOps_bot)**, **Telegram Mini App (TMA)**, and **Live Bettor Churn Dashboard** on your public domain or cloud VPS.
 
 ## 1. Automated 1-Step Deployment
 
@@ -36,4 +36,8 @@ The script automatically:
 | :------------------ | :-------------------------------------------------------------------------------------------- | :------------------------------------- |
 | **Systemd Service** | `systemctl status sportsdesk-ops`                                                             | `Active: active (running)`             |
 | **Public Health**   | `bun -e 'const r = await fetch("https://desk.yourdomain.com/health"); console.log(r.status)'` | `200`                                  |
-| **Telegram Bot**    | `https://t.me/demodevdeskbot`                                                                 | Interactive `/start` menu and Mini App |
+| **Telegram Bot**    | `https://t.me/DeskByOps_bot`                                                                  | Interactive `/start` menu and Mini App |
+
+The current bot is **Desk OPS** (`@DeskByOps_bot`). The deploy script writes
+`TELEGRAM_BOT_USERNAME=DeskByOps_bot` into `/opt/sportsdesk-ops/.env` and **upserts** it on every
+redeploy, so a bot rename only needs a redeploy (and a fresh token) rather than a hand-edited env.

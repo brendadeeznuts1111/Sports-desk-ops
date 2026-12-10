@@ -35,6 +35,7 @@ import { extractContests } from "./contests.ts";
 import { readBoardFile } from "./game_admin_board.ts";
 import { readAnalysisReport } from "./analysis_report.ts";
 import { readScoreboardFile } from "./scoreboard.ts";
+import { sha256Hex } from "./shared_primitives.ts";
 
 export type LiveBuilder = "live-bets" | "live-wagers" | "raw";
 
@@ -179,6 +180,7 @@ export function measuredRows(
   try {
     payload = JSON.parse(bodyText);
   } catch {
+    // ignore: non-JSON capture response body returns null
     return null;
   }
   if (source.builder === "live-bets") return readPendingRows(payload).length;
@@ -485,7 +487,11 @@ export async function readCaptureHealth(
     const parsed = JSON.parse(text) as LiveCaptureHealth;
     if (parsed?.schemaVersion !== 1) return null;
     return parsed;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[live_capture] failed to parse live capture health JSON:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }
@@ -543,10 +549,6 @@ function safeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   // 200 display columns, never split through a wide character.
   return clipDisplay(message, 200);
-}
-
-function sha256Hex(text: string): string {
-  return new Bun.CryptoHasher("sha256").update(text).digest("hex");
 }
 
 /**

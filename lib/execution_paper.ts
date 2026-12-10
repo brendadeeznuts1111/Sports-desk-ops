@@ -34,10 +34,12 @@ import {
   type ExecutionVenue,
 } from "./execution_decision.ts";
 import type { PolymarketLevel } from "./polymarket_quote.ts";
+import { deskDayYmd } from "./watchlist_autobet.ts";
 
 export const EXECUTION_LEDGER_RELATIVE = "Scratch/execution/ledger.jsonl";
 export const EXECUTION_LEDGER_DIR_RELATIVE = "Scratch/execution";
 export const MAKER_QUOTE_TTL_MS = 90_000;
+/** Rows and fills echoed back by the API; the risk guards read every row, never just the tail. */
 export const LEDGER_TAIL_LIMIT = 200;
 
 export interface PaperFill {
@@ -119,7 +121,7 @@ function ensureLedger(path: string): void {
     const mode = statSync(path).mode & 0o777;
     if (mode !== 0o600) chmodSync(path, 0o600);
   } catch {
-    // Permissions are best-effort on filesystems that do not model them; the write still happens.
+    // ignore: chmod 0700/0600 is best-effort on filesystems without POSIX modes
   }
 }
 
@@ -148,14 +150,44 @@ function parseLedgerRow(value: unknown): ExecutionLedgerRow | null {
   return record as unknown as ExecutionLedgerRow;
 }
 
-/** Read the ledger tail (last 200 valid rows); a missing file is an empty state, not an error. */
+/** The state of a ledger that does not exist yet (the only failed read that means "empty"). */
+export function emptyExecutionLedgerState(): ExecutionLedgerState {
+  return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
+}
+
+/**
+ * The ledger exists but could not be read (EACCES, EISDIR, EIO, ...). The risk guards are derived
+ * from it, so callers must block rather than treat this as zero exposure.
+ */
+export class ExecutionLedgerUnreadableError extends Error {
+  readonly code: string;
+  /** Only the errno code: fs error messages and `.path` carry the absolute ledger path. */
+  constructor(code: string) {
+    super(`execution ledger unreadable (${code})`);
+    this.name = "ExecutionLedgerUnreadableError";
+    this.code = code;
+  }
+}
+
+/**
+ * Read the whole ledger. A missing file is an empty state; any other read error throws
+ * `ExecutionLedgerUnreadableError` (fail closed). `rows`, `fills` and `modeChanges` cover every
+ * row so the daily cap and exposure never undercount; `openQuotes` stays a recent-tail view
+ * because a quote's `open` row is never rewritten (a later row records its fill/expiry), so older
+ * rows would resurrect long-dead quotes.
+ */
 export function readExecutionLedger(root: string): ExecutionLedgerState {
   const path = resolveExecutionLedgerPath(root);
   let text = "";
   try {
     text = readFileSync(path, "utf8");
-  } catch {
-    return { rows: [], fills: [], openQuotes: [], modeChanges: [] };
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "unknown";
+    if (code === "ENOENT") return emptyExecutionLedgerState();
+    throw new ExecutionLedgerUnreadableError(code);
   }
   const rows: ExecutionLedgerRow[] = [];
   // Intentional hand-rolled JSONL loop; `Bun.JSONL.parse()` would drop every valid row after
@@ -165,20 +197,24 @@ export function readExecutionLedger(root: string): ExecutionLedgerState {
     try {
       const row = parseLedgerRow(JSON.parse(line) as unknown);
       if (row !== null) rows.push(row);
-    } catch {
-      // A malformed line is skipped rather than failing the whole ledger.
+    } catch (err) {
+      console.warn(
+        "[execution_paper] skipping malformed paper execution ledger JSONL line:",
+        err instanceof Error ? err.message : String(err),
+      );
     }
   }
-  const tail = rows.slice(-LEDGER_TAIL_LIMIT);
   return {
-    rows: tail,
-    fills: tail.flatMap((row) =>
+    rows,
+    fills: rows.flatMap((row) =>
       row.fill !== null && row.fill.status !== "rejected" ? [row.fill] : [],
     ),
-    openQuotes: tail.flatMap((row) =>
-      row.quote !== null && row.quote.status === "open" ? [row.quote] : [],
-    ),
-    modeChanges: tail.filter((row) => row.kind === "mode_change"),
+    openQuotes: rows
+      .slice(-LEDGER_TAIL_LIMIT)
+      .flatMap((row) =>
+        row.quote !== null && row.quote.status === "open" ? [row.quote] : [],
+      ),
+    modeChanges: rows.filter((row) => row.kind === "mode_change"),
   };
 }
 
@@ -197,8 +233,16 @@ export interface LedgerSummary {
   readonly mode: string | null;
 }
 
-function dayKey(iso: string): string {
-  return iso.slice(0, 10);
+/** A desk day (America/Chicago) is at most 25h long; older rows can never be "today". */
+const DESK_DAY_MAX_AGE_MS = 48 * 3_600_000;
+
+/** True when `iso` falls on the same America/Chicago desk day as `now` (the daily-cap window). */
+function isDeskToday(iso: string, now: Date, today: string): boolean {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < now.getTime() - DESK_DAY_MAX_AGE_MS) {
+    return false;
+  }
+  return deskDayYmd(new Date(ms)) === today;
 }
 
 /** Aggregate the ledger into the API/risk view; expired quotes are reported, not written. */
@@ -206,9 +250,9 @@ export function summarizeExecutionLedger(
   state: ExecutionLedgerState,
   now: Date,
 ): LedgerSummary {
-  const today = now.toISOString().slice(0, 10);
-  const plannedToday = state.fills.filter(
-    (fill) => dayKey(fill.createdAtIso) === today,
+  const today = deskDayYmd(now);
+  const plannedToday = state.fills.filter((fill) =>
+    isDeskToday(fill.createdAtIso, now, today),
   );
   const dailyPlannedUsd = roundUsd(
     plannedToday.reduce((sum, fill) => sum + fill.sizeUsd, 0),
@@ -222,7 +266,7 @@ export function summarizeExecutionLedger(
   for (const row of state.rows) {
     if (row.kind !== "intent" || row.decision === null) continue;
     const decision = row.decision;
-    if (dayKey(row.atIso) !== today) continue;
+    if (!isDeskToday(row.atIso, now, today)) continue;
     const key = [
       decision.league,
       [...decision.teams].sort().join("_"),
@@ -250,9 +294,10 @@ export function summarizeExecutionLedger(
     openIntents: state.openQuotes.length,
     marketExposureUsd: exposure,
     recentIntents,
-    fills: state.fills,
+    // Bounded like `ledgerTail`: the totals above already used every fill.
+    fills: state.fills.slice(-LEDGER_TAIL_LIMIT),
     openQuotes,
-    ledgerTail: state.rows,
+    ledgerTail: state.rows.slice(-LEDGER_TAIL_LIMIT),
     mode:
       typeof lastMode?.note === "string" && lastMode.note !== ""
         ? lastMode.note

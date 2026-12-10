@@ -39,7 +39,7 @@ describe.skipIf(!darwin)("WebKit screenshots", () => {
       await view.navigate("data:text/html,<h1>x</h1>");
       await run(view);
     } finally {
-      await view.close();
+      view.close();
     }
   };
 

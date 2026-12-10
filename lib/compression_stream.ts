@@ -14,7 +14,7 @@
  * Boundaries that stay buffered on purpose: `Bun.gzipSync` / `Bun.zstdCompressSync` (synchronous by
  * contract) and `Bun.Archive` (`ArchiveCompression` is `"gzip"` only and `Archive` yields its bytes
  * whole), so a tarball built by `Bun.Archive` cannot be zstd-streamed without changing its wire
- * format; `lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz`.
+ * format; `src/lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz`.
  */
 import type { BufferSource, CompressionFormat } from "bun";
 
@@ -39,6 +39,7 @@ export class StreamCompression {
       new DecompressionStream(format);
       return true;
     } catch {
+      // ignore: DecompressionStream feature probe returns false when format is unsupported
       return false;
     }
   }

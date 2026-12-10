@@ -11,6 +11,11 @@ import type {
   DeskEnhancedHealthPayload,
   DeskOperationalStatus,
 } from "./desk_enhanced_health.ts";
+import {
+  CAPTURE_HEALTH_PATH,
+  REPO_LIVE_ARTIFACTS,
+  type LiveCaptureHealth,
+} from "./live_capture.ts";
 import { resolveTelegramCredentials } from "./telegram_alert_sender.ts";
 import { SportsDeskTelegramService } from "../services/sportsdesk_telegram_bot.ts";
 
@@ -23,12 +28,22 @@ export interface HealthWatcherState {
   readonly updatedAt: string;
 }
 
+export interface StaleCaptureArtifact {
+  readonly name: string;
+  /** Age in minutes, or `null` when no capture record exists. */
+  readonly ageMinutes: number | null;
+  /** Allowed age in minutes (artifact freshness times the configured grace). */
+  readonly limitMinutes: number;
+}
+
 export interface HealthWatcherSnapshot {
   readonly operationalStatus: DeskOperationalStatus;
   readonly degradedReasons: readonly Pick<
     DegradedReason,
     "kind" | "message" | "action" | "severity"
   >[];
+  /** API-built capture artifacts older than their freshness window. */
+  readonly staleArtifacts?: readonly StaleCaptureArtifact[];
 }
 
 export interface HealthWatcherTickResult {
@@ -48,6 +63,8 @@ export interface HealthWatcherTickOptions {
   readonly loadState?: () => Promise<HealthWatcherState>;
   readonly saveState?: (state: HealthWatcherState) => Promise<void>;
   readonly fetchSnapshot?: () => Promise<HealthWatcherSnapshot>;
+  /** Override stale-artifact discovery (tests). Defaults to reading capture-health.json. */
+  readonly findStaleArtifacts?: () => Promise<readonly StaleCaptureArtifact[]>;
   readonly sendHtml?: (
     chatId: string,
     html: string,
@@ -75,6 +92,74 @@ export function healthWatcherDeskUrl(): string {
   return defaultHealthUrl();
 }
 
+/** A capture artifact is stale after twice its declared freshness window. */
+export const CAPTURE_STALE_GRACE = 2;
+
+function captureHealthPath(): string {
+  const override = (Bun.env.CAPTURE_HEALTH_PATH ?? "").trim();
+  return override === ""
+    ? resolve(import.meta.dirname, "..", CAPTURE_HEALTH_PATH)
+    : resolve(override);
+}
+
+/**
+ * Compare the API-built capture artifacts against their freshness windows.
+ * A missing or unreadable health file reports every API artifact as stale: the
+ * dashboard cannot prove freshness, so the pager must not stay silent.
+ */
+export async function findStaleCaptureArtifacts(
+  options: {
+    readonly healthPath?: string;
+    readonly now?: Date;
+    readonly grace?: number;
+  } = {},
+): Promise<readonly StaleCaptureArtifact[]> {
+  const nowMs = (options.now ?? new Date()).getTime();
+  const grace = options.grace ?? CAPTURE_STALE_GRACE;
+  let health: LiveCaptureHealth | null = null;
+  try {
+    health = JSON.parse(
+      await readFile(options.healthPath ?? captureHealthPath(), "utf8"),
+    ) as LiveCaptureHealth;
+  } catch {
+    health = null;
+  }
+
+  const stale: StaleCaptureArtifact[] = [];
+  for (const spec of REPO_LIVE_ARTIFACTS) {
+    if (spec.capturePath !== "api" || spec.operation === null) continue;
+    const limitMinutes = spec.freshnessMinutes * grace;
+    const record = health?.sources?.[spec.operation];
+    const finishedMs =
+      record === undefined ? Number.NaN : Date.parse(record.finishedAt);
+    if (!Number.isFinite(finishedMs)) {
+      stale.push({ name: spec.name, ageMinutes: null, limitMinutes });
+      continue;
+    }
+    const ageMinutes = (nowMs - finishedMs) / 60_000;
+    if (ageMinutes > limitMinutes) {
+      stale.push({ name: spec.name, ageMinutes, limitMinutes });
+    }
+  }
+  return stale;
+}
+
+function withStaleArtifacts(
+  snapshot: HealthWatcherSnapshot,
+  stale: readonly StaleCaptureArtifact[],
+): HealthWatcherSnapshot {
+  if (stale.length === 0) return snapshot;
+  return {
+    ...snapshot,
+    // A healthy service with stale data is not okay to page as "recovered".
+    operationalStatus:
+      snapshot.operationalStatus === "ok"
+        ? "degraded"
+        : snapshot.operationalStatus,
+    staleArtifacts: stale,
+  };
+}
+
 export async function loadHealthWatcherState(
   path = defaultStatePath(),
 ): Promise<HealthWatcherState> {
@@ -83,7 +168,7 @@ export async function loadHealthWatcherState(
     const parsed = JSON.parse(raw) as HealthWatcherState;
     if (parsed?.schemaVersion === 1) return parsed;
   } catch {
-    /* first run */
+    // ignore: missing health watcher state file is expected on first run
   }
   return {
     schemaVersion: 1,
@@ -185,13 +270,30 @@ export function formatHealthWatcherMessage(
         `• ${escapeHtml(r.message)}\n  → ${escapeHtml(r.action ?? "Check dashboard")}`,
     )
     .join("\n\n");
+  const stale = (snapshot.staleArtifacts ?? [])
+    .map((artifact) => {
+      const age =
+        artifact.ageMinutes === null
+          ? "no capture record"
+          : `${Math.round(artifact.ageMinutes)} min old`;
+      return `• ${escapeHtml(artifact.name)}: ${age} (limit ${artifact.limitMinutes} min)`;
+    })
+    .join("\n");
   const headline =
     snapshot.operationalStatus === "down"
       ? "🔴 <b>System down</b>"
       : "🚨 <b>System degraded</b>";
-  return reasons === ""
+  const sections = [
+    ...(reasons === "" ? [] : [reasons]),
+    ...(stale === ""
+      ? []
+      : [
+          `⏳ <b>Stale capture artifacts</b>\n${stale}\n  → Refresh with bun run capture:all (or capture:pending for every customer)`,
+        ]),
+  ];
+  return sections.length === 0
     ? `${headline}\n(no operational reasons reported)`
-    : `${headline}\n\n${reasons}`;
+    : `${headline}\n\n${sections.join("\n\n")}`;
 }
 
 export async function runHealthWatcherTick(
@@ -214,9 +316,14 @@ export async function runHealthWatcherTick(
             : { fetchImpl: options.fetchImpl }),
         })
       : await options.fetchSnapshot();
+  const stale =
+    options.findStaleArtifacts === undefined
+      ? await findStaleCaptureArtifacts()
+      : await options.findStaleArtifacts();
+  const merged = withStaleArtifacts(snapshot, stale);
 
   const previous = state.lastOperationalStatus;
-  const current = snapshot.operationalStatus;
+  const current = merged.operationalStatus;
   const transitioned = previous === null || previous !== current;
   if (!transitioned) {
     return {
@@ -227,7 +334,7 @@ export async function runHealthWatcherTick(
     };
   }
 
-  const html = formatHealthWatcherMessage(snapshot, previous);
+  const html = formatHealthWatcherMessage(merged, previous);
   if (html === null) {
     return {
       previous,

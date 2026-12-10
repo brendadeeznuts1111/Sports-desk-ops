@@ -1,3 +1,4 @@
+import { countOccurrences } from "../lib/text_count.ts";
 /**
  * @file tests/bun_check_semantics.test.ts
  * @description No package.json script may use `bun --check` where a check was meant.
@@ -33,7 +34,7 @@ describe("bun --check is a gate before execution, not a check", () => {
     const command = pkg.scripts?.["schema:typecheck"] ?? "";
     expect(command.startsWith("bun check ")).toBe(true);
     // The gate was 43 paths long; a one-file form cannot regress in silently.
-    expect(command.split(" ").length).toBeGreaterThan(10);
+    expect(countOccurrences(command, " ") + 1).toBeGreaterThan(10);
   });
 
   test("preschema still runs the typecheck", () => {

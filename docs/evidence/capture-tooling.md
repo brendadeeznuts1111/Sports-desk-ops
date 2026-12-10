@@ -85,9 +85,8 @@ external proxy.
 ## Capture store (schemaVersion 1)
 
 ```
-docs/evidence/captures/               # LIVE-ONLY store (empty until the first live run)
+docs/evidence/captures/               # LIVE-ONLY store
   README.md                           # layout + live-only policy
-  .gitkeep
   manifest.json                       # created by the first live run: captureHash per file
   <YYYY-MM-DD>/
     <slug>.<method>.json              # one capture record per operation

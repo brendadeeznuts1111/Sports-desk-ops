@@ -1,7 +1,7 @@
 ---
 name: verify-gen-tokens-zero-drift
 description: >-
-  Model-check gen:tokens:gate zero-drift promises (scripts/gen_tokens_zero_drift_gate.sh,
+  Model-check gen:tokens:gate zero-drift promises (scripts/gen_tokens_gate.ts,
   scripts/generate_tokens.ts, package.json gen:tokens:gate). Use when changing the gate,
   token generator, or verification/gen-tokens-zero-drift-gate/*.
 ---

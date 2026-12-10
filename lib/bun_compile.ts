@@ -33,6 +33,7 @@
 import { resolve } from "node:path";
 
 import type { BunPlugin, ReadableSyncSubprocess } from "bun";
+import { spawnSyncBounded } from "./spawn_sync_bounded.ts";
 import {
   type BuildTarget,
   buildConstantDefines,
@@ -260,7 +261,7 @@ export function compileArgv(options: CompileBinaryOptions): string[] {
   ];
 }
 
-/** Result of one injectable command run (`Bun.spawnSync` by default). */
+/** Result of one injectable command run (`spawnSyncBounded` by default). */
 export interface CommandRunResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -272,7 +273,7 @@ export type CommandRunner = (
 ) => CommandRunResult | Promise<CommandRunResult>;
 
 export const spawnCommandRunner: CommandRunner = (argv) => {
-  const proc: ReadableSyncSubprocess = Bun.spawnSync([...argv], {
+  const proc: ReadableSyncSubprocess = spawnSyncBounded([...argv], {
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -425,9 +426,18 @@ export class CompileBuildFailedError extends Error {
 const FEATURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DROP_NAME = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 
-/** Throws unless `version` satisfies `>=` {@link COMPILE_BUILD_MIN_BUN} (via `Bun.semver`). */
+const FULL_SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Throws unless `version` orders at or above {@link COMPILE_BUILD_MIN_BUN}. A range would reject
+ * later canaries (`1.4.6-canary.1` fails `>=1.4.5`), and `Bun.semver.order` accepts a partial
+ * `1.4` as newer, so the shape is validated first.
+ */
 export function assertCompileBuildRuntime(version: string = Bun.version): void {
-  if (!Bun.semver.satisfies(version, `>=${COMPILE_BUILD_MIN_BUN}`)) {
+  if (
+    !FULL_SEMVER.test(version) ||
+    Bun.semver.order(version, COMPILE_BUILD_MIN_BUN) < 0
+  ) {
     throw new UnsupportedCompileOptionError(
       "ERR_COMPILE_RUNTIME_UNSUPPORTED",
       "Bun.version",

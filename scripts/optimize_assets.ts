@@ -12,6 +12,7 @@ import { Glob, YAML } from "bun";
 import { basename, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { contentTypeFor, type LogoFormat } from "../lib/logo_image.ts";
+import { sha256Hex } from "../lib/shared_primitives.ts";
 
 Bun.Image.backend = "bun";
 
@@ -42,10 +43,6 @@ export interface AssetOptimizationManifest {
   readonly netSavingsPct: number;
   readonly generatedWebpSiblings: readonly string[];
   readonly images: readonly AssetImageEntry[];
-}
-
-function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
 function siblingWebpRelPath(relPath: string): string | null {

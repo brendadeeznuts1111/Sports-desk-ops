@@ -1,16 +1,16 @@
 # Bun docs & `bun-types` (upstream canonical index)
 
-Canonical commit links for the pinned runtime (`Bun 1.4.5`, `a7733435cf40429e3b35c36072769df2052b80f1`) and its TypeScript declarations. Features first shipped in the [bun-v1.4.4](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) release (and notes at bun.com/blog/bun-v1.4.4) are still cited below as historical provenance; the pin itself is 1.4.5. Do not hand-maintain symbol counts or API prose here — derive them from the binary and `bun-types` with `./bin/dx bun --types`, `bun run probe:bun`, and `bun scripts/bun_shape_contracts.ts --check`.
+Canonical commit links for the pinned runtime (`Bun 1.4.5`, `a7733435cf40429e3b35c36072769df2052b80f1`) and its TypeScript declarations. Features first shipped in the [bun-v1.4.4](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4) release (and notes at bun.com/blog/bun-v1.4.4) are still cited below as historical provenance; the pin itself is 1.4.5. Do not hand-maintain symbol counts or API prose here — derive them from the binary and `bun-types` with `./bin/dx bun`, `./bin/dx bun --strict`, `bun run probe:bun`, and `bun scripts/bun_shape_contracts.ts --check`. `--types` is a slow compiler inventory, not that check.
 
 ## Runtime & `bun-types` SSOT
 
-| Surface           | Canonical pin                                                                                                                                   | Local verification                                                                 |
-| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------- |
-| Release tag       | [`bun-v1.4.5`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) (`2026-11-19`)                                                           | `package.json` `engines.bun` / `.bun-version`                                      |
-| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)         | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                  |
-| `bun-types` root  | [`packages/bun-types` @ `a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.5` (`./bin/dx bun --types --strict`)                               |
-| Shape catalog     | [`docs/runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)                                                     | `bun scripts/bun_shape_contracts.ts --check` (`tests/bun_shapes_coverage.test.ts`) |
-| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                     | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`       |
+| Surface           | Canonical pin                                                                                                                                   | Local verification                                                                                    |
+| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| Release tag       | [`bun-v1.4.5`](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5) (`2026-11-19`)                                                           | `package.json` `engines.bun` / `.bun-version`                                                         |
+| Release commit    | [`a7733435cf40429e3b35c36072769df2052b80f1`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/package.json)         | `Bun.revision` (`bun run probe:bun` vs `tests/bun_baseline.json`)                                     |
+| `bun-types` root  | [`packages/bun-types` @ `a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/index.d.ts) | `@types/bun@1.4.5` (`./bin/dx bun --strict`)                                                          |
+| Shape catalog     | `docs/runbooks/bun_shape_contracts_runbook.md` (gitignored)                                                                                     | `bun scripts/bun_shape_contracts.ts --write` renders it; `tests/bun_shapes_coverage.test.ts` gates it |
+| Docs MCP baseline | `bun.sh/docs/mcp` (scheme-less; transport endpoint, not a `bun-types` blob)                                                                     | `bun run bun:docs-mcp surfaces --check tests/bun_docs_surface_baseline.json`                          |
 
 ## Canonical `bun-types` files (`a7733435cf40429e3b35c36072769df2052b80f1`)
 
@@ -32,12 +32,47 @@ Canonical commit links for the pinned runtime (`Bun 1.4.5`, `a7733435cf40429e3b3
 | `security.d.ts`      | [`packages/bun-types/security.d.ts`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/security.d.ts)           | `Bun.Security` scanner hooks                                                                                                                                                   |
 | `html-rewriter.d.ts` | [`packages/bun-types/html-rewriter.d.ts`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/html-rewriter.d.ts) | `HTMLRewriter`                                                                                                                                                                 |
 
-### Declaration vs runtime drift (`./bin/dx bun --types`)
+### Declaration vs runtime drift (`./bin/dx bun`)
 
-Do not hardcode member counts; run `./bin/dx bun --types` (or `./bin/dx bun --json`) to diff `bun-types@1.4.4` against the active binary. The two pinned drift IDs asserted in [`tests/bun_capabilities.test.ts`](../tests/bun_capabilities.test.ts) are:
+Do not hardcode member counts. `./bin/dx bun` reports the runtime surface and does not load the TypeScript compiler. It reads the installed `bun.d.ts` for `dns-resolve`. `./bin/dx bun --json` is that report as JSON. `./bin/dx bun --strict` exits 1 when `@types/bun` does not match `Bun.version`. `--types` remains a slow compiler inventory; it is not the check. The two drift IDs below are asserted in [`tests/bun_surface_cli.test.ts`](../tests/bun_surface_cli.test.ts). The `#L` fragments were carried onto the pinned commit and were not re-audited.
 
-- **`dns-resolve`**: `bun-types` and [`dns` namespace](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L2503) declare only `lookup`, `prefetch`, and `getCacheStats`, while the 1.4.4 binary also exposes the 15 `node:dns/promises` resolver methods (`resolve`, `resolve4`, `resolve6`, `resolveSrv`, `resolveTxt`, `resolveSoa`, `resolveNaptr`, `resolveMx`, `resolveCaa`, `resolveNs`, `resolvePtr`, `resolveCname`, `resolveAny`, `getServers`, `setServers`, `reverse`, `lookupService`).
+- **`dns-resolve`**: the installed [`dns` namespace](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L2503) declares `lookup`, `prefetch`, and `getCacheStats`. On Bun 1.4.5 the own runtime functions that declaration omits are `getServers`, `lookupService`, `resolve`, `resolveAny`, `resolveCaa`, `resolveCname`, `resolveMx`, `resolveNaptr`, `resolveNs`, `resolvePtr`, `resolveSoa`, `resolveSrv`, `resolveTxt`, `reverse`, and `setServers`. `resolve4` and `resolve6` are not own functions. `types/bun_dns.d.ts` declares those 15 functions locally; `./bin/dx bun` still reads the installed declaration and reports the gap.
 - **`websocket-global`**: [`WebSocket`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L5178) and [`Worker`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/packages/bun-types/bun.d.ts#L714) are filed under the `bun` module page, but `Bun.WebSocket` and `Bun.Worker` are `undefined` at runtime — the constructors live on `globalThis`.
+
+## `Bun.diff` — documented namespace, absent from the pin (measured 2026-12-07)
+
+[`Bun.diff`](https://bun.com/reference/bun/diff#:~:text=namespace%20diff,array%20for%20arrays) is a documented namespace: `lines`, `words`, `chars` and `arrays` return `Change` runs; `hunks` groups them into unified-diff hunks; `createPatch`, `parsePatch` and `applyPatch` move unified diffs in and out. In a `Change` run the `value` is the joined text for the text functions and the token **array** for `arrays`, `added`/`removed` say which side the run belongs to, `count` is its token count, and `maxEditLength` returns `undefined` past the budget.
+
+The reference page is generated from upstream docs, not from this pin: it shows `1.4.5` in the install selector, yet the pinned `1.4.5+a7733435c` binary does not expose `Bun.diff`. Measured 2026-12-07:
+
+| Check                | `1.4.5+a7733435c` (pin)   | `1.4.6` (canary)                                                                        |
+| :------------------- | :------------------------ | :-------------------------------------------------------------------------------------- |
+| `typeof Bun.diff`    | `"undefined"`             | `"object"`                                                                              |
+| `Bun.diff` functions | absent                    | `applyPatch`, `arrays`, `chars`, `createPatch`, `hunks`, `lines`, `parsePatch`, `words` |
+| `@types/bun@1.4.5`   | no `Bun.diff` declaration | — (no canary `@types/bun`)                                                              |
+
+Do not migrate gate evidence to `Bun.diff` on this pin. [`lib/metadata_gate.ts`](../lib/metadata_gate.ts) feature-detects `Bun.diff.arrays` and renders its documented `Change` runs as the same `  keep` / `- expected` / `+ actual` lines as the deterministic LCS fallback; an over-budget or malformed native result falls back too. Diff output is evidence only, never merge authority.
+
+## Documented reference pages behind the pin (measured 2026-12-08)
+
+Three `reference/bun` pages document surfaces the pinned stable build does not ship. All three are
+canonical link targets and are registered in [`lib/bun_urls.ts`](../lib/bun_urls.ts); only the first
+is usable on the pin today.
+
+| Page                                                                           | Documented                                                                                  | `bun-types@1.4.5`                                                         | pinned `1.4.5+a7733435c`                                                 | `1.4.6-canary.1`                 |
+| :----------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------ | :----------------------------------------------------------------------- | :------------------------------- |
+| [`FormDataEntryValue`](https://bun.com/reference/bun/FormDataEntryValue)       | `type FormDataEntryValue = File \| string`                                                  | declared as `Bun.FormDataEntryValue`; `FormData.get` / `getAll` return it | type only (erases)                                                       | type only (erases)               |
+| [`ArchiveOptions.format`](https://bun.com/reference/bun/ArchiveOptions/format) | `format?: "tar"`; `Archive.write` infers zip from a `.zip` path                             | not declared (no `format`, no `ZipArchive*`)                              | no effect: `format: "zip"` still writes a tar payload (10240 B, `ustar`) | same                             |
+| [`test.Test.for`](https://bun.com/reference/bun/test/Test/for)                 | `test.for()` parameterised rows: the row array is one argument and `TestContext` the second | not declared (`for` absent from `test.d.ts`)                              | `typeof test.for === "undefined"`                                        | `typeof test.for === "function"` |
+
+- **`FormDataEntryValue` is adoptable now.** Prefer it over a hand-written `string | File` in
+  form-data code; it is a type alias, so it erases like the rest of the `"bun"` module types.
+- **`test.for` is a pin-bump migration, not a current API.** `test.each` is the pinned surface
+  ([`tests/bun_test_api.test.ts`](../tests/bun_test_api.test.ts)); a canary exposing `for` is not a
+  reason to use it before the pin moves.
+- **`ArchiveOptions.format` / zip archives are docs-ahead of both measured builds.** The `.tar.gz`
+  writers keep `ArchiveCompression` (`"gzip"`) until a build honours the option; do not pass
+  `format` expecting either a rejection or a zip payload.
 
 ## `Bun.XML`, `bun x` and package catalogs (measured 2026-11-18)
 
@@ -75,7 +110,7 @@ so this list is not maintained by hand.
   page is `bun.com/docs/runtime/xml`, pinned upstream at
   [`docs/runtime/xml.mdx`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/runtime/xml.mdx)
   — and the generated row is `#### Bun.XML` in the
-  [shape catalog](./runbooks/bun_shape_contracts_runbook.md).
+  shape catalog (render it with `bun scripts/bun_shape_contracts.ts --write`).
 - Evidence: `bun test tests/xml_feed_spine_hydrator.test.ts tests/xml_parse_sportsdesk_ops_cli.test.ts`.
 
 <!-- bun-behavior: bun-x-catalog -->
@@ -206,6 +241,33 @@ empty directory:
   `docs/cli/fmt.mdx` does not exist at the audited commit (checked 2026-11-18), so there is no
   pinned blob to cite for the command page yet.
 - `tests/bun_fmt_contract.test.ts` re-measures the three rows above.
+
+## `bun check` and `bun --check` (re-measured 2026-12-04)
+
+`tests/bun_check_contract.test.ts` re-measures only the rows in the two tables below, on whatever
+binary runs the test. `check:staged --no-follow-imports` filters one-line diagnostics itself; that
+flag is not part of the re-measured rows.
+
+| Surface                        | Re-measured                                                                                             | Consequence in this repo                                                                                   |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
+| `bun check <file…>`            | checks the named files and what they import; diagnostics from imported files are reported               | a staged-file check can fail on an unchanged import — the default for `check:staged`                       |
+| `bun check <dir>`              | checks the project's files in that directory; outside `include`, every file `exclude` does not rule out | directory checks do not need a matching `include`                                                          |
+| `bun check @list`              | a non-empty list checks those files                                                                     | `check:staged` short-circuits an empty set itself                                                          |
+| `bun check -p <dir\|tsconfig>` | `-b` reads referenced projects from source and writes no `.d.ts` or `.tsbuildinfo`                      | `typecheck:ws` is source-only; the leading contracts build in the CI chain is for `dist`, not typechecking |
+
+| Invocation                               | Re-measured                                                             |
+| :--------------------------------------- | :---------------------------------------------------------------------- |
+| `bun --check -e '<code>'`                | the diagnostic is reported at `[eval]` and the process exits 1          |
+| `bun --check --tsconfig-override <json>` | the override replaces the nearest `tsconfig.json` options               |
+| `bun --check --loader .js:ts`            | `.js` checked as TypeScript; without the loader the file fails `TS8010` |
+| `bun build --check`                      | a type error exits before any output is written                         |
+| `Bun.build({ check: true })`             | `success` is false and a log message contains the TypeScript error code |
+
+Historical, not re-measured by that test, so not claimed for the 1.4.5 pin: an empty `@list`
+falling back to the whole project, `--no-follow-imports`, `bun check --aot`, `bun compile`,
+`bun --check` on a file or on stdin, `--watch` re-checks, `--filter` / `--parallel` /
+`--sequential` project pre-checks, `--conditions`, HTML page entries and their per-page
+`tsconfig.json`, `checkJs`, and AOT package-strictness rules.
 
 <!-- bun-behavior: publish-recursive -->
 
@@ -440,22 +502,28 @@ the live reference section is `reference/bun/test`.
 
 Measured on the pin with throwaway suites (`tests/bun_test_runner_cli.test.ts`):
 
-| Knob                          | Measured                                                                        |
-| :---------------------------- | :------------------------------------------------------------------------------ |
-| `--test-name-pattern`         | only matching test names run                                                    |
-| `--bail=1`                    | exits after the first failure; the second failing case does not run             |
-| `--retry=1`                   | retries a failed test and passes when the retry succeeds                        |
-| `--rerun-each=2`              | evaluates each file twice                                                       |
-| `--shard=1/2` + `--shard=2/2` | four files split disjointly; rerunning a shard yields the same set              |
-| `--parallel=2 --no-isolate`   | every file runs in worker processes                                             |
-| `--update-timings`            | writes `{version: 1, files: {path: ms}}`; a later run reads it with `--timings` |
-| `--reporter=junit`            | writes `<testsuites>`/`<testcase>` to `--reporter-outfile`                      |
-| `CLAUDECODE=1`                | hides `(pass)`/`(todo)` lines, keeps failure detail and summary counts          |
+| Knob                          | Measured                                                                                                                       |
+| :---------------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| filename patterns             | `.test`, `_test`, `.spec`, and `_spec` before `js`, `jsx`, `ts`, `tsx`, `mjs`, `cjs`, `mts`, or `cts` run; `notes.ts` does not |
+| path filter                   | `bun test math` runs every path containing `math`; `bun test ./math.test.ts` runs that one file                                |
+| glob filter                   | `*.test.ts` matches nothing; the note says to run `bun test ./*.test.ts`                                                       |
+| `--test-name-pattern` / `-t`  | only matching test names run; the other files still load                                                                       |
+| `--bail=1`                    | exits after the first failure; the second failing case does not run                                                            |
+| `--retry=1`                   | retries a failed test and passes when the retry succeeds                                                                       |
+| `--rerun-each=2`              | evaluates each file twice                                                                                                      |
+| `--shard=1/2` + `--shard=2/2` | four files split disjointly; rerunning a shard yields the same set                                                             |
+| default process               | `--preload` runs first; a later file sees the earlier file's global and the same pid                                           |
+| `--parallel`                  | the preload still runs; the later file does not see the earlier file's global                                                  |
+| `--parallel=2 --no-isolate`   | every file runs in worker processes                                                                                            |
+| `--update-timings`            | writes `{version: 1, files: {path: ms}}`; a later run reads it with `--timings`                                                |
+| `--reporter=junit`            | writes `<testsuites>`/`<testcase>` to `--reporter-outfile`                                                                     |
+| `CLAUDECODE=1`                | hides `(pass)`/`(todo)` lines, keeps failure detail and summary counts                                                         |
 
-Not re-measured here: `--randomize`/`--seed`, `--concurrent`, `--max-concurrency`, `--aot`,
-`--check`, and `--environment`/`--globals` (coverage and snapshot `--update-snapshots --bail=1`
-safety are measured below under `bun test` coverage accuracy, LCOV `DA:` counts & snapshot
-safety).
+The discovery, filter, and process rows were re-measured on 2026-12-04. Not re-measured here:
+`--randomize`/`--seed` as CLI flags, `--max-concurrency`, `--aot`, and `--check` (coverage and
+snapshot `--update-snapshots --bail=1` safety are measured below under `bun test` coverage
+accuracy, LCOV `DA:` counts & snapshot safety). `--concurrent` and bunfig `randomize` / `seed`
+are in the `[test]` section.
 
 <!-- bun-behavior: bun-test-writing -->
 
@@ -488,21 +556,47 @@ re-measured here.
 
 Measured with throwaway projects (`tests/bun_test_config.test.ts`):
 
-| Option                                | Measured                                                                                                     |
-| :------------------------------------ | :----------------------------------------------------------------------------------------------------------- |
-| `root = "src"`                        | only files under `src/` are discovered                                                                       |
-| `preload = ["./preload.ts"]`          | the preload runs before the test file and can set env                                                        |
-| `pathIgnorePatterns = ["ignored/**"]` | matching files are pruned; the CLI `--path-ignore-patterns` **replaces** the config list rather than merging |
-| `retry = 1`                           | retries a flaky test (`attempt 2`); `--retry=0` did **not** disable it on this pin                           |
-| `rerunEach = 2`                       | each file is evaluated twice                                                                                 |
-| `randomize = true` + `seed = 42`      | reruns produce the same file order                                                                           |
-| `[test.reporter] junit = "junit.xml"` | writes the JUnit XML (the parent directory must already exist)                                               |
-| `.env.test`                           | loaded automatically by `bun test`                                                                           |
+| Option                                             | Measured                                                                                                                                                    |
+| :------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `root = "src"`                                     | only files under `src/` are discovered                                                                                                                      |
+| `root = ["src", "lib"]`                            | does not limit discovery; a test at the project root still runs                                                                                             |
+| `preload = ["./a.ts", "./b.ts"]`                   | runs `a` then `b`; repeating that list on the CLI does not run it twice; `--preload ./b.ts` is added after a config list that only has `a`                  |
+| preload `beforeAll` / `afterAll`                   | the log is `before`, the test, then `after`                                                                                                                 |
+| preload `mock.module`                              | the test imports the mocked module value                                                                                                                    |
+| `pathIgnorePatterns = ["ignored/**"]`              | matching files are pruned; the CLI `--path-ignore-patterns` replaces the config list                                                                        |
+| `pathIgnorePatterns = "vendor/**"`                 | a nested `vendor/deep` test is not run                                                                                                                      |
+| `retry = 1`                                        | retries a flaky test (`attempt 2`); `--retry=0` does not disable it                                                                                         |
+| `{ retry: 1 }` with `retry = 0`                    | the test passes on attempt 2                                                                                                                                |
+| `--retry=1` with `retry = 0`                       | does not retry; the test fails once                                                                                                                         |
+| `rerunEach = 2`                                    | each file is evaluated twice                                                                                                                                |
+| `randomize = true` + `seed = 42`                   | reruns produce the same file order                                                                                                                          |
+| `randomize = true` without `seed`                  | two runs of the same eight files are not in the same order                                                                                                  |
+| `seed` without `randomize`                         | bunfig fails to load: `"seed" can only be used when "randomize" is true`                                                                                    |
+| `[test.reporter] junit = "junit.xml"`              | writes the JUnit XML and still prints the pass line; a missing parent directory exits 0 with `JUnitReportFailed` and writes no file                         |
+| `--reporter=junit --reporter-outfile=./junit.xml`  | writes that file and still prints the pass line; it does not replace a `junit` path already set in `bunfig.toml`                                            |
+| `junit` plus `coverageReporter = ["text", "lcov"]` | the text table, `coverage/lcov.info`, and the JUnit file are all produced when the JUnit directory already exists                                           |
+| `.env` and `.env.test`                             | both load; `.env.test` wins on a shared key; `NODE_ENV` is `test` even when `.env.test` sets another value                                                  |
+| `[install].registry`                               | a missing import fails with `Cannot find package` and does not mention the configured registry                                                              |
+| `[install].cafile`                                 | a path to a missing file does not fail a passing test                                                                                                       |
+| `concurrentTestGlob`                               | the matching file overlaps `slow` and `fast`; a file outside the glob stays sequential; `--concurrent` makes that file overlap too                          |
+| `clearMocks = true`                                | a `mock()` from `"bun:test"` still shows its earlier calls in the next test on 1.4.5                                                                        |
+| `mockReset = true`, `restoreMocks = true`          | a `spyOn` still returns `"mock"` and has 2 calls in the next test                                                                                           |
+| `coverageThreshold = 0.9`                          | tests pass, the text table shows 50% lines, and the process exits 1                                                                                         |
+| `coverageThreshold = { statements = 0.99 }`        | a fully covered file exits 0; beside passing line and function thresholds, `statements` does not fail a half-covered file                                   |
+| `coverageDir = "./reports/cov"`                    | `lcov.info` is written there, not under `coverage/`                                                                                                         |
+| `coverageSkipTestFiles = true`                     | the text table omits the `cover.test.ts` cell and still lists `lib.ts`                                                                                      |
+| `coveragePathIgnorePatterns = ["lib.ts"]`          | `lib.ts` leaves the table and a `0.9` threshold then exits 0                                                                                                |
+| `coverageIgnoreSourcemaps = true`                  | the uncovered range changes from `6-8` at 50% lines to `6-7` at 66.67% lines                                                                                |
+| `coverage = false`                                 | `bun test --coverage` and `--coverage-reporter=text` do not print the table or write `coverage/lcov.info`; without that line, `--coverage` prints the table |
+| `environment = "happy-dom"`                        | with the package absent, the file still runs and exits 0                                                                                                    |
+| `smol = true` and `bun test --smol`                | the suite exits 0; after a 12.8 MiB allocation and `Bun.gc(true)`, `heapSize`, `heapCapacity`, and `objectCount` match a run without `smol`                 |
 
-Not re-measured here: `environment` (jsdom/happy-dom), `globals = "vitest"`, `reactCompiler`,
-`concurrentTestGlob`, `smol`, the mock-cleanup options, and `[install]` inheritance (`coverageDir`,
-`coverageReporter`, `coverageSkipTestFiles`, `lcov`, and `coverageThreshold` are measured below
-under `bun test` coverage accuracy, LCOV `DA:` counts & snapshot safety).
+The rows after `.env.test` were re-measured on 2026-12-04. A command-line flag does not always
+override `bunfig.toml`: `coverage = false` wins over `bun test --coverage`, and `--retry` does not
+change a bunfig `retry` value. LCOV line accounting and snapshot `--update-snapshots --bail=1`
+safety stay in the coverage-accuracy section below. Not re-measured here: a real jsdom or happy-dom
+install, `globals = "vitest"`, `reactCompiler`, `unstubEnvs` / `unstubGlobals` (`vi` has neither
+method), `exact`, and `prefer`.
 
 <!-- bun-behavior: bun-test-runtime -->
 
@@ -550,6 +644,24 @@ projects with `bunfig.toml` / CLI coverage options and isolated git worktrees:
 | Class `% Funcs` accounting                                             | Class with implicit constructor, field initializers, `static {}`, `async`, and generator methods     | Counts only explicit methods (`FNF:2`/`FNH:2` for 2 methods, `FNF:1`/`FNH:1` for 1 method), reporting `100.00%` `% Funcs`                   |
 | `lcov.info` `DA:` execution counts                                     | Multi-op single-shot line (`once.ts`), inline `.map()` line (`complex_hit.ts`), and 4x `for` loop    | Single-execution multi-op line records `DA:2,1`; loop body records `DA:5,4`; inline 3-element `.map()` callback records `DA:2,3`            |
 | `coverageThreshold` enforcement & defaults                             | Numeric `0.5`/`0.51`, `{ lines = 0.5 }`/`0.8`, typo `{ line = 0.8 }`, and partial `{ functions }`    | Enforces exact bounds (`0.5` pass / `0.51` fail), silently ignores unknown keys (`line`), and defaults omitted keys in a table to `0.90`    |
+
+<!-- bun-behavior: bun-test-isolate -->
+
+## `bun test --isolate` file isolation (measured 2026-11-23)
+
+A file that sets `process.env.TZ` or leaves `monitorEventLoopDelay()` enabled must not affect the
+next file. Measured on the 1.4.5 pin with two throwaway files: file A set
+`TZ=Pacific/Kiritimati` and started a monitor without disabling it, file B asserted
+`process.env.TZ === undefined` and that A's sentinel file existed.
+
+| Invocation                                     | Measured                                  |
+| :--------------------------------------------- | :---------------------------------------- |
+| `bun test --isolate 01-a.test.ts 02-b.test.ts` | 2 pass, exit 0, no hang                   |
+| `bun test 01-a.test.ts 02-b.test.ts` (no flag) | 2 pass; the leak is also gone on this pin |
+
+Only the documented `--isolate` run is pinned: the repo runs `bun test --parallel`, which implies
+`--isolate`, so a regression would leak state between unrelated suites. `tests/bun_test_isolation.test.ts`
+owns the row.
 
 <!-- bun-behavior: bunx-minimum-release-age -->
 
@@ -722,17 +834,21 @@ await db.begin(async (tx) => {
   `INSERT INTO t ${db(rows)}` for bulk row objects, and allowlist any dynamic identifier before
   passing it to `db(...)`.
 - **Repo adapters:** Application PostgreSQL queries import `sql` from [`lib/db.ts`](../lib/db.ts)
-  rather than raw `import { sql } from "bun"`. `lib/db.ts` reads `DATABASE_URL` (reusing default
-  `Bun.sql` only for local plaintext when `SPORTSDESK_DB_TLS !== "1"`) or `PGHOST`/`PGPORT`/
-  `PGUSER`/`PGPASSWORD`/`PGDATABASE` (it does **not** read `POSTGRES_URL`), rejects empty passwords
-  on non-local hosts, enforces TLS 1.3 only (`rejectUnauthorized: true`, optional
-  `SPORTSDESK_DB_CERT_FINGERPRINT` and `SPORTSDESK_DB_CA_FILE`), channel binding (`prefer`), pool
-  limits, and connect timeout (`10 s` default). Operator ad-hoc inspection uses
-  [`bin/sql-query.ts`](../bin/sql-query.ts) (`bun x sql-query` / `bun run sql:query`), which
-  enforces single-statement read-only `SELECT`/`WITH`/`EXPLAIN` queries and `--timeout` query
-  cancellation via `query.cancel()`.
+  rather than raw `import { sql } from "bun"`. Following the pinned Bun docs' "Database Environment
+  Variables" precedence (measured 2026-12-08 on `1.4.5+a7733435c`), `lib/db.ts` uses the first
+  non-empty URL from `DATABASE_URL`, `TLS_DATABASE_URL`, `POSTGRES_URL`, `PGURL`, `PG_URL`,
+  `TLS_POSTGRES_DATABASE_URL` (the `TLS_*` names force TLS; `PGDATABASE` still overrides its
+  database), then falls back to `PGHOST`, `PGPORT`, `PGUSERNAME`/`PGUSER`/`USER`/`USERNAME`,
+  `PGPASSWORD`, `PGDATABASE` (default: username), `PGAPPNAME`, `PGSSLMODE` and `PGCHANNELBINDING`.
+  It still rejects empty passwords on non-local hosts and enforces TLS 1.3 only
+  (`rejectUnauthorized: true`, optional `SPORTSDESK_DB_CERT_FINGERPRINT` and
+  `SPORTSDESK_DB_CA_FILE`), channel binding (`prefer`), pool limits, and connect timeout (`10 s`
+  default). Operator ad-hoc inspection uses [`bin/sql-query.ts`](../bin/sql-query.ts)
+  (`bun x sql-query` / `bun run sql:query`), which enforces single-statement read-only
+  `SELECT`/`WITH`/`EXPLAIN` queries and `--timeout` query cancellation via `query.cancel()`.
 - **Evidence:** [`tests/bun_sql_contract.test.ts`](../tests/bun_sql_contract.test.ts),
   [`tests/sql_query_cli.test.ts`](../tests/sql_query_cli.test.ts),
+  [`tests/db_env_resolution.test.ts`](../tests/db_env_resolution.test.ts),
   [`tests/db_tls_options.test.ts`](../tests/db_tls_options.test.ts),
   [`tests/db_pool_options.test.ts`](../tests/db_pool_options.test.ts),
   [`tests/db_connection_timeout.test.ts`](../tests/db_connection_timeout.test.ts).
@@ -822,7 +938,7 @@ Measured on stable Bun `1.4.5+a7733435c`:
 - **What stays buffered, on purpose.** `Bun.gzipSync` / `Bun.zstdCompressSync` (`scripts/build_dashboard.ts`
   writes `.zst` and `.gz` next to each artifact and needs the sizes synchronously);
   `Bun.Archive` (`ArchiveCompression` is `"gzip"` only and `archive.bytes()` returns the whole archive,
-  so `lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz` wire format);
+  so `src/lib/udp_archive_blob.ts` and `lib/eod_archive.ts` keep their documented `.tar.gz` wire format);
   `compressDeskPayload`, which returns bytes by contract.
 - **`ServerWebSocketSendStatus` is just `number`.** The type documents the contract and does not
   narrow it, so the classification lives in `WsSendStatus.classify`. Against a real `Bun.serve`
@@ -835,19 +951,47 @@ Measured on stable Bun `1.4.5+a7733435c`:
   dead under strict TS; the annotation makes a child without piped output a compile error at the
   wrapper instead of an empty string at runtime.
 
+<!-- bun-behavior: bundler-dynamic-import-tree-shaking -->
+
+## Bundler tree-shakes dynamic `import()`/`require()` results (measured 2026-12-07)
+
+Pinned-upstream docs: [`docs/bundler/index.mdx` — "Tree-shaking `import()` and `require()`
+results"](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/bundler/index.mdx).
+The deployed `bun.com` page and `https://bun.sh/llms.txt` (fetched 2026-12-07) still omit this
+section, so the pinned commit's docs are the contract. Tree shaking is on by default; pass
+`treeShaking: false` to keep every export.
+
+Measured on `1.4.5+a7733435c` with `Bun.build({ target: "bun", format: "esm", minify: true })`,
+both with and without `splitting`:
+
+| Use of a string-literal `import()`/`require()` result | Observed bundle                                                |
+| :---------------------------------------------------- | :------------------------------------------------------------- |
+| `const { render } = await import("./markdown")`       | keeps `render`; an unread sibling export is dropped            |
+| `import("./telemetry").then((t) => t.init())`         | keeps `init`; the callback must be an arrow function to narrow |
+| `const { parse } = require("./yaml")` (ESM target)    | keeps `parse`; the required module is an ES module             |
+| `await import("./polyfill")`                          | keeps only module side effects; unread exports are dropped     |
+
+A namespace that escapes keeps every export: passed, returned, stored, spread or iterated;
+handed to a non-arrow `.then` callback; reached through `import * as ns` elsewhere; read with a
+computed key; or visible to `eval`. A **CommonJS module** required from the bundle keeps all of
+its exports, and `treeShaking: false` keeps every export (measured). Evidence:
+`bun test tests/bun_bundler_dynamic_import_tree_shaking.test.ts`.
+
 ## Upstream doc commit pins
 
 | Pin                                                                                                                      | Tree                               | Use                                                                       |
 | :----------------------------------------------------------------------------------------------------------------------- | :--------------------------------- | :------------------------------------------------------------------------ |
-| [`38afee6c`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/README.md)                | `oven-sh/bun/docs` at `bun-v1.4.4` | Baseline runtime docs for the pinned binary                               |
+| [`a7733435`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/README.md)                | `oven-sh/bun/docs` at `bun-v1.4.5` | Baseline runtime docs for the pinned binary                               |
 | [`6cdb3835`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/project/contributing.mdx) | `docs#contributing`                | MDX voice (same audited commit; tag `6cdb3835` is historical metadata)    |
 | [`6a380492`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/snippets)                 | `docs/snippets`                    | `guides.jsx` (guide index), `cli/*.mdx` (CLI flag blocks)                 |
 | [`b6e7b9cd`](https://github.com/oven-sh/bun/blob/a7733435cf40429e3b35c36072769df2052b80f1/docs/runtime/s3.mdx)           | `docs/runtime/s3.mdx`              | `Bun.S3Client`, `S3File`, `new Response(s3file)` 302 redirect, `ERR_S3_*` |
 
+The first row's previous label (`38afee6c`, `bun-v1.4.4`) is retired. Its blob URL was already the 1.4.5 pin. The rows under it keep a short historical tag in the label and point the blob at that same audited commit.
+
 ## Related runbooks in this repo
 
 - Package manager policy: [`runbooks/bun-pm-policy.md`](./runbooks/bun-pm-policy.md)
-- Generated `Bun.*` shape catalog: [`runbooks/bun_shape_contracts_runbook.md`](./runbooks/bun_shape_contracts_runbook.md)
+- Generated `Bun.*` shape catalog: `bun scripts/bun_shape_contracts.ts --write` renders the gitignored `runbooks/bun_shape_contracts_runbook.md`
 - Server & WebView runtime shapes: [`runbooks/bun_server_runtime_shapes_runbook.md`](./runbooks/bun_server_runtime_shapes_runbook.md)
 - Eval one-liner pitfalls: [`bun-eval-pitfalls.md`](./bun-eval-pitfalls.md)
 

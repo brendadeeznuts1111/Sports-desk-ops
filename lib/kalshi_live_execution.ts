@@ -661,7 +661,7 @@ function extractApiErrorMessage(bodyText: string): string | null {
       if (message !== null) return message;
     }
   } catch {
-    // Not JSON: fall back to the raw text below.
+    // ignore: non-JSON Kalshi error body falls back to raw response text
   }
   return bounded;
 }
@@ -864,6 +864,7 @@ async function safeSecret(
   try {
     return nonEmpty(await getSecret(name));
   } catch {
+    // ignore: locked or unavailable secret provider returns null
     return null;
   }
 }

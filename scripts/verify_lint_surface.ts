@@ -2,8 +2,8 @@
 /**
  * @file scripts/verify_lint_surface.ts
  * @description Hardened 4-stage preflight verifier for Bun's native linter surface:
- *   Stage 1: Validate bunfig.toml ([lint.rules] + [[lint.overrides]][].rules) and
- *            .oxlintrc*.json against `bun lint --no-script --rules -f json`.
+ *   Stage 1: Validate bunfig.toml ([lint]) and
+ *            config/oxlintrc*.json against `bun lint --no-script --rules -f json`.
  *   Stage 2: Verify `bun lint --no-script --explain <rule>` for every required active rule.
  *   Stage 3: Verify `bun lint --no-script --print-config <target>` resolves active severities
  *            (`"deny"` / `"warn"` / `"error"` / `1` / `2`) across domain-isolated entrypoints.
@@ -11,8 +11,8 @@
  *            legacy ESLint config bleed (accounting for oven-sh/bun#49393 where exit code is 0).
  *
  * Usage:
- *   bun run lint:verify-surface
- *   bun run lint:verify-surface --json
+ *   bun run verify:lint-surface
+ *   bun run verify:lint-surface --json
  */
 
 import { access, constants } from "node:fs/promises";
@@ -49,12 +49,14 @@ export const DEFAULT_DOMAIN_TARGETS = [
   "scripts/lint_native.ts",
 ] as const;
 
-/** Active base rules mirrored across `.oxlintrc.json` and `bunfig.toml` `[lint.rules]`. */
+/** Active base rules configured in `config/oxlintrc.json` (loaded via `bunfig.toml` `[lint].config`). */
 export const REQUIRED_ACTIVE_RULES = [
   "eqeqeq",
+  "no-restricted-imports",
   "typescript/no-explicit-any",
   "typescript/no-require-imports",
   "preserve-caught-error",
+  "unicorn/no-abusive-eslint-disable",
   "unicorn/require-module-attributes",
   "unicorn/prefer-array-flat-map",
   "bun:test/prefer-snapshot-hint",
@@ -122,27 +124,32 @@ export function normalizeRuleName(rule: string): string {
 
 /**
  * Extract canonical rule names from `bun lint --no-script --rules -f json`.
- * Supports string arrays, `{ name }` / `{ rule }`, and oxlint `{ scope, value }` entries.
+ * Supports string arrays, `{ name }` / `{ rule }` / `{ id, aliases }` metadata objects,
+ * and oxlint `{ scope, value }` entries.
  */
 export function extractCatalogRuleNames(catalogRaw: unknown): Set<string> {
   const valid = new Set<string>();
   if (!Array.isArray(catalogRaw)) return valid;
+  const add = (rule: string): void => {
+    const norm = normalizeRuleName(rule);
+    if (norm !== "") valid.add(norm);
+  };
   for (const entry of catalogRaw) {
     if (typeof entry === "string") {
-      const norm = normalizeRuleName(entry);
-      if (norm !== "") valid.add(norm);
+      add(entry);
       continue;
     }
     if (typeof entry !== "object" || entry === null) continue;
     const rec = entry as Record<string, unknown>;
-    const direct =
-      typeof rec.name === "string"
-        ? rec.name
-        : typeof rec.rule === "string"
-          ? rec.rule
-          : null;
-    if (direct !== null && direct.trim() !== "") {
-      valid.add(normalizeRuleName(direct));
+    for (const key of ["name", "rule", "id"] as const) {
+      const name = rec[key];
+      if (typeof name === "string" && name.trim() !== "") add(name);
+    }
+    // The live catalog carries `id` plus zero or more legacy `aliases` (e.g. the
+    // `@typescript-eslint/` spelling); a configured rule may use either one.
+    const aliases = Array.isArray(rec.aliases) ? rec.aliases : [];
+    for (const alias of aliases) {
+      if (typeof alias === "string" && alias.trim() !== "") add(alias);
     }
     const scope = typeof rec.scope === "string" ? rec.scope.trim() : "";
     const value = typeof rec.value === "string" ? rec.value.trim() : "";
@@ -189,6 +196,7 @@ export function parsePrintConfigJson(
       return null;
     return parsed as Record<string, unknown>;
   } catch {
+    // ignore: non-JSON stdout segment returns null for structured parse attempt
     return null;
   }
 }
@@ -249,6 +257,7 @@ export async function isExecutable(filePath: string): Promise<boolean> {
     await access(filePath, constants.X_OK);
     return true;
   } catch {
+    // ignore: executable permission probe returns false when missing or non-executable
     return false;
   }
 }
@@ -336,16 +345,16 @@ export async function verifyLintSurface(
   const exec =
     options.runCmd ?? ((bin, args) => runLintCmd(bin, args, { cwd }));
 
-  // Stage 1: Validate bunfig.toml ([lint.rules] + [[lint.overrides]][].rules) and .oxlintrc*.json
+  // Stage 1: Validate bunfig.toml ([lint]) and config/oxlintrc*.json
   const [rulesRes, bunfigText, oxlintText, typeAwareText] = await Promise.all([
     exec(resolvedBin, ["lint", "--no-script", "--rules", "-f", "json"]),
     Bun.file(resolve(cwd, "bunfig.toml"))
       .text()
       .catch(() => ""),
-    Bun.file(resolve(cwd, ".oxlintrc.json"))
+    Bun.file(resolve(cwd, "config/oxlintrc.json"))
       .text()
       .catch(() => ""),
-    Bun.file(resolve(cwd, ".oxlintrc.type-aware.json"))
+    Bun.file(resolve(cwd, "config/oxlintrc.type-aware.json"))
       .text()
       .catch(() => ""),
   ]);

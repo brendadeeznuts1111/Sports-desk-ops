@@ -63,6 +63,7 @@ export async function loadWagersTabPolicyStamp(
   try {
     mtimeMs = (await stat(path)).mtimeMs;
   } catch {
+    // ignore: missing wagers artifact returns null mtime
     return null;
   }
   if (cached && cached.path === path && cached.mtimeMs === mtimeMs) {

@@ -317,7 +317,7 @@ function readHighResNowNs(): {
         return { timerSource: "Bun.nanoseconds", ns: value };
       }
     } catch {
-      // Fall back to performance.now()
+      // ignore: Bun.nanoseconds unavailable; fall back to performance.now()
     }
   }
   const ms =
@@ -656,7 +656,7 @@ export function captureMemoryBenchmarkSnapshot(
         };
       }
     } catch {
-      // Keep fallback
+      // ignore: bun:jsc heapStats unavailable; retain default fallback
     }
   }
 
@@ -683,7 +683,7 @@ export function captureMemoryBenchmarkSnapshot(
         arrayBuffersBytes: Number(usage.arrayBuffers ?? 0) || 0,
       };
     } catch {
-      // Browser or restricted runtime
+      // ignore: process.memoryUsage unavailable in browser or restricted runtime
     }
   }
 

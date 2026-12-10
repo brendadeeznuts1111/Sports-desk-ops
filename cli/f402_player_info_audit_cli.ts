@@ -17,6 +17,7 @@ import {
   type GetInfoPlayerEnvelope,
 } from "../lib/f402_get_info_player.ts";
 import { fetchPlayerInfo } from "../lib/fantasy402_manager_wire.ts";
+import { isRecord } from "../lib/shared_primitives.ts";
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -114,10 +115,6 @@ const summary = summarizeGetInfoPlayer(envelope);
 const audit = auditPlayerRiskPosture(envelope);
 
 const DEFAULT_RANKINGS_PATH = "scratch/f402-customer-decision-rankings.json";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);

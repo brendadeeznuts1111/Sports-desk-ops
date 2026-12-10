@@ -32,7 +32,7 @@ import {
   renderAnsiMarkdown,
   type AnsiTheme,
 } from "./canonical_osc8_links.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { BunInspectOptions, CliInspectContext } from "./cli_inspect.ts";
 import type { NormalizedObservationTicket } from "./signatures/types.ts";
 import type { ReverseDnsClassification } from "./bun_dns.ts";
 import type { F402TickerRow } from "./f402_ingest.ts";
@@ -186,7 +186,7 @@ export interface RealtimeTickerProfilingAlert {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
@@ -212,7 +212,7 @@ export interface ComprehensiveCustomerProfile {
   readonly autoExecute: false;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString: () => string;
 }
@@ -986,10 +986,7 @@ export function evaluateIncomingTickerProfiling(
     stakeSpikeRatio,
     recommendedAction: profile.recommendedAction,
     autoExecute: false,
-    [Bun.inspect.custom](
-      _depth: number = 0,
-      _options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](_depth: number, _options: CliInspectContext): string {
       return `[${this.level}] Realtime Ticker Profiling Alert: ${this.customerId} (Tier: ${this.sharpTier}, Score: ${this.sharpScore}/10) · ${this.triggerReason} · Ticket #${this.ticketNumber} · Stake: $${this.stakeUsd} (Action: ${this.recommendedAction})`;
     },
     toString(): string {
@@ -1110,10 +1107,7 @@ export function buildComprehensiveCustomerProfile(
     flags,
     recommendedAction,
     autoExecute: false,
-    [Bun.inspect.custom](
-      depth: number = 0,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       return formatComprehensiveProfileAnsi(this, options);
     },
     toString(): string {

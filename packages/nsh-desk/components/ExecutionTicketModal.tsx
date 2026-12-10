@@ -176,7 +176,7 @@ function TicketBody(props: { store: DeskStore }): JSX.Element {
             </Text>
           </View>
           <View class="flex-row flex-wrap items-center gap-1.5">
-            <Each of={STAKE_CHIPS} key={(amt) => String(amt)}>
+            <Each of={STAKE_CHIPS} key={String}>
               {(amt) => (
                 <DeskButton
                   label={formatUsd(amt())}

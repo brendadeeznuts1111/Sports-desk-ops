@@ -15,7 +15,6 @@
  * back into a PNG/WebP container so the read path has a producer.
  */
 
-import { inflateSync } from "node:zlib";
 import type {
   ImageProvenanceChannel,
   ImageProvenanceFields,
@@ -159,8 +158,15 @@ function isWebp(bytes: Uint8Array): boolean {
 
 function inflateMaybe(bytes: Uint8Array): string | null {
   try {
-    return utf8Decode(inflateSync(bytes));
+    // zTXt / compressed iTXt are zlib wrappers (windowBits 15). Default is raw DEFLATE.
+    // The 1.4.5 signature accepts Uint8Array<ArrayBuffer>, so a SharedArrayBuffer view is copied.
+    const input =
+      bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : new Uint8Array(bytes);
+    return utf8Decode(Bun.inflateSync(input, { windowBits: 15 }));
   } catch {
+    // ignore: corrupt or non-deflate zTXt chunk returns null
     return null;
   }
 }
@@ -556,24 +562,8 @@ function normalizeInput(
   return out;
 }
 
-const CRC_TABLE: Uint32Array = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-      c = (c & 1) !== 0 ? 0xedb8_8320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
 function crc32(bytes: Uint8Array): number {
-  let c = 0xffff_ffff;
-  for (const byte of bytes) {
-    c = (CRC_TABLE[(c ^ byte) & 0xff]! ^ (c >>> 8)) >>> 0;
-  }
-  return (c ^ 0xffff_ffff) >>> 0;
+  return Bun.hash.crc32(bytes) >>> 0;
 }
 
 function pngChunk(type: string, data: Uint8Array): Uint8Array {

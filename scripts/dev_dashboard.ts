@@ -1109,7 +1109,7 @@ export function startDashboardServer(
                 ? (parsed as Record<string, unknown>)
                 : null;
             } catch {
-              // signal-honesty: intentional-terminal-status-probe-offline
+              // ignore: companion status probe returns null when offline (signal-honesty: intentional-terminal-status-probe-offline)
               return null;
             }
           },
@@ -1982,6 +1982,7 @@ export function startDashboardServer(
       }
 
       watchers.push(
+        // oxlint-disable-next-line typescript/no-misused-promises -- bet-adjacent wager_tiers.toml watcher left unchanged
         watch(wagerTiersTomlPath, async () => {
           try {
             const { reloadTomlConfigIfChanged } =
@@ -2060,7 +2061,7 @@ if (import.meta.main) {
         );
       });
     } catch {
-      // signal-honesty: intentional-unsupported-memory-pressure-event
+      // ignore: memoryPressure event unsupported on this runtime (signal-honesty: intentional-unsupported-memory-pressure-event)
     }
   }
 

@@ -180,6 +180,7 @@ function readSessionFile(): string | null {
     const value = readFileSync(path, "utf8").trim();
     return value === "" ? null : value;
   } catch {
+    // ignore: missing GSLive session cache file returns null
     return null;
   }
 }
@@ -189,7 +190,7 @@ function writeSessionFile(value: string): void {
   try {
     writeFileSync(path, value, { mode: 0o600 });
   } catch {
-    /* best effort */
+    // ignore: best-effort session cache write ignores read-only filesystem
   }
 }
 async function secret(name: string): Promise<string | null> {
@@ -199,7 +200,7 @@ async function secret(name: string): Promise<string | null> {
       name,
     });
   } catch {
-    // Locked or timed-out keychain is treated as absent so session-file/env fallbacks apply.
+    // ignore: locked or timed-out keychain treated as absent so env/file fallbacks apply
     return null;
   }
 }
@@ -252,6 +253,7 @@ async function probe(
       !/login|unauthor|forbidden/i.test(text.slice(0, 400))
     );
   } catch {
+    // ignore: GSLive probe failure returns false to trigger session refresh
     return false;
   }
 }
@@ -376,7 +378,7 @@ async function verifyMintedGsid(
       return { gsid, gate };
     }
   } catch {
-    /* credential JSON should have carried ganchrowSessionId; bootstrap is legacy */
+    // ignore: legacy Ganchrow session bootstrap fallback failure proceeds to fresh mint
   }
   if (options?.signinEmptyBody === true && sessionGate === "") {
     throw gsliveCloudflareBlockedError();
@@ -459,7 +461,7 @@ export async function mintGsid(
       persist: "local",
     } as never);
   } catch {
-    // Best effort: keychain writes are denied (ERR_SECRETS_PLATFORM_ERROR) in some sandboxes.
+    // ignore: best-effort keychain write ignored in restricted sandboxes
   }
   if (parsed.meta !== null) {
     await writeGsliveSessionMeta(parsed.meta).catch(() => {
@@ -492,7 +494,7 @@ async function probeExistingGsid(
       return true;
     }
   } catch {
-    // Expired or gate-less: caller will evict and fall through to credential mint.
+    // ignore: expired or gate-less session fails probe so caller evicts and remints
   }
   return false;
 }

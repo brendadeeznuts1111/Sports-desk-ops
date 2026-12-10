@@ -172,6 +172,7 @@ async function readCache(
     if ((options?.now ?? Date.now()) - fetchedAt > ttl) return null;
     return parsed.records;
   } catch {
+    // ignore: missing or corrupt wallet cache returns null so caller fetches fresh data
     return null;
   }
 }
@@ -204,7 +205,11 @@ async function fetchCombosUncached(
         const next = text(asRecord(record?.pagination)?.next_cursor);
         if (pageRows.length === 0 || next === "") break;
         cursor = next;
-      } catch {
+      } catch (err) {
+        console.warn(
+          "[combo_uniqueness] Polymarket pagination fetch failed; stopping page scan:",
+          err instanceof Error ? err.message : String(err),
+        );
         break;
       }
     }
@@ -262,7 +267,7 @@ export async function buildComboUniquenessReport(
           wallets.add(candidate.toLowerCase());
       }
     } catch {
-      // missing wallet file is not fatal
+      // ignore: optional wallet seed file may not exist
     }
   }
 

@@ -20,7 +20,7 @@ import {
 } from "./portal_period_taxonomy.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import { sportCategoryFor } from "./sport_taxonomy.ts";
-import type { BunInspectOptions } from "./cli_inspect.ts";
+import type { CliInspectContext } from "./cli_inspect.ts";
 import {
   buildManagerWagersByFigureDatePayload,
   type ManagerWagersByFigureDatePayload,
@@ -93,16 +93,10 @@ export interface LiveTickerWager {
 // Canonical Domain Brand & Entity Aliases
 // ============================================================================
 
-export type SettledFigureDateWager = FigureDateWager;
-export type LiveIntakeTickerWager = LiveTickerWager;
-export type EnrichedWagerRecord = EnrichedWager;
-export type CanonicalEventId = string;
-export type CompositeMatchKey = string;
-
 /**
  * Safely normalizes string into a CustomerIdentifier brand without throwing on raw feeds.
  */
-export function safeCustomerIdentifier(value: unknown): CustomerIdentifier {
+function safeCustomerIdentifier(value: unknown): CustomerIdentifier {
   const str = String(value ?? "")
     .trim()
     .toUpperCase();
@@ -112,7 +106,7 @@ export function safeCustomerIdentifier(value: unknown): CustomerIdentifier {
 /**
  * Safely normalizes string into an AgentIdentifier brand without throwing on raw feeds.
  */
-export function safeAgentIdentifier(value: unknown): AgentIdentifier {
+function safeAgentIdentifier(value: unknown): AgentIdentifier {
   const str = String(value ?? "")
     .trim()
     .toUpperCase();
@@ -122,7 +116,7 @@ export function safeAgentIdentifier(value: unknown): AgentIdentifier {
 /**
  * Safely parses odds into AmericanOdds brand (outside [-99..+99] deadband) or returns null.
  */
-export function safeAmericanOdds(raw: unknown): AmericanOdds | null {
+function safeAmericanOdds(raw: unknown): AmericanOdds | null {
   if (typeof raw === "number" && Number.isFinite(raw)) {
     const rounded = Math.round(raw);
     if (rounded <= -100 || rounded >= 100) {
@@ -326,14 +320,14 @@ const FRACTION_CHAR_MAP: Readonly<Record<string, number>> = {
   "¾": 0.75,
 };
 
-export function normalizeFractionEntities(input: string): string {
+function normalizeFractionEntities(input: string): string {
   return input
     .replace(/&#189;|&#x0*bd;|&frac12;/gi, "½")
     .replace(/&#188;|&#x0*bc;|&frac14;/gi, "¼")
     .replace(/&#190;|&#x0*be;|&frac34;/gi, "¾");
 }
 
-export function parseNumericOrVulgarFraction(token: string): number | null {
+function parseNumericOrVulgarFraction(token: string): number | null {
   const normalized = normalizeFractionEntities(token).trim();
   if (normalized === "") return null;
 
@@ -372,7 +366,7 @@ export function parseBuyPointsFromDesc(desc: unknown): number {
   return value !== null && value > 0 ? value : 0;
 }
 
-export function stripBuyPointsClause(text: string): string {
+function stripBuyPointsClause(text: string): string {
   const normalized = normalizeFractionEntities(text);
   return normalized
     .replace(
@@ -383,7 +377,7 @@ export function stripBuyPointsClause(text: string): string {
     .trim();
 }
 
-export interface ParsedShortDescSelection {
+interface ParsedShortDescSelection {
   readonly marketKind: "spread" | "total" | "moneyline" | "other";
   readonly adjSpread: number | null;
   readonly origSpread: number | null;
@@ -530,7 +524,7 @@ export function computeExecutionLatency(
   return Math.round((gameMs - placedMs) / 1000);
 }
 
-export type FigureDateMoneyField =
+type FigureDateMoneyField =
   "AmountWagered" | "ToWinAmount" | "AmountWon" | "AmountLost";
 
 export class FigureDateAmountError extends Error {
@@ -736,12 +730,9 @@ export function enrichWagerRecord(
 // Canonical Function Aliases & Bun.inspect Inspection Tooling
 // ============================================================================
 
-export const compositeMatchKey = buildCompositeMatchKey;
 export const canonicalEventId = buildCanonicalEventId;
-export const teamToken = canonicalTeamToken;
-export const enrichWager = enrichWagerRecord;
 
-export interface FigureDateEnrichmentStats {
+interface FigureDateEnrichmentStats {
   readonly figureRecordsIndexed: number;
   readonly tickerRowsStreamed: number;
   readonly exactMatchedRows: number;
@@ -815,11 +806,8 @@ export class FigureDateEnrichmentInspection {
     this.samples = samples;
   }
 
-  [Bun.inspect.custom](
-    _depth: number,
-    options: Parameters<typeof Bun.inspect>[1] = {},
-  ): string {
-    const colors = options?.colors === true;
+  [Bun.inspect.custom](_depth: number, options: CliInspectContext): string {
+    const colors = options.colors === true;
     const bold = (s: string) => (colors ? `\u001b[1m${s}\u001b[22m` : s);
     const cyan = (s: string) => (colors ? `\u001b[36m${s}\u001b[39m` : s);
     const green = (s: string) => (colors ? `\u001b[32m${s}\u001b[39m` : s);
@@ -912,7 +900,7 @@ export interface EnrichedTicketMaster {
   readonly placedAt: string;
   readonly [Bun.inspect.custom]?: (
     depth: number,
-    options?: BunInspectOptions,
+    options: CliInspectContext,
   ) => string;
   readonly toString?: () => string;
 }
@@ -990,10 +978,7 @@ export function enrichTicketWithBuyPoints(
     ticketWriter: cleanText(record["TicketWriter"] ?? record["PlacedOn"]),
     shortDesc,
     placedAt: cleanText(record["InsertDateTime"] ?? record["AcceptedDateTime"]),
-    [Bun.inspect.custom](
-      depth: number,
-      options: BunInspectOptions = {},
-    ): string {
+    [Bun.inspect.custom](depth: number, options: CliInspectContext): string {
       const c = options?.colors === true;
       const bold = (s: string) => (c ? `\x1b[1m${s}\x1b[22m` : s);
       const cyan = (s: string) => (c ? `\x1b[36m${s}\x1b[39m` : s);
@@ -1011,7 +996,7 @@ export function enrichTicketWithBuyPoints(
       return `${bold("EnrichedTicketMaster")}(${cyan(this.CustomerID)} #${this.TicketNumber || this.WagerNumber} | ${yellow(lineStr)} | ${green(`$${this.amountWageredUsd.toFixed(2)}`)} | ${this.periodDescription})`;
     },
     toString(): string {
-      return this[Bun.inspect.custom]!(2, { colors: false });
+      return Bun.inspect(this, { colors: false, depth: 2 });
     },
   };
   return enriched;
@@ -1272,7 +1257,7 @@ function resolvePeriodTokenToCode(
   return null;
 }
 
-export function isGsLiveTicketWriter(writer: string): boolean {
+function isGsLiveTicketWriter(writer: string): boolean {
   return /EZL|LIVEBETTINGCWS|GSLIVE/i.test(writer);
 }
 
@@ -1640,7 +1625,7 @@ export function summarizePerformancePlayer(
   };
 }
 
-export interface ActiveFigureDateDrilldownInput {
+interface ActiveFigureDateDrilldownInput {
   readonly agentID: string;
   readonly agentOwner?: string;
   readonly customerID: string;

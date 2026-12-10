@@ -63,6 +63,7 @@ async function headOk(file: string): Promise<boolean> {
     }
     return false;
   } catch {
+    // ignore: unreachable logo HEAD probe returns false
     return false;
   }
 }

@@ -13,7 +13,7 @@
  *   bun --define=SCHEMA_STRICT:true run schema --table match_evaluations
  *   bun run schema:strict | schema:strict:match_evaluations
  *   bun sportsdesk_schema_cli.ts --json > schema.snapshot.json
- *   bun run schema:json:file > schema.snapshot.json
+ *   bun run schema:json > schema.snapshot.json
  *   (--drop=console removes console.log too — do not use for JSON capture)
  *   bun --tsconfig-override tsconfig.json run sportsdesk_schema_cli.ts
  *   bun --env-file=.env.ci --env-file=.env.shared run schema --json
@@ -30,7 +30,6 @@
 import { Glob } from "bun";
 import { parseArgs } from "node:util";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   buildSqliteSchemaReport,
   buildSqliteSchemaReportForTable,
@@ -154,7 +153,7 @@ Tables: ${listRegisteredTableNames().join(", ")}
 }
 
 async function listMigrationSqlFiles(): Promise<string[]> {
-  const cwd = join(import.meta.dir, "../schema/migrations");
+  const cwd = join(import.meta.dir, "../migrations");
   const glob = new Glob("**/*.sql");
   const files: string[] = [];
   for await (const file of glob.scan({ cwd, onlyFiles: true })) {
@@ -257,7 +256,7 @@ async function main(): Promise<number> {
     }
   }
 
-  const defaultManifestUrl = pathToFileURL(
+  const defaultManifestUrl = Bun.pathToFileURL(
     resolve(import.meta.dir, "../schema/manifest.bin"),
   );
   const manifestOutUrl = manifestPathEarly

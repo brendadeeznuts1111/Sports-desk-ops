@@ -22,13 +22,9 @@ import { resolve } from "node:path";
 import { summarizeCardCorpus, type CardCorpus } from "./wager_card.ts";
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { WIRE_MONEY_PER_USD, usdFromWireCents } from "./wire_money.ts";
+import { asRecord as asRow } from "./json_fetch.ts";
 
 type JsonRow = Record<string, unknown>;
-
-const asRow = (value: unknown): JsonRow | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as JsonRow)
-    : null;
 
 const rowsOf = (value: unknown): readonly JsonRow[] =>
   Array.isArray(value)
@@ -175,7 +171,7 @@ export async function listUsersReportPaths(
       const stat = await Bun.file(relative).stat();
       candidates.push({ path: relative, mtimeMs: stat.mtimeMs });
     } catch {
-      // A file that vanished between scan and stat is simply not a candidate.
+      // ignore: file vanished between directory scan and stat is skipped
     }
   }
   candidates.sort(
@@ -258,7 +254,7 @@ async function readArtifact(
     ageMinutes: Math.max(0, (nowMs - mtimeMs) / 60_000),
   } as const;
   try {
-    const value: unknown = JSON.parse(await bunFile.text());
+    const value: unknown = await bunFile.json();
     return { value, file: { ...base, records: null, note: null } };
   } catch {
     return {
@@ -295,14 +291,6 @@ export function americanOddsFromAmounts(
   if (riskUsd <= 0 || toWinUsd <= 0) return null;
   if (toWinUsd >= riskUsd) return Math.round((toWinUsd / riskUsd) * 100);
   return -Math.round((riskUsd / toWinUsd) * 100);
-}
-
-/** Implied probability of American odds; null when the price is absent or nonsensical. */
-export function impliedProbability(american: number | null): number | null {
-  if (american === null) return null;
-  if (american > 0) return 100 / (american + 100);
-  if (american < 0) return -american / (-american + 100);
-  return null;
 }
 
 export interface PendingWagerRow {

@@ -28,23 +28,23 @@
     },
     {
       "brandScope": "unified",
-      "bytes": 9626,
+      "bytes": 12121,
       "generated": false,
       "lvhaStatus": "pass",
       "path": "src/dashboard/dashboard.css",
       "role": "components",
-      "sha256": "6e4a5f7ba607e4f94ed0bffaf5668f8619ea5dac9162770dc3581a3f8d64a8c7",
+      "sha256": "90f4e61395174c8f8e7fa5f42cc4121817086b500b0a317ec6c0e771bd5fe6d0",
       "source": "hand-written",
       "tokenPrefixes": ["--sd-*"]
     },
     {
       "brandScope": "unified",
-      "bytes": 26725,
+      "bytes": 26873,
       "generated": true,
       "lvhaStatus": "n/a",
       "path": "src/dashboard/tokens.generated.css",
       "role": "generated-tokens",
-      "sha256": "704771099bc2be330dadfd88ed63d7bfb0ccc3b7764d32ba155f06070fa3a7a4",
+      "sha256": "d705d7fd16ee493439a995a481c956517244dfeafe89612fdb1a7dba2c8db7d5",
       "source": "scripts/generate_tokens.ts (design/tokens.toml)",
       "tokenPrefixes": ["--sd-*"]
     }

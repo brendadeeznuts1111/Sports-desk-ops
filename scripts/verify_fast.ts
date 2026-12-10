@@ -745,7 +745,7 @@ function collectRecentByMtime(minutes: number): string[] {
         found.push(rel);
       }
     } catch {
-      // signal-honesty: intentional-ignore transient file removed mid-scan
+      // ignore: transient file removed mid-scan (signal-honesty: intentional-ignore)
     }
   }
   for (const top of [
@@ -1065,6 +1065,23 @@ async function main(): Promise<number> {
     );
   }
 
+  if (
+    changed.some(
+      (f) =>
+        f === "lib/secret_manifest.ts" ||
+        f === "lib/credential_registry.ts" ||
+        f === "config/desk-credential-registry.json",
+    )
+  ) {
+    tasks.push(
+      runTask("check:credential-registry", [
+        "bun",
+        "run",
+        "scripts/check_credential_registry.ts",
+      ]),
+    );
+  }
+
   if (changedInstallGraph(changed)) {
     tasks.push(
       runTask(
@@ -1086,11 +1103,6 @@ async function main(): Promise<number> {
   if (addedShapeSources(addedCode)) {
     tasks.push(
       runTask("shape catalog", ["bun", "scripts/bun_shapes_catalog.ts"]),
-      runTask("shape contracts", [
-        "bun",
-        "scripts/bun_shape_contracts.ts",
-        "--check",
-      ]),
     );
   }
 

@@ -5,7 +5,7 @@
  * the CLI (scripts/capture/shot.ts).
  *
  * Usage (MCP client config):
- *   { "command": "bun", "args": ["run", "<repo>/scripts/mcp_dx_server.ts"] }
+ *   { "command": "bun", "args": ["<repo>/scripts/mcp_dx_server.ts"] }
  *
  * The tool only captures public http(s) pages into scratch/shots/: it takes no login, profile,
  * cookie or output-path input, so an MCP client cannot reach a signed-in portal session or write
@@ -17,6 +17,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import {
+  McpToolHandler,
+  McpToolTimeoutError,
+} from "../lib/mcp_tool_handler.ts";
 import {
   captureShotFile,
   DEFAULT_SHOT_DIR,
@@ -30,9 +34,15 @@ import {
 import { WebViewError } from "./capture/webview.ts";
 
 const REPO_ROOT = join(import.meta.dir, "..");
+const SHOT_HANDLER_TIMEOUT_BUFFER_MS = 15_000;
+
+export const DX_MCP_TOOL_NAMES = ["shot"] as const;
 
 export const SHOT_INPUT = {
-  url: z.url({ protocol: /^https?$/ }).describe("The http(s) page to capture"),
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .describe("The http(s) page to capture"),
   backend: z
     .enum(["webkit", "chrome"])
     .optional()
@@ -43,6 +53,7 @@ export const SHOT_INPUT = {
   waitSelector: z
     .string()
     .min(1)
+    .max(512)
     .optional()
     .describe("Wait for this CSS selector before the screenshot"),
   thumb: z
@@ -137,26 +148,46 @@ export function captureForMcp(
   );
 }
 
+export interface DxMcpServerOptions {
+  readonly handlerTimeoutMs?: number | undefined;
+}
+
 export async function runShotTool(
   input: ShotInput,
   capture: (request: ShotFileRequest) => Promise<McpShotResult> = captureForMcp,
+  options: DxMcpServerOptions = {},
 ): Promise<CallToolResult> {
+  const request = shotRequest(input);
+  const timeoutMs =
+    options.handlerTimeoutMs ??
+    Math.max(request.timeoutMs + SHOT_HANDLER_TIMEOUT_BUFFER_MS, 35_000);
   try {
-    const result = await capture(shotRequest(input));
-    return {
-      structuredContent: { ...result },
-      content: [{ type: "text", text: JSON.stringify(result) }],
-    };
+    const result = await McpToolHandler.withTimeout("shot", timeoutMs, () =>
+      capture(request),
+    );
+    return McpToolHandler.ok({ ...result });
   } catch (error) {
-    if (!(error instanceof WebViewError)) throw error;
-    return {
-      isError: true,
-      content: [{ type: "text", text: describeShotError(error) }],
-    };
+    if (error instanceof WebViewError) {
+      return McpToolHandler.errorResult(error, error.code, {
+        plainText: describeShotError(error),
+      });
+    }
+    if (error instanceof McpToolTimeoutError) {
+      return McpToolHandler.errorResult(error, error.errorCode);
+    }
+    if (error instanceof Error) {
+      const scrubbed = McpToolHandler.redactErrorText(error.message);
+      if (scrubbed !== error.message) {
+        const redacted = new Error(scrubbed);
+        redacted.name = error.name;
+        throw redacted;
+      }
+    }
+    throw error;
   }
 }
 
-export function createDxMcpServer(): McpServer {
+export function createDxMcpServer(options: DxMcpServerOptions = {}): McpServer {
   const server = new McpServer({
     name: "dx",
     version: "1.0.0",
@@ -178,11 +209,19 @@ export function createDxMcpServer(): McpServer {
         openWorldHint: true,
       },
     },
-    (input) => runShotTool(input),
+    (input) => runShotTool(input, captureForMcp, options),
   );
   return server;
 }
 
 if (import.meta.main) {
-  await createDxMcpServer().connect(new StdioServerTransport());
+  try {
+    await createDxMcpServer().connect(new StdioServerTransport());
+  } catch (error) {
+    const message = McpToolHandler.redactErrorText(
+      error instanceof Error ? error.message : String(error),
+    );
+    console.error(`dx MCP failed to start: ${message}`);
+    process.exit(1);
+  }
 }

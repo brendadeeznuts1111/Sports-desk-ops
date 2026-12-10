@@ -330,7 +330,10 @@ async function main(): Promise<number> {
 
   const sessionProbe =
     fromBody === undefined
-      ? new SessionProbe(agentId, "https://fantasy402.com")
+      ? new SessionProbe(
+          agentId,
+          (Bun.env.F402_BASE_URL ?? "").trim() || "https://www.fantasy402.com",
+        )
       : null;
   const probe =
     fromBody !== undefined

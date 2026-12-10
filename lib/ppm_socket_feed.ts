@@ -88,10 +88,6 @@ export function decodePpmFrame(bytes: Uint8Array<ArrayBuffer>): PpmFrame {
   return { isDiff: parsed.isDiff, payload, ti: parsed.ti ?? null };
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The slice of WebSocket this client needs; `WebSocket` satisfies it. */
 export interface PpmSocketLike {
   send(data: string): void;
@@ -299,6 +295,7 @@ export function decodeCoefficientFrame(
 }
 
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 export const PPM_HANDSHAKE_STATES = [
   "awaiting_eio_open",
@@ -460,7 +457,7 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
       try {
         socket.close();
       } catch {
-        // closing an already-closed socket is not an error worth reporting
+        // ignore: closing an already-closed WebSocket is harmless
       }
     },
   };

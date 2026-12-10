@@ -31,7 +31,11 @@ async function readExistingDump(
   if (!(await Bun.file(outPath).exists())) return null;
   try {
     return await loadProdSchemaDump(outPath);
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[schema_dump_prod] existing prod schema dump unreadable; regenerating:",
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
 }

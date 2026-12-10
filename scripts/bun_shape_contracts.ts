@@ -1,17 +1,17 @@
 #!/usr/bin/env bun
 /**
  * @file scripts/bun_shape_contracts.ts
- * @description Render or verify docs/runbooks/bun_shape_contracts_runbook.md from the
+ * @description Render docs/runbooks/bun_shape_contracts_runbook.md (gitignored, generated on demand) from the
  * committed shape data: the manifest (`lib/bun_shapes.ts`), the member snapshot
  * (`tests/bun_shape_members.json`), and the permalink statuses
  * (`tests/bun_shape_links.json`).
  *
- *   bun scripts/bun_shape_contracts.ts --write          # rewrite the catalog (offline)
- *   bun scripts/bun_shape_contracts.ts --check          # verify committed catalog is fresh (offline)
+ *   bun scripts/bun_shape_contracts.ts --write          # render the catalog (offline)
+ *   bun scripts/bun_shape_contracts.ts --render-only    # render without writing (CI GC trace)
  *   bun scripts/bun_shape_contracts.ts --refresh-links  # re-check permalinks (network)
  *
  * The links file is the only network-derived input, refreshed deliberately, so the
- * catalog can be regenerated or verified from a clean checkout without touching bun.com.
+ * catalog can be rendered from a clean checkout without touching bun.com.
  */
 import { writeSync } from "node:fs";
 import path from "node:path";
@@ -56,7 +56,7 @@ const sectionInvariants: Record<string, string[]> = {
     "`Bun.argv` is an array, `Bun.env` an object, `Bun.main` a string — `proc.shell`.",
     "`Bun.stdin` / `Bun.stdout` are Blob-like with `text()`; nothing here reads them — `proc.stdio`.",
     "`Bun.nanoseconds()` is a monotonic, process-relative counter (within 50 ms of `process.uptime()`), and `Bun.sleepSync(5)` blocks for at least 5 ms — `proc.timing`.",
-    '`spawnSyncBounded(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.',
+    '`Bun.spawnSync(["echo","ok"])` returns `stdout` + `exitCode`; `Bun.gc(false)` returns a value that is `undefined` — `proc.spawn`.',
     '`Bun.which` honours a `PATH` override; `Bun.resolveSync` resolves against a directory; `Bun.fileURLToPath("file:///tmp/x.ts")` → `/tmp/x.ts`; `Bun.openInEditor` is a 1-arity function — `proc.paths`.',
     "`Bun.Terminal` is a constructor; `Bun.FileSink` has no runtime value — `proc.terminal`.",
   ],
@@ -156,7 +156,11 @@ export async function probeShapeReferenceUrl(
     }
     const html = await res.text();
     return assertUrlReturnsSymbolContent(html, symbolName).ok ? 200 : 404;
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[bun_shape_contracts] shape contract URL probe failed:",
+      err instanceof Error ? err.message : String(err),
+    );
     return 0;
   }
 }
@@ -248,7 +252,7 @@ export async function renderBunShapeContractsCatalog(
   out.push(`## Upgrading`);
   out.push("");
   out.push(
-    `When upstream moves: bump \`packageManager\`, \`engines.bun\`, \`.bun-version\` and \`@types/bun\` together, run \`bun run probe:bun\` (baseline drift is the behaviour diff), then re-derive the declared surface with \`./bin/dx bun --types\`. Regenerate the member snapshot with \`bun scripts/bun_shape_members.ts --baseline tests/bun_shape_members.json\` and the catalog with \`bun scripts/bun_shape_contracts.ts --write\` (\`--refresh-links\` re-checks the permalinks), then review the diff. The coverage test reports the name diff before any prose is touched. Canary builds are out of scope.`,
+    `When upstream moves: bump \`packageManager\`, \`engines.bun\`, \`.bun-version\` and \`@types/bun\` together, run \`bun run probe:bun\` (baseline drift is the behaviour diff), then re-derive the declared surface with \`./bin/dx bun --strict\` and \`bun scripts/bun_shape_contracts.ts --check\`. Regenerate the member snapshot with \`bun scripts/bun_shape_members.ts --baseline tests/bun_shape_members.json\` and the catalog with \`bun scripts/bun_shape_contracts.ts --write\` (\`--refresh-links\` re-checks the permalinks), then review the diff. The coverage test reports the name diff before any prose is touched. Canary builds are out of scope.`,
   );
   out.push("");
   out.push(`---`);
@@ -393,7 +397,7 @@ export async function renderBunShapeContractsCatalog(
     const hereCell =
       top.length === 0
         ? "declared-only"
-        : `${top.join(", ")}${filesForGlobal.length > 2 ? ` (+${filesForGlobal.length - 2})` : ""}`;
+        : `${top.join(", ")}${filesForGlobal.length > 2 ? ", …" : ""}`;
     const noteCell = (entry.note ?? "—").replaceAll("|", "\\|");
     rows.push([
       `\`${entry.name}\``,
@@ -425,7 +429,7 @@ if (import.meta.main) {
   const root = process.cwd();
   const args = new Set(process.argv.slice(2));
   const unknown = [...args].filter(
-    (a) => a !== "--write" && a !== "--check" && a !== "--refresh-links",
+    (a) => a !== "--write" && a !== "--render-only" && a !== "--refresh-links",
   );
   if (unknown.length > 0) {
     console.error(`unknown option(s): ${unknown.join(", ")}`);
@@ -449,24 +453,12 @@ if (import.meta.main) {
   }
 
   const { markdown, okLinks } = await renderBunShapeContractsCatalog(root);
-  const catalogFile = Bun.file(path.join(root, SHAPE_CATALOG_PATH));
-
-  if (args.has("--check")) {
-    const existing = (await catalogFile.exists())
-      ? await catalogFile.text()
-      : "";
-    if (existing !== markdown) {
-      console.error(
-        `${SHAPE_CATALOG_PATH} is out of date; run \`bun scripts/bun_shape_contracts.ts --write\``,
-      );
-      process.exit(1);
-    }
+  if (args.has("--render-only")) {
     console.log(
-      `catalog fresh: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
+      `rendered catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,
     );
     process.exit(0);
   }
-
   await Bun.write(path.join(root, SHAPE_CATALOG_PATH), markdown);
   console.log(
     `wrote catalog: ${BUN_SHAPES.length} shapes, ${BUN_SUBMODULE_SHAPES.length} bun:* submodule symbols, ${okLinks} live permalinks`,

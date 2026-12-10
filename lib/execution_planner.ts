@@ -19,6 +19,8 @@ import {
   type VenueReadiness,
 } from "./execution_decision.ts";
 import {
+  ExecutionLedgerUnreadableError,
+  emptyExecutionLedgerState,
   readExecutionLedger,
   summarizeExecutionLedger,
   type ExecutionLedgerState,
@@ -70,12 +72,24 @@ interface LiveAdapterModule {
   }>;
 }
 
-async function loadLiveAdapter(): Promise<LiveAdapterModule | null> {
+export async function loadLiveAdapter(
+  specifier: string = KALSHI_ADAPTER_SPECIFIER,
+): Promise<LiveAdapterModule | null> {
   try {
-    const loaded = (await import(KALSHI_ADAPTER_SPECIFIER)) as unknown;
+    const loaded = (await import(specifier)) as unknown;
     if (typeof loaded !== "object" || loaded === null) return null;
     return loaded as LiveAdapterModule;
-  } catch {
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : undefined;
+    if (code !== "ENOENT" && code !== "ERR_MODULE_NOT_FOUND") {
+      console.warn(
+        `[execution_planner] failed to load Kalshi live adapter (${code ?? "unknown"}):`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
     return null;
   }
 }
@@ -345,7 +359,19 @@ export async function buildExecutionPlan(
   const mode: ExecutionMode = options.mode ?? policyFromEnvValue.mode;
   const policy: ExecutionPolicy = { ...policyFromEnvValue, mode };
   const ledgerRoot = options.ledgerRoot ?? options.root;
-  const ledger = options.ledger ?? readExecutionLedger(ledgerRoot);
+  // Fail closed: an unreadable ledger blocks every decision instead of reading as zero exposure.
+  let ledgerUnreadable = false;
+  let ledger = options.ledger;
+  if (ledger === undefined) {
+    try {
+      ledger = readExecutionLedger(ledgerRoot);
+    } catch (err) {
+      if (!(err instanceof ExecutionLedgerUnreadableError)) throw err;
+      console.error(`[execution_planner] ${err.message}; blocking all intents`);
+      ledgerUnreadable = true;
+      ledger = emptyExecutionLedgerState();
+    }
+  }
   const summary = summarizeExecutionLedger(ledger, now);
 
   const kalshiReady = await resolveKalshiLiveReady(options.root, env);
@@ -427,6 +453,7 @@ export async function buildExecutionPlan(
   > = quoteOutcome.value ?? new Map();
 
   const risk: ExecutionRiskState = {
+    ...(ledgerUnreadable ? { ledgerUnreadable: true } : {}),
     dailyPlannedUsd: summary.dailyPlannedUsd,
     openIntents: summary.openIntents,
     marketExposureUsd: summary.marketExposureUsd,

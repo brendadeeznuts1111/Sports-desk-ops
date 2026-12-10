@@ -125,3 +125,6 @@ data/profile-snapshot.real.json
 
 # Private account-scoped weblog activity captures and local coverage receipts.
 /out/f402/weblog/
+
+# Generated on demand by `bun scripts/bun_shape_contracts.ts --write`; never committed.
+/docs/runbooks/bun_shape_contracts_runbook.md

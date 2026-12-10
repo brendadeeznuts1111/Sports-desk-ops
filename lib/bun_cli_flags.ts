@@ -35,6 +35,7 @@ function sameFile(a: string, b: string): boolean {
   try {
     return realpathSync(a) === realpathSync(b);
   } catch {
+    // ignore: non-existent path returns false in realpath equality check
     return false;
   }
 }
