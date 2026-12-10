@@ -25,6 +25,7 @@ import {
   defaultWallClock,
   elapsedMsFromNs,
   lazyRandomHex,
+  parseCronStamp,
 } from "./clocks.ts";
 import {
   flushLineTicksBatchToR2,
@@ -1211,13 +1212,16 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       .one();
 
     const nowNs = defaultMonotonicClock.nowNs();
-    const lastCronRow = this.ctx.storage.sql
-      .exec<{ v: string }>(
-        "SELECT v FROM collector_meta WHERE k = 'last_cron_ms'",
-      )
-      .one();
-    const lastCronMs =
-      lastCronRow === undefined ? null : Number.parseInt(lastCronRow.v, 10);
+    // Fresh-DO stamp: every degenerate shape (no row, garbage, throwing
+    // driver) maps to null → never_run via parseCronStamp (clocks.ts,
+    // unit-pinned there). getStatus must never throw on an absent stamp.
+    const lastCronMs = parseCronStamp(() =>
+      this.ctx.storage.sql
+        .exec<{ v: string }>(
+          "SELECT v FROM collector_meta WHERE k = 'last_cron_ms'",
+        )
+        .one(),
+    );
     return {
       instanceId: this.getInstanceId(),
       flavor: this.flavor,
@@ -1241,11 +1245,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.lastHeartbeatNs === null
           ? null
           : Math.round(elapsedMsFromNs(this.lastHeartbeatNs, nowNs)),
-      lastCronMs: Number.isFinite(lastCronMs) ? lastCronMs : null,
-      cronFreshness: cronFreshness(
-        Number.isFinite(lastCronMs) ? lastCronMs : null,
-        defaultWallClock.nowMs(),
-      ),
+      lastCronMs,
+      cronFreshness: cronFreshness(lastCronMs, defaultWallClock.nowMs()),
       lastTickTsMs: stats.max_ts === null ? null : Number(stats.max_ts),
       lastFlush: this.lastFlush,
       lastLineFlush: this.lastLineFlush,

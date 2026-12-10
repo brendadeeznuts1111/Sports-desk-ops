@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   computeReconnectBackoffMs,
   cronFreshness,
+  parseCronStamp,
   defaultMonotonicClock,
   defaultWallClock,
   deskDateUtc,
@@ -155,6 +156,38 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(cronFreshness(now - 7_200_000, now)).toBe("dead");
     // Future stamps (clock skew) are neither fresh nor dead.
     expect(cronFreshness(now + 60_000, now)).toBe("future");
+  });
+
+  test("parseCronStamp maps every fresh-DO row shape to a stamp or null", () => {
+    // The DO stamp read, as a pure decision: no row, null row, garbage and
+    // throwing sources all mean never_run — never a throw out of getStatus.
+    expect(parseCronStamp(undefined)).toBeNull();
+    expect(parseCronStamp(null)).toBeNull();
+    expect(parseCronStamp({ v: "not-a-number" })).toBeNull();
+    expect(parseCronStamp({ v: "" })).toBeNull();
+    expect(parseCronStamp({ v: "1800000000000" })).toBe(1_800_000_000_000);
+    expect(
+      parseCronStamp(() => {
+        throw new Error("driver exploded");
+      }),
+    ).toBeNull();
+    // The real fresh-DO shape: the thunk itself performs the .one() read
+    // (getStatus passes `() => sql.exec(...).one()`), so an empty-result
+    // throw from inside the thunk must also map to null, not escape.
+    expect(
+      parseCronStamp(() => {
+        const cursor = {
+          one(): { v: string } {
+            throw new Error("no rows");
+          },
+        };
+        return cursor.one();
+      }),
+    ).toBeNull();
+    // End-to-end shape: garbage stamp classifies never_run, not fresh.
+    expect(
+      cronFreshness(parseCronStamp({ v: "junk" }), 1_800_000_000_000),
+    ).toBe("never_run");
   });
 
   test("scheduled() stamps the cron run before ensuring the collector (negative: stamp loss)", () => {

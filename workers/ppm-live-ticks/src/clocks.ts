@@ -51,6 +51,32 @@ export type CronFreshness = "never_run" | "future" | "fresh" | "stale" | "dead";
  * beyond it. A null stamp is `never_run` (unknown ≠ healthy) and a future
  * stamp is `future` (clock skew), never silently fresh.
  */
+/**
+ * Maps a raw `collector_meta` stamp row (or a thunk fetching one) to a
+ * numeric stamp or `null`. Every degenerate shape — no row, null row,
+ * non-numeric value, throwing source, a `.one()` that throws on empty —
+ * is `null`, which `cronFreshness` reads as `never_run`. This is the
+ * whole fresh-DO decision in one pure, testable place: `getStatus()`
+ * must never throw on an absent stamp.
+ */
+export function parseCronStamp(
+  rowOrThunk: { readonly v: string } | null | undefined | (() => unknown),
+): number | null {
+  try {
+    const row = typeof rowOrThunk === "function" ? rowOrThunk() : rowOrThunk;
+    if (row === null || row === undefined || typeof row !== "object") {
+      return null;
+    }
+    const raw = (row as { readonly v?: unknown }).v;
+    if (typeof raw !== "string") return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  } catch {
+    // ignore: a throwing stamp source reads as never-stamped, not a 500
+    return null;
+  }
+}
+
 export function cronFreshness(
   lastCronMs: number | null,
   nowMs: number,

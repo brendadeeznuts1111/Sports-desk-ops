@@ -40,10 +40,19 @@ export const describeOn = (...platforms: readonly NodeJS.Platform[]) =>
  * For gating environment-dependent suites (`test.skipIf(!hasCommand("git"))`)
  * instead of failing in tarball/no-tool environments. Spawn failures count
  * as absent.
+ *
+ * Contract: the probe is exactly `<command> --version` → exit 0. Tools
+ * that exit non-zero on `--version` (or need a different probe) are
+ * misclassified as absent — pinned by test with a fake binary so the
+ * assumption is explicit, not accidental. Pass `versionFlag` only for
+ * tools with a genuinely different probe spelling.
  */
-export function hasCommand(command: string): boolean {
+export function hasCommand(
+  command: string,
+  versionFlag = "--version",
+): boolean {
   try {
-    const probe = Bun.spawnSync([command, "--version"], {
+    const probe = Bun.spawnSync([command, versionFlag], {
       stdout: "ignore",
       stderr: "ignore",
     });

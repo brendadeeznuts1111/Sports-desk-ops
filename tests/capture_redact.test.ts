@@ -313,6 +313,37 @@ describe("credential names with a prefix or suffix", () => {
     expect(redactString("client_secret=x")).toBe("client_secret=<redacted>");
   });
 
+  test("short secrets in JSON form have no length floor either (audit)", () => {
+    // The pair form was fixed earlier; the JSON colon form kept the
+    // six-character floor, so {"password":"abc12"} survived redactString.
+    expect(redactString('{"password":"abc12"}')).toBe(
+      '{"password":"<redacted>"}',
+    );
+    expect(redactString('{"client_secret":"x"}')).toBe(
+      '{"client_secret":"<redacted>"}',
+    );
+    expect(redactString('{"F402_PASSWORD":"abc"}')).toBe(
+      '{"F402_PASSWORD":"<redacted>"}',
+    );
+  });
+
+  test("cookie group: sensitive names lose short values too (audit)", () => {
+    // Inverted-priority leak: the group rule's six-character floor left the
+    // short session value in cleartext while redacting a long sibling.
+    // The group contract (whole group is a cookie header) is unchanged —
+    // long values still redact; short *sensitive* values now redact too.
+    expect(redactString("session=abc12; theme=darkmode88")).toBe(
+      "session=<redacted>; theme=<redacted>",
+    );
+    expect(redactString("theme=darkmode88; session=abc12")).toBe(
+      "theme=<redacted>; session=<redacted>",
+    );
+    // Short non-sensitive siblings keep their values (six-char floor intact).
+    expect(redactString("session=abc123456; theme=dark")).toBe(
+      "session=<redacted>; theme=dark",
+    );
+  });
+
   test("words that merely contain a credential name are left alone", () => {
     for (const text of [
       "consider=abcdef123456",
