@@ -156,6 +156,27 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     // Future stamps (clock skew) are neither fresh nor dead.
     expect(cronFreshness(now + 60_000, now)).toBe("future");
   });
+
+  test("scheduled() stamps the cron run before ensuring the collector (negative: stamp loss)", () => {
+    // Source-level pin (same style as the wrangler guardrails below): the
+    // entrypoint cannot be imported under Bun (cloudflare:workers), so the
+    // ordering invariant is asserted on the handler body. If scheduled()
+    // ever drops the stamp — or reorders it after ensureRunning() — the
+    // /health freshness signal silently dies while cronFreshness stays green.
+    const src = readFileSync(
+      join(import.meta.dir, "..", "src", "index.ts"),
+      "utf8",
+    );
+    const scheduledAt = src.indexOf("async scheduled(");
+    expect(scheduledAt).toBeGreaterThan(-1);
+    const body = src.slice(scheduledAt);
+    // Statement-anchored: a commented-out stamp must not satisfy the pin.
+    const stampAt = body.search(/^\s*stub\.noteCronRun\(\);/m);
+    const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
+    expect(stampAt).toBeGreaterThan(-1);
+    expect(ensureAt).toBeGreaterThan(-1);
+    expect(stampAt).toBeLessThan(ensureAt);
+  });
 });
 
 describe("Web-standard DecompressionStream Spandora wire decoder", () => {
