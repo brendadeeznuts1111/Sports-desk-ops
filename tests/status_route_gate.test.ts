@@ -39,8 +39,8 @@ const loopback = startServer({
 });
 
 afterAll(() => {
-  proxied.stop(true);
-  loopback.stop(true);
+  void proxied.stop(true);
+  void loopback.stop(true);
   setEnv("SPORTSDESK_ADMIN_TOKEN", saved.token);
   setEnv("SPORTSDESK_TRUST_PROXY", saved.trust);
   setEnv("SPORTSDESK_AUDIT_DIR", saved.audit);
