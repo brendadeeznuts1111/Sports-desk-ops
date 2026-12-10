@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  argvFlagValue,
   flagValue,
   hasFlag,
   parseCliArgs,
@@ -71,5 +72,22 @@ describe("cli args", () => {
     const args = parseCliArgs(["--ops"], { valueFlags: VALUE_FLAGS });
     expect(flagValue(args, "--ops", "default")).toBe("default");
     expect(hasFlag(args, "--ops")).toBe(true);
+  });
+});
+
+describe("argvFlagValue", () => {
+  test("returns the token after the first listed name that is present", () => {
+    const args = ["--out", "a.json", "-o", "b.json"];
+    expect(argvFlagValue(args, ["--out", "-o"], "x")).toBe("a.json");
+    expect(argvFlagValue(args, ["-o", "--out"], "x")).toBe("b.json");
+  });
+
+  test("takes the next token even when it looks like a flag", () => {
+    expect(argvFlagValue(["--out", "--json"], ["--out"], "x")).toBe("--json");
+  });
+
+  test("falls back when the name is absent or has no following token", () => {
+    expect(argvFlagValue(["--json"], ["--out"], "fallback")).toBe("fallback");
+    expect(argvFlagValue(["--out"], ["--out"], "fallback")).toBe("fallback");
   });
 });
