@@ -197,6 +197,15 @@ const SENSITIVE_JSON_PAIR_RE = new RegExp(
   "gi",
 );
 
+/**
+ * Password/secret JSON pairs have no length floor (mirrors
+ * `SHORT_SECRET_PAIR_RE` for the `=` form): `{"password":"abc12"}` is
+ * still a credential. Scoped to the password/secret/passwd/pwd names
+ * only, so ordinary short JSON string values are untouched.
+ */
+const SHORT_SECRET_JSON_PAIR_RE =
+  /("(?:[\w.]*[_.-])?(?:password|passwd|pwd|secret)"\s*:\s*)"(?:[^"\\]|\\.)+"/gi;
+
 /** Name-only test that decides a `;`-separated group is a cookie header. */
 const SENSITIVE_NAME_RE = new RegExp(
   `(?<![\\w.-])${SENSITIVE_NAME_FULL}\\s*=`,
@@ -317,6 +326,31 @@ function redactCookieGroups(text: string): string {
             : `${name}${assign}${REDACTED}`,
       ),
     )
+    .map((segment) => {
+      // Sensitive names have no length floor (mirrors the short-secret pair
+      // rule): `session=abc12` inside a group must lose its value even
+      // though the group-wide assignment above requires six characters.
+      // Non-sensitive siblings keep their values untouched.
+      const m = /^(\s*)([\w.$-]+)(\s*=\s*)([^\s;"']*)$/.exec(segment);
+      if (m === null) return segment;
+      const indent = m[1];
+      const name = m[2];
+      const assign = m[3];
+      const value = m[4];
+      if (
+        indent === undefined ||
+        name === undefined ||
+        assign === undefined ||
+        value === undefined
+      ) {
+        return segment;
+      }
+      if (!new RegExp(`^${SENSITIVE_NAME_FULL}$`, "i").test(name)) {
+        return segment;
+      }
+      if (value === "" || PLACEHOLDER_VALUE_RE.test(value)) return segment;
+      return `${indent}${name}${assign}${REDACTED}`;
+    })
     .join(";");
 }
 
@@ -354,6 +388,10 @@ export function redactString(text: string): string {
     SHORT_SECRET_PAIR_RE,
     (_match, name: string, assign: string, value: string) =>
       redactPairValue(name, assign, value),
+  );
+  out = out.replace(
+    SHORT_SECRET_JSON_PAIR_RE,
+    (_match, prefix: string) => `${prefix}"${REDACTED}"`,
   );
   return out;
 }
