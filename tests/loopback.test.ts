@@ -3,6 +3,7 @@ import path from "node:path";
 import ts from "typescript";
 import { LoopbackAddress } from "../lib/loopback.ts";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { hasCommand } from "./fixtures.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const PRODUCTION_PREFIXES = [
@@ -150,6 +151,12 @@ export function findHandRolledLoopbackChecks(
   return hits;
 }
 
+// The repo-wide scan below needs `git` on PATH. In a tarball/no-git
+// environment it skips instead of failing: an absent tool is an environment
+// fact, not a loopback-policy violation. (Shared probe from tests/fixtures.ts,
+// evaluated once at module load.)
+const hasGit = hasCommand("git");
+
 function listTrackedProductionFiles(): string[] {
   const listed = spawnSyncBounded(["git", "ls-files", "-z"], {
     cwd: REPO_ROOT,
@@ -174,333 +181,315 @@ function listTrackedProductionFiles(): string[] {
 }
 
 describe("LoopbackAddress.isPeer", () => {
-  test("accepts the exact loopback peer addresses", () => {
-    for (const address of [
-      "127.0.0.1",
-      "::1",
-      "0:0:0:0:0:0:0:1",
-      "::ffff:127.0.0.1",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(true);
-    }
+  test.each([
+    { address: "127.0.0.1" },
+    { address: "::1" },
+    { address: "0:0:0:0:0:0:0:1" },
+    { address: "::ffff:127.0.0.1" },
+  ])("accepts exact loopback peer $address", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(true);
   });
 
-  test("accepts the rest of 127.0.0.0/8 with canonical octets", () => {
-    for (const address of [
-      "127.0.0.2",
-      "127.0.0.53",
-      "127.1.2.3",
-      "127.255.255.255",
-      "::ffff:127.0.0.53",
-      "::ffff:7f00:1",
-      "::ffff:7fff:ffff",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(true);
-    }
+  test.each([
+    { address: "127.0.0.2" },
+    { address: "127.0.0.53" },
+    { address: "127.1.2.3" },
+    { address: "127.255.255.255" },
+    { address: "::ffff:127.0.0.53" },
+    { address: "::ffff:7f00:1" },
+    { address: "::ffff:7fff:ffff" },
+  ])("accepts 127.0.0.0/8 peer $address", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(true);
   });
 
-  test("fails closed on a missing, empty or unspecified address", () => {
-    for (const address of [
-      null,
-      undefined,
-      "",
-      " ",
-      "::",
-      "0.0.0.0",
-      "0:0:0:0:0:0:0:0",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(false);
-    }
+  test.each([
+    { label: "null", address: null },
+    { label: "undefined", address: undefined },
+    { label: "empty string", address: "" },
+    { label: "space", address: " " },
+    { label: "unspecified ::", address: "::" },
+    { label: "unspecified 0.0.0.0", address: "0.0.0.0" },
+    { label: "unspecified 0:0:0:0:0:0:0:0", address: "0:0:0:0:0:0:0:0" },
+  ])("fails closed on $label", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(false);
   });
 
-  test("fails closed on malformed or out-of-range octets", () => {
-    for (const address of [
-      "127.0.0.256",
-      "127.0.0.-1",
-      "127.256.0.1",
-      "127.0.0",
-      "127.0.0.1.1",
-      "127.0.0.",
-      ".127.0.0.1",
-      "127.0.0.1/8",
-      "127.0.0.0x1",
-      "127.0.0.01",
-      "127.0.0.1e0",
-      "127.0.0.1 ",
-      " 127.0.0.1",
-      "127.0.0.1\n",
-      "127.0.0.١",
-      "127.1",
-      "2130706433",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(false);
-    }
+  test.each([
+    { address: "127.0.0.256" },
+    { address: "127.0.0.-1" },
+    { address: "127.256.0.1" },
+    { address: "127.0.0" },
+    { address: "127.0.0.1.1" },
+    { address: "127.0.0." },
+    { address: ".127.0.0.1" },
+    { address: "127.0.0.1/8" },
+    { address: "127.0.0.0x1" },
+    { address: "127.0.0.01" },
+    { address: "127.0.0.1e0" },
+    { address: "127.0.0.1 " },
+    { address: " 127.0.0.1" },
+    { address: "127.0.0.1\n" },
+    { address: "127.0.0.١" },
+    { address: "127.1" },
+    { address: "2130706433" },
+  ])("fails closed on malformed peer $address", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(false);
   });
 
-  test("fails closed on non-loopback peers and IPv4-mapped non-loopback", () => {
-    for (const address of [
-      "10.0.0.1",
-      "192.168.1.92",
-      "172.16.4.4",
-      "203.0.113.7",
-      "126.255.255.255",
-      "128.0.0.1",
-      "fe80::1",
-      "::2",
-      "::ffff:10.0.0.1",
-      "::ffff:128.0.0.1",
-      "::ffff:a00:1",
-      "::ffff:7f00",
-      "::ffff:",
-      "::ffff:127.0.0.256",
-      "::ffff:::ffff:127.0.0.1",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(false);
-    }
+  test.each([
+    { address: "10.0.0.1" },
+    { address: "192.168.1.92" },
+    { address: "172.16.4.4" },
+    { address: "203.0.113.7" },
+    { address: "126.255.255.255" },
+    { address: "128.0.0.1" },
+    { address: "fe80::1" },
+    { address: "::2" },
+    { address: "::ffff:10.0.0.1" },
+    { address: "::ffff:128.0.0.1" },
+    { address: "::ffff:a00:1" },
+    { address: "::ffff:7f00" },
+    { address: "::ffff:" },
+    { address: "::ffff:127.0.0.256" },
+    { address: "::ffff:::ffff:127.0.0.1" },
+  ])("fails closed on non-loopback peer $address", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(false);
   });
 
-  test("is an exact socket-fact check: no hostnames, brackets, case or suffix tricks", () => {
-    for (const address of [
-      "localhost",
-      "[::1]",
-      "[::1]:4020",
-      "127.0.0.1:4020",
-      "::ffff:127.0.0.1 ",
-      "::FFFF:127.0.0.1",
-      "127.0.0.1.evil.test",
-      "evil.test",
-    ]) {
-      expect(LoopbackAddress.isPeer(address)).toBe(false);
-    }
+  test.each([
+    { address: "localhost" },
+    { address: "[::1]" },
+    { address: "[::1]:4020" },
+    { address: "127.0.0.1:4020" },
+    { address: "::ffff:127.0.0.1 " },
+    { address: "::FFFF:127.0.0.1" },
+    { address: "127.0.0.1.evil.test" },
+    { address: "evil.test" },
+  ])("is an exact socket-fact check, rejects $address", ({ address }) => {
+    expect(LoopbackAddress.isPeer(address)).toBe(false);
   });
 
-  test("fails closed on non-string input", () => {
-    for (const value of [0, 127, {}, [], true, Symbol.iterator]) {
-      expect(LoopbackAddress.isPeer(value as unknown as string)).toBe(false);
-    }
+  test.each([
+    { label: "number 0", value: 0 },
+    { label: "number 127", value: 127 },
+    { label: "object", value: {} },
+    { label: "array", value: [] },
+    { label: "boolean", value: true },
+    { label: "symbol", value: Symbol.iterator },
+  ])("fails closed on non-string input ($label)", ({ value }) => {
+    expect(LoopbackAddress.isPeer(value as unknown as string)).toBe(false);
   });
 
-  test("never throws", () => {
-    for (const address of ["\u0000", "\uD800", "::::", "[", "]", ":"]) {
-      expect(() => LoopbackAddress.isPeer(address)).not.toThrow();
-    }
+  test.each([
+    { label: "NUL char", address: "\u0000" },
+    { label: "lone surrogate", address: "\uD800" },
+    { label: "four colons", address: "::::" },
+    { label: "open bracket", address: "[" },
+    { label: "close bracket", address: "]" },
+    { label: "single colon", address: ":" },
+  ])("never throws on $label", ({ address }) => {
+    expect(() => LoopbackAddress.isPeer(address)).not.toThrow();
   });
 });
 
 describe("LoopbackAddress.isHostname", () => {
-  test("accepts localhost, the 127.0.0.0/8 family and ::1 in every spelling", () => {
-    for (const host of [
-      "localhost",
-      "LOCALHOST",
-      "localhost.",
-      " localhost ",
-      "127.0.0.1",
-      "127.0.0.9",
-      "127.255.0.254",
-      "127.0.0.1.",
-      "::1",
-      "[::1]",
-      "0:0:0:0:0:0:0:1",
-      "[0:0:0:0:0:0:0:1]",
-      "::ffff:127.0.0.1",
-      "[::ffff:127.0.0.1]",
-      "[::ffff:7f00:1]",
-    ]) {
-      expect(LoopbackAddress.isHostname(host)).toBe(true);
-    }
+  test.each([
+    { host: "localhost" },
+    { host: "LOCALHOST" },
+    { host: "localhost." },
+    { host: " localhost " },
+    { host: "127.0.0.1" },
+    { host: "127.0.0.9" },
+    { host: "127.255.0.254" },
+    { host: "127.0.0.1." },
+    { host: "::1" },
+    { host: "[::1]" },
+    { host: "0:0:0:0:0:0:0:1" },
+    { host: "[0:0:0:0:0:0:0:1]" },
+    { host: "::ffff:127.0.0.1" },
+    { host: "[::ffff:127.0.0.1]" },
+    { host: "[::ffff:7f00:1]" },
+  ])("accepts loopback host $host", ({ host }) => {
+    expect(LoopbackAddress.isHostname(host)).toBe(true);
   });
 
-  test("fails closed on empty, missing and unspecified hosts", () => {
-    for (const host of [
-      null,
-      undefined,
-      "",
-      " ",
-      ".",
-      "::",
-      "[::]",
-      "0.0.0.0",
-      "[0.0.0.0]",
-    ]) {
-      expect(LoopbackAddress.isHostname(host)).toBe(false);
-    }
+  test.each([
+    { label: "null", host: null },
+    { label: "undefined", host: undefined },
+    { label: "empty string", host: "" },
+    { label: "space", host: " " },
+    { label: "single dot", host: "." },
+    { label: "unspecified ::", host: "::" },
+    { label: "unspecified [::]", host: "[::]" },
+    { label: "unspecified 0.0.0.0", host: "0.0.0.0" },
+    { label: "unspecified [0.0.0.0]", host: "[0.0.0.0]" },
+  ])("fails closed on $label host", ({ host }) => {
+    expect(LoopbackAddress.isHostname(host)).toBe(false);
   });
 
-  test("fails closed on malformed octets", () => {
-    for (const host of [
-      "127.0.0.256",
-      "127.0.0.-1",
-      "127.0.0",
-      "127.0.0.1.1",
-      "127.0.0.01",
-      "127.0.0.x",
-      "127.1",
-    ]) {
-      expect(LoopbackAddress.isHostname(host)).toBe(false);
-    }
+  test.each([
+    { host: "127.0.0.256" },
+    { host: "127.0.0.-1" },
+    { host: "127.0.0" },
+    { host: "127.0.0.1.1" },
+    { host: "127.0.0.01" },
+    { host: "127.0.0.x" },
+    { host: "127.1" },
+  ])("fails closed on malformed host $host", ({ host }) => {
+    expect(LoopbackAddress.isHostname(host)).toBe(false);
   });
 
-  test("fails closed on spoofed prefixes and suffixes", () => {
-    for (const host of [
-      "localhost.evil.test",
-      "evil-localhost",
-      "xlocalhost",
-      "foo.localhost",
-      "127.0.0.1.evil.test",
-      "evil.test.127.0.0.1",
-      "127.0.0.1@evil.test",
-      "localhost@evil.test",
-      "localhost..",
-      "..localhost",
-      "portal.example",
-    ]) {
-      expect(LoopbackAddress.isHostname(host)).toBe(false);
-    }
+  test.each([
+    { host: "localhost.evil.test" },
+    { host: "evil-localhost" },
+    { host: "xlocalhost" },
+    { host: "foo.localhost" },
+    { host: "127.0.0.1.evil.test" },
+    { host: "evil.test.127.0.0.1" },
+    { host: "127.0.0.1@evil.test" },
+    { host: "localhost@evil.test" },
+    { host: "localhost.." },
+    { host: "..localhost" },
+    { host: "portal.example" },
+  ])("fails closed on spoofed host $host", ({ host }) => {
+    expect(LoopbackAddress.isHostname(host)).toBe(false);
   });
 
-  test("fails closed on non-loopback and half-bracketed hosts", () => {
-    for (const host of [
-      "10.0.0.1",
-      "::ffff:10.0.0.1",
-      "[::ffff:10.0.0.1]",
-      "[::2]",
-      "[::1",
-      "::1]",
-      "[[::1]]",
-      "[localhost]",
-      "[127.0.0.1]",
-      "[]",
-    ]) {
-      expect(LoopbackAddress.isHostname(host)).toBe(false);
-    }
+  test.each([
+    { host: "10.0.0.1" },
+    { host: "::ffff:10.0.0.1" },
+    { host: "[::ffff:10.0.0.1]" },
+    { host: "[::2]" },
+    { host: "[::1" },
+    { host: "::1]" },
+    { host: "[[::1]]" },
+    { host: "[localhost]" },
+    { host: "[127.0.0.1]" },
+    { host: "[]" },
+  ])("fails closed on non-loopback host $host", ({ host }) => {
+    expect(LoopbackAddress.isHostname(host)).toBe(false);
   });
 
-  test("fails closed on non-string input", () => {
-    for (const value of [0, {}, [], false]) {
-      expect(LoopbackAddress.isHostname(value as unknown as string)).toBe(
-        false,
-      );
-    }
+  test.each([
+    { label: "number 0", value: 0 },
+    { label: "object", value: {} },
+    { label: "array", value: [] },
+    { label: "boolean false", value: false },
+  ])("fails closed on non-string host input ($label)", ({ value }) => {
+    expect(LoopbackAddress.isHostname(value as unknown as string)).toBe(false);
   });
 });
 
 describe("LoopbackAddress.isHostHeader", () => {
-  test("accepts loopback hosts with and without a valid port", () => {
-    for (const header of [
-      "localhost",
-      "localhost:4021",
-      "127.0.0.1",
-      "127.0.0.1:1",
-      "127.0.0.1:65535",
-      "127.0.0.2:8080",
-      "[::1]",
-      "[::1]:4021",
-      "::1",
-      " LocalHost:4021 ",
-    ]) {
-      expect(LoopbackAddress.isHostHeader(header)).toBe(true);
-    }
+  test.each([
+    { header: "localhost" },
+    { header: "localhost:4021" },
+    { header: "127.0.0.1" },
+    { header: "127.0.0.1:1" },
+    { header: "127.0.0.1:65535" },
+    { header: "127.0.0.2:8080" },
+    { header: "[::1]" },
+    { header: "[::1]:4021" },
+    { header: "::1" },
+    { header: " LocalHost:4021 " },
+  ])("accepts loopback header $header", ({ header }) => {
+    expect(LoopbackAddress.isHostHeader(header)).toBe(true);
   });
 
-  test("fails closed on missing or empty headers", () => {
-    for (const header of [null, undefined, "", " ", ":", ":4021"]) {
-      expect(LoopbackAddress.isHostHeader(header)).toBe(false);
-    }
+  test.each([
+    { label: "null", header: null },
+    { label: "undefined", header: undefined },
+    { label: "empty string", header: "" },
+    { label: "space", header: " " },
+    { label: "bare colon", header: ":" },
+    { label: "colon port only", header: ":4021" },
+  ])("fails closed on $label header", ({ header }) => {
+    expect(LoopbackAddress.isHostHeader(header)).toBe(false);
   });
 
-  test("fails closed on invalid ports", () => {
-    for (const header of [
-      "localhost:",
-      "localhost:0",
-      "localhost:65536",
-      "localhost:99999",
-      "localhost:123456",
-      "localhost:-1",
-      "localhost:abc",
-      "localhost:80:80",
-      "127.0.0.1:",
-      "[::1]:",
-      "[::1]:0",
-      "[::1]:70000",
-      "[::1]:x",
-      "[::1]x",
-      "[::1",
-    ]) {
-      expect(LoopbackAddress.isHostHeader(header)).toBe(false);
-    }
+  test.each([
+    { header: "localhost:" },
+    { header: "localhost:0" },
+    { header: "localhost:65536" },
+    { header: "localhost:99999" },
+    { header: "localhost:123456" },
+    { header: "localhost:-1" },
+    { header: "localhost:abc" },
+    { header: "localhost:80:80" },
+    { header: "127.0.0.1:" },
+    { header: "[::1]:" },
+    { header: "[::1]:0" },
+    { header: "[::1]:70000" },
+    { header: "[::1]:x" },
+    { header: "[::1]x" },
+    { header: "[::1" },
+  ])("fails closed on invalid-port header $header", ({ header }) => {
+    expect(LoopbackAddress.isHostHeader(header)).toBe(false);
   });
 
-  test("fails closed on non-loopback, unspecified and spoofed hosts", () => {
-    for (const header of [
-      "0.0.0.0",
-      "0.0.0.0:4021",
-      "[::]:4021",
-      "::",
-      "evil.test",
-      "evil.test:4021",
-      "localhost.evil.test",
-      "localhost.evil.test:4021",
-      "127.0.0.1.evil.test:4021",
-      "127.0.0.256:4021",
-      "10.0.0.1:4021",
-      "[::ffff:10.0.0.1]:4021",
-      "localhost@evil.test",
-    ]) {
-      expect(LoopbackAddress.isHostHeader(header)).toBe(false);
-    }
+  test.each([
+    { header: "0.0.0.0" },
+    { header: "0.0.0.0:4021" },
+    { header: "[::]:4021" },
+    { header: "::" },
+    { header: "evil.test" },
+    { header: "evil.test:4021" },
+    { header: "localhost.evil.test" },
+    { header: "localhost.evil.test:4021" },
+    { header: "127.0.0.1.evil.test:4021" },
+    { header: "127.0.0.256:4021" },
+    { header: "10.0.0.1:4021" },
+    { header: "[::ffff:10.0.0.1]:4021" },
+    { header: "localhost@evil.test" },
+  ])("fails closed on non-loopback header $header", ({ header }) => {
+    expect(LoopbackAddress.isHostHeader(header)).toBe(false);
   });
 });
 
 describe("LoopbackAddress.isOrigin", () => {
-  test("accepts http and https loopback origins", () => {
-    for (const origin of [
-      "http://localhost",
-      "http://localhost:4021",
-      "https://localhost:4021",
-      "http://127.0.0.1:4021",
-      "http://127.0.0.2:4021",
-      "http://[::1]:4021",
-      "https://[::1]",
-      "http://LOCALHOST:4021/path?q=1",
-    ]) {
-      expect(LoopbackAddress.isOrigin(origin)).toBe(true);
-    }
+  test.each([
+    { origin: "http://localhost" },
+    { origin: "http://localhost:4021" },
+    { origin: "https://localhost:4021" },
+    { origin: "http://127.0.0.1:4021" },
+    { origin: "http://127.0.0.2:4021" },
+    { origin: "http://[::1]:4021" },
+    { origin: "https://[::1]" },
+    { origin: "http://LOCALHOST:4021/path?q=1" },
+  ])("accepts loopback origin $origin", ({ origin }) => {
+    expect(LoopbackAddress.isOrigin(origin)).toBe(true);
   });
 
-  test("fails closed on missing, malformed and non-http origins", () => {
-    for (const origin of [
-      null,
-      undefined,
-      "",
-      "null",
-      "localhost",
-      "//localhost",
-      "file://localhost/etc",
-      "ftp://localhost",
-      "ws://localhost:4021",
-      "chrome-extension://localhost",
-      "not a url",
-    ]) {
-      expect(LoopbackAddress.isOrigin(origin)).toBe(false);
-    }
+  test.each([
+    { label: "null", origin: null },
+    { label: "undefined", origin: undefined },
+    { label: "empty string", origin: "" },
+    { label: "string null", origin: "null" },
+    { label: "bare host", origin: "localhost" },
+    { label: "scheme-relative", origin: "//localhost" },
+    { label: "file scheme", origin: "file://localhost/etc" },
+    { label: "ftp scheme", origin: "ftp://localhost" },
+    { label: "ws scheme", origin: "ws://localhost:4021" },
+    { label: "extension scheme", origin: "chrome-extension://localhost" },
+    { label: "not a url", origin: "not a url" },
+  ])("fails closed on $label origin", ({ origin }) => {
+    expect(LoopbackAddress.isOrigin(origin)).toBe(false);
   });
 
-  test("fails closed on non-loopback and spoofed origins", () => {
-    for (const origin of [
-      "http://evil.test",
-      "http://localhost.evil.test",
-      "http://localhost@evil.test",
-      "http://127.0.0.1@evil.test",
-      "http://127.0.0.1.evil.test",
-      "http://evil.test#@localhost",
-      "http://evil.test/localhost",
-      "http://0.0.0.0:4021",
-      "http://[::]:4021",
-      "http://10.0.0.1:4021",
-      "http://[::ffff:10.0.0.1]:4021",
-    ]) {
-      expect(LoopbackAddress.isOrigin(origin)).toBe(false);
-    }
+  test.each([
+    { origin: "http://evil.test" },
+    { origin: "http://localhost.evil.test" },
+    { origin: "http://localhost@evil.test" },
+    { origin: "http://127.0.0.1@evil.test" },
+    { origin: "http://127.0.0.1.evil.test" },
+    { origin: "http://evil.test#@localhost" },
+    { origin: "http://evil.test/localhost" },
+    { origin: "http://0.0.0.0:4021" },
+    { origin: "http://[::]:4021" },
+    { origin: "http://10.0.0.1:4021" },
+    { origin: "http://[::ffff:10.0.0.1]:4021" },
+  ])("fails closed on spoofed origin $origin", ({ origin }) => {
+    expect(LoopbackAddress.isOrigin(origin)).toBe(false);
   });
 });
 
@@ -526,17 +515,20 @@ describe("LoopbackAddress", () => {
     expect(hits.map((h) => h.line)).toEqual([1, 2, 3]);
   });
 
-  test("no tracked production file hand-rolls a loopback check outside lib/loopback.ts", async () => {
-    const violations: string[] = [];
-    for (const file of listTrackedProductionFiles()) {
-      if (ALLOWED_LOOPBACK_LITERAL_FILES.has(file)) continue;
-      const text = await Bun.file(path.join(REPO_ROOT, file)).text();
-      for (const hit of findHandRolledLoopbackChecks(text, file)) {
-        violations.push(
-          `${file}:${hit.line}: ${hit.kind} — use LoopbackAddress from lib/loopback.ts`,
-        );
+  test.skipIf(!hasGit)(
+    "no tracked production file hand-rolls a loopback check outside lib/loopback.ts",
+    async () => {
+      const violations: string[] = [];
+      for (const file of listTrackedProductionFiles()) {
+        if (ALLOWED_LOOPBACK_LITERAL_FILES.has(file)) continue;
+        const text = await Bun.file(path.join(REPO_ROOT, file)).text();
+        for (const hit of findHandRolledLoopbackChecks(text, file)) {
+          violations.push(
+            `${file}:${hit.line}: ${hit.kind} — use LoopbackAddress from lib/loopback.ts`,
+          );
+        }
       }
-    }
-    expect(violations).toEqual([]);
-  });
+      expect(violations).toEqual([]);
+    },
+  );
 });
