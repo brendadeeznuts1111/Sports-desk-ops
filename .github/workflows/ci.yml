@@ -613,6 +613,27 @@ jobs:
         timeout-minutes: 4
         run: bun run pin:cdn
 
+  notify-script-tests:
+    # Unit-tests the failure notifier on the PR head. `notify` runs the BASE copy of
+    # scripts/ci/notify_failure.ts (so a PR cannot swap it for a secret reader), which means a
+    # change to the notifier is never exercised by that job. This job closes the gap: it runs the
+    # notifier's tests and the workflow hardening checks against the code under review, with no
+    # secrets, a read-only token and no install (both test files use node builtins and Bun only).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Test the failure notifier and workflow hardening
+        run: bun test --no-env-file tests/ci_notify_failure.test.ts tests/github_workflow_hardening.test.ts
+
   notify:
     # Pages the desk when this run fails (#248). Zero watchers and one collaborator means a red
     # check reaches nobody until someone opens the PR.
@@ -625,7 +646,15 @@ jobs:
     # the author declaring "not ready for review or action" and paging on it would contradict the
     # state they recorded. Keeping the decision in the script keeps it unit-tested.
     if: failure()
-    needs: [market-index, verify-changed, code-mode, verify, cdn-pin-drift]
+    needs:
+      [
+        market-index,
+        verify-changed,
+        code-mode,
+        verify,
+        cdn-pin-drift,
+        notify-script-tests,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Least privilege: the job token only reads contents (for the checkout). It gets no write scope

@@ -111,6 +111,24 @@ describe("GitHub workflow hardening", () => {
     expect(notifyJobText).not.toContain("secrets.GITHUB_TOKEN");
   });
 
+  test("the notifier's own tests run on the PR head with no secrets and gate notify", async () => {
+    const text = await Bun.file(".github/workflows/ci.yml").text();
+    const document = Bun.YAML.parse(text) as WorkflowDocument;
+    const job = document.jobs?.["notify-script-tests"];
+    expect(job).toBeDefined();
+    expect(job?.permissions).toEqual({ contents: "read" });
+    expect(JSON.stringify(job)).not.toContain("secrets.");
+    // Unlike `notify`, this job checks out the default ref (the PR head), which is the point.
+    const checkout = (job?.steps ?? []).find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkout?.with?.["ref"]).toBeUndefined();
+    const runs = (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    expect(runs).toContain("tests/ci_notify_failure.test.ts");
+    const needs = (document.jobs?.["notify"] as { needs?: string[] }).needs;
+    expect(needs).toContain("notify-script-tests");
+  });
+
   test("Dependabot covers GitHub Actions and Bun", async () => {
     const dependabot = Bun.YAML.parse(
       await Bun.file(".github/dependabot.yml").text(),
