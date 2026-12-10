@@ -13,18 +13,7 @@ import {
   auditCustomerBook,
   type CustomerBookIssue,
 } from "../lib/customer_book_audit.ts";
-
-function flag(
-  args: readonly string[],
-  names: readonly string[],
-  fallback: string,
-): string {
-  for (const name of names) {
-    const index = args.indexOf(name);
-    if (index !== -1 && index + 1 < args.length) return args[index + 1]!;
-  }
-  return fallback;
-}
+import { argvFlagValue as flag } from "../lib/cli_args.ts";
 
 const args = process.argv.slice(2);
 const bookPath = flag(args, ["--book"], "enriched_customers_full.json");

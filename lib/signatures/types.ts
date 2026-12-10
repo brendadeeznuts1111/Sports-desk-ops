@@ -190,3 +190,17 @@ export interface CustomerSportMix {
   readonly basketballPct: number;
   readonly otherPct: number;
 }
+
+/**
+ * Dedupe key for one ticket's parent wager: the trimmed `wagerGroupKey`, else `TICKET:<number>`,
+ * else `LEG:<fallbackIndex>` so ungrouped legs never collapse into one wager.
+ */
+export function wagerKeyOf(
+  ticket: NormalizedObservationTicket,
+  fallbackIndex: number,
+): string {
+  const gk = ticket.wagerGroupKey?.trim();
+  if (gk) return gk;
+  const tn = ticket.ticketNumber.trim();
+  return tn !== "" ? `TICKET:${tn}` : `LEG:${fallbackIndex}`;
+}

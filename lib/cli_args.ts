@@ -75,6 +75,22 @@ export function flagValue(
     : collected[collected.length - 1]!;
 }
 
+/**
+ * Raw-argv lookup for small CLIs that skip `parseCliArgs`: the token after the first of `names`
+ * present in `args` (even one starting with `--`), else `fallback`. A trailing name has no value.
+ */
+export function argvFlagValue(
+  args: readonly string[],
+  names: readonly string[],
+  fallback: string,
+): string {
+  for (const name of names) {
+    const index = args.indexOf(name);
+    if (index !== -1 && index + 1 < args.length) return args[index + 1]!;
+  }
+  return fallback;
+}
+
 export function wantsHelp(args: ParsedArgs): boolean {
   return hasFlag(args, "--help", "-h");
 }
