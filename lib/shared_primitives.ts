@@ -2,7 +2,8 @@
  * @file lib/shared_primitives.ts
  * @description Canonical shared runtime primitives (`isRecord`, `sha256Hex`, `errorMessage`,
  * `escapeRegExp`, `escapeMarkdownTableCell`,
- * `escapeCsvCell`) so desk modules share one implementation instead of duplicating local copies.
+ * `escapeCsvCell`, `escapeXmlText`) so desk modules share one implementation instead of
+ * duplicating local copies.
  */
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,4 +32,17 @@ export function escapeMarkdownTableCell(value: string): string {
 /** RFC 4180 cell: quoted (with `"` doubled) only when it contains `"`, `,`, `\n` or `\r`. */
 export function escapeCsvCell(value: string): string {
   return /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+/**
+ * XML text-node and attribute escape: all five predefined entities, `'` as `&apos;` (not the
+ * `&#x27;` that `Bun.escapeHTML` emits), so committed SVGs and XMP packets keep their bytes.
+ */
+export function escapeXmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }

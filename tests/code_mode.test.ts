@@ -79,7 +79,7 @@ describe("CodeModeRunner", () => {
     runner.registerTool({
       name: "hang",
       description: "Simulates hung tool",
-      handler: () => new Promise((resolve) => setTimeout(resolve, 500)),
+      handler: () => Bun.sleep(500),
     });
 
     const script = `
