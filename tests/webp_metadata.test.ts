@@ -390,7 +390,12 @@ describe("parseWebpMetadata: bitstream rejections", () => {
     ).toBe("ERR_WEBP_VP8_INVALID");
     expect(
       code(() =>
-        parseWebpMetadata(withVp8Payload((p) => ((p[6] = 0), (p[7] = 0)))),
+        parseWebpMetadata(
+          withVp8Payload((p) => {
+            p[6] = 0;
+            p[7] = 0;
+          }),
+        ),
       ),
     ).toBe("ERR_WEBP_VP8_INVALID");
     expect(
@@ -405,7 +410,10 @@ describe("parseWebpMetadata: bitstream rejections", () => {
     expect(
       code(() =>
         parseWebpMetadata(
-          withVp8Payload((p) => ((p[1] = 0xff), (p[2] = 0xff))),
+          withVp8Payload((p) => {
+            p[1] = 0xff;
+            p[2] = 0xff;
+          }),
         ),
       ),
     ).toBe("ERR_WEBP_VP8_INVALID");

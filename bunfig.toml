@@ -52,7 +52,6 @@ files = [
   "lib/inspect_redactor.ts",
   "packages/ui/src/format_bytes.ts",
   "packages/ui/src/panels/BunAssetsTabPanel.tsx",
-  "scripts/bun_lint.ts",
   "scripts/image_asset_*.ts",
   "tests/bun_lint*.test.ts",
   "tests/bun_thumbnail*.test.ts",

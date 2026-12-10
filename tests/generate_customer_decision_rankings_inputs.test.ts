@@ -25,7 +25,7 @@ describe("generator bot-detail coverage (#220)", () => {
   test("a file without detailRows or LIST fails loudly", async () => {
     const path = join(dir, "malformed.json");
     await Bun.write(path, JSON.stringify({ rows: [] }));
-    expect(loadSuspectedBotDetail(path)).rejects.toThrow(
+    await expect(loadSuspectedBotDetail(path)).rejects.toThrow(
       RankingInputShapeError,
     );
   });

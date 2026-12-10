@@ -25,19 +25,33 @@ const positives = FEATURES.map(
 ).join("\n");
 
 const footer = `
-    if (feature("DEBUG")) {}
-    if (feature("PROD")) {}
-    if (feature("TEST")) {}
-    if (feature("ANALYTICS")) {}
-    if (feature("EXPERIMENTAL")) {}
+    if (feature("DEBUG")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
+    if (feature("PROD")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
+    if (feature("TEST")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
+    if (feature("ANALYTICS")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
+    if (feature("EXPERIMENTAL")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
   });
 
   test("invalid feature flags produce compile-time type errors", () => {
     // @ts-expect-error - "DBUG" is a typo, not in Registry["features"]
-    if (feature("DBUG")) {}
+    if (feature("DBUG")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
 
     // @ts-expect-error - "UNKNOWN" is not in Registry["features"]
-    if (feature("UNKNOWN")) {}
+    if (feature("UNKNOWN")) {
+      // Type-level check only: the branch body is intentionally empty.
+    }
   });
 });
 `;
