@@ -19,6 +19,7 @@ Evidence ledger and OpenAPI citations use **filename only** (for example `operat
 | [external-view-canary.md](./external-view-canary.md)                                               | External-view guard canary checks                                                          |
 | [f402_player_performance.md](./f402_player_performance.md)                                         | `performance:player`: 31-day P&L, carryover split, daily reconciliation                    |
 | [f402_session_refresh.md](./f402_session_refresh.md)                                               | F402 session auto-refresh LaunchAgent and 0600 env-file setup                              |
+| [f402_ticker_telegram.md](./f402_ticker_telegram.md)                                               | Dedicated Telegram bot alerting instantly on new live bets from watched logins             |
 | [fetch_content_type_wire_contract.md](./fetch_content_type_wire_contract.md)                       | Fetch `Content-Type` wire contract and R2 SigV4 hardening                                  |
 | [live_desk_reads_runbook.md](./live_desk_reads_runbook.md)                                         | Live desk reads — bet ticker and pending wagers                                            |
 | [operational_guardrails_runbook.md](./operational_guardrails_runbook.md)                           | Fantasy402 Manager wire evidence, capture guardrails, getWebLog modes                      |

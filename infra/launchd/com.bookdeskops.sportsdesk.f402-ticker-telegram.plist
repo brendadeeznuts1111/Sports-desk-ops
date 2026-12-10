@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Dedicated F402 live-bet Telegram watcher (always-on template).
+
+  Runs the ticker daemon with an explicit 0600 env file carrying the dedicated bot's
+  token/chat id, the watched logins, and F402_AGENT_ID. The runtime never calls `op`
+  and never reads the Keychain; the F402 session itself is kept fresh by the separate
+  session-refresh agent (see docs/runbooks/f402_session_refresh.md). Rotating the bot
+  token means editing the env file and kicking this agent.
+
+  Placeholders substituted by `scripts/install_f402_ticker_telegram_agent.sh`:
+    __OPERATOR_HOME__    absolute path to $HOME on the target machine
+    __REPO_PATH__        absolute path to the sportsdesk-ops working copy
+    __BUN_BIN__          absolute path to `bun`
+    __BUN_BIN_DIR__      directory containing `__BUN_BIN__`
+    __RUNTIME_ENV_FILE__ absolute path to the 0600 runtime env file
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.bookdeskops.sportsdesk.f402-ticker-telegram</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__BUN_BIN__</string>
+      <string>--no-orphans</string>
+      <string>--env-file=__RUNTIME_ENV_FILE__</string>
+      <string>run</string>
+      <string>scripts/f402_ticker_telegram_daemon.ts</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO_PATH__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>HOME</key>
+      <string>__OPERATOR_HOME__</string>
+      <key>PATH</key>
+      <string>__BUN_BIN_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+      <key>NO_PROXY</key>
+      <string>127.0.0.1,localhost,::1</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>__REPO_PATH__/scratch/f402-ticker-telegram.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__REPO_PATH__/scratch/f402-ticker-telegram.stderr.log</string>
+
+    <key>Nice</key>
+    <integer>5</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+  </dict>
+</plist>
