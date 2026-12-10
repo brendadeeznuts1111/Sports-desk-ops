@@ -80,8 +80,8 @@ describe("escapeXmlText", () => {
     expect(escapeXmlText("&lt;")).toBe("&amp;lt;");
   });
 
-  test("uses &apos; where Bun.escapeHTML uses &#x27;", () => {
+  test("writes an apostrophe as &apos;, not a numeric reference", () => {
     expect(escapeXmlText("'")).toBe("&apos;");
-    expect(Bun.escapeHTML("'")).toBe("&#x27;");
+    expect(escapeXmlText("'")).not.toContain("&#");
   });
 });
