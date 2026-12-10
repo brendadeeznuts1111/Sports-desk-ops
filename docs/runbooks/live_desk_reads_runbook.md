@@ -125,8 +125,12 @@ test asserts the repo `data/` hashes are unchanged).
 
 ## 5. Reading and debugging the state
 
+`/api/status` detail is for loopback peers and `SPORTSDESK_ADMIN_TOKEN` holders; any other peer
+(for example through Nginx without the token) gets `{ok, status, restricted, timestamp}` only.
+
 ```sh
 curl -s localhost:4020/api/status | jq '.live'
+# behind the proxy: curl -s -H "Authorization: Bearer $SPORTSDESK_ADMIN_TOKEN" https://<domain>/api/status | jq '.live'
 curl -s localhost:4020/api/live-wagers | jq '{source:.provenance.source, live:.live}'
 curl -s localhost:4020/api/live-bets   | jq '{source:.summary.dataSource, stale:.freshness.stale, live:.live}'
 curl -s localhost:4020/api/kpis        | jq '{live:.live, livePending:.livePending}'

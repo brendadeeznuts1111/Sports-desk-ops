@@ -14,6 +14,7 @@
 import type { TrackerState } from "../lib/tracker_dashboard.ts";
 import { writeAuditEntry } from "../lib/audit_log.ts";
 import crypto from "node:crypto";
+import { createTtlMemo, ttlMsFromEnv } from "../lib/ttl_memo.ts";
 import { redactError as redact } from "../scripts/capture/redact.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1071,6 +1072,11 @@ export function startServer(options?: ServerOptions) {
     proxied: Boolean(unixSocket),
     trustProxy: (Bun.env.SPORTSDESK_TRUST_PROXY ?? "") === "1",
   };
+  /** `/api/status` shares one Telegram probe (getMe + getWebhookInfo) per TTL, not one per hit. */
+  const statusTelegram = createTtlMemo(
+    ttlMsFromEnv(Bun.env.SPORTSDESK_STATUS_TELEGRAM_TTL_MS, 60_000),
+    () => telegramService.getStatus(),
+  );
 
   /**
    * Automation state for `summary.automation`, composed field by field.
@@ -1963,6 +1969,23 @@ export function startServer(options?: ServerOptions) {
         (pathname === "/api/status" || pathname === "/status.json") &&
         (req.method === "GET" || req.method === "HEAD")
       ) {
+        // Detail (pid, memory, Telegram bot and webhook state) is for loopback peers or the admin
+        // token, like the other guarded routes. Everyone else, monitors included, gets liveness
+        // only, and without a Telegram call or an audit row per poll.
+        if (
+          !peerIsTrusted(server.requestIP(req)?.address, ingress) &&
+          adminRejection(req) !== null
+        ) {
+          return Response.json(
+            {
+              ok: true,
+              status: "serving",
+              restricted: true,
+              timestamp: new Date().toISOString(),
+            },
+            { headers: cors },
+          );
+        }
         // Ask the service directly. The first version fetched itself over
         // `http://127.0.0.1:${server.port}`: an extra round trip, and no port at all when the
         // server listens on a unix socket (BUN_SOCKET / options.unix), which silently reported
@@ -1973,7 +1996,7 @@ export function startServer(options?: ServerOptions) {
         let telegram: unknown = null;
         try {
           telegram = {
-            status: await telegramService.getStatus(),
+            status: await statusTelegram.get(),
             schedules: scheduler.getSchedules(),
           };
           checks.telegram = "ok";

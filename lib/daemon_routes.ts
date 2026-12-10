@@ -9,7 +9,8 @@
  *
  * `dataClass` is what forces the question. It is not cosmetic: `/health` and `/api/status`
  * return uptime, memory, pid, bind address and NODE_ENV, so "public" there is a deliberate
- * operational choice rather than "static"; `/` and `/dashboard` show book totals (from
+ * operational choice rather than "static" (`/api/status` answers liveness only to a peer that is
+ * neither loopback nor holding the admin token); `/` and `/dashboard` show book totals (from
  * `/api/kpis`), so they are `aggregate`, not `static`; `/api/live-bets` and `/api/agent-tree` carry logins
  * and are `customer-identifying`, which is why they must be `pii`.
  *

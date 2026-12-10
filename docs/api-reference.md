@@ -372,7 +372,7 @@ Lists each stored result with the selection it was run under, so a client can se
 
 ### `GET /api/bridge3c/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive Bridge 3c gap-halt boundary and telemetry status**
 
@@ -538,7 +538,7 @@ Evaluates a bettor's sharpness using Bayesian win rate skill inference, fraction
 
 ### `GET /api/dns/telemetry`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Bun native DNS resolver cache telemetry and core host metrics**
 
@@ -561,7 +561,7 @@ Operational telemetry reporting Bun's native DNS subsystem statistics: completed
 
 ### `POST /api/execution/mode`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Paper/paused/live mode switch (POST /api/execution/mode)**
 
@@ -621,7 +621,7 @@ Sets the in-memory execution mode and audits the change in the local execution l
 
 ### `GET /api/execution/plan`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Execution plan, read-only (GET /api/execution/plan)**
 
@@ -665,7 +665,7 @@ Plans venue/style/size for the current watchlist signals from public books only 
 
 ### `POST /api/execution/run`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Run the plan: paper fills, or gated live placement (POST /api/execution/run)**
 
@@ -800,7 +800,7 @@ Serves the transcribed Admin module: spread, moneyline, total and team-total sid
 
 ### `GET /api/graph-feed`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Graph live feed (GET /api/graph-feed, /graph-live-feed.json)**
 
@@ -833,7 +833,7 @@ Serves docs/graph-live-feed.json — the same dataset docs/graph.html embeds —
 
 ### `GET /api/graph/stream`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Dashboard summary stream (GET /api/graph/stream, SSE)**
 
@@ -866,7 +866,7 @@ Server-sent events: the first `event: summary` frame carries the /api/graph/summ
 
 ### `GET /api/graph/summary`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Derived dashboard summary (GET /api/graph/summary)**
 
@@ -906,7 +906,7 @@ Derives every metric docs/graph.html renders — feed counts, repo routes/citati
 
 ### `GET /api/gslive/session-health`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive Manager Tools session health (GET /api/gslive/session-health)**
 
@@ -947,7 +947,7 @@ Reports the resolved credential source and a cached cookie-only probe of `GET /m
 
 ### `GET /api/gslive/weblogs`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **GSLive WebLog activity (GET /api/gslive/weblogs)**
 
@@ -992,7 +992,7 @@ Serves the last GSLive WebLog audit pass from the local git-ignored artifact (li
 
 ### `GET /api/kpis`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Dashboard headline KPIs (GET /api/kpis)**
 
@@ -1088,7 +1088,7 @@ The {LIST: [...]} bet-ticker feed, which differs from Report/Pending: WagerNumbe
 
 ### `GET /api/logo/{name}`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1833-1929` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:1839-1935` · response not captured
 
 **Team-logo proxy (GET /api/logo/{name})**
 
@@ -1124,7 +1124,7 @@ Fetches https://cdn.fastassets.io/images/team-logos/{name} and returns the image
 
 ### `POST /api/parse-ajax-xml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **AJAX XML parse (POST /api/parse-ajax-xml)**
 
@@ -1149,7 +1149,7 @@ Parses one AJAX-delivered XML response via parseAjaxXml and returns the compact 
 
 ### `POST /api/parse-bet-ticker`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Bet-ticker XML parse (POST /api/parse-bet-ticker)**
 
@@ -1174,7 +1174,7 @@ Parses one bet-ticker XML feed via parseBetTickerXml (lib/live_wagers.ts) and re
 
 ### `POST /api/parse-customer-performance`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Customer performance XML parse (POST /api/parse-customer-performance)**
 
@@ -1199,7 +1199,7 @@ Parses one customer-performance XML document via parseCustomerPerformanceXml and
 
 ### `POST /api/parse-customer-profile`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Customer profile XML parse (POST /api/parse-customer-profile)**
 
@@ -1224,7 +1224,7 @@ Parses one customer-profile XML document via parseCustomerProfileXml (lib/custom
 
 ### `POST /api/parse-fantasy402-ajax`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Fantasy402 AJAX XML parse (POST /api/parse-fantasy402-ajax)**
 
@@ -1249,7 +1249,7 @@ Parses one Fantasy402 AJAX XML response via parseFantasy402AjaxXml and returns t
 
 ### `POST /api/parse-formdata`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Form-data parse probe (POST /api/parse-formdata)**
 
@@ -1278,7 +1278,7 @@ Echoes the fields of one multipart or urlencoded body as {name: string | string[
 
 ### `POST /api/parse-toml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **TOML parse (POST /api/parse-toml)**
 
@@ -1303,7 +1303,7 @@ Parses one TOML document via parseToml and returns the result. Body bounded by t
 
 ### `POST /api/parse-transactions`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Transactions XML parse (POST /api/parse-transactions)**
 
@@ -1328,7 +1328,7 @@ Parses one transactions XML document via parseTransactionsXml and returns the co
 
 ### `POST /api/parse-xml`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **XML parse probe (POST /api/parse-xml)**
 
@@ -1353,7 +1353,7 @@ Parses one XML body with Bun.XML.parse and returns the compact tree (services/sp
 
 ### `GET /api/scoreboard`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3447-3459` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3470-3482` · response not captured
 
 **Transcribed portal scoreboard (games, scores, status)**
 
@@ -1384,7 +1384,7 @@ Serves data/scoreboard.json with a status summary (sportsdesk_webview_server.ts#
 
 ### `GET /api/signals/kalshi`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2168-2846`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2191-2869`, `services/sportsdesk_webview_server.ts#GET /agent-graph.webp` · response not captured
 
 **Watchlist signals joined to Kalshi markets (GET /api/signals/kalshi)**
 
@@ -1448,7 +1448,7 @@ Returns the 18 portal categories plus counts for the loaded wagers and the score
 
 ### `GET /api/sports/catalog`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3208-3282` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:3231-3305` · response not captured
 
 **Sub-sports and period menus with their types**
 
@@ -1477,11 +1477,11 @@ Returns the 18 portal categories plus counts for the loaded wagers and the score
 
 ### `GET /api/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Daemon status and process telemetry (GET /api/status, GET /status.json)**
 
-Answers {ok, status, checks, health, telegram, timestamp} from the running process instead of fetching itself over the loopback (services/sportsdesk_webview_server.ts#/api/status); a self-fetch had no port at all under a unix socket. `ok` and `status` are derived from `checks`, so the degraded branch is reachable, and `cpuUsageSinceStartMicros` is cumulative CPU time rather than utilisation. HEAD is answered like GET. Public by the table's `operational` classification — it carries uptime, memory, pid and bind address, not customer data. Surface: surface.daemon-dashboard (tier D).
+Detail (checks, health, telegram, live) is returned to loopback peers and to callers presenting SPORTSDESK_ADMIN_TOKEN; any other peer (a proxied request without the token) gets only {ok, status, restricted, timestamp} so monitors keep working. The Telegram probe behind it is cached for SPORTSDESK_STATUS_TELEGRAM_TTL_MS (default 60000). Answers {ok, status, checks, health, telegram, timestamp} from the running process instead of fetching itself over the loopback (services/sportsdesk_webview_server.ts#/api/status); a self-fetch had no port at all under a unix socket. `ok` and `status` are derived from `checks`, so the degraded branch is reachable, and `cpuUsageSinceStartMicros` is cumulative CPU time rather than utilisation. HEAD is answered like GET. Public by the table's `operational` classification — it carries uptime, memory, pid and bind address, not customer data. Surface: surface.daemon-dashboard (tier D).
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getApiStatus`
 - **Required capture:** HTTP capture of GET /api/status (the route is handler-verified only; no HTTP response was captured).
@@ -1502,7 +1502,7 @@ Answers {ok, status, checks, health, telegram, timestamp} from the running proce
 
 ### `GET /api/telegram/activity`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1387-1389,1380-1384` · response not captured
 
 **Recent Telegram activity (GET /api/telegram/activity)**
 
@@ -1537,7 +1537,7 @@ Returns {success, entries} from the activity log; `limit` defaults to 50 and cla
 
 ### `POST /api/telegram/alert`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:3811-3845` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:3834-3868` · response not captured
 
 **Dispatch an instant Telegram alert**
 
@@ -1645,7 +1645,7 @@ Report type is selected by the ?type= query parameter and defaults to EVENING_SE
 
 ### `GET /api/telegram/status`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1387-1389,1380-1384` · response not captured
 
 **Telegram configuration and schedules (GET /api/telegram/status)**
 
@@ -1682,7 +1682,7 @@ Returns {success, status, schedules, reportTypes} from the bot service and the i
 
 ### `POST /api/telegram/webhook`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1387-1389,1380-1384` · response not captured
 
 **Register or delete the Telegram webhook (POST /api/telegram/webhook)**
 
@@ -1739,7 +1739,7 @@ Body {action: "set" | "delete"} calls telegramService.setWebhook()/deleteWebhook
 
 ### `GET /api/test/error`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1381-1383,1374-1378` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts#POST /telegram/webhook`, `services/sportsdesk_webview_server.ts#GET /api/telegram/status`, `services/sportsdesk_webview_server.ts:1387-1389,1380-1384` · response not captured
 
 **Error-boundary probe (GET /api/test/error)**
 
@@ -2093,14 +2093,14 @@ Resolves live-bets snapshots through resolveLiveBets (src/live_bets/resolve.ts, 
 
 ### `GET /api/watchlist`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts#GET /api/watchlist`, `services/sportsdesk_webview_server.ts:280-299` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts#GET /api/watchlist`, `services/sportsdesk_webview_server.ts:281-300` · response not captured
 
 **Monitored watch-list accounts**
 
 Returns {success, count, data} from telegramService.getWatchList() (services/sportsdesk_webview_server.ts). Requires Authorization: Bearer &lt;SPORTSDESK_ADMIN_TOKEN>; adminRejection returns 503 when the token is unset and 401 otherwise (services/sportsdesk_webview_server.ts).
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getApiWatchlist`
-- **Required capture:** No wire capture needed; add the 401/503 responses to the spec from adminRejection (services/sportsdesk_webview_server.ts:280-299).
+- **Required capture:** No wire capture needed; add the 401/503 responses to the spec from adminRejection (services/sportsdesk_webview_server.ts:281-300).
 
 **Responses**
 
@@ -2129,7 +2129,7 @@ Returns {success, count, data} from telegramService.getWatchList() (services/spo
 
 ### `GET /api/xml-odds/soa`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Canonical XML odds SoA snapshot from public R2 (GET /api/xml-odds/soa)**
 
@@ -2170,7 +2170,7 @@ Reads the published XML-ingest snapshot from public R2 (R2_PUBLIC_BASE, the same
 
 ### `GET /dashboard`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2046-2053` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2069-2076` · response not captured
 
 **Operator dashboard (GET /dashboard)**
 
@@ -2189,14 +2189,14 @@ Serves customer-churn-simulation-dashboard.html as text/html (services/sportsdes
 
 ### `GET /health`
 
-> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:1323-1345` · response not captured
+> **Evidence — tier B** · sources: `services/sportsdesk_webview_server.ts:1329-1351` · response not captured
 
 **Daemon health and telemetry probe**
 
 Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 0.0.0.0 by default (services/sportsdesk_webview_server.ts,1622-1625), so the example hostname is 0.0.0.0; the http://127.0.0.1:4020 server target is a loopback client view of that bind.
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getHealth`
-- **Required capture:** Not a capture gap: reconcile the spec to services/sportsdesk_webview_server.ts:1323-1345 (add url + timestamp). A curl capture would only confirm the handler.
+- **Required capture:** Not a capture gap: reconcile the spec to services/sportsdesk_webview_server.ts:1329-1351 (add url + timestamp). A curl capture would only confirm the handler.
 
 **Responses**
 
@@ -2217,7 +2217,7 @@ Handler-defined contract: services/sportsdesk_webview_server.ts returns the daem
 
 ### `GET /miniapp`
 
-> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2066-2073`, `services/sportsdesk_webview_server.ts:1044-1045` · response not captured
+> **Evidence — tier D** · sources: `services/sportsdesk_webview_server.ts:2089-2096`, `services/sportsdesk_webview_server.ts:1045-1046` · response not captured
 
 **Telegram Mini App dashboard (GET /miniapp)**
 
