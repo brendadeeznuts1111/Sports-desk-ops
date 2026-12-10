@@ -5,7 +5,7 @@
  * Implements native Bun HTTP server semantics:
  *  - Native port cascade: relies on Bun's BUN_PORT -> PORT -> NODE_PORT -> 3000 cascade
  *    (SportsDesk defaults to PORT=4020 via auto-loaded .env, overridable via options).
- *  - Explicit or default hostname binding (defaults to 0.0.0.0).
+ *  - Explicit or default hostname binding (defaults to 127.0.0.1; HOST overrides).
  *  - Unix domain socket support via `unix` option or `BUN_SOCKET` environment variable
  *    (removes TCP port exposure for local Nginx upstream proxying).
  *  - High-throughput Response.json() and lazy Response(Bun.file()) static file handle serving.

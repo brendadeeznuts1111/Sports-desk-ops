@@ -198,7 +198,7 @@ Server binding in `sportsdesk_webview_server.ts` adheres to Bun's native port re
 3. `NODE_PORT`
 4. Default fallback: `3000`
 
-**SportsDesk Operational Policy**: Rather than overriding Bun's cascade in code, SportsDesk relies directly on native resolution. Production deployments configure `PORT=4020` inside `.env`, which Bun loads automatically at process initialization. When `startServer(options)` is called programmatically, `{ port, hostname, unix, development }` options allow explicit test or proxy overrides; when omitted, Bun resolves port and hostname natively (defaulting hostname to `0.0.0.0`).
+**SportsDesk Operational Policy**: Rather than overriding Bun's cascade in code, SportsDesk relies directly on native resolution. Production deployments configure `PORT=4020` inside `.env`, which Bun loads automatically at process initialization. When `startServer(options)` is called programmatically, `{ port, hostname, unix, development }` options allow explicit test or proxy overrides; when omitted, Bun resolves port and hostname natively (the daemon defaults hostname to `127.0.0.1`; set `HOST=0.0.0.0` to listen on all interfaces).
 
 ### Static File Serving & Zero-Copy Policy
 

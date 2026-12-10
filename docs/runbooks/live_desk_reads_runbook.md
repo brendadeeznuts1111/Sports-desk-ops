@@ -127,6 +127,10 @@ test asserts the repo `data/` hashes are unchanged).
 
 `/api/status` detail is for loopback peers and `SPORTSDESK_ADMIN_TOKEN` holders; any other peer
 (for example through Nginx without the token) gets `{ok, status, restricted, timestamp}` only.
+`/status` (`static/status.html`) has an optional admin-token box: the token is typed, kept in this
+tab's `sessionStorage`, and sent as a Bearer header to `/api/status` only; without one the page
+shows the liveness-only view. The dev servers (`record_proxy`, `dashboard_preview`, the agent graph
+view and the theme preview) bind `127.0.0.1`; set `BIND_HOST=0.0.0.0` to reach them from another device.
 
 ```sh
 curl -s localhost:4020/api/status | jq '.live'

@@ -275,6 +275,15 @@
         background: var(--inset-hover);
       }
 
+      .token-input {
+        width: 170px;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--inset);
+        font-size: 12px;
+      }
+
       .btn:disabled {
         opacity: 0.6;
         cursor: wait;
@@ -839,6 +848,21 @@
           <span id="clock-readout" class="clock-readout mono"
             >Waiting for sample&#8230;</span
           >
+          <input
+            id="admin-token"
+            class="token-input mono"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Admin token (optional)"
+            aria-label="Admin token (optional, kept for this tab only)"
+          />
+          <button id="btn-token-save" class="btn" type="button">
+            Use token
+          </button>
+          <button id="btn-token-clear" class="btn" type="button" hidden>
+            Clear token
+          </button>
           <button id="btn-auto" class="btn active" type="button">
             Auto 15s: ON
           </button>
@@ -1129,14 +1153,68 @@
         }
       }
 
+      // The admin token is typed by the operator and kept in sessionStorage only (this tab, gone
+      // when it closes). It is never written into this file, and it is sent as a Bearer header to
+      // /api/status alone: that is the one route here that returns more detail with it.
+      const TOKEN_STORAGE_KEY = "sportsdesk.status.adminToken";
+
+      function readStoredToken() {
+        try {
+          return sessionStorage.getItem(TOKEN_STORAGE_KEY) || "";
+        } catch (_err) {
+          return "";
+        }
+      }
+
+      function writeStoredToken(value) {
+        try {
+          if (value) sessionStorage.setItem(TOKEN_STORAGE_KEY, value);
+          else sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+        } catch (_err) {
+          // sessionStorage unavailable (private mode): the token then lasts until reload.
+          memoryToken = value;
+        }
+      }
+
+      let memoryToken = "";
+      function currentToken() {
+        return readStoredToken() || memoryToken;
+      }
+
+      // `/api/status` answers `{restricted:true}` (liveness only) to peers without loopback trust
+      // or a valid token. That is a normal answer, not an outage.
+      function statusIsRestricted() {
+        const d = state.status && state.status.data;
+        return Boolean(d && d.restricted === true);
+      }
+
+      function restrictedNote() {
+        return currentToken()
+          ? "Limited view: the daemon did not accept this token, or this peer is not trusted for detail."
+          : "Limited view (liveness only). Enter an admin token above to see process, memory, feed and Telegram detail.";
+      }
+
+      function renderTokenControls() {
+        const has = currentToken() !== "";
+        document.getElementById("btn-token-clear").hidden = !has;
+        const input = document.getElementById("admin-token");
+        input.placeholder = has
+          ? "Token set for this tab"
+          : "Admin token (optional)";
+      }
+
       async function requestEndpoint(path) {
         const startedAt = performance.now();
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
         try {
+          const headers = {};
+          const token = path === ENDPOINTS.status ? currentToken() : "";
+          if (token) headers.Authorization = "Bearer " + token;
           const response = await fetch(path, {
             cache: "no-store",
             signal: controller.signal,
+            headers,
           });
           const latencyMs = Math.round(performance.now() - startedAt);
           const rawText = await response.text();
@@ -1681,6 +1759,14 @@
         latencyChip.className = sRes.ok ? "chip ok mono" : "chip bad mono";
 
         const data = sRes.data;
+        if (data && data.restricted === true) {
+          body.replaceChildren(
+            el("div", "hero-value mono", "Serving"),
+            makeChip("liveness only", "info"),
+            el("div", "muted-note", restrictedNote()),
+          );
+          return;
+        }
         if (!data || data.daemon4020Online === false) {
           body.replaceChildren(
             el(
@@ -1757,10 +1843,15 @@
         const live =
           state.status && state.status.data && state.status.data.live;
         if (!live) {
-          badge.textContent = "unavailable";
-          badge.className = "chip warn mono";
+          const limited = statusIsRestricted();
+          badge.textContent = limited ? "limited" : "unavailable";
+          badge.className = (limited ? "chip info" : "chip warn") + " mono";
           body.replaceChildren(
-            el("div", "muted-note", "Live feed telemetry unavailable."),
+            el(
+              "div",
+              "muted-note",
+              limited ? restrictedNote() : "Live feed telemetry unavailable.",
+            ),
           );
           return;
         }
@@ -1851,7 +1942,13 @@
           badge.textContent = "--";
           badge.className = "chip mono";
           body.replaceChildren(
-            el("div", "muted-note", "Memory & CPU telemetry unavailable."),
+            el(
+              "div",
+              "muted-note",
+              statusIsRestricted()
+                ? restrictedNote()
+                : "Memory & CPU telemetry unavailable.",
+            ),
           );
           return;
         }
@@ -2558,7 +2655,13 @@
         if (!telegram) {
           countChip.textContent = "0 schedules";
           strip.replaceChildren(
-            el("div", "muted-note", "Telegram telemetry unavailable."),
+            el(
+              "div",
+              "muted-note",
+              statusIsRestricted()
+                ? restrictedNote()
+                : "Telegram telemetry unavailable.",
+            ),
           );
           tabs.replaceChildren();
           tableWrap.replaceChildren(
@@ -2928,6 +3031,31 @@
         document.getElementById("btn-refresh").addEventListener("click", () => {
           void refreshAll();
         });
+
+        const tokenInput = document.getElementById("admin-token");
+        const saveToken = () => {
+          const value = tokenInput.value.trim();
+          if (!value) return;
+          writeStoredToken(value);
+          tokenInput.value = "";
+          renderTokenControls();
+          void refreshAll();
+        };
+        document
+          .getElementById("btn-token-save")
+          .addEventListener("click", saveToken);
+        tokenInput.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") saveToken();
+        });
+        document
+          .getElementById("btn-token-clear")
+          .addEventListener("click", () => {
+            memoryToken = "";
+            writeStoredToken("");
+            renderTokenControls();
+            void refreshAll();
+          });
+        renderTokenControls();
 
         document.getElementById("btn-auto").addEventListener("click", () => {
           state.autoRefresh = !state.autoRefresh;

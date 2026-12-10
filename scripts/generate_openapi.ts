@@ -1426,7 +1426,7 @@ function healthOperation(operation: LedgerOperation): JsonObject {
     tags: [TAG_DAEMON],
     summary: "Daemon health and telemetry probe",
     description:
-      "Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 0.0.0.0 by default (services/sportsdesk_webview_server.ts,1622-1625), so the example hostname is 0.0.0.0; the http://127.0.0.1:4020 server target is a loopback client view of that bind.",
+      "Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 127.0.0.1 by default (HOST or the `hostname` option overrides it; set HOST=0.0.0.0 to listen on all interfaces), so the example hostname is 127.0.0.1 and the http://127.0.0.1:4020 server target is the matching loopback client view.",
     operationId: operationIdFor(operation.method, operation.path),
     responses: {
       "200": daemonSuccessResponse("Healthy daemon status", {
@@ -1452,14 +1452,14 @@ function healthOperation(operation: LedgerOperation): JsonObject {
           hostname: {
             type: "string",
             description:
-              "Bound hostname. Bun serves on all interfaces by default (0.0.0.0).",
-            example: "0.0.0.0",
+              "Bound hostname. Defaults to 127.0.0.1 (loopback only); HOST=0.0.0.0 binds all interfaces.",
+            example: "127.0.0.1",
           },
           url: {
             type: "string",
             description:
-              "server.url as reported by Bun; with hostname 0.0.0.0 the daemon is reachable on all interfaces.",
-            example: "http://0.0.0.0:4020/",
+              "server.url as reported by Bun; with the default hostname 127.0.0.1 the daemon is reachable from this machine only.",
+            example: "http://127.0.0.1:4020/",
           },
           timestamp: {
             type: "string",
@@ -4677,7 +4677,7 @@ function buildServers(ledger: Ledger): readonly JsonObject[] {
     {
       url: "http://127.0.0.1:4020",
       description:
-        "SportsDesk local daemon (Bun.serve; binds 0.0.0.0 by default, PORT=4020).",
+        "SportsDesk local daemon (Bun.serve; binds 127.0.0.1 by default, HOST overrides, PORT=4020).",
     },
   ];
 }

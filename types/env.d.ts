@@ -12,6 +12,8 @@ declare module "bun" {
     readonly PORT?: string;
     readonly HOST?: string;
     readonly HOSTNAME?: string;
+    /** Dev servers (record_proxy, dashboard_preview, agent graph view, theme preview): bind address, default 127.0.0.1. */
+    readonly BIND_HOST?: string;
     readonly NODE_ENV?: "production" | "development" | "test";
     readonly NO_PROXY?: string;
     readonly HTTP_PROXY?: string;
@@ -139,6 +141,8 @@ declare module "bun" {
     readonly TELEGRAM_CHAT_ID?: string;
     readonly TELEGRAM_ADMIN_CHAT_IDS?: string;
     readonly SPORTSDESK_ADMIN_TOKEN?: string;
+    /** `/api/status` Telegram probe cache, ms (default 60000; 0 disables caching). */
+    readonly SPORTSDESK_STATUS_TELEGRAM_TTL_MS?: string;
     readonly TELEGRAM_MINIAPP_URL?: string;
     readonly TELEGRAM_WEBHOOK_URL?: string;
     readonly TELEGRAM_WEBHOOK_SECRET?: string;

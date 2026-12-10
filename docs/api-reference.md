@@ -2193,7 +2193,7 @@ Serves customer-churn-simulation-dashboard.html as text/html (services/sportsdes
 
 **Daemon health and telemetry probe**
 
-Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 0.0.0.0 by default (services/sportsdesk_webview_server.ts,1622-1625), so the example hostname is 0.0.0.0; the http://127.0.0.1:4020 server target is a loopback client view of that bind.
+Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 127.0.0.1 by default (HOST or the `hostname` option overrides it; set HOST=0.0.0.0 to listen on all interfaces), so the example hostname is 127.0.0.1 and the http://127.0.0.1:4020 server target is the matching loopback client view.
 
 - **Tag:** Local Desk &amp; Telegram Gateway · **operationId:** `getHealth`
 - **Required capture:** Not a capture gap: reconcile the spec to services/sportsdesk_webview_server.ts:1329-1351 (add url + timestamp). A curl capture would only confirm the handler.
@@ -2207,8 +2207,8 @@ Handler-defined contract: services/sportsdesk_webview_server.ts returns the daem
   - content `application/json`: **authored response schema — no response body was captured**
     - `status` (string) — no description
     - `port` (integer) — Bound port; PORT defaults to 4020.
-    - `hostname` (string) — Bound hostname. Bun serves on all interfaces by default (0.0.0.0).
-    - `url` (string) — server.url as reported by Bun; with hostname 0.0.0.0 the daemon is reachable on all interfaces.
+    - `hostname` (string) — Bound hostname. Defaults to 127.0.0.1 (loopback only); HOST=0.0.0.0 binds all interfaces.
+    - `url` (string) — server.url as reported by Bun; with the default hostname 127.0.0.1 the daemon is reachable from this machine only.
     - `timestamp` (string (date-time)) — no description
     - `uptimeSeconds` (integer) — no description
     - `runtime` (string) — no description

@@ -1102,7 +1102,7 @@ export async function startBotDaemon(): Promise<void> {
   if (status.error) console.error(`[Telegram] ${status.error}`);
   if (status.webhook?.url) {
     console.log(
-      `[Telegram] Webhook set to ${status.webhook.url}; updates arrive at the webview server, not here.`,
+      `[Telegram] Webhook set to ${status.webhook.url.replace(/^(https?:\/\/[^/]+).*$/, "$1/…")}; updates arrive at the webview server, not here.`,
     );
     return;
   }
