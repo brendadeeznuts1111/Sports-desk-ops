@@ -4,6 +4,7 @@ import {
   flagValue,
   hasFlag,
   parseCliArgs,
+  splitJsonFlag,
   wantsHelp,
 } from "../lib/cli_args.ts";
 
@@ -89,5 +90,24 @@ describe("argvFlagValue", () => {
   test("falls back when the name is absent or has no following token", () => {
     expect(argvFlagValue(["--json"], ["--out"], "fallback")).toBe("fallback");
     expect(argvFlagValue(["--out"], ["--out"], "fallback")).toBe("fallback");
+  });
+});
+
+describe("splitJsonFlag", () => {
+  test("removes every --json wherever it appears and keeps the rest in order", () => {
+    expect(
+      splitJsonFlag(["--json", "derive", "--side", "desk", "--json"]),
+    ).toEqual({
+      rest: ["derive", "--side", "desk"],
+      opts: { json: true },
+    });
+  });
+
+  test("leaves json false and argv intact when the flag is absent", () => {
+    expect(splitJsonFlag(["ingest", "--db", "x.sqlite", "--jsonl"])).toEqual({
+      rest: ["ingest", "--db", "x.sqlite", "--jsonl"],
+      opts: { json: false },
+    });
+    expect(splitJsonFlag([])).toEqual({ rest: [], opts: { json: false } });
   });
 });
