@@ -16,9 +16,10 @@
 import type { Brand } from "../lib/brand.ts";
 export type { Brand };
 
+import type { AgentId, CustomerId } from "../design/domain-branded-types.ts";
+export type { AgentId, CustomerId };
+
 export type Cents = Brand<number, "Cents">;
-export type CustomerId = Brand<string, "CustomerId">;
-export type AgentId = Brand<string, "AgentId">;
 export type EpochMs = Brand<number, "EpochMs">;
 
 export type ChurnClassificationMode =

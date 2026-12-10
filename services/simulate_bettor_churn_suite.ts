@@ -26,12 +26,16 @@
 import type { Brand } from "../lib/brand.ts";
 export type { Brand };
 
+import type {
+  AgentId,
+  CustomerId,
+  TicketId,
+} from "../design/domain-branded-types.ts";
+export type { AgentId, CustomerId, TicketId };
+
 export type Cents = Brand<number, "Cents">;
 export type Dollars = Brand<number, "Dollars">;
-export type CustomerId = Brand<string, "CustomerId">;
 export type PaddedCustomerId = Brand<string, "PaddedCustomerId">; // 11-char space-padded
-export type AgentId = Brand<string, "AgentId">;
-export type TicketId = Brand<string, "TicketId">; // Composite: ${Login}|${WagerNumber}
 export type BetGroupId = Brand<string, "BetGroupId">; // M.G<id> live join key
 export type EpochMs = Brand<number, "EpochMs">;
 export type BasisPoints = Brand<number, "BasisPoints">;
