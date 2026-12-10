@@ -15,7 +15,7 @@
  * A local `--fixture` is served from 127.0.0.1 only; remote pages must be https.
  */
 
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -134,7 +134,7 @@ export async function verifyVariantsDir(
   dir: string,
 ): Promise<VariantsManifest> {
   const manifest = JSON.parse(
-    await readFile(join(dir, "manifest.json"), "utf8"),
+    await Bun.file(join(dir, "manifest.json")).text(),
   ) as VariantsManifest;
   if (
     manifest.schema !== VARIANTS_MANIFEST_SCHEMA ||
@@ -153,7 +153,7 @@ export async function verifyVariantsDir(
         `manifest entry file ${JSON.stringify(entry.file)} must be a bare .webp name`,
       );
     }
-    const bytes = new Uint8Array(await readFile(join(dir, entry.file)));
+    const bytes = await Bun.file(join(dir, entry.file)).bytes();
     let meta;
     try {
       meta = parseWebpMetadata(bytes);
@@ -295,8 +295,8 @@ export async function runWebpVariantsCli(
             ? record.url
             : `fixture:${basename(values.fixture)}`;
         const stored: WebpCaptureRecord = { ...record, url: recordUrl };
-        await writeFile(join(outDir, `${slug}.webp`), bytes);
-        await writeFile(
+        await Bun.write(join(outDir, `${slug}.webp`), bytes);
+        await Bun.write(
           join(outDir, `${slug}.json`),
           webpCaptureRecordJson(stored),
         );
@@ -319,7 +319,7 @@ export async function runWebpVariantsCli(
         url: recordUrl,
         entries,
       };
-      await writeFile(
+      await Bun.write(
         join(outDir, "manifest.json"),
         `${JSON.stringify(manifest, null, 2)}\n`,
       );

@@ -6,7 +6,6 @@
  * feed; the artifact labels it as such. Missing agents stay absent, never zero.
  */
 
-import { readFile } from "node:fs/promises";
 import { finiteNumberOrNull as num, round1, round2 } from "./number_math.ts";
 
 export interface AgentDownlineRollup {
@@ -48,7 +47,7 @@ export async function loadAgentDownline(
 ): Promise<AgentDownlineIndex | null> {
   let raw: unknown;
   try {
-    raw = JSON.parse(await readFile(path, "utf8"));
+    raw = JSON.parse(await Bun.file(path).text());
   } catch (err) {
     console.warn(
       "[agent_downline] failed to read or parse agent downline JSON:",

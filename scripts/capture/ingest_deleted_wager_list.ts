@@ -6,7 +6,7 @@
  *   bun run scripts/capture/ingest_deleted_wager_list.ts --in scratch/f402-deleted-wagers/envelope.json
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { auditRunId } from "../../lib/audit_run_id.ts";
@@ -68,11 +68,10 @@ async function main(): Promise<void> {
     await mkdir(dirname(resolve(p)), { recursive: true });
   }
 
-  await writeFile(resolve(outRedacted), redactedJson, "utf8");
-  await writeFile(
+  await Bun.write(resolve(outRedacted), redactedJson);
+  await Bun.write(
     resolve(outTargets),
     `${JSON.stringify({ schemaVersion: 1, capturedAt: new Date().toISOString(), targets }, null, 2)}\n`,
-    "utf8",
   );
 
   let sqliteInserted: number | null = null;
