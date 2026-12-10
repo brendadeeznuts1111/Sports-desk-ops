@@ -6,6 +6,7 @@
  */
 
 import { finiteNumberOrNull as num } from "./number_math.ts";
+import { trimmedTextOrNull as str } from "./shared_primitives.ts";
 
 export interface ProjectedRosterAgent {
   readonly agentId: string;
@@ -48,8 +49,6 @@ const SENSITIVE_KEYS = [
   "ssn",
 ] as const;
 
-const str = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 /** Structural projection: only agent/player identity and hierarchy fields survive. */
 export function projectUsersRoster(raw: unknown): ProjectedUsersRoster {
   if (raw === null || typeof raw !== "object") {

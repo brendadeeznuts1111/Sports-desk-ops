@@ -20,14 +20,9 @@ import { extractRotationFromText } from "./rotation_normalizer.ts";
 import { usdFromWireCents } from "./wire_money.ts";
 import { asRecord as asRow } from "./json_fetch.ts";
 import { finiteNumberOrNull as finite } from "./number_math.ts";
+import { trimmedTextOrNull as text } from "./shared_primitives.ts";
 
 type JsonRow = Record<string, unknown>;
-
-const text = (value: unknown): string | null => {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed === "" ? null : trimmed;
-};
 
 const rowsOf = (value: unknown): readonly JsonRow[] =>
   Array.isArray(value)

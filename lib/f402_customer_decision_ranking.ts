@@ -32,6 +32,7 @@ import {
   type UnionInferenceBasis,
 } from "./f402_customer_ranking_evidence_gates.ts";
 import { sha256Hex } from "./shared_primitives.ts";
+import { roundTo } from "./number_math.ts";
 
 export type BotFlagStatusCategory =
   | "ACTIVE_BOT_TYPE_3"
@@ -283,11 +284,6 @@ export interface BuildAllCustomerDecisionRankingInput {
   frozenTimestampIso?: string | undefined;
   officeBurstWindowSeconds?: number | undefined;
   now?: () => Date;
-}
-
-function roundTo(val: number, digits = 4): number {
-  const factor = 10 ** digits;
-  return Math.round(val * factor) / factor;
 }
 
 function classifyBotStatus(

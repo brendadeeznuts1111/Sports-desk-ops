@@ -20,6 +20,7 @@ import {
   isDashboardTabId,
   WAGER_SORT_FIELDS,
 } from "../packages/ui/src/types.ts";
+import { isRecord as isPlainObject } from "../lib/shared_primitives.ts";
 
 const CONFIG_GLOB = "packages/ui/src/config/*.toml";
 const SOURCE_ROOTS = ["src/dashboard", "packages/ui/src"] as const;
@@ -45,10 +46,6 @@ const API_PATH_KEYS = [
   "health",
   "build_matrix",
 ] as const;
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 export function temporalType(v: unknown): string | null {
   const m =

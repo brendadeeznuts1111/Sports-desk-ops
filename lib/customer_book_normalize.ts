@@ -1,4 +1,4 @@
-import { round2 } from "./number_math.ts";
+import { round2, toFiniteNumberOrNaN as num } from "./number_math.ts";
 import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/customer_book_normalize.ts
@@ -25,11 +25,6 @@ export interface NormalizeChange {
 export interface NormalizeResult<T> {
   readonly rows: T[];
   readonly changes: readonly NormalizeChange[];
-}
-
-function num(value: unknown): number {
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 /** Returns new rows plus the list of changed fields. Input rows are not mutated. */

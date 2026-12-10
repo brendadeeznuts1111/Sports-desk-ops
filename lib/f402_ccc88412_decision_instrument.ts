@@ -6,6 +6,7 @@ import {
   parsePastedWeblogTable,
 } from "./f402_weblog_pattern_tracker.ts";
 import { sha256Hex } from "./shared_primitives.ts";
+import { roundTo } from "./number_math.ts";
 
 export type EvidenceTag = "PRE_REGISTERED" | "EXPLORATORY";
 export type PowerStatus = "POWERED" | "INSUFFICIENT_EVIDENCE";
@@ -824,11 +825,6 @@ export interface BuildCcc88412InstrumentInput {
   fatsnobotHierarchyPath?: string;
   aymanHierarchyPath?: string;
   moosemHierarchyPath?: string;
-}
-
-function roundTo(val: number, digits = 4): number {
-  const factor = 10 ** digits;
-  return Math.round(val * factor) / factor;
 }
 
 /**
