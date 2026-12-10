@@ -125,7 +125,9 @@ describe("GitHub workflow hardening", () => {
     expect(checkout?.with?.["ref"]).toBeUndefined();
     const runs = (job?.steps ?? []).map((step) => step.run ?? "").join("\n");
     expect(runs).toContain("tests/ci_notify_failure.test.ts");
-    const needs = (document.jobs?.["notify"] as { needs?: string[] }).needs;
+    const notifyJob = document.jobs?.["notify"] as
+      { needs?: string[] } | undefined;
+    const needs = notifyJob?.needs;
     expect(needs).toContain("notify-script-tests");
   });
 

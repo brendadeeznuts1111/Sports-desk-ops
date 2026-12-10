@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 
 const ROOT = resolve(import.meta.dir, "..");
 const html = readFileSync(resolve(ROOT, "static/status.html"), "utf8");
@@ -82,19 +83,23 @@ async function loadPage(respond: (path: string) => unknown): Promise<{
     },
     navigator: { clipboard: {} },
     Node: class {},
+    performance,
+    AbortController,
+    Response,
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
     setInterval: () => 0,
     fetch: (path: string, init?: { headers?: Record<string, string> }) => {
       calls.push({ path, headers: init?.headers ?? {} });
       return Promise.resolve(new Response(JSON.stringify(respond(path))));
     },
   };
-  const factory = new Function(
-    ...Object.keys(globals),
-    `${script}\n;return { state, refreshAll, writeStoredToken };`,
-  );
-  const api = factory(...Object.values(globals)) as Awaited<
-    ReturnType<typeof loadPage>
-  >;
+  const api = runInNewContext(
+    `${script}\n;({ state, refreshAll, writeStoredToken });`,
+    globals,
+  ) as Awaited<ReturnType<typeof loadPage>>;
   await Bun.sleep(100);
   return { ...api, calls };
 }
