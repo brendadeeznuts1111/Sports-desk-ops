@@ -47,6 +47,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { countLines } from "../lib/text_count.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
 
 import { captureRecordDigest } from "./apply_captures.ts";
 import { listCaptureFiles } from "./apply_captures.ts";
@@ -1426,7 +1427,7 @@ function healthOperation(operation: LedgerOperation): JsonObject {
     tags: [TAG_DAEMON],
     summary: "Daemon health and telemetry probe",
     description:
-      "Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds 127.0.0.1 by default (HOST or the `hostname` option overrides it; set HOST=0.0.0.0 to listen on all interfaces), so the example hostname is 127.0.0.1 and the http://127.0.0.1:4020 server target is the matching loopback client view.",
+      "Handler-defined contract: services/sportsdesk_webview_server.ts returns the daemon's status, bound port/hostname, Bun-reported URL, timestamp, uptime, runtime and NODE_ENV. Verified against the handler source, not an HTTP capture. The daemon binds the loopback address by default (HOST or the `hostname` option overrides it; set HOST to the unspecified IPv4 address to listen on all interfaces), so the example hostname is the loopback address and the loopback server target is the matching client view.",
     operationId: operationIdFor(operation.method, operation.path),
     responses: {
       "200": daemonSuccessResponse("Healthy daemon status", {
@@ -1452,14 +1453,14 @@ function healthOperation(operation: LedgerOperation): JsonObject {
           hostname: {
             type: "string",
             description:
-              "Bound hostname. Defaults to 127.0.0.1 (loopback only); HOST=0.0.0.0 binds all interfaces.",
-            example: "127.0.0.1",
+              "Bound hostname. Defaults to the loopback address (loopback only); HOST overrides it.",
+            example: LoopbackAddress.IPV4,
           },
           url: {
             type: "string",
             description:
-              "server.url as reported by Bun; with the default hostname 127.0.0.1 the daemon is reachable from this machine only.",
-            example: "http://127.0.0.1:4020/",
+              "server.url as reported by Bun; with the default loopback hostname the daemon is reachable from this machine only.",
+            example: `http://${LoopbackAddress.IPV4}:4020/`,
           },
           timestamp: {
             type: "string",
@@ -4677,7 +4678,7 @@ function buildServers(ledger: Ledger): readonly JsonObject[] {
     {
       url: "http://127.0.0.1:4020",
       description:
-        "SportsDesk local daemon (Bun.serve; binds 127.0.0.1 by default, HOST overrides, PORT=4020).",
+        "SportsDesk local daemon (Bun.serve; binds the loopback address by default, HOST overrides, PORT=4020).",
     },
   ];
 }
