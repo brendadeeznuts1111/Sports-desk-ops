@@ -1,4 +1,5 @@
 import { round2 } from "./number_math.ts";
+import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/customer_book_normalize.ts
  * @description Repairs the internal inconsistencies in the demo customer book.
@@ -24,12 +25,6 @@ export interface NormalizeChange {
 export interface NormalizeResult<T> {
   readonly rows: T[];
   readonly changes: readonly NormalizeChange[];
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function num(value: unknown): number {

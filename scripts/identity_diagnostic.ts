@@ -21,6 +21,7 @@ import { Database } from "bun:sqlite";
 import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { asRecord } from "../lib/json_fetch.ts";
+import { compareAscii as compareText } from "../lib/canonical_json.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DEFAULTS = {
@@ -103,10 +104,6 @@ function stripPlayer(value: unknown): string {
 
 function pct(part: number, whole: number): string {
   return whole === 0 ? "0.0%" : `${((part / whole) * 100).toFixed(1)}%`;
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Deterministic evenly-spaced sample; no clock, no randomness. */
