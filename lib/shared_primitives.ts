@@ -1,7 +1,8 @@
 /**
  * @file lib/shared_primitives.ts
  * @description Canonical shared runtime primitives (`isRecord`, `sha256Hex`, `errorMessage`,
- * `escapeRegExp`, `escapeMarkdownTableCell`) so desk modules share one implementation instead of duplicating local copies.
+ * `escapeRegExp`, `escapeMarkdownTableCell`,
+ * `escapeCsvCell`) so desk modules share one implementation instead of duplicating local copies.
  */
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -25,4 +26,9 @@ export function escapeRegExp(value: string): string {
 /** Makes `value` safe inside one Markdown table cell: escapes `|` and joins lines with a space. */
 export function escapeMarkdownTableCell(value: string): string {
   return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+/** RFC 4180 cell: quoted (with `"` doubled) only when it contains `"`, `,`, `\n` or `\r`. */
+export function escapeCsvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }

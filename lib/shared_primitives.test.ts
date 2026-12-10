@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   errorMessage,
+  escapeCsvCell,
   escapeMarkdownTableCell,
   escapeRegExp,
 } from "./shared_primitives.ts";
@@ -48,5 +49,19 @@ describe("escapeMarkdownTableCell", () => {
   test("leaves a lone carriage return and plain text alone", () => {
     expect(escapeMarkdownTableCell("a\rb")).toBe("a\rb");
     expect(escapeMarkdownTableCell("plain `code`")).toBe("plain `code`");
+  });
+});
+
+describe("escapeCsvCell", () => {
+  test("leaves a plain cell unquoted", () => {
+    expect(escapeCsvCell("plain text")).toBe("plain text");
+    expect(escapeCsvCell("")).toBe("");
+  });
+
+  test("quotes a cell holding a comma, quote, LF or CR, doubling inner quotes", () => {
+    expect(escapeCsvCell("a,b")).toBe('"a,b"');
+    expect(escapeCsvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(escapeCsvCell("line\nbreak")).toBe('"line\nbreak"');
+    expect(escapeCsvCell("cr\rhere")).toBe('"cr\rhere"');
   });
 });
