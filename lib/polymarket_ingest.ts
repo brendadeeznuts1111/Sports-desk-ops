@@ -1,4 +1,5 @@
 import { round2 } from "./number_math.ts";
+import { asRecord } from "./json_fetch.ts";
 /**
  * @file lib/polymarket_ingest.ts
  * @description Live Polymarket positions ingestion for the graph feed (Data API **v2**).
@@ -163,12 +164,6 @@ const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 /** True for a 20-byte hex address; placeholder rows in the watchlist fail this. */
 export function isValidWalletAddress(address: string): boolean {
   return ADDRESS_PATTERN.test(address);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 /** First non-empty string among the candidates (v2 wire name first, legacy alias second). */

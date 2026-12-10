@@ -9,6 +9,7 @@
  */
 
 import type { TerminalHistoryEntry } from "./types.ts";
+import { countOccurrences } from "./text_count.ts";
 
 /** CSI (`\x1b[38;2;…m`), OSC-8 hyperlinks (`\x1b]8;;url\x1b\\`) and single-char escapes. */
 const ANSI_ESCAPE_PATTERN =
@@ -29,19 +30,6 @@ export function stripAnsi(raw: string): string {
     .replace(ANSI_ESCAPE_PATTERN, "")
     .replace(/\r\n?/g, "\n")
     .replace(CONTROL_PATTERN, "");
-}
-
-/** Non-overlapping occurrences of `needle` in `haystack`; both must be lowercase. */
-function countOccurrences(haystack: string, needle: string): number {
-  if (needle.length === 0) return 0;
-  let count = 0;
-  let from = 0;
-  for (;;) {
-    const at = haystack.indexOf(needle, from);
-    if (at === -1) return count;
-    count += 1;
-    from = at + needle.length;
-  }
 }
 
 /** One history entry that matched the filter, with its stable history index. */
