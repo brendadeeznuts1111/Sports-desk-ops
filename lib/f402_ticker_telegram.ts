@@ -793,6 +793,30 @@ export interface PollWatchedTickerOptions {
  * credentials — carried on the typed `failureClass`, not guessed from error strings)
  * still stop the batch: further sends would fail identically and only burn the budget.
  */
+/**
+ * Collapses credential-shaped substrings in a sender error message before
+ * it becomes outcome/log text: Bot API token path segments
+ * (`bot<id>:<secret>/`), Bearer tokens, and `name=value` credential pairs.
+ * Mirrors the capture redactor's posture without importing it (this module
+ * stays dependency-light); the daemon never needs the value itself.
+ */
+function scrubSenderError(message: string): string {
+  return message
+    .replace(/\bbot\d+:[A-Za-z0-9_-]+/g, "bot<redacted>")
+    .replace(/\bBearer\s+\S+/gi, "Bearer <redacted>")
+    .replace(
+      /(?<![\w.-])((?:[\w.]*[_.-])?(?:password|passwd|pwd|secret|token|session|sid|authorization|cookie|api[_-]?key))(\s*=\s*)("[^"\n]+"|'[^'\n]+'|[^\s;&,"']{1,})/gi,
+      (_m, name: string, assign: string, value: string) => {
+        const quote = value.startsWith('"')
+          ? '"'
+          : value.startsWith("'")
+            ? "'"
+            : "";
+        return `${name}${assign}${quote}<redacted>${quote}`;
+      },
+    );
+}
+
 export async function pollWatchedTickerOnce(
   options: PollWatchedTickerOptions,
 ): Promise<WatchedTickerPollOutcome> {
@@ -855,7 +879,23 @@ export async function pollWatchedTickerOnce(
   // content failure is the one named in `error` — the caller must sleep it out.
   let retryAfterSec: number | undefined;
   for (const row of fresh) {
-    const result = await options.send(row);
+    let result: TelegramSendResult;
+    try {
+      result = await options.send(row);
+    } catch (error) {
+      // A throwing sender is a transport fault by definition (the real
+      // sender already converts fetch throws; this covers injected or
+      // future senders): stop the batch, name the row, retry next poll.
+      // The message is scrubbed first — a fetch error can embed the
+      // token-bearing Bot API URL, and outcome text reaches daemon logs.
+      result = {
+        ok: false,
+        error: scrubSenderError(
+          error instanceof Error ? error.message : String(error),
+        ),
+        failureClass: "transport",
+      };
+    }
     if (!result.ok) {
       if (result.retryAfterSec !== undefined) {
         retryAfterSec =

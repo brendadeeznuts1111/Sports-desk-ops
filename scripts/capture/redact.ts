@@ -171,7 +171,7 @@ const SENSITIVE_NAME_SOURCE =
 const SENSITIVE_NAME_FULL = `(?:[\\w.]*[_.-])?(?:${SENSITIVE_NAME_SOURCE})(?:[_.-]?(?:id|key|token|value))?`;
 
 const SENSITIVE_PAIR_RE = new RegExp(
-  `(?<![\\w.-])(${SENSITIVE_NAME_FULL})(\\s*=\\s*)("[^"\\n]+"|'[^'\\n]+'|[^\\s;&,"']{6,})`,
+  `(?<![\\w.-])(${SENSITIVE_NAME_FULL})(\\s*=\\s*)("[^"\\n]+"|'[^'\\n]+'|"[^"\\n]*|'[^'\\n]*|[^\\s;&,"']{6,})`,
   "gi",
 );
 
@@ -311,8 +311,43 @@ export function scanPii(text: string): PiiFinding[] {
  * returned untouched, and the six-character floor plus the placeholder check
  * keep short and already-redacted values alone.
  */
+/**
+ * Splits a cookie group on `;` outside single/double quotes, so a quoted
+ * value containing `;` stays one segment (backslash escapes honored).
+ * Quote state never carries across the split points it creates.
+ */
+function splitCookieSegments(text: string): string[] {
+  const segments: string[] = [];
+  let current = "";
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (quote !== null) {
+      current += ch;
+      if (ch === "\\" && i + 1 < text.length) {
+        current += text[i + 1];
+        i += 1;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      current += ch;
+    } else if (ch === ";") {
+      segments.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  segments.push(current);
+  return segments;
+}
+
 function redactCookieGroups(text: string): string {
-  const segments = text.split(";");
+  const segments = splitCookieSegments(text);
   if (!segments.some((segment) => SENSITIVE_NAME_RE.test(segment))) {
     return text;
   }
@@ -331,12 +366,13 @@ function redactCookieGroups(text: string): string {
       // rule): `session=abc12` inside a group must lose its value even
       // though the group-wide assignment above requires six characters.
       // Non-sensitive siblings keep their values untouched.
-      const m = /^(\s*)([\w.$-]+)(\s*=\s*)([^\s;"']*)$/.exec(segment);
+      const m = /^(\s*)([\w.$-]+)(\s*=\s*)([^\s;,"']*)(.*)$/.exec(segment);
       if (m === null) return segment;
       const indent = m[1];
       const name = m[2];
       const assign = m[3];
       const value = m[4];
+      const tail = m[5] ?? "";
       if (
         indent === undefined ||
         name === undefined ||
@@ -349,7 +385,7 @@ function redactCookieGroups(text: string): string {
         return segment;
       }
       if (value === "" || PLACEHOLDER_VALUE_RE.test(value)) return segment;
-      return `${indent}${name}${assign}${REDACTED}`;
+      return `${indent}${name}${assign}${REDACTED}${tail}`;
     })
     .join(";");
 }
@@ -620,7 +656,17 @@ export function redactError(
     message = "unknown error";
   }
 
-  let out = message;
+  // Single-line contract: collapse CR/LF (and other C0 controls except tab)
+  // before any pattern pass, so embedded text can never forge log lines.
+  // Written as a code-point filter rather than a control-char regex
+  // (the lint gate bans the regex form).
+  let out = [...message]
+    .map((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code < 0x20 || code === 0x7f ? " " : ch;
+    })
+    .join("")
+    .replace(/ {2,}/g, " ");
   for (const secret of extraSecrets) {
     if (secret.length < 4) continue;
     out = out.split(secret).join(REDACTED);
