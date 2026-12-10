@@ -505,13 +505,6 @@ export class BunRequestDiagnostic {
   }
 }
 
-export function wrapBunRequestDiagnostic(
-  request: DiagnosticRequest,
-  opts?: Omit<BunRequestDiagnosticInit, "request">,
-): BunRequestDiagnostic {
-  return new BunRequestDiagnostic(opts ? { ...opts, request } : { request });
-}
-
 // -----------------------------------------------------------------------------
 // 3. Bun.Image Asset Attributes
 // `Bun.Image.Metadata` reads the header only, so a dashboard asset probe does not decode pixels.

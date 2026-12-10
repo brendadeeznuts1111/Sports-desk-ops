@@ -275,18 +275,6 @@ export async function runPortalHierarchyOracle(
   }
 }
 
-export async function expectOracleThrows(
-  general: readonly PortalGeneralRow[],
-): Promise<void> {
-  let threw = false;
-  try {
-    await runPortalHierarchyOracle(general);
-  } catch {
-    threw = true;
-  }
-  if (!threw) throw new Error("expected portal baseHeriarchy to throw");
-}
-
 /** Portal returns sparse arrays; copy own keys for stable JSON. */
 export function normalizeNested(raw: unknown): unknown {
   if (raw === null || typeof raw !== "object") return raw;

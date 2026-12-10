@@ -8,8 +8,6 @@
  * by nickname plus league, never by fuzzy string distance, and a failed match stays a miss.
  */
 
-export const SCOREBOARD_SOURCE = "paste:fantasy402 manager.html scoreboard";
-
 export interface ScoreboardTeam {
   readonly name: string;
   readonly score: number | null;

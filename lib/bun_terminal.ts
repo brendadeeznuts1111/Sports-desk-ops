@@ -58,9 +58,6 @@ export const BUN_BUFFER_SOURCE_REF_URL = bunUrl("/reference/bun/BufferSource");
 
 export const BUN_TERMINAL_V14_BLOG_URL = bunUrl("/blog/bun-v1.4#bun-terminal");
 
-export const BUN_TERMINAL_V14_BLOG_SHIP_NOTE =
-  "Bun.Terminal is a built-in pseudo-terminal, so you can drive bash, vim, or htop from JavaScript without node-pty. Pass terminal to Bun.spawn, write input, resize, and read the colored output. It works on Linux, macOS, and Windows." as const;
-
 /** v1.4 blog capability line (#25415, #29522); {@link BUN_TERMINAL_V14_BLOG_CAPABILITIES_URL} links to it. */
 export const BUN_TERMINAL_V14_BLOG_CAPABILITIES_SHIP_NOTE =
   "Pass terminal to Bun.spawn, write input, resize, and read the colored output. It works on Linux, macOS, and Windows. #25415 #29522" as const;

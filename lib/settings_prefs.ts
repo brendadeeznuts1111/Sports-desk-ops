@@ -11,8 +11,6 @@
  * one that does not alter the UI beyond `<html lang>`; there are no translated strings yet.
  */
 
-export const SETTINGS_STORAGE_KEY = "sportsdesk-dashboard-settings";
-
 export const NOTIFY_FLAGS = [
   { value: "Y", label: "On" },
   { value: "N", label: "Off" },

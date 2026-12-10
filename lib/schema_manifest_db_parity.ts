@@ -30,10 +30,6 @@ export const SCHEMA_DUMP_PARITY_STRUCTURAL_EXIT = 2;
 /** Policy drift (expired allowlist under strict mode). */
 export const SCHEMA_DUMP_PARITY_POLICY_EXIT = 3;
 
-/** @deprecated use ManifestDumpParityFailedError */
-export const SCHEMA_DUMP_PARITY_STALE_ALLOWLIST_EXIT =
-  SCHEMA_DUMP_PARITY_POLICY_EXIT;
-
 export type ParityDiagnosticSeverity = 0 | 2 | 3;
 
 export type ParityDiagnostic = {
@@ -291,14 +287,6 @@ export async function runManifestDumpParityFile(
   const text = await Bun.file(dumpPath).text();
   const dump = parseProdSchemaDump(JSON.parse(text));
   return runManifestDumpParity(dump, manifest, options);
-}
-
-export async function assertManifestMatchesDumpFile(
-  dumpPath: string,
-  manifest: readonly DecodedManifestTable[],
-  options?: ManifestDumpParityOptions,
-): Promise<void> {
-  await runManifestDumpParityFile(dumpPath, manifest, options);
 }
 
 export function prodDumpParityOptionsFromEnv(): ManifestDumpParityOptions {

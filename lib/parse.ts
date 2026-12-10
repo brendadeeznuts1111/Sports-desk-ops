@@ -23,19 +23,6 @@ export type ParseIso<S extends IsoTime> =
         }
       : never;
 
-export function parseIso<const S extends IsoTime>(s: S): ParseIso<S> {
-  const m = s.match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)(?:\.\d+)?Z$/)!;
-  return {
-    year: m[1]!,
-    month: m[2]!,
-    day: m[3]!,
-    hour: m[4]!,
-    minute: m[5]!,
-    second: m[6]!,
-    utc: true,
-  } as ParseIso<S>;
-}
-
 export type JsonShape<T> = { readonly [K in keyof T]: T[K] };
 
 export function parseJson<S extends JsonShape<unknown>>(

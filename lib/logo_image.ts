@@ -43,12 +43,6 @@ const CONTENT_TYPES: Readonly<Record<LogoFormat, string>> = {
 const ENCODABLE = new Set<LogoFormat>(["png", "jpeg", "webp"]);
 export type EncodableLogoFormat = "png" | "jpeg" | "webp";
 
-export function isEncodableLogoFormat(
-  raw: string | null | undefined,
-): raw is EncodableLogoFormat {
-  return raw === "png" || raw === "jpeg" || raw === "webp";
-}
-
 export function contentTypeFor(format: LogoFormat): string {
   return CONTENT_TYPES[format] ?? "application/octet-stream";
 }

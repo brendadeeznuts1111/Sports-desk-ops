@@ -7,10 +7,7 @@
 
 import type { Database } from "bun:sqlite";
 import { openSportsdeskSqliteReadonly, sqlInt } from "./sportsdesk_sqlite.ts";
-import {
-  buildSqliteSchemaReport,
-  listRegisteredTableNames,
-} from "./schema_report.ts";
+import { buildSqliteSchemaReport } from "./schema_report.ts";
 
 export const PROD_SCHEMA_DUMP_FORMAT_VERSION = 1;
 export const SUPPORTED_PROD_SCHEMA_DUMP_VERSION =
@@ -278,8 +275,4 @@ export function buildRegistryBaselineProdDump(
     tables,
     allowlist: {},
   };
-}
-
-export function registeredTableNamesSet(): Set<string> {
-  return new Set(listRegisteredTableNames());
 }

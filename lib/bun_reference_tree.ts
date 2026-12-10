@@ -7,7 +7,6 @@
  * `cli/bun_reference_cli.ts` and the Scratch experiment drivers.
  */
 
-export const MODULES_INDEX_URL = "https://bun.sh/reference/bun.props.json";
 /** Canonical module index: the /reference landing page. */
 export const REFERENCE_INDEX_URL = "https://bun.sh/reference.props.json";
 export const TYPE_ONLY_CLAIM = /only exists in types/i;

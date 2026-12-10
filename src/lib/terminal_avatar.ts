@@ -207,16 +207,6 @@ export async function renderTerminalAvatarFrameAsync(
     : renderIterm2ImageFrameAsync(source, opts);
 }
 
-/** Write a display frame to the real terminal, not a PTY master. */
-export async function writeAvatarFrameToStdout(
-  source: AvatarSource | undefined,
-  protocol: TerminalImageProtocol,
-  opts: AvatarFrameOptions = {},
-): Promise<void> {
-  const frame = await renderTerminalAvatarFrameAsync(source, protocol, opts);
-  if (frame !== "") await Bun.write(Bun.stdout, frame);
-}
-
 /** Build a tuned Bun.markdown.AnsiTheme from the current terminal environment. */
 export function buildAnsiTheme(
   opts: MarkdownAvatarOptions = {},

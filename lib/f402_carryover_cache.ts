@@ -14,7 +14,6 @@ import { isRecord } from "./shared_primitives.ts";
 
 export const CARRYOVER_CACHE_VERSION = 1 as const;
 export const DEFAULT_CARRYOVER_CACHE_TTL_MS = 24 * 60 * 60_000;
-export const DEFAULT_CARRYOVER_CACHE_FILE = "scratch/f402-carryover-cache.json";
 export const DEFAULT_MAX_CARRYOVER_FETCHES = 40;
 
 export interface CarryOverCacheEntry {

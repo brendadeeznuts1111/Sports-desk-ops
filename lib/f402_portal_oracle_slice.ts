@@ -136,10 +136,6 @@ export async function assertOracleSlicesFresh(): Promise<void> {
   );
 }
 
-export function extractedArtifactManifestKeys(): string[] {
-  return ORACLE_EXTRACTED_METHODS.map((m) => `extracted/${m}.body.min.js`);
-}
-
 export type PinnedManifestWithExtracted = PinnedManifest & {
   readonly productionOracleGate?: {
     readonly generalFixture: string;

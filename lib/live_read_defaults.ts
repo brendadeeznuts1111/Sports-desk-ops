@@ -22,7 +22,6 @@ export const LIVE_PENDING_MAX_TTL_MS = 300_000;
 
 /** Throttle for writing live artifacts + capture-health after a fresh read. */
 export const LIVE_PERSIST_DEFAULT_THROTTLE_MS = 60_000;
-export const LIVE_PERSIST_MAX_THROTTLE_MS = 600_000;
 
 /** Daemon refresh loop cadence (env `SPORTSDESK_LIVE_REFRESH_MS`; `0` disables). */
 export const LIVE_REFRESH_DEFAULT_MS = 60_000;
