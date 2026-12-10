@@ -3,7 +3,7 @@
  *
  * Stable Bun 1.4.5 has no native `bun lint`: the command dispatches to the project's `lint` script
  * and forwards every flag verbatim. Native lint exists in canary builds, which is why CI runs
- * `lint:native` in a separate `bun-version: canary` job and `scripts/lint_native.ts` resolves a
+ * `lint:native` in a separate job pinned to one verified canary build and `scripts/lint_native.ts` resolves a
  * canary binary locally. These tests pin that split down:
  *
  * - always: the pin's dispatch behavior, the resolver's precedence, and the repo wiring
@@ -462,14 +462,44 @@ describe("repo lint wiring", () => {
     }
   });
 
-  test("CI isolates native lint in a canary job", () => {
+  test("CI isolates native lint in a job pinned to one verified canary build", () => {
     const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
     const job =
-      /lint-native:[\s\S]{0,2000}?(?=\n  [a-z-]+:\n)/.exec(ci)?.[0] ?? "";
-    expect(job).toContain("bun-version: canary");
+      /lint-native:[\s\S]{0,4000}?(?=\n  [a-z-]+:\n)/.exec(ci)?.[0] ?? "";
+    expect(job).not.toContain("bun-version: canary");
+    expect(job).toContain("bun-version-file: .bun-version");
+    expect(job).toMatch(
+      /BUN_CANARY_NPM_VERSION: \d+\.\d+\.\d+-canary\.\d{8}\.\d+/,
+    );
+    expect(job).toMatch(/BUN_CANARY_INTEGRITY: sha512-[A-Za-z0-9+/=]+/);
+    expect(job).toMatch(
+      /BUN_CANARY_REVISION: \d+\.\d+\.\d+-canary\.\d+\+[0-9a-f]+/,
+    );
+    expect(job).toContain('openssl dgst -sha512 -binary "$tgz"');
     expect(job).toContain("run: bun run verify:lint-surface");
     expect(job).toContain("run: bun run lint:native");
     expect(job).toContain("run: bun run lint:native:type-aware");
+  });
+
+  test("type-aware lint enforces the native suppressions file", () => {
+    for (const script of ["lint:native:type-aware", "lint:canary:type-aware"]) {
+      expect(pkg.scripts[script]).toContain(
+        "--suppressions-location config/lint-suppressions.json",
+      );
+    }
+    expect(pkg.scripts["lint:suppressions:prune"]).toContain(
+      "--prune-suppressions",
+    );
+    const suppressions = JSON.parse(
+      readFileSync(join(ROOT, "config/lint-suppressions.json"), "utf8"),
+    ) as Record<string, Record<string, { count: number }>>;
+    const rules = new Set(
+      Object.values(suppressions).flatMap((byRule) => Object.keys(byRule)),
+    );
+    expect([...rules].sort()).toEqual([
+      "bun/no-cast-to-brand",
+      "typescript/no-floating-promises",
+    ]);
   });
 });
 
