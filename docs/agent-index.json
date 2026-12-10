@@ -1,6 +1,6 @@
 {
   "countsByKind": {
-    "doc": 123,
+    "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
@@ -2966,72 +2966,6 @@
       "path": "docs/report-surfaces.md",
       "summary": "GSLive Manager report surfaces — what operators can open — Operator-facing map of the two GSLive Manager (Partner 118) browser surfaces this desk links to.",
       "surface": "doc"
-    },
-    {
-      "id": "doc:docs/runbooks/README.md",
-      "keywords": [
-        "cli",
-        "cli-",
-        "config",
-        "config-focused",
-        "doc",
-        "docs",
-        "engineering",
-        "focused",
-        "form",
-        "guides",
-        "here",
-        "integration",
-        "live",
-        "long",
-        "long-form",
-        "operator",
-        "readme",
-        "repository",
-        "root",
-        "runbook",
-        "runbooks",
-        "so",
-        "stays"
-      ],
-      "kind": "doc",
-      "name": "Runbooks & integration guides",
-      "path": "docs/runbooks/README.md",
-      "summary": "Runbooks & integration guides — Long-form operator and engineering runbooks live here so the repository root stays CLI- and config-focused.",
-      "surface": "runbook"
-    },
-    {
-      "id": "doc:docs/runbooks/README.md",
-      "keywords": [
-        "cli",
-        "cli-",
-        "config",
-        "config-focused",
-        "doc",
-        "docs",
-        "engineering",
-        "focused",
-        "form",
-        "guides",
-        "here",
-        "integration",
-        "live",
-        "long",
-        "long-form",
-        "operator",
-        "readme",
-        "repository",
-        "root",
-        "runbook",
-        "runbooks",
-        "so",
-        "stays"
-      ],
-      "kind": "doc",
-      "name": "Runbooks & integration guides",
-      "path": "docs/runbooks/README.md",
-      "summary": "Runbooks & integration guides — Long-form operator and engineering runbooks live here so the repository root stays CLI- and config-focused.",
-      "surface": "runbook"
     },
     {
       "id": "doc:docs/runbooks/README.md",
@@ -15252,5 +15186,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 670
+  "totalEntries": 668
 }
