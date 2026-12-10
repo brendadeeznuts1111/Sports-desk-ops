@@ -8,10 +8,12 @@
  * card. Hermetic: no F402 session, no Telegram credentials, no network.
  */
 
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { describeOn } from "./fixtures.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const DAEMON = join(ROOT, "scripts", "f402_ticker_telegram_daemon.ts");
@@ -100,7 +102,9 @@ afterAll(() => {
   if (fixtureDir !== "") rmSync(fixtureDir, { recursive: true, force: true });
 });
 
-describe("f402_ticker_telegram_daemon CLI", () => {
+// The daemon targets launchd/macOS hosts; gate the whole contract suite on
+// the platforms it can actually run on (shared helper from tests/fixtures.ts).
+describeOn("darwin", "linux")("f402_ticker_telegram_daemon CLI", () => {
   test("--help exits 0 and documents env-only configuration", () => {
     const result = runDaemon(["--help"], {});
     expect(result.exitCode).toBe(0);
@@ -108,13 +112,14 @@ describe("f402_ticker_telegram_daemon CLI", () => {
     expect(result.stdout).toContain("TELEGRAM_TICKER_WATCH_LOGINS");
   });
 
-  test("login/agent flags no longer exist (env-only by design)", () => {
-    for (const flag of ["--logins", "--agent"]) {
+  test.each([{ flag: "--logins" }, { flag: "--agent" }])(
+    "removed flag $flag is rejected (env-only by design)",
+    ({ flag }) => {
       const result = runDaemon([flag, "WHATEVER"], {});
       expect(result.exitCode).toBe(2);
       expect(result.stderr).toContain(`Unknown option '${flag}'`);
-    }
-  });
+    },
+  );
 
   test("missing watch logins is a usage error naming the env var", () => {
     const result = runDaemon(["--once"], {});
@@ -148,19 +153,28 @@ describe("f402_ticker_telegram_daemon CLI", () => {
     expect(result.stderr).toContain("baseline watched=1 rows=2");
   });
 
-  test("non-numeric chat id and verbose-fetch secrets are refused pre-network", () => {
-    const badChat = runDaemon(["--test-send"], {
-      TELEGRAM_TICKER_BOT_TOKEN: "dummy",
-      TELEGRAM_TICKER_CHAT_ID: "@somechannel",
-    });
-    expect(badChat.exitCode).toBe(2);
-    expect(badChat.stderr).toContain("invalid TELEGRAM_TICKER_CHAT_ID");
-
-    const verbose = runDaemon(["--discover-chat"], {
-      TELEGRAM_TICKER_BOT_TOKEN: "dummy",
-      BUN_CONFIG_VERBOSE_FETCH: "1",
-    });
-    expect(verbose.exitCode).toBe(2);
-    expect(verbose.stderr).toContain("BUN_CONFIG_VERBOSE_FETCH is set");
+  test.each([
+    {
+      label: "non-numeric chat id",
+      args: ["--test-send"],
+      env: {
+        TELEGRAM_TICKER_BOT_TOKEN: "dummy",
+        TELEGRAM_TICKER_CHAT_ID: "@somechannel",
+      },
+      expected: "invalid TELEGRAM_TICKER_CHAT_ID",
+    },
+    {
+      label: "verbose-fetch with secrets",
+      args: ["--discover-chat"],
+      env: {
+        TELEGRAM_TICKER_BOT_TOKEN: "dummy",
+        BUN_CONFIG_VERBOSE_FETCH: "1",
+      },
+      expected: "BUN_CONFIG_VERBOSE_FETCH is set",
+    },
+  ])("refused pre-network: $label", ({ args, env, expected }) => {
+    const result = runDaemon(args, env);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain(expected);
   });
 });
