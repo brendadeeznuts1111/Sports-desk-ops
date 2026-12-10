@@ -10,7 +10,7 @@ import {
 describe("processBridge3cStream", () => {
   test("throws ERR_ROUTER_STREAM_NULL when response body is null", async () => {
     const emptyResponse = new Response(null);
-    expect(processBridge3cStream(emptyResponse)).rejects.toThrow(
+    await expect(processBridge3cStream(emptyResponse)).rejects.toThrow(
       "ERR_ROUTER_STREAM_NULL: Response body is empty.",
     );
   });
@@ -176,7 +176,7 @@ describe("processBridge3cStream", () => {
     const hugeLine = "x".repeat(100);
     const response = new Response(hugeLine);
 
-    expect(
+    await expect(
       processBridge3cStream(response, { maxLineBytes: 50 }),
     ).rejects.toThrow("ERR_BRIDGE3C_LINE_OVERFLOW");
   });
@@ -186,7 +186,7 @@ describe("processBridge3cStream", () => {
     controller.abort(new Error("Canceled by operator"));
 
     const response = new Response('{"spread":0}\n');
-    expect(
+    await expect(
       processBridge3cStream(response, { signal: controller.signal }),
     ).rejects.toThrow("Canceled by operator");
   });

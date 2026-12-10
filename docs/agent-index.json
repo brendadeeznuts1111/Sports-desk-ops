@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 417,
+    "script": 416,
     "skill": 11
   },
   "entries": [
@@ -10725,23 +10725,6 @@
       "summary": "bun run scripts/lint_native.ts --fix"
     },
     {
-      "id": "script:lint:bun",
-      "keywords": [
-        "bun",
-        "bun_lint",
-        "lint",
-        "lint:bun",
-        "run",
-        "script",
-        "scripts",
-        "ts"
-      ],
-      "kind": "script",
-      "name": "lint:bun",
-      "path": "package.json",
-      "summary": "bun run scripts/bun_lint.ts"
-    },
-    {
       "id": "script:lint:canary",
       "keywords": [
         "--deny-warnings",
@@ -15169,5 +15152,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 667
+  "totalEntries": 666
 }

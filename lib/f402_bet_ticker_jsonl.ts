@@ -15,14 +15,7 @@
  */
 import { SLAB_SERVER } from "./slab_config.ts";
 
-import {
-  mkdir,
-  open,
-  readFile,
-  rename,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import {
@@ -351,7 +344,7 @@ export async function loadF402TickerJsonlState(
 ): Promise<F402TickerJsonlState | undefined> {
   let text: string;
   try {
-    text = await readFile(statePath, "utf8");
+    text = await Bun.file(statePath).text();
   } catch {
     // ignore: missing bet-ticker watermark state file starts fresh
     return undefined;

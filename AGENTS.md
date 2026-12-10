@@ -139,7 +139,7 @@ with `bun run audit:tool-calls`.
 **Bun toolchain**
 
 - **Linting is native `bun lint` on canary only.** Stable 1.4.5 has no native linter (`bun lint`
-  runs the package `"lint"` script). `lint:check` / `lint:canary` / `lint:bun` resolve `BUN_LINT_BIN`
+  runs the package `"lint"` script). `lint:check` / `lint:canary` resolve `BUN_LINT_BIN`
   or `bun-canary` and exit 2 if absent (`bun run lint:native:doctor` prints candidate probes). CI's
   required `lint-native` job runs `lint:native` (`config/oxlintrc.json` via `bunfig.toml`, carrying
   Bun-only `bun/*` and `bun:test/*` rules) and `lint:native:type-aware`

@@ -5,7 +5,6 @@
  * them, and the loader refuses any file that still has sensitive keys.
  */
 
-import { readFile } from "node:fs/promises";
 import { finiteNumberOrNull as num } from "./number_math.ts";
 
 export interface ProjectedRosterAgent {
@@ -149,9 +148,7 @@ const matchKeys = (value: string): string[] => {
 export async function loadProjectedUsersRoster(
   path: string,
 ): Promise<UsersRosterIndex> {
-  const roster = assertProjectedRoster(
-    JSON.parse(await readFile(path, "utf8")),
-  );
+  const roster = assertProjectedRoster(JSON.parse(await Bun.file(path).text()));
   const byAgent = new Map<string, ProjectedRosterAgent>();
   for (const agent of roster.agents) {
     byAgent.set(normalizeRosterId(agent.agentId), agent);

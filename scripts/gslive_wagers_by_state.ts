@@ -62,6 +62,7 @@ import {
 } from "../lib/terminal_format.ts";
 import { JSONL, argv, env, file as bunFile, randomUUIDv7, write } from "bun";
 import { round1 as formatAgeMinutes, round2 } from "../lib/number_math.ts";
+import { escapeCsvCell } from "../lib/shared_primitives.ts";
 
 /** Observed GSLive wager states, in report order. */
 export const GSLIVE_STATE_ORDER = [
@@ -902,11 +903,9 @@ export function summarizeWagers(rows: readonly WagerRow[]): WagerSummary {
 
 /** Serialize the sorted legs back to CSV, quoting only cells that need it. */
 export function toCsv(rows: readonly WagerRow[]): string {
-  const quote = (cell: string): string =>
-    /[",\n\r]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
-  const header = WAGER_COLUMNS.map(quote).join(",");
+  const header = WAGER_COLUMNS.map(escapeCsvCell).join(",");
   const lines = rows.map((row) =>
-    WAGER_COLUMNS.map((column) => quote(row.cells[column])).join(","),
+    WAGER_COLUMNS.map((column) => escapeCsvCell(row.cells[column])).join(","),
   );
   return `${[header, ...lines].join("\n")}\n`;
 }

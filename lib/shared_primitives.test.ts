@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { errorMessage, escapeRegExp } from "./shared_primitives.ts";
+import {
+  errorMessage,
+  escapeCsvCell,
+  escapeMarkdownTableCell,
+  escapeRegExp,
+} from "./shared_primitives.ts";
 
 describe("errorMessage", () => {
   test("uses the message of an Error, including subclasses", () => {
@@ -32,5 +37,31 @@ describe("escapeRegExp", () => {
     const literal = "price (+1.5) [alt]?";
     expect(new RegExp(`^${escapeRegExp(literal)}$`).test(literal)).toBe(true);
     expect(new RegExp(escapeRegExp("a.c")).test("abc")).toBe(false);
+  });
+});
+
+describe("escapeMarkdownTableCell", () => {
+  test("escapes every pipe and joins CRLF and LF lines with one space", () => {
+    expect(escapeMarkdownTableCell("a|b|c")).toBe("a\\|b\\|c");
+    expect(escapeMarkdownTableCell("one\r\ntwo\nthree")).toBe("one two three");
+  });
+
+  test("leaves a lone carriage return and plain text alone", () => {
+    expect(escapeMarkdownTableCell("a\rb")).toBe("a\rb");
+    expect(escapeMarkdownTableCell("plain `code`")).toBe("plain `code`");
+  });
+});
+
+describe("escapeCsvCell", () => {
+  test("leaves a plain cell unquoted", () => {
+    expect(escapeCsvCell("plain text")).toBe("plain text");
+    expect(escapeCsvCell("")).toBe("");
+  });
+
+  test("quotes a cell holding a comma, quote, LF or CR, doubling inner quotes", () => {
+    expect(escapeCsvCell("a,b")).toBe('"a,b"');
+    expect(escapeCsvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(escapeCsvCell("line\nbreak")).toBe('"line\nbreak"');
+    expect(escapeCsvCell("cr\rhere")).toBe('"cr\rhere"');
   });
 });
