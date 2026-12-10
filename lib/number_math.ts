@@ -28,3 +28,15 @@ export function median(values: readonly number[]): number | null {
 export function finiteNumberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
+
+/** `Math.round` to `digits` decimal places (default 4). */
+export function roundTo(value: number, digits = 4): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+/** A number as-is, anything else through `Number()`; `NaN` unless the result is finite. */
+export function toFiniteNumberOrNaN(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}

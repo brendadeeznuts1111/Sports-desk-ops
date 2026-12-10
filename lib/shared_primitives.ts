@@ -2,8 +2,9 @@
  * @file lib/shared_primitives.ts
  * @description Canonical shared runtime primitives (`isRecord`, `sha256Hex`, `errorMessage`,
  * `escapeRegExp`, `escapeMarkdownTableCell`,
- * `escapeCsvCell`, `escapeXmlText`) so desk modules share one implementation instead of
- * duplicating local copies.
+ * `escapeCsvCell`, `escapeXmlText`, `trimmedTextOrNull`, `trimmedText`, `scalarTextOrNull`,
+ * `isTimeoutOrAbortError`) so desk modules share one implementation instead of duplicating
+ * local copies.
  */
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,4 +46,32 @@ export function escapeXmlText(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+/** A string trimmed, or `null` when it is not a string or is blank after trimming. */
+export function trimmedTextOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/** A string trimmed, or `""` when it is not a string. */
+export function trimmedText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** A non-blank trimmed string, or a finite number as its `String()`; otherwise `null`. */
+export function scalarTextOrNull(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+/** True for an `Error` named `TimeoutError` (`AbortSignal.timeout`) or `AbortError`. */
+export function isTimeoutOrAbortError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.name === "TimeoutError" || error.name === "AbortError")
+  );
 }

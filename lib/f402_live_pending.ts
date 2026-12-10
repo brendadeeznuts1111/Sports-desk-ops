@@ -30,7 +30,10 @@ import {
 } from "./f402_replay_transport.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import { readPendingRows, type PendingRow } from "./live_bets.ts";
-import { errorMessage } from "./shared_primitives.ts";
+import {
+  errorMessage,
+  isTimeoutOrAbortError as isTimeout,
+} from "./shared_primitives.ts";
 
 /** `/cloud/api/Report/Pending`: the operation path the live-bets artifact records. */
 export const REPORT_PENDING_OPERATION = "/cloud/api/Report/Pending";
@@ -153,13 +156,6 @@ type CustomerOutcome =
       readonly status: number;
       readonly message: string;
     };
-
-function isTimeout(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "TimeoutError" || error.name === "AbortError")
-  );
-}
 
 function safeMessage(message: string): string {
   return message.length > 200 ? `${message.slice(0, 200)}…` : message;

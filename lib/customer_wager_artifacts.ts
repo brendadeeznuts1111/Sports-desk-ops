@@ -23,6 +23,7 @@ import { summarizeCardCorpus, type CardCorpus } from "./wager_card.ts";
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { WIRE_MONEY_PER_USD, usdFromWireCents } from "./wire_money.ts";
 import { asRecord as asRow } from "./json_fetch.ts";
+import { trimmedTextOrNull as text } from "./shared_primitives.ts";
 
 type JsonRow = Record<string, unknown>;
 
@@ -30,12 +31,6 @@ const rowsOf = (value: unknown): readonly JsonRow[] =>
   Array.isArray(value)
     ? value.filter((row): row is JsonRow => asRow(row) !== null)
     : [];
-
-const text = (value: unknown): string | null => {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed === "" ? null : trimmed;
-};
 
 const singleLine = (value: unknown): string | null => {
   const raw = text(value);

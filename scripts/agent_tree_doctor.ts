@@ -30,6 +30,7 @@ import { readHierarchyRows } from "../lib/live_bets.ts";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import { asRecord as record } from "../lib/json_fetch.ts";
 import { finiteNumberOrNull as count } from "../lib/number_math.ts";
+import { trimmedTextOrNull as text } from "../lib/shared_primitives.ts";
 
 export type CheckStatus = "ok" | "warn" | "fail";
 
@@ -94,10 +95,6 @@ export async function sha256Hex(target: string): Promise<string | null> {
     // ignore: optional file hash returns null when file is missing
     return null;
   }
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
 /** One schedule row from `/api/status` (`telegram.schedules`), or `null`. */

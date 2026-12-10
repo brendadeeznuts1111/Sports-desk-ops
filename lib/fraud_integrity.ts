@@ -1,4 +1,5 @@
 import { asRecord } from "./json_fetch.ts";
+import { scalarTextOrNull as textOf } from "./shared_primitives.ts";
 /**
  * Bet-group integrity validation for the GSLive `getBetReport` corpus.
  *
@@ -164,15 +165,6 @@ export interface GroupIntegrityCapture {
 /* -------------------------------------------------------------------------- */
 /* Raw-value helpers                                                           */
 /* -------------------------------------------------------------------------- */
-
-function textOf(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed === "" ? null : trimmed;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
-}
 
 function intOf(value: unknown): number | null {
   if (typeof value === "number" && Number.isInteger(value)) return value;

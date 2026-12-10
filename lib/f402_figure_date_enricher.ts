@@ -25,6 +25,7 @@ import {
   buildManagerWagersByFigureDatePayload,
   type ManagerWagersByFigureDatePayload,
 } from "./f402_probe.ts";
+import { trimmedText as cleanText } from "./shared_primitives.ts";
 
 export interface FigureDateWager {
   readonly TicketNumber: number | string;
@@ -912,10 +913,6 @@ function finiteNumberOrNull(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
-}
-
-function cleanText(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 export function enrichTicketWithBuyPoints(

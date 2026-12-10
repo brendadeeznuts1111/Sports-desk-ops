@@ -36,7 +36,11 @@ import {
   BET_TICKER_OPERATION,
   LIVE_TICKER_SOURCE_PREFIX,
 } from "./live_wagers.ts";
-import { errorMessage, isRecord } from "./shared_primitives.ts";
+import {
+  errorMessage,
+  isRecord,
+  isTimeoutOrAbortError as isTimeout,
+} from "./shared_primitives.ts";
 
 /** `getBetTicker` (tier A live request+response); same URL the capture script records. */
 export const F402_TICKER_URL = `https://fantasy402.com${BET_TICKER_OPERATION}`;
@@ -153,13 +157,6 @@ function resolveTimeoutMs(timeoutMs: number | undefined): number {
     return LIVE_TICKER_FETCH_DEFAULT_TIMEOUT_MS;
   }
   return Math.trunc(timeoutMs);
-}
-
-function isTimeout(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "TimeoutError" || error.name === "AbortError")
-  );
 }
 
 /** Cheap agent candidates: the explicit option, then the env seam. No keychain read. */

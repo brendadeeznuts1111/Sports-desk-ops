@@ -57,6 +57,7 @@ import {
   assertPullReadOnly,
   type PullReadOnlyOp,
 } from "../scripts/capture/allowlist.ts";
+import { isRecord as isPlainObject } from "./shared_primitives.ts";
 
 export const F402_PULL_DEFAULT_OUT_DIR = "/workspace/f402-pull";
 export const F402_PULL_DEFAULT_BASE_URL = "https://www.fantasy402.com";
@@ -110,10 +111,6 @@ const SECRET_KEY =
 const IP_KEY = /^(?:ip|ipaddress|ip_address)$/i;
 
 export const REDACTED = "<redacted>";
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function redactWalk(value: unknown, stripIps: boolean): unknown {
   if (Array.isArray(value)) {

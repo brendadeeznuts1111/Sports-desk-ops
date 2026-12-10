@@ -18,6 +18,7 @@ import {
 import type { PlayerRankingRecord } from "../scripts/batch_rank_all_players.ts";
 import type { TerminalCustomerRecord } from "./terminal_emulator.ts";
 import { finiteNumberOrNull as finiteNumber } from "./number_math.ts";
+import { trimmedTextOrNull as nonEmptyText } from "./shared_primitives.ts";
 
 type JsonRow = Record<string, unknown>;
 
@@ -64,12 +65,6 @@ async function allLiveWagerRows(): Promise<readonly JsonRow[]> {
   }
   return _liveWagersCache;
 }
-
-const nonEmptyText = (value: unknown): string | null => {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed === "" ? null : trimmed;
-};
 
 function str(row: JsonRow, key: string, fallback = "—"): string {
   return nonEmptyText(row[key]) ?? fallback;

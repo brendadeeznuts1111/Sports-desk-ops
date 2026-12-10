@@ -62,7 +62,10 @@ import {
 } from "../lib/terminal_format.ts";
 import { JSONL, argv, env, file as bunFile, randomUUIDv7, write } from "bun";
 import { round1 as formatAgeMinutes, round2 } from "../lib/number_math.ts";
-import { escapeCsvCell } from "../lib/shared_primitives.ts";
+import {
+  escapeCsvCell,
+  scalarTextOrNull as ticketText,
+} from "../lib/shared_primitives.ts";
 
 /** Observed GSLive wager states, in report order. */
 export const GSLIVE_STATE_ORDER = [
@@ -550,15 +553,6 @@ function bestField(
     }
   }
   return best;
-}
-
-function ticketText(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed === "" ? null : trimmed;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
 }
 
 function liveNumber(value: unknown): number {
