@@ -13425,6 +13425,24 @@
       "summary": "bun run services/supervisor.ts"
     },
     {
+      "id": "script:sync:board",
+      "keywords": [
+        "board",
+        "bun",
+        "run",
+        "script",
+        "scripts",
+        "sync",
+        "sync:board",
+        "sync_board",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "sync:board",
+      "path": "package.json",
+      "summary": "bun run scripts/sync_board.ts"
+    },
+    {
       "id": "script:tasks:render",
       "keywords": [
         "bun",
