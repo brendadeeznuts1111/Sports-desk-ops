@@ -6,6 +6,7 @@ import { BoardProjection } from "../lib/board_projection_sqlite.ts";
 import { traceId } from "../lib/trace_id.ts";
 import { sqlInt } from "../lib/sportsdesk_sqlite.ts";
 import {
+  DEFAULT_RETAIN_GENERATIONS,
   exitCodeOf,
   runSyncBoard,
   type BoardArchive,
@@ -375,17 +376,28 @@ describe("sync:board", () => {
     );
   });
 
-  test("rebuilds, prunes to 1440 generations, skips an identical archive, and verifies", async () => {
+  test("prunes a small window, skips an identical archive, and verifies", async () => {
+    // The 1440 default is the constant and the CLI argument. Pruning that many
+    // generations is the same delete as a small window, and a 1442-generation
+    // chain does not finish inside the full-suite timeout.
+    expect(DEFAULT_RETAIN_GENERATIONS).toBe(1440);
     const archive = new FakeArchive();
-    seedChain(archive, 1442);
+    const generations = 5;
+    const retain = 3;
+    seedChain(archive, generations);
     const path = dbPath();
+    const withDefault = await sync(archive, dbPath());
+    expect(withDefault.retain_generations).toBe(1440);
+    expect(withDefault.generations_pruned).toBe(0);
+
     const first = await sync(archive, path, [
-      "--retain-generations=1440",
+      `--retain-generations=${retain}`,
       "--verify",
     ]);
-    expect(first.generations_projected).toBe(1442);
-    expect(first.generations_pruned).toBe(2);
-    expect(first.latest_generation_u32).toBe(1442);
+    expect(first.generations_projected).toBe(generations);
+    expect(first.generations_pruned).toBe(generations - retain);
+    expect(first.latest_generation_u32).toBe(generations);
+    expect(first.retain_generations).toBe(retain);
     expect(first.projection_sha256).toMatch(/^[0-9a-f]{64}$/);
     const db = BoardProjection.open(path);
     const span = db
@@ -393,16 +405,16 @@ describe("sync:board", () => {
         "SELECT min(generation_u32) AS lo, count(*) AS n FROM board_generations",
       )
       .get() as { lo: number | bigint; n: number | bigint };
-    expect(sqlInt(span.lo)).toBe(3);
-    expect(sqlInt(span.n)).toBe(1440);
+    expect(sqlInt(span.lo)).toBe(generations - retain + 1);
+    expect(sqlInt(span.n)).toBe(retain);
     db.close();
 
     const again = await sync(archive, path, [
-      "--retain-generations=1440",
+      `--retain-generations=${retain}`,
       "--verify",
     ]);
-    expect(again.generations_projected).toBe(2);
-    expect(again.generations_skipped).toBe(1440);
+    expect(again.generations_projected).toBe(generations - retain);
+    expect(again.generations_skipped).toBe(retain);
     expect(again.projection_sha256).toBe(first.projection_sha256);
 
     const junk = BoardProjection.open(path);
@@ -430,12 +442,12 @@ describe("sync:board", () => {
 
     const rebuilt = await sync(archive, path, [
       "--rebuild",
-      "--retain-generations=1440",
+      `--retain-generations=${retain}`,
       "--verify",
     ]);
     expect(rebuilt.rebuilt).toBe(true);
-    expect(rebuilt.generations_projected).toBe(1442);
-    expect(rebuilt.latest_generation_u32).toBe(1442);
+    expect(rebuilt.generations_projected).toBe(generations);
+    expect(rebuilt.latest_generation_u32).toBe(generations);
     expect(rebuilt.projection_sha256).toBe(first.projection_sha256);
   });
 
