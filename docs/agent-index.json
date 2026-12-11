@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 417,
+    "script": 418,
     "skill": 11
   },
   "entries": [
@@ -7088,6 +7088,25 @@
       "name": "blob:formdata",
       "path": "package.json",
       "summary": "bun run bin/blob-formdata.ts"
+    },
+    {
+      "id": "script:board:join-probe",
+      "keywords": [
+        "board",
+        "board:join-probe",
+        "board_join_probe",
+        "bun",
+        "join",
+        "probe",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "board:join-probe",
+      "path": "package.json",
+      "summary": "bun run scripts/board_join_probe.ts"
     },
     {
       "id": "script:bot",
@@ -15171,5 +15190,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 667
+  "totalEntries": 668
 }
