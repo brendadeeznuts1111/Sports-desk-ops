@@ -69,6 +69,11 @@
       "count": 21
     }
   },
+  "services/agent_onepass_plugin.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 2
+    }
+  },
   "services/blob_and_live_bets_server.ts": {
     "typescript/no-floating-promises": {
       "count": 1
@@ -77,6 +82,11 @@
   "services/downline_risk_route.ts": {
     "bun/no-cast-to-brand": {
       "count": 1
+    }
+  },
+  "services/simulate_bettor_churn_suite.ts": {
+    "bun/no-cast-to-brand": {
+      "count": 3
     }
   },
   "tests/agent_search_endpoint.test.ts": {
