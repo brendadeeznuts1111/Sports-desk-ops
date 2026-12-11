@@ -206,7 +206,7 @@ describe("sync:board", () => {
 
   test("loads a legacy listing, rejects a gap, and resolves ambiguity by last-modified", async () => {
     const legacy = new FakeArchive();
-    const seeded = seedChain(legacy, 2, { omitPrev: true });
+    seedChain(legacy, 2, { omitPrev: true });
     expect((await sync(legacy, dbPath())).generations_read).toBe(2);
     expect(legacy.listCalls).toBeGreaterThan(0);
 
