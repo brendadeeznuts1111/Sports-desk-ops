@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BoardProjection } from "../lib/board_projection_sqlite.ts";
+import { traceId } from "../lib/trace_id.ts";
 import { sqlInt } from "../lib/sportsdesk_sqlite.ts";
 import {
   exitCodeOf,
@@ -420,7 +421,7 @@ describe("sync:board", () => {
       missingEventIdCount: 0,
       duplicateKeyCount: 0,
       ingestTraceId: null,
-      projectionTraceId: "0190a6e4-3c5b-7d2e-9f10-123456789abc",
+      projectionTraceId: traceId("0190a6e4-3c5b-7d2e-9f10-123456789abc"),
       projectedAtEpochMs: WINDOW,
       odds: [],
     });

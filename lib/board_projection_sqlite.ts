@@ -24,6 +24,7 @@ import {
   WAGER_TYPE_SHIFT,
 } from "../src/lib/portal_taxonomy_normalizer.ts";
 import { openSportsdeskSqlite, sqlInt } from "./sportsdesk_sqlite.ts";
+import type { TraceId } from "./trace_id.ts";
 
 /** ~24h of a 60s ingest cadence. */
 export const DEFAULT_RETAIN_GENERATIONS = 1440;
@@ -59,7 +60,7 @@ export interface BoardGenerationWrite {
   readonly missingEventIdCount: number;
   readonly duplicateKeyCount: number;
   readonly ingestTraceId: string | null;
-  readonly projectionTraceId: string;
+  readonly projectionTraceId: TraceId;
   readonly projectedAtEpochMs: number;
   readonly odds: readonly BoardOddsRow[];
 }
