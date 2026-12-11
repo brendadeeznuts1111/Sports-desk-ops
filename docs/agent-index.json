@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 416,
+    "script": 417,
     "skill": 11
   },
   "entries": [
@@ -6919,6 +6919,25 @@
       "name": "backtest:4wk",
       "path": "package.json",
       "summary": "./bin/dx backtest"
+    },
+    {
+      "id": "script:bench:board-probe",
+      "keywords": [
+        "bench",
+        "bench:board-probe",
+        "bench_board_probe",
+        "board",
+        "bun",
+        "probe",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "bench:board-probe",
+      "path": "package.json",
+      "summary": "bun run scripts/bench_board_probe.ts"
     },
     {
       "id": "script:bench:capture",
@@ -15152,5 +15171,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 666
+  "totalEntries": 667
 }

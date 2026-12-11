@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { heapStats } from "bun:jsc";
+import {
+  createBoardDeltaColumnStore,
+  diffBoardSnapshots,
+} from "../src/lib/board_delta.ts";
+import { probeBoardKey } from "../src/lib/board_probe_table.ts";
+import {
+  BoardSnapshotPair,
+  reindexBoardSnapshot,
+} from "../src/lib/board_snapshot.ts";
 
 import {
   amountToCents,
@@ -666,4 +675,48 @@ test("a rejected overflow row cannot advance the covered-event clock", () => {
     ),
   ).toBe(-1);
   expect(store.dataWindowMaxEpochMs).toBe(Date.parse("2026-11-03T16:00:00Z"));
+});
+
+// Lives beside the ticker heapStats check: lib/bun_shapes.generated.ts lists every bun:jsc importer.
+describe("board Tier-0 JSC shape stability", () => {
+  test("board probe, rebuild and diff keep JSC shapes stable in steady state", () => {
+    const maxRows = 2048;
+    const pair = new BoardSnapshotPair(maxRows);
+    const delta = createBoardDeltaColumnStore(maxRows);
+    const fill = (round: number): void => {
+      const store = pair.back.store;
+      for (let row = 0; row < maxRows; row++) {
+        store.eventId32Col[row] = 1 + (row >>> 1);
+        store.packedComboKey15Col[row] = row & 7;
+        store.lineHundredthsI32Col[row] = (row + round) % 97;
+      }
+      store.count = maxRows;
+      reindexBoardSnapshot(pair.back);
+      pair.swap();
+    };
+    const cycle = (round: number): number => {
+      fill(round);
+      let hits = 0;
+      const index = pair.front.index;
+      for (let row = 0; row < maxRows; row++) {
+        if (probeBoardKey(index, 1 + (row >>> 1), row & 7) >= 0) hits++;
+      }
+      diffBoardSnapshots(pair.back, pair.front, delta);
+      return hits;
+    };
+    for (let round = 0; round < 30; round++) cycle(round);
+    if (typeof Bun.gc === "function") Bun.gc(true);
+    const base = heapStats().objectTypeCounts;
+    for (let round = 30; round < 60; round++) {
+      expect(cycle(round)).toBe(maxRows);
+    }
+    if (typeof Bun.gc === "function") Bun.gc(true);
+    const after = heapStats().objectTypeCounts;
+    // No object on these paths falls into dictionary mode, and steady-state iterations do not
+    // mint new hidden classes beyond test-runner noise.
+    expect(
+      (after.PropertyTable ?? 0) - (base.PropertyTable ?? 0),
+    ).toBeLessThanOrEqual(1);
+    expect((after.Structure ?? 0) - (base.Structure ?? 0)).toBeLessThan(120);
+  });
 });
