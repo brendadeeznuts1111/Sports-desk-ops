@@ -7,9 +7,6 @@ import {
   normalizePaddedField,
 } from "./candidate_match_evaluation.ts";
 import { canonicalJsonString } from "./match_evaluation_canonical.ts";
-import type { Sha256Hex } from "../design/domain-branded-types.ts";
-import { sha256HexOfBytes } from "../services/sportsdesk_ingestion_feed_provenance.ts";
-
 export type ComboMarketKind =
   "spread" | "moneyline" | "total_over" | "total_under" | "prop" | "unknown";
 
@@ -77,10 +74,6 @@ export function deriveCanonicalComboId(input: CanonicalComboInput): string {
     return `${base}|${input.validTimeWindow}`;
   }
   return base;
-}
-
-export function hashCanonicalComboId(id: string): Sha256Hex {
-  return sha256HexOfBytes(new TextEncoder().encode(id));
 }
 
 export type InternalComboWire = {

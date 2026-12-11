@@ -50,6 +50,7 @@ import {
 } from "../lib/rbac_governance.ts";
 import { asRecord as rec } from "../lib/json_fetch.ts";
 import { finiteNumberOrNull as numeric } from "../lib/number_math.ts";
+import { trimmedTextOrNull as str } from "../lib/shared_primitives.ts";
 
 interface ApiResult {
   readonly path: string;
@@ -63,10 +64,6 @@ type Json = Record<string, unknown>;
 
 function arr(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-function str(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
 function money(cents: unknown): string {

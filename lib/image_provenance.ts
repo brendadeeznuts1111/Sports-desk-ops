@@ -21,6 +21,7 @@ import type {
   ImageProvenanceReport,
 } from "@sportsdesk-ops/contracts";
 import { imageErrorCode } from "./image_errors.ts";
+import { escapeXmlText } from "./shared_primitives.ts";
 
 /** Canonical keys, exactly as carried in the container. */
 export const IMAGE_PROVENANCE_KEYS = {
@@ -297,15 +298,6 @@ function decodeXmlText(value: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&");
-}
-
-function escapeXmlText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /** `sportsdesk:name` as an element or an attribute inside an XMP packet. */

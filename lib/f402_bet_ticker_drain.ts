@@ -15,7 +15,9 @@
  * Failure rules:
  *  - a probe error is returned as `error`; the caller keeps the previous watermark and snapshot;
  *  - a page whose highest wager number is below the watermark is `regressed` (the page fell
- *    behind the processed point); nothing is published and the caller raises an alert.
+ *    behind the processed point); nothing is published and the caller raises an alert. A page
+ *    with no numeric wager numbers at all carries no ordering signal and settles normally
+ *    (rows flow through; the watermark holds) rather than freezing as a false regression.
  */
 
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
@@ -97,7 +99,12 @@ export async function drainF402BetTicker(
     }
 
     const pageMax = highestWagerNumber(probe.ticks);
-    if (watermark > 0 && probe.rows > 0 && pageMax < watermark) {
+    // Regression needs an ordering signal: a page whose wager numbers are
+    // all non-numeric/overflow has pageMax 0 by exclusion, not by position —
+    // treating that as "behind the watermark" freezes alerting forever on
+    // malformed rows. Such pages settle normally: their rows still flow to
+    // the caller (keyed on the raw string), and the watermark simply holds.
+    if (watermark > 0 && probe.rows > 0 && pageMax > 0 && pageMax < watermark) {
       return { status: "regressed", watermark, pageMax, pages };
     }
 

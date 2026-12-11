@@ -36,10 +36,6 @@ export async function reportConfig(
   return _cfg;
 }
 
-export function resetReportConfig(): void {
-  _cfg = null;
-}
-
 /** ------------------------------------------------------------------ */
 /* Parsing                                                              */
 /** ------------------------------------------------------------------ */

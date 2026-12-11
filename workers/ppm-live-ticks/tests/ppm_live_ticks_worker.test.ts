@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import {
   computeReconnectBackoffMs,
+  cronFreshness,
+  parseCronStamp,
   defaultMonotonicClock,
   defaultWallClock,
   deskDateUtc,
@@ -136,6 +138,77 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(
       await timingSafeBearerMatch("Bearer super-secret-token", undefined),
     ).toBe(false);
+  });
+
+  test("cronFreshness classifies watchdog stamps (negative: stale and never-run)", () => {
+    const now = 1_800_000_000_000;
+    // Never run: null stamp is unknown, not fresh — must not read as healthy.
+    expect(cronFreshness(null, now)).toBe("never_run");
+    // Fresh: within two 5-minute cron periods.
+    expect(cronFreshness(now - 60_000, now)).toBe("fresh");
+    expect(cronFreshness(now - 599_999, now)).toBe("fresh");
+    // Stale: past two periods (strictly greater), under the dead threshold.
+    expect(cronFreshness(now - 600_000, now)).toBe("fresh");
+    expect(cronFreshness(now - 600_001, now)).toBe("stale");
+    expect(cronFreshness(now - 1_799_999, now)).toBe("stale");
+    // Dead: at/over 30 minutes without a watchdog run.
+    expect(cronFreshness(now - 1_800_000, now)).toBe("dead");
+    expect(cronFreshness(now - 7_200_000, now)).toBe("dead");
+    // Future stamps (clock skew) are neither fresh nor dead.
+    expect(cronFreshness(now + 60_000, now)).toBe("future");
+  });
+
+  test("parseCronStamp maps every fresh-DO row shape to a stamp or null", () => {
+    // The DO stamp read, as a pure decision: no row, null row, garbage and
+    // throwing sources all mean never_run — never a throw out of getStatus.
+    expect(parseCronStamp(undefined)).toBeNull();
+    expect(parseCronStamp(null)).toBeNull();
+    expect(parseCronStamp({ v: "not-a-number" })).toBeNull();
+    expect(parseCronStamp({ v: "" })).toBeNull();
+    expect(parseCronStamp({ v: "1800000000000" })).toBe(1_800_000_000_000);
+    expect(
+      parseCronStamp(() => {
+        throw new Error("driver exploded");
+      }),
+    ).toBeNull();
+    // The real fresh-DO shape: the thunk itself performs the .one() read
+    // (getStatus passes `() => sql.exec(...).one()`), so an empty-result
+    // throw from inside the thunk must also map to null, not escape.
+    expect(
+      parseCronStamp(() => {
+        const cursor = {
+          one(): { v: string } {
+            throw new Error("no rows");
+          },
+        };
+        return cursor.one();
+      }),
+    ).toBeNull();
+    // End-to-end shape: garbage stamp classifies never_run, not fresh.
+    expect(
+      cronFreshness(parseCronStamp({ v: "junk" }), 1_800_000_000_000),
+    ).toBe("never_run");
+  });
+
+  test("scheduled() stamps the cron run before ensuring the collector (negative: stamp loss)", () => {
+    // Source-level pin (same style as the wrangler guardrails below): the
+    // entrypoint cannot be imported under Bun (cloudflare:workers), so the
+    // ordering invariant is asserted on the handler body. If scheduled()
+    // ever drops the stamp — or reorders it after ensureRunning() — the
+    // /health freshness signal silently dies while cronFreshness stays green.
+    const src = readFileSync(
+      join(import.meta.dir, "..", "src", "index.ts"),
+      "utf8",
+    );
+    const scheduledAt = src.indexOf("async scheduled(");
+    expect(scheduledAt).toBeGreaterThan(-1);
+    const body = src.slice(scheduledAt);
+    // Statement-anchored: a commented-out stamp must not satisfy the pin.
+    const stampAt = body.search(/^\s*(void\s+)?stub\.noteCronRun\(\);/m);
+    const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
+    expect(stampAt).toBeGreaterThan(-1);
+    expect(ensureAt).toBeGreaterThan(-1);
+    expect(stampAt).toBeLessThan(ensureAt);
   });
 });
 

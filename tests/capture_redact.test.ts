@@ -313,6 +313,87 @@ describe("credential names with a prefix or suffix", () => {
     expect(redactString("client_secret=x")).toBe("client_secret=<redacted>");
   });
 
+  test("short secrets in JSON form have no length floor either (audit)", () => {
+    // The pair form was fixed earlier; the JSON colon form kept the
+    // six-character floor, so {"password":"abc12"} survived redactString.
+    expect(redactString('{"password":"abc12"}')).toBe(
+      '{"password":"<redacted>"}',
+    );
+    expect(redactString('{"client_secret":"x"}')).toBe(
+      '{"client_secret":"<redacted>"}',
+    );
+    expect(redactString('{"F402_PASSWORD":"abc"}')).toBe(
+      '{"F402_PASSWORD":"<redacted>"}',
+    );
+  });
+
+  test("cookie group: sensitive names lose short values too (audit)", () => {
+    // Inverted-priority leak: the group rule's six-character floor left the
+    // short session value in cleartext while redacting a long sibling.
+    // The group contract (whole group is a cookie header) is unchanged —
+    // long values still redact; short *sensitive* values now redact too.
+    expect(redactString("session=abc12; theme=darkmode88")).toBe(
+      "session=<redacted>; theme=<redacted>",
+    );
+    expect(redactString("theme=darkmode88; session=abc12")).toBe(
+      "theme=<redacted>; session=<redacted>",
+    );
+    // Short non-sensitive siblings keep their values (six-char floor intact).
+    expect(redactString("session=abc123456; theme=dark")).toBe(
+      "session=<redacted>; theme=dark",
+    );
+  });
+
+  test("cookie group: quoted semicolons do not split values (audit)", () => {
+    // The group split is quote-aware: a `;` inside a quoted value is data,
+    // not a separator. Structure (quotes, siblings) is preserved.
+    expect(redactString('session="ab;12"; theme=darkmode88')).toBe(
+      'session="<redacted>"; theme=<redacted>',
+    );
+    expect(redactString('note="a;b"; session=abc123456')).toBe(
+      'note="a;b"; session=<redacted>',
+    );
+    expect(redactString('session="ab;theme=darkmode88"')).toBe(
+      'session="<redacted>"',
+    );
+  });
+
+  test("unterminated quoted secrets still redact (audit)", () => {
+    // A quote opened but never closed: the quoted pair alternatives need a
+    // closing quote, so the secret survived verbatim. Fail-closed means
+    // an unterminated quoted credential still loses its value.
+    const dq = redactString('session="abc123456');
+    expect(dq).not.toContain("abc123456");
+    expect(dq).toContain('session="<redacted>');
+    const sq = redactString("token='abc123456");
+    expect(sq).not.toContain("abc123456");
+    expect(sq).toContain("token='<redacted>");
+  });
+
+  test("error text cannot forge log lines via embedded newlines (audit)", () => {
+    // redactError output is single-line log text: CR/LF in the source
+    // message must collapse, never emit a second line.
+    const out = redactError(
+      new Error("boom\r\ninjected=log-line session=abc123456"),
+    );
+    expect(out).not.toContain("\n");
+    expect(out).not.toContain("\r");
+    expect(out).not.toContain("injected=log-line");
+    expect(out).not.toContain("abc123456");
+  });
+
+  test("cookie group: comma-joined tails survive the sensitive-name pass (fix)", () => {
+    // The segment pass value class included commas, so
+    // `password=abc12,next=ok` lost `,next=ok` wholesale. Bare values end
+    // at commas everywhere else in this module; the segment pass must too.
+    expect(redactString("password=abc12,next=ok")).toBe(
+      "password=<redacted>,next=ok",
+    );
+    expect(redactString("session=abc12,next=ok")).toBe(
+      "session=<redacted>,next=ok",
+    );
+  });
+
   test("words that merely contain a credential name are left alone", () => {
     for (const text of [
       "consider=abcdef123456",

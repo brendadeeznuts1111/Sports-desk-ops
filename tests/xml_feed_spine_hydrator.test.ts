@@ -16,6 +16,19 @@ import {
   publishXmlIngestSnapshotToR2,
   type XmlIngestR2ManifestPut,
 } from "../src/lib/xml_ingest_r2_publish.ts";
+import { traceId } from "../lib/trace_id.ts";
+
+const TRACE = traceId("0190a6e4-3c5b-7d2e-9f10-123456789abc");
+
+/** Archive writes always succeed as fresh creates; nothing is read back. */
+const freshArchive = {
+  async writeImmutable(): Promise<"written"> {
+    return "written";
+  },
+  async readBytes(): Promise<Uint8Array> {
+    throw new Error("unexpected read: every key was a fresh create");
+  },
+};
 import { packSubSportComboKey15 } from "../src/lib/portal_taxonomy_normalizer.ts";
 
 // The sample feed carries decimal lines only; a moneyline price belongs in a price
@@ -359,13 +372,14 @@ describe("xml ingest R2 publish", () => {
       body: string;
     }> = [];
     const client = {
-      async write(key: string, data: string | Uint8Array) {
+      ...freshArchive,
+      async writeImmutable(key: string, data: string | Uint8Array) {
         writes.push({
           key,
           body:
             typeof data === "string" ? data : new TextDecoder().decode(data),
         });
-        return data;
+        return "written" as const;
       },
       async fetch(key: string, init: XmlIngestR2ManifestPut) {
         manifestPuts.push({
@@ -381,6 +395,8 @@ describe("xml ingest R2 publish", () => {
       client,
       prevManifestETag: '"etag-1"',
       nextGenerationU32: 9,
+      prevGenerationKey: null,
+      traceId: TRACE,
       watermarkCursor: "cursor-9",
       dataWindowMaxEpochMs: 1_700_000_000_000,
       canonicalXmlBytes,
@@ -427,9 +443,7 @@ describe("xml ingest R2 publish", () => {
 
   test("throws ERR_R2_MANIFEST_CAS_REJECTED on a 412 CAS response", async () => {
     const client = {
-      async write() {
-        return 0;
-      },
+      ...freshArchive,
       async fetch() {
         return new Response("precondition failed", { status: 412 });
       },
@@ -439,6 +453,8 @@ describe("xml ingest R2 publish", () => {
         client,
         prevManifestETag: '"stale"',
         nextGenerationU32: 1,
+        prevGenerationKey: null,
+        traceId: TRACE,
         watermarkCursor: "c",
         dataWindowMaxEpochMs: 1,
         canonicalXmlBytes: new TextEncoder().encode(CANONICAL_XML),
@@ -451,9 +467,10 @@ describe("xml ingest R2 publish", () => {
     let writes = 0;
     let fetches = 0;
     const client = {
-      async write() {
+      ...freshArchive,
+      async writeImmutable() {
         writes += 1;
-        return 0;
+        return "written" as const;
       },
       async fetch() {
         fetches += 1;
@@ -464,6 +481,8 @@ describe("xml ingest R2 publish", () => {
       client,
       prevManifestETag: '"etag-1"',
       nextGenerationU32: 9,
+      prevGenerationKey: null,
+      traceId: TRACE,
       watermarkCursor: "cursor-9",
       dataWindowMaxEpochMs: 1_700_000_000_000,
       canonicalXmlBytes: new TextEncoder().encode(CANONICAL_XML),

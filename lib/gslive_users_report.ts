@@ -1,5 +1,6 @@
 import { asRecord } from "./json_fetch.ts";
 import { finiteNumberOrNull as numberOrNull } from "./number_math.ts";
+import { scalarTextOrNull as textOf } from "./shared_primitives.ts";
 /**
  * GSLive Manager Tools `users-report` control plane.
  *
@@ -756,15 +757,6 @@ function dollarsToCents(value: unknown): number | null {
     const parsed = Number.parseFloat(value.trim());
     return Number.isFinite(parsed) ? Math.round(parsed * 100) : null;
   }
-  return null;
-}
-
-function textOf(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed === "" ? null : trimmed;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return null;
 }
 

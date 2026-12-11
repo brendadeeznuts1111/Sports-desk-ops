@@ -81,6 +81,8 @@ describe("secret manifest invariants", () => {
         "TELEGRAM_CHAT_ID",
         "TELEGRAM_WEBHOOK_URL",
         "TELEGRAM_MINIAPP_URL",
+        "TELEGRAM_TICKER_BOT_TOKEN",
+        "TELEGRAM_TICKER_CHAT_ID",
       ]),
     );
     for (const secret of getSecretsForGroup("telegram")) {

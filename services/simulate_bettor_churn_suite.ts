@@ -24,14 +24,14 @@
 // nominal symbol, so a `Cents` branded here would not be assignable to a `Cents` branded in
 // design/domain-branded-types.ts — the same concept, two incompatible types.
 import type { Brand } from "../lib/brand.ts";
+import type * as DomainIds from "../design/domain-branded-types.ts";
 export type { Brand };
-
 export type Cents = Brand<number, "Cents">;
 export type Dollars = Brand<number, "Dollars">;
-export type CustomerId = Brand<string, "CustomerId">;
+export type CustomerId = DomainIds.CustomerId;
 export type PaddedCustomerId = Brand<string, "PaddedCustomerId">; // 11-char space-padded
-export type AgentId = Brand<string, "AgentId">;
-export type TicketId = Brand<string, "TicketId">; // Composite: ${Login}|${WagerNumber}
+export type AgentId = DomainIds.AgentId;
+export type TicketId = DomainIds.TicketId; // Composite: ${Login}|${WagerNumber}
 export type BetGroupId = Brand<string, "BetGroupId">; // M.G<id> live join key
 export type EpochMs = Brand<number, "EpochMs">;
 export type BasisPoints = Brand<number, "BasisPoints">;

@@ -516,10 +516,8 @@ export function normalizeWager(w: RawWagerInput): NormalizedWagerRecord {
 }
 
 // ============================================================================
-// Canonical Function Aliases & Bun.inspect Inspection Tooling
+// Bun.inspect Inspection Tooling
 // ============================================================================
-
-export const normalizeWagerRecord = normalizeWager;
 
 export function formatNormalizedWagerInspect(
   w: NormalizedWagerRecord,
@@ -797,6 +795,18 @@ export function insertNormalizedWagers(
       inserted_at TEXT NOT NULL
     )
   `);
+  // One index per predicate shape, not one composite: SQLite only uses an index through its
+  // leftmost columns, so (customer_id, agent_id, inserted_at) would not serve agent or
+  // time-window queries.
+  db.run(
+    "CREATE INDEX IF NOT EXISTS idx_nw_customer_ts ON normalized_wagers (customer_id, inserted_at DESC)",
+  );
+  db.run(
+    "CREATE INDEX IF NOT EXISTS idx_nw_agent_ts ON normalized_wagers (agent_id, inserted_at DESC)",
+  );
+  db.run(
+    "CREATE INDEX IF NOT EXISTS idx_nw_inserted_at ON normalized_wagers (inserted_at DESC)",
+  );
 
   const insertStmt = db.prepare(`
     INSERT OR REPLACE INTO normalized_wagers (

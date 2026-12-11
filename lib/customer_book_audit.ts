@@ -1,4 +1,6 @@
 import { asRecord } from "./json_fetch.ts";
+import { toFiniteNumberOrNaN as num } from "./number_math.ts";
+import { trimmedText as text } from "./shared_primitives.ts";
 /**
  * @file lib/customer_book_audit.ts
  * @description Data-quality audit for the customer book (`enriched_customers_full.json`).
@@ -33,15 +35,6 @@ export interface CustomerBookAudit {
   readonly byKind: Readonly<Record<CustomerBookIssueKind, number>>;
   readonly errors: number;
   readonly warnings: number;
-}
-
-function num(value: unknown): number {
-  const parsed = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(parsed) ? parsed : Number.NaN;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 /** Audits normalized book rows. Pure: no I/O, no clock. */

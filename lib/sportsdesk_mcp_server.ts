@@ -133,10 +133,6 @@ import {
 } from "./r2_chunk_manifest.ts";
 import { round2 as roundCurrencyUsd } from "./number_math.ts";
 
-export const DEFAULT_MCP_WORKSPACE_ROOT: string = Bun.fileURLToPath(
-  new URL("..", import.meta.url),
-);
-
 export const SPORTSDESK_MCP_SERVER_NAME = "sportsdesk-ops" as const;
 export const SPORTSDESK_MCP_SERVER_VERSION = "1.0.0" as const;
 

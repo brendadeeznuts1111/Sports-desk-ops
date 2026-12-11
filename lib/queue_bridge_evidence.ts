@@ -9,7 +9,10 @@
  * Wilson intervals, so a hand-written `true` cannot open the gate on divergent arms.
  */
 import { join } from "node:path";
-import { isRecord } from "./shared_primitives.ts";
+import {
+  isRecord,
+  trimmedTextOrNull as nonEmptyText,
+} from "./shared_primitives.ts";
 
 export const QUEUE_BRIDGE_COVERAGE_REL_PATH =
   "reports/security/bridge-coverage.json";
@@ -108,10 +111,6 @@ function parseTimestamp(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
-
-function nonEmptyText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
 function invalid<T>(path: string, reason: string): BridgeArtifactRead<T> {

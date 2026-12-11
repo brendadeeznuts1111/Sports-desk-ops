@@ -414,13 +414,6 @@ let cachedDefaultR2Kpis: {
 } | null = null;
 let inflightDefaultR2Kpis: Promise<R2PipelineKpis> | null = null;
 
-export function resetDeskHealthProbeCaches(): void {
-  cachedF402MintState = null;
-  inflightF402Mint = null;
-  cachedDefaultR2Kpis = null;
-  inflightDefaultR2Kpis = null;
-}
-
 async function defaultHasF402MintCredentials(): Promise<boolean> {
   const envAgent = (Bun.env.F402_AGENT_ID ?? "").trim() !== "";
   const envPass = (Bun.env.F402_PASSWORD ?? "").trim() !== "";

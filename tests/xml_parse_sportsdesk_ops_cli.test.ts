@@ -62,7 +62,12 @@ afterAll(() => {
 interface MockS3 {
   endpoint: string;
   readonly objects: Map<string, { body: Uint8Array; etag: string }>;
-  readonly puts: Array<{ key: string; ifMatch: string | null }>;
+  readonly puts: Array<{
+    key: string;
+    ifMatch: string | null;
+    ifNoneMatch: string | null;
+    meta: Record<string, string>;
+  }>;
   rejectManifestPut: boolean;
 }
 
@@ -117,7 +122,17 @@ function startMockS3(): MockS3 {
       }
       if (req.method === "PUT") {
         const ifMatch = req.headers.get("if-match");
-        puts.push({ key, ifMatch });
+        const ifNoneMatch = req.headers.get("if-none-match");
+        const meta: Record<string, string> = {};
+        req.headers.forEach((value, name) => {
+          if (name.startsWith("x-amz-meta-")) {
+            meta[name.slice("x-amz-meta-".length)] = value;
+          }
+        });
+        puts.push({ key, ifMatch, ifNoneMatch, meta });
+        if (ifNoneMatch === "*" && current !== undefined) {
+          return new Response(null, { status: 412 });
+        }
         if (
           key === "manifests/xml-ingest/latest" &&
           (state.rejectManifestPut ||
@@ -425,6 +440,35 @@ describe("xml-ingest · end-to-end against a mock R2 + live feed", () => {
     expect(s3.puts).toHaveLength(0);
   });
 
+  test("--trace-id is recorded verbatim; an invalid one exits 2 before any write", async () => {
+    const s3 = startMockS3();
+    const feed = startFeed();
+    const given = "0190a6e4-3c5b-7d2e-9f10-123456789abc";
+    const ok = await runCli(
+      ["--url", feed, "--trace-id", given.toUpperCase()],
+      baseEnv(s3),
+    );
+    expect(ok.exitCode, ok.stderr).toBe(0);
+    expect((JSON.parse(ok.stdout) as { trace_id: string }).trace_id).toBe(
+      given,
+    );
+    const stored = JSON.parse(
+      new TextDecoder().decode(
+        s3.objects.get("manifests/xml-ingest/latest")!.body,
+      ),
+    ) as Record<string, unknown>;
+    expect(stored["trace_id"]).toBe(given);
+
+    const fresh = startMockS3();
+    const bad = await runCli(
+      ["--url", feed, "--trace-id", "not-a-uuid"],
+      baseEnv(fresh),
+    );
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr).toContain("ERR_XML_INGEST_USAGE");
+    expect(fresh.puts).toHaveLength(0);
+  });
+
   test("CAS-promotes chunk + generation + manifest with If-Match", async () => {
     const s3 = startMockS3();
     const feed = startFeed(FEED_XML, { "x-next-watermark-cursor": "wm-99" });
@@ -498,6 +542,36 @@ describe("xml-ingest · end-to-end against a mock R2 + live feed", () => {
       new TextDecoder().decode(generationObject!.body),
     ) as Record<string, unknown>;
     expect(generationBody).toEqual(manifest);
+
+    // Archive contract: chunk and generation are create-only with sha256 + trace-id metadata,
+    // the manifest PUT stays a plain If-Match CAS, and the chain names its predecessor.
+    const summaryTrace = (JSON.parse(result.stdout) as { trace_id: string })
+      .trace_id;
+    expect(summaryTrace).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    const chunkPut = s3.puts.find((put) => put.key === chunkKey)!;
+    expect(chunkPut.ifNoneMatch).toBe("*");
+    expect(chunkPut.meta["sha256"]).toBe(summary.merkle_root_sha256);
+    expect(chunkPut.meta["trace-id"]).toBe(summaryTrace);
+    expect(chunkPut.meta["write-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chunkPut.meta["write-id"]).not.toBe(summaryTrace);
+    expect(generationPut!.ifNoneMatch).toBe("*");
+    expect(generationPut!.meta["sha256"]).toBe(
+      new Bun.CryptoHasher("sha256")
+        .update(generationObject!.body)
+        .digest("hex"),
+    );
+    expect(generationPut!.meta["trace-id"]).toBe(summaryTrace);
+    expect(manifestPut?.ifNoneMatch).toBeNull();
+    expect(manifest["trace_id"]).toBe(summaryTrace);
+    expect(manifest["generation_key"]).toBe(generationPut!.key);
+    expect(manifest["prev_generation_key"]).toBe(
+      `generations/xml-ingest/gen-41-${"b".repeat(16)}`,
+    );
+    expect(manifest["missing_event_id_count"]).toBe(0);
+    expect(manifest["soa_chunk_key"]).toBeNull();
+    expect(manifest["soa_sha256"]).toBeNull();
   });
 
   test("a namespace-prefixed feed root hydrates the same rows", async () => {
@@ -638,6 +712,27 @@ describe("xml-ingest · end-to-end against a mock R2 + live feed", () => {
     expect(s3.objects.get("manifests/xml-ingest/latest")?.etag).toBe(
       '"xml-41"',
     );
+
+    // The rejected run's generation stays archived but unreferenced. The rerun's frame carries a
+    // new data window (new bytes, new key), so it publishes its own generation, and the chain
+    // links straight back to generation 41: replay never sees the orphan, and nothing is deleted.
+    s3.rejectManifestPut = false;
+    const orphanKeys = [...s3.objects.keys()].filter((key) =>
+      key.startsWith("generations/xml-ingest/gen-42-"),
+    );
+    expect(orphanKeys).toHaveLength(1);
+    const orphanBody = s3.objects.get(orphanKeys[0]!)!.body;
+    const rerun = await runCli(["--url", feed], baseEnv(s3));
+    expect(rerun.exitCode, rerun.stderr).toBe(0);
+    const manifest = JSON.parse(
+      new TextDecoder().decode(
+        s3.objects.get("manifests/xml-ingest/latest")!.body,
+      ),
+    ) as Record<string, unknown>;
+    expect(manifest["prev_generation_key"]).toBe(
+      `generations/xml-ingest/gen-41-${"b".repeat(16)}`,
+    );
+    expect(s3.objects.get(orphanKeys[0]!)!.body).toEqual(orphanBody);
   });
 
   test("unmapped taxonomy is counted but never written on --dry-run", async () => {

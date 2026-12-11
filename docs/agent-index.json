@@ -3,8 +3,8 @@
     "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 23,
-    "script": 414,
+    "runbook": 24,
+    "script": 419,
     "skill": 11
   },
   "entries": [
@@ -6008,6 +6008,40 @@
       "surface": "runbook"
     },
     {
+      "id": "runbook:docs/runbooks/f402_ticker_telegram.md",
+      "keywords": [
+        "bet",
+        "bot",
+        "botfather",
+        "create",
+        "dedicated",
+        "docs",
+        "f402",
+        "f402_ticker_telegram",
+        "fantasy402",
+        "getbetticker",
+        "live",
+        "live-bet",
+        "manager",
+        "one",
+        "one-time",
+        "operator",
+        "runbook",
+        "runbooks",
+        "setup",
+        "telegram",
+        "that",
+        "this",
+        "ticker",
+        "time"
+      ],
+      "kind": "runbook",
+      "name": "F402 live-bet Telegram bot — operator runbook",
+      "path": "docs/runbooks/f402_ticker_telegram.md",
+      "summary": "F402 live-bet Telegram bot — operator runbook — A dedicated Telegram bot that watches the Fantasy402 bet ticker (`Manager/getBetTicker`)",
+      "surface": "runbook"
+    },
+    {
       "id": "runbook:docs/runbooks/fetch_content_type_wire_contract.md",
       "keywords": [
         "07",
@@ -6887,6 +6921,25 @@
       "summary": "./bin/dx backtest"
     },
     {
+      "id": "script:bench:board-probe",
+      "keywords": [
+        "bench",
+        "bench:board-probe",
+        "bench_board_probe",
+        "board",
+        "bun",
+        "probe",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "bench:board-probe",
+      "path": "package.json",
+      "summary": "bun run scripts/bench_board_probe.ts"
+    },
+    {
       "id": "script:bench:capture",
       "keywords": [
         "bench",
@@ -7035,6 +7088,25 @@
       "name": "blob:formdata",
       "path": "package.json",
       "summary": "bun run bin/blob-formdata.ts"
+    },
+    {
+      "id": "script:board:join-probe",
+      "keywords": [
+        "board",
+        "board:join-probe",
+        "board_join_probe",
+        "bun",
+        "join",
+        "probe",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "board:join-probe",
+      "path": "package.json",
+      "summary": "bun run scripts/board_join_probe.ts"
     },
     {
       "id": "script:bot",
@@ -13353,6 +13425,24 @@
       "summary": "bun run services/supervisor.ts"
     },
     {
+      "id": "script:sync:board",
+      "keywords": [
+        "board",
+        "bun",
+        "run",
+        "script",
+        "scripts",
+        "sync",
+        "sync:board",
+        "sync_board",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "sync:board",
+      "path": "package.json",
+      "summary": "bun run scripts/sync_board.ts"
+    },
+    {
       "id": "script:tasks:render",
       "keywords": [
         "bun",
@@ -13385,6 +13475,48 @@
       "name": "taxonomy",
       "path": "package.json",
       "summary": "bun run scripts/normalize.ts"
+    },
+    {
+      "id": "script:telegram:ticker",
+      "keywords": [
+        "bun",
+        "daemon",
+        "f402",
+        "f402_ticker_telegram_daemon",
+        "run",
+        "script",
+        "scripts",
+        "telegram",
+        "telegram:ticker",
+        "ticker",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "telegram:ticker",
+      "path": "package.json",
+      "summary": "bun run scripts/f402_ticker_telegram_daemon.ts"
+    },
+    {
+      "id": "script:telegram:ticker:install",
+      "keywords": [
+        "agent",
+        "bash",
+        "bun",
+        "f402",
+        "install",
+        "install_f402_ticker_telegram_agent",
+        "run",
+        "script",
+        "scripts",
+        "sh",
+        "telegram",
+        "telegram:ticker:install",
+        "ticker"
+      ],
+      "kind": "script",
+      "name": "telegram:ticker:install",
+      "path": "package.json",
+      "summary": "bash scripts/install_f402_ticker_telegram_agent.sh"
     },
     {
       "id": "script:terminal:profile",
@@ -15076,5 +15208,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 663
+  "totalEntries": 669
 }

@@ -183,18 +183,6 @@ export async function runHierarchyOracleOnEnvelope(
   };
 }
 
-/** Parse at wire boundary, then oracle (for fixture text / one-off callers). */
-export async function runHierarchyOracleOnEnvelopeText(
-  envelopeText: string,
-): Promise<{
-  readonly generalLength: number;
-  readonly oracleSnapshot: string;
-}> {
-  return runHierarchyOracleOnEnvelope(
-    parseListAgentsByAgentWireText(envelopeText),
-  );
-}
-
 export type HierarchyReplayMode = "dry" | "replay" | "oracle";
 
 export interface HierarchyReplayOutcome {

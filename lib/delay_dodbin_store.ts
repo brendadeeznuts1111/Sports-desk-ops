@@ -24,7 +24,6 @@ import {
 export const DODBIN_MAGIC = 0x53444f44; // "SDOD"
 export const DODBIN_VERSION = 55;
 export const DODBIN_HEADER_BYTE_LENGTH = 2048;
-export const DODBIN_HEADER_UINT32_SLOTS = DODBIN_HEADER_BYTE_LENGTH >>> 2; // 512 slots
 
 /** Bit 31 poison bit in header slot 7. */
 export const STALE_SNAPSHOT_POISON_BIT = 0x80000000 as const;
@@ -369,28 +368,4 @@ export class DelayDodbinSnapshot implements DelaySnapshotPayload {
       `  ${cyan("PoisonGate:")} ${this.header.isPoisoned ? "\x1b[31mPOISONED\x1b[39m" : "ACTIVE"} (epochDays=${this.header.asOfEpochDays})`,
     ].join("\n");
   }
-}
-
-/**
- * Custom inspect formatter for CustomerPackedHandle32 wire handles.
- */
-export function formatCustomerPackedHandle32Inspect(
-  handle: CustomerPackedHandle32,
-  options: { colors?: boolean } = {},
-): string {
-  const unpacked = unpackCustomerPackedHandle32(handle);
-  const c = options.colors === true;
-  const bold = (s: string) => (c ? `\x1b[1m${s}\x1b[22m` : s);
-  const cyan = (s: string) => (c ? `\x1b[36m${s}\x1b[39m` : s);
-  const yellow = (s: string) => (c ? `\x1b[33m${s}\x1b[39m` : s);
-  const tierName =
-    unpacked.delayTier === 3
-      ? "12s"
-      : unpacked.delayTier === 2
-        ? "11s"
-        : unpacked.delayTier === 1
-          ? "10s"
-          : "none";
-
-  return `${bold("CustomerPackedHandle32")}(${cyan("row=")}${unpacked.rowIndex}, ${cyan("agentIdx=")}${unpacked.agentIdx}, ${cyan("vip=")}${unpacked.vipShield}, ${cyan("tier=")}${yellow(tierName)}, ${cyan("gen=")}${unpacked.gen})`;
 }

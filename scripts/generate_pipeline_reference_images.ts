@@ -21,7 +21,7 @@ import fs from "node:fs";
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
-import { sha256Hex } from "../lib/shared_primitives.ts";
+import { escapeXmlText, sha256Hex } from "../lib/shared_primitives.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const docsAssetsDir = path.join(repoRoot, "docs", "assets");
@@ -98,23 +98,6 @@ function buildPngTextChunkSmart(keyword: string, value: string): Buffer {
   return isLatin1
     ? buildPngTextChunk(keyword, value)
     : buildPngItxtChunk(keyword, value);
-}
-
-// ============================================================================
-// XML TEXT ESCAPING (the generated SVG must be well-formed XML)
-// ============================================================================
-/**
- * Escapes a raw string for use in SVG/XML text nodes and attribute values.
- * Spec titles contain `&` (`SPORTSDESK & FANTASY402`), which used to make the
- * committed SVGs unparseable for every conforming renderer.
- */
-export function escapeXmlText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /** Average glyph advance as a fraction of font-size, per text class. Menlo is 0.60em, SF ~0.55em. */

@@ -112,22 +112,6 @@ export function buildProbeCustomerAdminExcelExportExpression(): string {
 })()`;
 }
 
-/** Manager POST reads for customer-admin shell (grid, config, sports lanes). */
-export const F402_CUSTOMER_ADMIN_API_OPERATIONS = new Set<string>([
-  "getCustomerAdmin",
-  "getConfigWebReportsCustomerAdmin",
-  "getSportsCustomerAdmin",
-  "getSportsVigSetup",
-]);
-
-/** Manager POST reads commonly fired from the player-info tab module. */
-export const F402_PLAYER_INFO_TAB_OPERATIONS = new Set<string>([
-  "getInfoPlayer",
-  "getTeaserProfile",
-  "getCryptoInfo",
-  "getMail",
-]);
-
 /**
  * In-page GET for an async partial (session cookies + XHR headers).
  * Returns a Promise<{ status, bytes, contentType }>.

@@ -24,6 +24,7 @@ import {
   hashCanonicalJsonBytes,
   serializeMatchEvaluationResult,
 } from "../lib/match_evaluation_canonical.ts";
+import { splitJsonFlag as parseGlobal } from "../lib/cli_args.ts";
 
 type GlobalOpts = { json: boolean };
 
@@ -99,16 +100,6 @@ Exit:
   4  valid_time axis unsupported on store
   5  store invariant failure (serializer drift or valid_time fork) — bug, fix before deploy
 `);
-}
-
-function parseGlobal(argv: string[]): { rest: string[]; opts: GlobalOpts } {
-  const opts: GlobalOpts = { json: false };
-  const rest: string[] = [];
-  for (const a of argv) {
-    if (a === "--json") opts.json = true;
-    else rest.push(a);
-  }
-  return { rest, opts };
 }
 
 function loadPolicyFile(path: string): MatchPolicy {

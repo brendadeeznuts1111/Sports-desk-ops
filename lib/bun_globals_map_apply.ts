@@ -159,7 +159,7 @@ function provenanceNeedsUpdate(
   const next = bunTypesOf(declarations);
   if (meta.bunTypes?.package !== next.package) return true;
   return (
-    JSON.stringify(meta.bunTypes?.files ?? []) !== JSON.stringify(next.files) ||
+    !Bun.deepEquals(meta.bunTypes?.files ?? [], next.files) ||
     "bunTypesDeclaration" in meta
   );
 }

@@ -9,11 +9,22 @@
  * no growth, not a language-level stack object.
  */
 import { describe, expect, test } from "bun:test";
+import { auditSourceCodeNamingCompliance } from "../lib/specification_naming_police.ts";
+
+/** Tier-0 board modules: probe, rebuild, swap, diff and sidecar paths. */
+const BOARD_TIER0_SOURCES = [
+  "src/lib/board_probe_table.ts",
+  "src/lib/board_snapshot.ts",
+  "src/lib/board_delta.ts",
+  "src/lib/board_soa_sidecar.ts",
+] as const;
 
 const SOURCES = [
   "lib/gslive_tally_rollup.ts",
   "lib/f402_bet_ticker_delta.ts",
   "lib/f402_pending_rollup.ts",
+  "lib/board_match_core.ts",
+  ...BOARD_TIER0_SOURCES,
 ] as const;
 const BASELINE_COLLECTION_ALLOCATIONS = 0;
 
@@ -43,6 +54,15 @@ describe("tally aggregation allocation invariant (design target)", () => {
       });
     });
   }
+
+  test("board Tier-0 sources pass the naming police (no heap caches, boolean[], untyped throws)", async () => {
+    for (const sourcePath of BOARD_TIER0_SOURCES) {
+      const source = await Bun.file(sourcePath).text();
+      expect(() =>
+        auditSourceCodeNamingCompliance(source, sourcePath),
+      ).not.toThrow();
+    }
+  });
 
   test("the design docs state the measured status instead of implying the invariant holds", async () => {
     for (const path of [

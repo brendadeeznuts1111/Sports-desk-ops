@@ -83,8 +83,6 @@ export function isWebpMetadataError(
 
 /** Bitstream width/height are 14-bit fields: 1..16383. */
 export const WEBP_MAX_BITSTREAM_EDGE = 16_383;
-/** VP8X canvas width/height are 24-bit `value - 1` fields: 1..2^24. */
-export const WEBP_MAX_CANVAS_EDGE = 1 << 24;
 /** Spec: canvas `width * height` must fit in an unsigned 32-bit integer. */
 export const WEBP_MAX_CANVAS_PIXELS = 0xffff_ffff;
 /** Default parse cap; screenshots are far smaller, and RIFF itself caps at 4 GiB. */
