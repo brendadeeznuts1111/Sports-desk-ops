@@ -59,6 +59,8 @@ describe("expandSecretSelection", () => {
       "TELEGRAM_BOT_TOKEN",
       "TELEGRAM_CHAT_ID",
       "TELEGRAM_MINIAPP_URL",
+      "TELEGRAM_TICKER_BOT_TOKEN",
+      "TELEGRAM_TICKER_CHAT_ID",
       "TELEGRAM_WEBHOOK_SECRET",
       "TELEGRAM_WEBHOOK_URL",
     ]);
