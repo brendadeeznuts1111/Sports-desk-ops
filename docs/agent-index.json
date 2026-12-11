@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 418,
+    "script": 419,
     "skill": 11
   },
   "entries": [
@@ -15208,5 +15208,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 668
+  "totalEntries": 669
 }
