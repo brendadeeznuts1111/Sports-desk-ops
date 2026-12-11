@@ -41,9 +41,15 @@ import {
 } from "../../../../src/lib/xml_feed_spine_hydrator.ts";
 import {
   createXmlIngestR2Client,
+  previousXmlIngestGenerationKey,
   publishXmlIngestSnapshotToR2,
   XML_INGEST_SINK,
 } from "../../../../src/lib/xml_ingest_r2_publish.ts";
+import {
+  mintTraceId,
+  traceId,
+  type TraceId,
+} from "../../../../lib/trace_id.ts";
 
 const RETIRED_FALLBACK_ENV_KEYS = [
   "DOD6_SPINE_PATH",
@@ -86,6 +92,37 @@ export interface XmlIngestManifest {
   readonly row_count?: number;
   /** Rows whose line is explicitly unknown. Absent on older generations. */
   readonly line_unknown_count?: number;
+  /** This generation's own key and its predecessor's. Absent on older generations. */
+  readonly generation_key?: string;
+  readonly prev_generation_key?: string | null;
+  /** Run trace id (UUIDv7). Absent on older generations. */
+  readonly trace_id?: string;
+  /** Rows whose event id column is 0. Absent on older generations. */
+  readonly missing_event_id_count?: number;
+}
+
+/** Rows among the first `store.count` whose event id column is 0 (absent or unparseable `@id`). */
+export function countMissingEventIds(store: XmlOddsFeedColumnStore): number {
+  let missing = 0;
+  for (let row = 0; row < store.count; row++) {
+    if (store.eventId32Col[row] === 0) missing++;
+  }
+  return missing;
+}
+
+/** `--trace-id` when given (must be a canonical UUID), else a freshly minted UUIDv7. */
+export function resolveRunTraceId(flag: string | undefined): TraceId {
+  if (flag === undefined) return mintTraceId();
+  try {
+    return traceId(flag);
+  } catch (error) {
+    throw new Error(
+      `ERR_XML_INGEST_USAGE: --trace-id must be a canonical UUID (${
+        error instanceof Error ? error.message : String(error)
+      })`,
+      { cause: error },
+    );
+  }
 }
 
 export interface QuarantineSink {
@@ -393,6 +430,8 @@ export async function run(): Promise<void> {
         "                      Still reads the taxonomy + current manifests, so R2",
         "                      credentials and a live feed URL are required.",
         "  --allow-empty       Accept a feed that hydrates zero rows",
+        "  --trace-id <uuid>   Run trace id recorded in the generation, manifest and",
+        "                      x-amz-meta-trace-id (default: a fresh UUIDv7)",
         "  -h, --help          This text",
         "",
         'Snapshot line states: a KNOWN decimal line publishes lineHundredths="N";',
@@ -416,10 +455,12 @@ export async function run(): Promise<void> {
       capacity: { type: "string", default: "65536" },
       "dry-run": { type: "boolean", default: false },
       "allow-empty": { type: "boolean", default: false },
+      "trace-id": { type: "string" },
       json: { type: "boolean", default: true },
     },
     strict: true,
   });
+  const runTraceId = resolveRunTraceId(values["trace-id"]);
 
   const feedUrl = values.url ?? Bun.env.SPORTSDESK_XML_FEED_URL ?? "";
   const cursor = values.cursor ?? "0";
@@ -514,15 +555,21 @@ export async function run(): Promise<void> {
   // STAGE_3_R2_SNAPSHOT_CAS (0 manifest rebases on HTTP 412). The snapshot body and
   // the conditional PUT are owned by the publisher; this entrypoint never re-implements
   // either, so the unit- and end-to-end-tested path is the shipped path.
+  const missingEventIdCount = countMissingEventIds(store);
   const published = await publishXmlIngestSnapshotToR2({
     client: createXmlIngestR2Client(s3),
     prevManifestETag: currentManifestState.etag,
     nextGenerationU32,
+    prevGenerationKey: previousXmlIngestGenerationKey(
+      currentManifestState.payload,
+    ),
+    traceId: runTraceId,
     watermarkCursor,
     dataWindowMaxEpochMs,
     canonicalXmlBytes,
     rowCount: store.count,
     lineUnknownCount,
+    missingEventIdCount,
     dryRun,
   });
 
@@ -532,6 +579,9 @@ export async function run(): Promise<void> {
       sink_id: XML_INGEST_SINK.sinkId,
       r2_bucket: XML_INGEST_SINK.r2Bucket,
       generation_u32: nextGenerationU32,
+      generation_key: published.generationKey,
+      prev_generation_key: published.prevGenerationKey,
+      trace_id: published.traceId,
       merkle_root_sha256: published.merkleRootSha256,
       watermark_cursor: watermarkCursor,
       data_window_max_epoch_ms: dataWindowMaxEpochMs,
@@ -539,6 +589,9 @@ export async function run(): Promise<void> {
       hydrated_rows: hydratedCount,
       row_count: hydratedCount,
       line_unknown_count: lineUnknownCount,
+      missing_event_id_count: missingEventIdCount,
+      chunk_already_archived: published.chunkAlreadyArchived,
+      generation_reused: published.generationReused,
       unmapped_taxonomy_quarantined: quarantineRing.size,
       quarantine_key: quarantineKey,
       dry_run: dryRun,
@@ -552,9 +605,10 @@ if (import.meta.main) {
   run().catch((err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     process.stderr.write(`${message}\n`);
-    const exitCode =
-      message.includes("ERR_DOD_LEGACY_FALLBACK_REMOVED") ||
-      message.includes("ERR_OPS_LOCAL_JSON_FORBIDDEN")
+    const exitCode = message.includes("ERR_XML_INGEST_USAGE")
+      ? 2
+      : message.includes("ERR_DOD_LEGACY_FALLBACK_REMOVED") ||
+          message.includes("ERR_OPS_LOCAL_JSON_FORBIDDEN")
         ? 78
         : message.includes("ERR_CF_TOKEN_BLEED_10000")
           ? 77

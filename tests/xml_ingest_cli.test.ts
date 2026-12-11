@@ -48,6 +48,7 @@ describe("xml CLI dispatch", () => {
     expect(result.out).toContain("./bin/dx xml ingest");
     expect(result.out).toContain("./bin/dx xml parse");
     expect(result.out).toContain("--dry-run");
+    expect(result.out).toContain("--trace-id <id>");
   });
 
   test("ingest forwards --help to the shipped publisher", () => {
@@ -55,6 +56,7 @@ describe("xml CLI dispatch", () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain("xml-ingest — canonical XML ingest");
     expect(result.out).toContain("--dry-run");
+    expect(result.out).toContain("--trace-id <uuid>");
   });
 
   test("an unknown subcommand is a usage error, not a silent success", () => {
