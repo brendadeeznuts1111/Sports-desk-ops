@@ -54,6 +54,9 @@
             "type": "BetGroupIdentifier"
           },
           { "module": "design/domain-branded-types", "type": "BetGroupId" },
+          { "module": "design/domain-branded-types", "type": "WagerId" },
+          { "module": "design/domain-branded-types", "type": "EventId" },
+          { "module": "design/domain-branded-types", "type": "TraceId" },
           { "module": "design/domain-branded-types", "type": "EpochSec" },
           { "module": "design/domain-branded-types", "type": "EpochMs" },
           { "module": "design/domain-branded-types", "type": "ColorHexInt" },
