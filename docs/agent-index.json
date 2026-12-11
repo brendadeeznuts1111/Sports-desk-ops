@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 24,
-    "script": 417,
+    "script": 418,
     "skill": 11
   },
   "entries": [
@@ -13406,6 +13406,24 @@
       "summary": "bun run services/supervisor.ts"
     },
     {
+      "id": "script:sync:board",
+      "keywords": [
+        "board",
+        "bun",
+        "run",
+        "script",
+        "scripts",
+        "sync",
+        "sync:board",
+        "sync_board",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "sync:board",
+      "path": "package.json",
+      "summary": "bun run scripts/sync_board.ts"
+    },
+    {
       "id": "script:tasks:render",
       "keywords": [
         "bun",
@@ -15171,5 +15189,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 667
+  "totalEntries": 668
 }
