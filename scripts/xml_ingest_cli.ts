@@ -49,6 +49,7 @@ Usage:
                                         --cursor <v>     resume cursor (default 0)
                                         --capacity <n>   SoA capacity (default 65536)
                                         --allow-empty    accept a zero-row frame
+                                        --trace-id <id>  run trace id (default: fresh UUIDv7)
                                       A successful publish prints the same status afterwards.
   ./bin/dx xml taxonomy <table.json> [--dry-run]
                                       Publish the portal-taxonomy manifest that xml:ingest reads.
