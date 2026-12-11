@@ -16,6 +16,9 @@ const TEXT_MENTIONS = [
   "scripts/xml_ingest_cli.ts",
 ] as const;
 
+/** This file names the variable in order to search for it. It is not a reader. */
+const SELF = "tests/poll_mode_contract.test.ts";
+
 describe("poll mode contract", () => {
   test("only the xml-ingest publisher reads SPORTSDESK_XML_FEED_URL", () => {
     const listed = spawnSyncBounded(["git", "ls-files"], {
@@ -34,6 +37,7 @@ describe("poll mode contract", () => {
     const mentions: string[] = [];
     const readers: string[] = [];
     for (const file of files) {
+      if (file === SELF) continue;
       const text = readFileSync(resolve(REPO_ROOT, file), "utf8");
       if (!text.includes("SPORTSDESK_XML_FEED_URL")) continue;
       mentions.push(file);
