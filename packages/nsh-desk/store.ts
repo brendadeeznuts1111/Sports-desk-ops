@@ -107,8 +107,6 @@ import {
 } from "./desk_model";
 import type { DataTableSort, DockAreaLayout } from "./ui";
 import {
-  createXmlOddsArena,
-  hydrateCompactXmlDocIntoArena,
   loadXmlOddsSoaFeed,
   XML_ODDS_SOA_PATH,
   type XmlOddsFeed,
@@ -1717,8 +1715,8 @@ export function createDeskStore() {
     },
     setUiKitOpen: (next: boolean) => uiKitOpen.set(next),
 
-    // XML odds SoA columns (hot path). The store retains one pre-allocated
-    // arena in memory and bumps `revision` so the table re-reads in-place writes.
+    // XML odds SoA columns (hot path). The columns come only from `/api/xml-odds/soa`, which the
+    // daemon fills with `hydrateXmlOddsFeedIntoSoA`; the desk never parses raw XML itself.
     xmlOddsSnap: () => xmlOddsSnap(),
     xmlOddsFeed: () => xmlOddsFeed(),
     xmlOddsRevision: () => xmlOddsRevision(),
@@ -1727,42 +1725,6 @@ export function createDeskStore() {
         xmlOddsFeed.set(next);
         xmlOddsRevision.update((v) => v + 1);
       });
-    },
-    hydrateXmlOddsDoc: (doc: unknown, capacity = 256): number => {
-      const arena = xmlOddsFeed() ?? createXmlOddsArena(capacity);
-      const written = hydrateCompactXmlDocIntoArena(doc, arena);
-      batch(() => {
-        xmlOddsFeed.set(arena);
-        xmlOddsRevision.update((v) => v + 1);
-      });
-      return written;
-    },
-    parseXmlOddsViaDaemon: async (xmlBody: string): Promise<number> => {
-      if (!originInfo.ok) {
-        throw new Error(originInfo.error);
-      }
-      const response = await fetch(
-        `${originInfo.resolved.origin}/api/parse-xml`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/xml" },
-          body: xmlBody,
-          signal: AbortSignal.timeout(ENDPOINT_FETCH_TIMEOUT_MS),
-        },
-      );
-      if (!response.ok) {
-        throw new Error(
-          `POST /api/parse-xml failed (${response.status}): ${await response.text()}`,
-        );
-      }
-      const parsed: unknown = await response.json();
-      const arena = xmlOddsFeed() ?? createXmlOddsArena(256);
-      const written = hydrateCompactXmlDocIntoArena(parsed, arena);
-      batch(() => {
-        xmlOddsFeed.set(arena);
-        xmlOddsRevision.update((v) => v + 1);
-      });
-      return written;
     },
   };
 }

@@ -16,11 +16,11 @@ import { join } from "node:path";
 import { readBunRunCliSurface } from "../lib/bun_cli_flags.ts";
 import { canAllocatePty, type TermiosFlags } from "../lib/bun_terminal.ts";
 import { SECRET_MANIFEST } from "../lib/secret_manifest.ts";
+import { readXmlOddsRow } from "../packages/nsh-desk/xml_odds_view.ts";
 import {
-  createXmlOddsArena,
-  hydrateCompactXmlDocIntoArena,
-  readXmlOddsRow,
-} from "../packages/nsh-desk/xml_odds_view.ts";
+  createXmlOddsFeedColumnStore,
+  hydrateXmlOddsFeedIntoSoA,
+} from "../src/lib/xml_feed_spine_hydrator.ts";
 import { checkVerboseFetchSecretSafety } from "../scripts/dx_run_control.ts";
 import { parseXmlCompactDocument } from "../src/lib/xml_ingest_preflight.ts";
 import soapEnvelopeDoc from "../src/templates/partner118_soap_envelope.xml";
@@ -78,17 +78,16 @@ describe("Aspect 2: Image header probing & partial slice reads", () => {
 });
 
 describe("Aspect 3: NSH Desk XmlOddsPanel & SoA wiring", () => {
-  test("registers xml_odds panel in layout, provenance, App.tsx, and pure SoA arena", async () => {
-    const arena = createXmlOddsArena(2);
+  test("registers xml_odds panel in layout, provenance, App.tsx, and reads canonical SoA columns", async () => {
+    const store = createXmlOddsFeedColumnStore(2);
     expect(
-      hydrateCompactXmlDocIntoArena(
-        {
-          feed: { event: { "@id": "101", "@comboKey": "5", "@line": "-3.5" } },
-        },
-        arena,
+      hydrateXmlOddsFeedIntoSoA(
+        new TextEncoder().encode('<feed><event id="101" line="-3.5"/></feed>'),
+        store,
+        () => 0,
       ),
     ).toBe(1);
-    expect(readXmlOddsRow(arena, 0).line).toBe("-3.50");
+    expect(readXmlOddsRow(store, 0).line).toBe("-3.50");
 
     const [provenanceSrc, storeSrc, appSrc, panelSrc] = await Promise.all([
       Bun.file(join(ROOT, "packages/nsh-desk/components/provenance.ts")).text(),
@@ -100,8 +99,9 @@ describe("Aspect 3: NSH Desk XmlOddsPanel & SoA wiring", () => {
     ]);
 
     expect(provenanceSrc).toContain('xml_odds: "XML Odds Feed"');
-    expect(storeSrc).toContain("hydrateXmlOddsDoc");
-    expect(storeSrc).toContain("parseXmlOddsViaDaemon");
+    expect(storeSrc).toContain("loadXmlOddsSoaFeed(base)");
+    expect(storeSrc).not.toContain("hydrateXmlOddsDoc");
+    expect(storeSrc).not.toContain("parseXmlOddsViaDaemon");
     expect(appSrc).toContain('case "xml_odds"');
     expect(appSrc).toContain("<XmlOddsPanel />");
     expect(panelSrc).toContain("<DeskXmlOddsTable");
