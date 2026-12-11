@@ -72,8 +72,9 @@ closed on the values that cannot be a decimal line.
   unknown rows render `—` and `Line unavailable (unit unconfirmed)`, the table header reports
   `M lines unit-unconfirmed`, and the route cross-checks the root and manifest counts (a mismatch is
   HTTP 502). The route also caps the manifest/chunk bodies at 1 MiB / 32 MiB before parsing.
-- The legacy `hydrateCompactXmlDocIntoArena` path was aligned to the same tri-state; no path scales a
-  price-shaped `@line` to `-11000`.
+- The legacy `hydrateCompactXmlDocIntoArena` copy in `packages/nsh-desk` was removed (2026-12-10);
+  `hydrateXmlOddsFeedIntoSoA` is the only `@line` parser, and the desk reads its columns through
+  `/api/xml-odds/soa`. No path scales a price-shaped `@line` to `-11000`.
 
 ## Residual exposure (open)
 
