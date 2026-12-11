@@ -8,6 +8,7 @@
  * reader is deleted. A malformed attribute is a reason, not a zeroed row.
  */
 
+import { isRecord } from "../../lib/shared_primitives.ts";
 import { packSubSportComboKey15 } from "./portal_taxonomy_normalizer.ts";
 import {
   createXmlOddsLineUnknownFlags,
@@ -30,10 +31,6 @@ export class CanonicalXmlFeedError extends Error {
     this.name = "CanonicalXmlFeedError";
     this.reason = reason;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** An attribute read as an integer: canonical attributes are decimal strings. */

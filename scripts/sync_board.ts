@@ -18,6 +18,7 @@
  * 70 conservation · 74 manifest ETag rejected · 77 token bleed · 78 poll mode.
  */
 
+import { isRecord, sha256Hex } from "../lib/shared_primitives.ts";
 import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -111,10 +112,6 @@ interface ResolvedGeneration {
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-function sha256Hex(bytes: Uint8Array): string {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-}
-
 function usage(detail: string): never {
   throw new SyncBoardError("ERR_SYNC_BOARD_USAGE", 2, detail);
 }
@@ -146,10 +143,6 @@ function parseRetain(raw: string): number {
     usage("--retain-generations must be an integer >= 1");
   }
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function requireInt(
