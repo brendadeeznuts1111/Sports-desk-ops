@@ -265,6 +265,51 @@ describe("Operator Authentication & Argon2id Password Storage", () => {
       expect(res.kind).toBe("disabled");
     });
 
+    it("rate-limits a client rotating IPv6 addresses inside one /64", async () => {
+      const prefix = "2001:db8:4a:7c";
+      const addresses = Array.from(
+        { length: 11 },
+        (_, i) => `${prefix}:${(i + 1).toString(16)}::${(i + 7).toString(16)}`,
+      );
+      for (const ip of addresses) loginLimiter.reset(loginKey(ip));
+      const deps = createDeps();
+      const kinds: string[] = [];
+      for (const ip of addresses) {
+        kinds.push(
+          (await attemptLogin(ip, "operator1", "FIXTURE_WRONG_PASSWORD", deps))
+            .kind,
+        );
+      }
+      expect(kinds.slice(0, 10)).toEqual(Array(10).fill("invalid_credentials"));
+      expect(kinds[10]).toBe("rate_limited");
+      expect(
+        (
+          await attemptLogin(
+            `${prefix}:ffff::1`,
+            "operator1",
+            "correct-password",
+            deps,
+          )
+        ).kind,
+      ).toBe("rate_limited");
+      loginLimiter.reset(loginKey(addresses[0]!));
+    });
+
+    it("keys IPv6 by /64, IPv4 and IPv4-mapped IPv6 by exact address", () => {
+      expect(loginKey("2001:db8:4a:7c::1")).toBe(
+        loginKey("2001:DB8:4A:7C:ffff:ffff:ffff:fffe"),
+      );
+      expect(loginKey("2001:db8:4a:7c::1")).not.toBe(
+        loginKey("2001:db8:4a:7d::1"),
+      );
+      expect(loginKey("198.51.100.7")).toBe("login:198.51.100.7");
+      expect(loginKey("::ffff:198.51.100.7")).toBe("login:198.51.100.7");
+      expect(loginKey("::ffff:198.51.100.7")).not.toBe(
+        loginKey("::ffff:198.51.100.8"),
+      );
+      expect(loginKey("unknown")).toBe("login:unknown");
+    });
+
     it("triggers rate_limited once capacity is exhausted", async () => {
       const ip = "10.0.0.5";
       loginLimiter.reset(loginKey(ip));

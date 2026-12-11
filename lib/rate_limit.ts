@@ -3,6 +3,8 @@
  * @description In-memory token bucket rate limiter for pre-worker auth flood protection.
  */
 
+import { ipv6Prefix64, parseIpv6Hextets } from "./ipv6.ts";
+
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
@@ -121,7 +123,25 @@ export const loginLimiter = new TokenBucketLimiter({
   capacity: 10,
   refillPerSec: 10 / 60,
 });
-export const loginKey = (ip: string): string => `login:${ip}`;
+/**
+ * Login bucket per client. IPv4 (and IPv4-mapped IPv6) is exact; other IPv6 is keyed by
+ * its /64, because one host usually holds a whole /64 and could rotate addresses in it.
+ */
+export const loginKey = (ip: string): string => {
+  const h = parseIpv6Hextets(ip);
+  if (h === null) return `login:${ip}`;
+  const mapped =
+    h[0] === 0 &&
+    h[1] === 0 &&
+    h[2] === 0 &&
+    h[3] === 0 &&
+    h[4] === 0 &&
+    h[5] === 0xffff;
+  if (mapped) {
+    return `login:${h[6]! >> 8}.${h[6]! & 0xff}.${h[7]! >> 8}.${h[7]! & 0xff}`;
+  }
+  return `login:${ipv6Prefix64(ip)}::/64`;
+};
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => loginLimiter.dispose());

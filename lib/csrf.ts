@@ -64,26 +64,50 @@ export const issueCsrf = (opts?: CsrfOptions): string => {
     : CSRF.generate(undefined, generateOptions);
 };
 
+/** A caller passed verify options Bun.CSRF would misread or reject; never a token problem. */
+export class InvalidCsrfOptionsError extends Error {
+  override readonly name = "InvalidCsrfOptionsError";
+}
+
+/**
+ * Bun.CSRF.verify skips the age check for `maxAge: 0` and throws for non-integer or
+ * non-number values, so anything but a positive safe integer is a caller error.
+ */
+const verifyMaxAge = (maxAge: unknown): number => {
+  if (
+    typeof maxAge !== "number" ||
+    !Number.isSafeInteger(maxAge) ||
+    maxAge <= 0
+  ) {
+    throw new InvalidCsrfOptionsError(
+      `verifyCsrf maxAge must be a positive integer of milliseconds, got ${String(maxAge)} (${typeof maxAge})`,
+    );
+  }
+  return maxAge;
+};
+
+/**
+ * `false` for an untrusted token or session id that does not verify. Bun returns
+ * `false` for any non-empty undecodable token, so there is no catch: bad options
+ * (maxAge, secret, algorithm, encoding) are caller errors and propagate.
+ */
 export const verifyCsrf = (token: string, opts?: CsrfOptions): boolean => {
   if (!token) return false;
-  try {
-    const sec = opts?.secret ?? SECRET;
-    const verifyOpts: CsrfVerifyOptions = {
-      maxAge: opts?.maxAge ?? SESSION_IDLE_MS,
-    };
-    if (sec !== undefined) verifyOpts.secret = sec;
-    if (opts?.sessionId !== undefined) {
-      verifyOpts.sessionId = opts.sessionId;
-    }
-    if (opts?.algorithm !== undefined) {
-      verifyOpts.algorithm = opts.algorithm;
-    }
-    if (opts?.encoding !== undefined) {
-      verifyOpts.encoding = opts.encoding;
-    }
-    return CSRF.verify(token, verifyOpts);
-  } catch {
-    // ignore: malformed CSRF token fails closed as invalid
-    return false;
+  // The session id comes from the sd_session cookie; an empty one is input, not a caller error.
+  if (opts?.sessionId === "") return false;
+  const sec = opts?.secret ?? SECRET;
+  const verifyOpts: CsrfVerifyOptions = {
+    maxAge: verifyMaxAge(opts?.maxAge ?? SESSION_IDLE_MS),
+  };
+  if (sec !== undefined) verifyOpts.secret = sec;
+  if (opts?.sessionId !== undefined) {
+    verifyOpts.sessionId = opts.sessionId;
   }
+  if (opts?.algorithm !== undefined) {
+    verifyOpts.algorithm = opts.algorithm;
+  }
+  if (opts?.encoding !== undefined) {
+    verifyOpts.encoding = opts.encoding;
+  }
+  return CSRF.verify(token, verifyOpts);
 };
