@@ -281,6 +281,7 @@ render_plist_from_env() {
         ["__BUN_BIN__", process.env.RENDER_BUN_BIN ?? ""],
         ["__BUN_BIN_DIR__", process.env.RENDER_BUN_BIN_DIR ?? ""],
         ["__RUNTIME_ENV_FILE__", process.env.RENDER_RUNTIME_ENV_FILE ?? ""],
+        ["__ENV_FILE__", process.env.RENDER_RUNTIME_ENV_FILE ?? ""],
         ["__OP_SERVICE_ACCOUNT_TOKEN__", process.env.OP_SERVICE_ACCOUNT_TOKEN ?? ""],
       ]);
       let xml = readFileSync(templatePath, "utf8");
