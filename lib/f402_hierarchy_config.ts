@@ -17,11 +17,17 @@ export function readPlayersMode(
 
 export const PLAYERS_MODE = readPlayersMode();
 
-export const PROBE_HOST = (
-  Bun.env.F402_PROBE_HOST ??
-  Bun.env.F402_BASE_URL ??
-  "https://www.fantasy402.com"
-).replace(/\/$/, "");
+export function resolveF402ProbeHost(
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  return (
+    env.F402_PROBE_HOST ??
+    env.F402_BASE_URL ??
+    "https://www.fantasy402.com"
+  ).replace(/\/$/, "");
+}
+
+export const PROBE_HOST = resolveF402ProbeHost(Bun.env);
 
 export const MANAGER_RRO = Number(Bun.env.F402_RRO ?? Bun.env.RRO ?? 1);
 

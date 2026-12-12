@@ -14,6 +14,7 @@ import {
   DEFAULT_CLI_DATE_FILTER,
   cookieHeaderFromEnv,
   extractBetRows,
+  fetchBetReportRows,
   fetchBetReportRowsFromPayload,
   formatTally,
   GSID_SECRET,
@@ -32,6 +33,100 @@ import {
   tallyRows,
   type BetTallyResult,
 } from "./fetch-bet-tally.ts";
+
+describe("Partner 118 report coverage", () => {
+  test("retries both halves down to 15 minutes, preserving all distinct parlay legs", async () => {
+    const windows: number[][] = [];
+    const rows = await fetchBetReportRows({
+      fromEpochSec: 100,
+      toEpochSec: 3700,
+      cookieHeader: "test",
+      dateFilterBy: "logTime",
+      fetchImpl: async (_, init) => {
+        const { from, to, dateFilterBy } = JSON.parse(String(init.body));
+        windows.push([from, to]);
+        expect(dateFilterBy).toBe("logTime");
+        if (to - from > 1800) throw new DOMException("timeout", "TimeoutError");
+        if (to - from > 900)
+          return jsonResponse({ r: { bets: [], truncated: true } });
+        return jsonResponse({
+          r: {
+            bets: [from, to].map((t) => ({
+              id: String(t),
+              betGroupId: "9",
+              sequenceNumber: String(t),
+            })),
+          },
+        });
+      },
+    });
+    expect(windows).toEqual([
+      [100, 3700],
+      [100, 1900],
+      [100, 1000],
+      [1000, 1900],
+      [1900, 3700],
+      [1900, 2800],
+      [2800, 3700],
+    ]);
+    expect(rows).toHaveLength(5);
+    expect(rows.at(-1)).toMatchObject({ id: "3700" });
+  });
+
+  test("preserves custom filters on both children and rejects contradictory boundary rows", async () => {
+    let calls = 0;
+    await expect(
+      fetchBetReportRowsFromPayload({
+        payload: {
+          ...buildBetReportPayload({ fromEpochSec: 0, toEpochSec: 1800 }),
+          agent: "A1",
+        },
+        cookieHeader: "test",
+        fetchImpl: async (_, init) => {
+          const body = JSON.parse(String(init.body));
+          expect(body.agent).toBe("A1");
+          if (++calls === 1) return jsonResponse({ bets: [], hasMore: true });
+          return jsonResponse({
+            bets: [{ id: "1", state: body.from === 0 ? "1" : "2" }],
+          });
+        },
+      }),
+    ).rejects.toThrow("Conflicting getBetReport");
+    expect(calls).toBe(3);
+  });
+
+  test("a failing upper leaf never returns a partial result", async () => {
+    let calls = 0;
+    await expect(
+      fetchBetReportRows({
+        fromEpochSec: 0,
+        toEpochSec: 1800,
+        cookieHeader: "test",
+        fetchImpl: async () => {
+          if (++calls === 2) return jsonResponse({ bets: [{ id: "1" }] });
+          throw new Error("ECONNRESET");
+        },
+      }),
+    ).rejects.toThrow("ECONNRESET");
+    expect(calls).toBe(3);
+  });
+
+  test("login failures are terminal and do not trigger bisection", async () => {
+    let calls = 0;
+    await expect(
+      fetchBetReportRows({
+        fromEpochSec: 0,
+        toEpochSec: 86400,
+        cookieHeader: "test",
+        fetchImpl: async () => {
+          calls++;
+          return htmlResponse();
+        },
+      }),
+    ).rejects.toThrow("HTML login");
+    expect(calls).toBe(1);
+  });
+});
 
 type FetchCall = { readonly url: string; readonly init: RequestInit };
 
@@ -282,6 +377,21 @@ describe("state labels", () => {
       "cancel after confirmation",
     );
     expect(stateLabel("not-a-row", "state")).toBe("(non-object row)");
+  });
+
+  test("distinguishes Partner 118 lifecycle values from outcome labels", () => {
+    const lifecycle = { partnerID: "118", state: 1, betGroupResult: null };
+    expect(stateLabel(lifecycle, "state")).toBe("pending");
+    expect(
+      stateLabel({ ...lifecycle, state: "2", betGroupResult: "0" }, "state"),
+    ).toBe("push");
+    expect(
+      stateLabel({ ...lifecycle, state: "2", betGroupResult: "25" }, "state"),
+    ).toBe("win");
+    expect(
+      stateLabel({ ...lifecycle, state: "2", betGroupResult: "-25" }, "state"),
+    ).toBe("lose");
+    expect(stateLabel({ ...lifecycle, state: "3" }, "state")).toBe("other");
   });
 
   test("numeric map covers the observed vocabulary", () => {

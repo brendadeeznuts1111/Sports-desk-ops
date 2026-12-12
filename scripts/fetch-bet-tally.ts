@@ -24,6 +24,10 @@
 
 import { parseArgs } from "node:util";
 
+import {
+  isOpenGsliveBet,
+  parseCentsStrict,
+} from "../lib/gslive_tally_rollup.ts";
 import { sessionFromGsliveProfile } from "../lib/gslive_session.ts";
 import {
   requireManagerSession,
@@ -328,6 +332,15 @@ export function stateLabel(row: unknown, field: string): string {
   if (!parsed.success) return "(non-object row)";
   const value = parsed.data[field];
   if (value === undefined || value === null) return "(missing)";
+  // Partner 118's lifecycle code is a different field from the generic outcome enumeration.
+  if (field === "state" && String(parsed.data.partnerID) === "118") {
+    if (isOpenGsliveBet(parsed.data)) return "pending";
+    const result = parsed.data.betGroupResult;
+    if (String(value) !== "2" || result == null || result === "")
+      return "other";
+    const cents = parseCentsStrict(result);
+    return cents > 0n ? "win" : cents < 0n ? "lose" : "push";
+  }
   if (typeof value === "number") {
     return GSLIVE_NUMERIC_STATE_MAP[value] ?? `(code ${value})`;
   }
@@ -473,13 +486,20 @@ export interface FetchBetRowsOptions {
   readonly url?: string;
 }
 
-const MIN_BET_REPORT_WINDOW_SEC = 3_600;
+const MIN_BET_REPORT_WINDOW_SEC = 15 * 60;
+
+class IncompleteBetReportError extends Error {}
 
 function isRetryableBetReportError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const name = error.name;
   const msg = error.message.toLowerCase();
-  if (name === "TimeoutError" || name === "AbortError") return true;
+  if (
+    error instanceof IncompleteBetReportError ||
+    name === "TimeoutError" ||
+    name === "AbortError"
+  )
+    return true;
   return (
     msg.includes("econnreset") ||
     msg.includes("timed out") ||
@@ -488,44 +508,104 @@ function isRetryableBetReportError(error: unknown): boolean {
 }
 
 async function fetchBetReportRowsOnce(
-  opts: FetchBetRowsOptions,
+  opts: FetchBetRowsOptions | FetchBetRowsFromPayloadOptions,
+  request: BetReportPayload | BetReportRequest,
 ): Promise<readonly unknown[]> {
   const payload = await postBetReport({
-    payload: buildBetReportPayload({
-      fromEpochSec: opts.fromEpochSec,
-      toEpochSec: opts.toEpochSec,
-      state: opts.state ?? ALL_STATES,
-      dateFilterBy: opts.dateFilterBy ?? DEFAULT_BET_REPORT_DATE_FILTER,
-    }),
+    payload: request,
     cookieHeader: opts.cookieHeader,
     sessionGate: opts.sessionGate ?? "",
     fetchImpl: opts.fetchImpl ?? fetch,
     timeoutMs: opts.timeoutMs ?? 15_000,
     ...(opts.url === undefined ? {} : { url: opts.url }),
   });
-  return extractBetRows(payload);
+  const rows = extractBetRows(payload);
+  const root = payload as Record<string, unknown>;
+  for (const meta of [root, root.r as Record<string, unknown> | undefined]) {
+    if (
+      meta &&
+      (meta.truncated === true ||
+        meta.hasMore === true ||
+        Number(meta.totalRows) > rows.length)
+    ) {
+      throw new IncompleteBetReportError("Truncated getBetReport window");
+    }
+  }
+  return rows;
 }
 
-/** Fetch the raw wager rows for one state filter (default All) from `ajax.php`. */
+/** Partner reports can include the split second on both sides. A group ID
+ * alone is never a row identity: different parlay legs must survive. */
+function reportLegKey(value: unknown): string {
+  if (!value || typeof value !== "object") return "";
+  const r = value as Record<string, unknown>;
+  const partner = r.partnerID ?? "118";
+  if (r.id != null && r.id !== "") return `${partner}:id:${r.id}`;
+  if (r.betGroupId != null && r.sequenceNumber != null)
+    return `${partner}:leg:${r.ticketNumber ?? ""}:${r.betGroupId}:${r.sequenceNumber}`;
+  return "";
+}
+
+function coalesceReportLegs(rows: readonly unknown[]): readonly unknown[] {
+  const order = new Uint32Array(rows.length);
+  const duplicate = new Uint8Array(rows.length);
+  for (let i = 0; i < order.length; i++) order[i] = i;
+  order.sort((a, b) => {
+    const x = reportLegKey(rows[a]),
+      y = reportLegKey(rows[b]);
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  for (let i = 1; i < order.length; i++) {
+    const prev = rows[order[i - 1]!],
+      curr = rows[order[i]!];
+    const key = reportLegKey(curr);
+    if (key && key === reportLegKey(prev)) {
+      if (JSON.stringify(curr) !== JSON.stringify(prev))
+        throw new Error("Conflicting getBetReport row across window boundary");
+      duplicate[order[i]!] = 1;
+    }
+  }
+  return rows.filter((_, i) => !duplicate[i]);
+}
+
+/** Fetch both children sequentially. A failed leaf invalidates the whole read. */
+async function readBetReportWindows(
+  opts: FetchBetRowsOptions | FetchBetRowsFromPayloadOptions,
+  request: BetReportPayload | BetReportRequest,
+): Promise<readonly unknown[]> {
+  let split = false;
+  async function readWindow(
+    fromEpochSec: number,
+    toEpochSec: number,
+  ): Promise<readonly unknown[]> {
+    try {
+      return await fetchBetReportRowsOnce(opts, {
+        ...request,
+        from: fromEpochSec,
+        to: toEpochSec,
+      });
+    } catch (error) {
+      const span = toEpochSec - fromEpochSec;
+      if (
+        !isRetryableBetReportError(error) ||
+        span < 2 * MIN_BET_REPORT_WINDOW_SEC
+      )
+        throw error;
+      split = true;
+      const mid = fromEpochSec + Math.floor(span / 2);
+      const lower = await readWindow(fromEpochSec, mid);
+      const upper = await readWindow(mid, toEpochSec);
+      return lower.concat(upper);
+    }
+  }
+  const rows = await readWindow(request.from, request.to);
+  return split ? coalesceReportLegs(rows) : rows;
+}
+
 export async function fetchBetReportRows(
   opts: FetchBetRowsOptions,
 ): Promise<readonly unknown[]> {
-  let fromEpochSec = opts.fromEpochSec;
-  let toEpochSec = opts.toEpochSec;
-  for (;;) {
-    try {
-      return await fetchBetReportRowsOnce({
-        ...opts,
-        fromEpochSec,
-        toEpochSec,
-      });
-    } catch (error) {
-      if (!isRetryableBetReportError(error)) throw error;
-      const span = toEpochSec - fromEpochSec;
-      if (span <= MIN_BET_REPORT_WINDOW_SEC) throw error;
-      toEpochSec = fromEpochSec + Math.floor(span / 2);
-    }
-  }
+  return readBetReportWindows(opts, buildBetReportPayload(opts));
 }
 
 /**
@@ -568,20 +648,11 @@ export interface FetchBetRowsFromPayloadOptions {
   readonly url?: string;
 }
 
-/** POST a caller-supplied manager body verbatim and return its rows. */
+/** Keep caller-provided filters intact when a retry splits the time bounds. */
 export async function fetchBetReportRowsFromPayload(
   opts: FetchBetRowsFromPayloadOptions,
 ): Promise<readonly unknown[]> {
-  const payload = parseBetReportRequest(opts.payload);
-  const raw = await postBetReport({
-    payload,
-    cookieHeader: opts.cookieHeader,
-    sessionGate: opts.sessionGate ?? "",
-    fetchImpl: opts.fetchImpl ?? fetch,
-    timeoutMs: opts.timeoutMs ?? 15_000,
-    ...(opts.url === undefined ? {} : { url: opts.url }),
-  });
-  return extractBetRows(raw);
+  return readBetReportWindows(opts, parseBetReportRequest(opts.payload));
 }
 
 const signinResponseSchema = z

@@ -2,6 +2,11 @@
 
 Run `bun --no-env-file scripts/serve_session_health.ts` from the checkout. The listener
 binds only `127.0.0.1:4020`. An occupied port fails startup. It serves only `GET /health`.
+Set the listener's `F402_BASE_URL` to the renewal service's HTTPS origin. For launchd,
+copy just this public value to the listener's `EnvironmentVariables` and keep
+`--no-env-file`. Leave `F402_PROBE_HOST` unset. A missing base URL or conflicting
+override returns `unverified` with source `host-config` before any account request.
+Recheck both jobs when changing domains. The listener never loads renewal credentials.
 Use an existing `F402_SESSION_FILE` (or the default session cache) and `F402_AGENT_ID`
 for the authorized account (the existing approved Keychain agent ID is the fallback).
 Provision them through the existing operator configuration.

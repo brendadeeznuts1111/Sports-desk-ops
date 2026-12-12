@@ -54,13 +54,14 @@ function wagers(logTime = Date.now() - 60000) {
     betGroupId: String(100 + i),
     ticketNumber: String(900001 + i),
     type: "0",
-    state: "0",
+    partnerID: "118",
+    state: "1",
     displaySportId: "8",
     period: "m",
     bet: "100",
     betGroupToWin: "50",
-    result: "0",
-    betGroupResult: "0.000",
+    result: null,
+    betGroupResult: null,
     betDetails: JSON.stringify({ f: "2.86" }),
     isFreePlay: null,
     logTime,
@@ -88,6 +89,29 @@ test("recovery validates both full windows before publishing verified aggregates
   expect(receipt.openRows).toBe(6);
   const summary = JSON.parse(new TextDecoder().decode(store.get(states)));
   expect(summary.totals).toMatchObject({ wagerRisk: 600, legToWin: 300 });
+  expect(summary.states).toMatchObject([{ state: "pending", wagers: 6 }]);
+});
+
+test("recovery excludes mixed and zero-result groups and keeps FreePlay out of cash exposure", async () => {
+  const { client, store } = reports();
+  const rows = wagers();
+  const mixed = { ...rows[0]!, betGroupId: "202", type: "1" };
+  const receipt = await refreshGsliveRollups(
+    client,
+    async () => [
+      ...rows,
+      mixed,
+      { ...mixed, state: "2", betGroupResult: "10.00" },
+      { ...rows[1]!, betGroupId: "203", betGroupResult: "0.000" },
+      { ...rows[2]!, betGroupId: "204", isFreePlay: "1" },
+    ],
+    true,
+  );
+  expect(receipt.openRows).toBe(7);
+  const daily = JSON.parse(new TextDecoder().decode(store.get(pointer))).key;
+  const tally = JSON.parse(new TextDecoder().decode(store.get(daily)));
+  expect(tally.totals.openExposureCents).toBe(60_000);
+  expect(tally.totals.settledNetCents).toBe(0);
 });
 
 test("same-day refresh accepts safe numeric wire fields without weakening key checks", async () => {
@@ -144,8 +168,8 @@ test("expired session, missing data or stale events leave both reports intact", 
 
 test("a confirmed zero requires two nonempty, current placement reports with no open wagers in the day", async () => {
   const { client, writes } = reports();
-  const closed = wagers().map((r) => ({ ...r, state: "1" }));
-  const older = wagers(Date.now() - 7200000).map((r) => ({ ...r, state: "1" }));
+  const closed = wagers().map((r) => ({ ...r, state: "2" }));
+  const older = wagers(Date.now() - 7200000).map((r) => ({ ...r, state: "2" }));
   await expect(
     refreshGsliveRollups(
       client,
@@ -180,7 +204,7 @@ test("failed daily readback never advances the tally pointer", async () => {
 
 test("zero in the placement day permits older open wagers in the seven-day report", async () => {
   const { client, writes } = reports();
-  const closed = wagers().map((row) => ({ ...row, state: "1" }));
+  const closed = wagers().map((row) => ({ ...row, state: "2" }));
   const oldOpen = wagers(Date.now() - 2 * 86400000);
   await expect(
     refreshGsliveRollups(
@@ -208,10 +232,10 @@ test("out-of-window open rows and future source observations cannot publish", as
 });
 
 test("missing or stale wider report cannot confirm a quiet current report", async () => {
-  const closed = wagers().map((row) => ({ ...row, state: "1" }));
+  const closed = wagers().map((row) => ({ ...row, state: "2" }));
   for (const wider of [
     [],
-    wagers(Date.now() - 7200000).map((row) => ({ ...row, state: "1" })),
+    wagers(Date.now() - 7200000).map((row) => ({ ...row, state: "2" })),
   ]) {
     const { client, writes } = reports();
     await expect(
