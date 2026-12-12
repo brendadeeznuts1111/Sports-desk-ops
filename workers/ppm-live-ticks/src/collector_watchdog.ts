@@ -42,7 +42,7 @@ async function refreshLiveIsolate(
       try {
         await stub.resetIsolate();
       } catch {
-        // The existing reset RPC aborts its own isolate before returning.
+        // ignore: the existing reset RPC aborts its own isolate before returning.
       }
       current = env.PPM_TICKS_COLLECTOR.getByName(
         collectorNameForFlavor("live"),
