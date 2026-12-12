@@ -139,3 +139,52 @@ test("a successful receipt requires HTTP success and a nonfuture success time", 
     ).status,
   ).toBe("unverified");
 });
+
+test("expired cached evidence cannot leak through a failed refresh", async () => {
+  let clock = now;
+  const status = classifyManagerReceipt(
+    {
+      schemaVersion: 1,
+      checkedAt: new Date(now).toISOString(),
+      lastSuccessAt: new Date(now).toISOString(),
+      status: "active",
+      httpStatus: 200,
+    },
+    clock,
+  );
+  const service = new SessionHealthService(
+    {
+      async f402() {
+        if (clock > now) throw new Error("private provider error");
+        return status;
+      },
+      async gslive() {
+        return status;
+      },
+    },
+    () => clock,
+  );
+  const read = () => service.fetch(new Request("http://localhost/health"));
+  await service.refresh();
+  expect(read().headers.get("cache-control")).toBe("no-store");
+  expect(await read().json()).toMatchObject({
+    checks: { auth: { f402: { status: "ok" } } },
+  });
+  clock += 120001;
+  expect(await read().json()).toMatchObject({
+    checks: { auth: { f402: { status: "unverified" } } },
+  });
+  await service.refresh();
+  const body = await read().text();
+  expect(body).not.toContain("private provider error");
+  expect(JSON.parse(body)).toMatchObject({
+    checks: {
+      auth: { f402: { status: "unverified" }, gslive: { status: "ok" } },
+    },
+  });
+  clock += 600000;
+  await service.refresh();
+  expect(await read().json()).toMatchObject({
+    checks: { auth: { gslive: { status: "unverified" } } },
+  });
+});
