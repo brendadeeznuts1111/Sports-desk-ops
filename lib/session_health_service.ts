@@ -9,7 +9,7 @@ import {
   type F402ReplayTransport,
 } from "./f402_replay_transport.ts";
 import { readF402Session } from "./f402_session.ts";
-import { PROBE_HOST } from "./f402_hierarchy_config.ts";
+import { resolveF402ProbeHost } from "./f402_hierarchy_config.ts";
 import { isRecord } from "./shared_primitives.ts";
 import {
   F402_KEYCHAIN_NAMES,
@@ -118,12 +118,21 @@ export async function readHealthAgentId(
 }
 export async function probeReplaySession(options: {
   agent: string;
+  env?: Readonly<Record<string, string | undefined>>;
   hasSession?: () => boolean;
   transport?: () => Promise<F402ReplayTransport>;
   now?: () => number;
 }): Promise<SessionEvidence> {
   const now = options.now ?? Date.now;
   const checkedAt = new Date(now()).toISOString();
+  // launchd passes only renewal's public origin. Never replay on an implicit or conflicting host.
+  const env = options.env ?? Bun.env;
+  const host = resolveF402ProbeHost(env);
+  if (
+    host !== env.F402_BASE_URL?.replace(/\/$/, "") ||
+    !/^https:\/\/www\.fantasy402\.(com|net)$/.test(host)
+  )
+    return evidence("unverified", "host-config", checkedAt);
   if (
     !options.agent.trim() ||
     !(options.hasSession ?? (() => readF402Session() !== null))()
@@ -136,7 +145,7 @@ export async function probeReplaySession(options: {
       (() => createF402ReplayTransport({ remintOn401: false }))
     )();
     const response = await transport.fetch(
-      PROBE_HOST + "/cloud/api/Manager/getAccountInfoOwner",
+      host + "/cloud/api/Manager/getAccountInfoOwner",
       {
         method: "POST",
         redirect: "error",

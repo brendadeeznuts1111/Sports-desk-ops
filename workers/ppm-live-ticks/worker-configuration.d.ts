@@ -12,7 +12,7 @@ interface __BaseEnv_Env {
   PROVENANCE: "live_api";
   PPM_FEED_URL: "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket";
   PPM_LINE_SET: "U0VWU1NWUkJSMFU9";
-  MAX_SUBSCRIBED_EVENTS: "120";
+  MAX_SUBSCRIBED_EVENTS: "250";
   RETENTION_HOURS: "24";
   FLUSH_INTERVAL_SEC: "60";
   PPM_TICKS_COLLECTOR: DurableObjectNamespace<

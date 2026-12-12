@@ -39,12 +39,23 @@ export interface BoardFixtureRef {
   readonly eventId: number;
   readonly home: { readonly name: string };
   readonly away: { readonly name: string };
+  readonly sportName?: string | null;
+}
+
+export interface FixtureTeamPairEntry {
+  readonly eventId: number;
+  readonly sportName: string | null;
 }
 
 export interface FixtureTeamPairIndex {
   readonly fixtureCount: number;
   /** Unordered normalized pair key → every event id carrying it. */
   readonly eventIdsByPair: ReadonlyMap<string, readonly number[]>;
+  /** Unordered normalized pair key → event metadata used for sport disambiguation. */
+  readonly fixturesByPair?: ReadonlyMap<
+    string,
+    readonly FixtureTeamPairEntry[]
+  >;
 }
 
 export interface WagerLegJoin {
@@ -115,18 +126,40 @@ export class WagerBoardJoin {
     return [match[1]!, match[2]!];
   }
 
+  static normalizeSport(name: string | null | undefined): string {
+    if (name === null || name === undefined) return "";
+    const normalized = name.trim().toLowerCase().replace(/\s+/g, " ");
+    if (normalized === "american football") return "football";
+    if (normalized === "ice hockey") return "hockey";
+    return normalized;
+  }
+
   static indexFixtures(
     fixtures: readonly BoardFixtureRef[],
   ): FixtureTeamPairIndex {
     const eventIdsByPair = new Map<string, number[]>();
+    const fixturesByPair = new Map<string, FixtureTeamPairEntry[]>();
     for (const fixture of fixtures) {
       const key = WagerBoardJoin.pairKey(fixture.home.name, fixture.away.name);
       if (key === "") continue;
+      const cleanSport =
+        typeof fixture.sportName === "string" && fixture.sportName.trim() !== ""
+          ? fixture.sportName.trim()
+          : null;
       const ids = eventIdsByPair.get(key);
-      if (ids === undefined) eventIdsByPair.set(key, [fixture.eventId]);
-      else if (!ids.includes(fixture.eventId)) ids.push(fixture.eventId);
+      if (ids === undefined) {
+        eventIdsByPair.set(key, [fixture.eventId]);
+        fixturesByPair.set(key, [
+          { eventId: fixture.eventId, sportName: cleanSport },
+        ]);
+      } else if (!ids.includes(fixture.eventId)) {
+        ids.push(fixture.eventId);
+        fixturesByPair
+          .get(key)
+          ?.push({ eventId: fixture.eventId, sportName: cleanSport });
+      }
     }
-    return { fixtureCount: fixtures.length, eventIdsByPair };
+    return { fixtureCount: fixtures.length, eventIdsByPair, fixturesByPair };
   }
 
   static resolveLeg(
@@ -146,6 +179,26 @@ export class WagerBoardJoin {
       return { status: "unmatched", eventId: null, candidateCount: 0 };
     }
     if (ids.length > 1) {
+      const legSport = WagerBoardJoin.normalizeSport(leg.sport);
+      const entries = index.fixturesByPair?.get(key);
+      if (legSport !== "" && entries !== undefined) {
+        const narrowedIds: number[] = [];
+        for (const entry of entries) {
+          if (
+            WagerBoardJoin.normalizeSport(entry.sportName) === legSport &&
+            !narrowedIds.includes(entry.eventId)
+          ) {
+            narrowedIds.push(entry.eventId);
+          }
+        }
+        if (narrowedIds.length === 1) {
+          return {
+            status: "matched",
+            eventId: narrowedIds[0]!,
+            candidateCount: 1,
+          };
+        }
+      }
       return {
         status: "ambiguous",
         eventId: null,

@@ -1,0 +1,302 @@
+{
+  "provenance": {
+    "source": "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket",
+    "lineSet": "U0VWU1NWUkJSMFU9",
+    "partnerId": "118",
+    "capturedDate": "2026-12-11",
+    "eventId": 210767261,
+    "matchup": "Leeds United vs Liverpool",
+    "sportId": 5,
+    "leagueId": 122,
+    "note": "Verbatim cropped snapshot of prematch eventCoefficients.210767261 (1865 cropped to 2 players) and matching prematch.wagerTypes entries."
+  },
+  "wagerTypes": {
+    "3": {
+      "bId": 0,
+      "mcId": 1,
+      "mo": false,
+      "n": "Money Line",
+      "po": false,
+      "sn": "ML"
+    },
+    "5": {
+      "bId": 2,
+      "mcId": 1,
+      "mo": false,
+      "n": "Total",
+      "po": false,
+      "sn": "T",
+      "tg": {}
+    },
+    "6": {
+      "bId": 1,
+      "mcId": 1,
+      "mo": false,
+      "n": "Spread",
+      "po": false,
+      "sn": "S",
+      "tg": {}
+    },
+    "7": {
+      "bId": 3,
+      "mcId": 1,
+      "mo": false,
+      "n": "Team Total 1",
+      "po": false,
+      "sn": "TT1"
+    },
+    "8": {
+      "bId": 4,
+      "mcId": 1,
+      "mo": false,
+      "n": "Team Total 2",
+      "po": false,
+      "sn": "TT2"
+    },
+    "30": {
+      "bId": 37,
+      "mcId": 5,
+      "mo": false,
+      "n": "Outright Winner",
+      "po": false,
+      "sn": "OUTRIGHT"
+    },
+    "32": {
+      "bId": 44,
+      "mcId": 5,
+      "mo": false,
+      "n": "Top 10 Finish",
+      "po": false,
+      "sn": "TOP_10",
+      "tg": { "Finish": "Top Finish" },
+      "tp": 30
+    },
+    "74": {
+      "bId": 99,
+      "mcId": 4,
+      "mo": false,
+      "n": "Player Total 2pt FGA",
+      "po": false,
+      "sn": "PL_TOTAL_2FGA",
+      "tg": { "Style": "Points" }
+    },
+    "99": {
+      "bId": 124,
+      "mcId": 4,
+      "mo": false,
+      "n": "Player Double Double",
+      "po": false,
+      "sn": "PLAYER_DBL_DBL",
+      "tg": { "Style": "Combos" }
+    },
+    "194": {
+      "bId": 215,
+      "mcId": 4,
+      "mo": false,
+      "n": "MVP",
+      "po": false,
+      "sId": -1,
+      "sn": "MVP",
+      "tg": { "Style": "Awards" },
+      "tp": 30
+    },
+    "196": {
+      "bId": 217,
+      "mcId": 3,
+      "mo": false,
+      "n": "Highest Scoring Period",
+      "po": false,
+      "sn": "HIGH_SCORE_PD"
+    },
+    "307": {
+      "bId": 321,
+      "mcId": 2,
+      "mo": false,
+      "n": "Goal Before",
+      "po": false,
+      "sn": "GOAL_BEFORE",
+      "tp": 99
+    },
+    "412": {
+      "bId": 426,
+      "mcId": 3,
+      "mo": false,
+      "n": "Winning Conference",
+      "po": false,
+      "sId": -1,
+      "sn": "WIN_CONFERENCE",
+      "tp": 196
+    },
+    "975": {
+      "bId": 984,
+      "mcId": 3,
+      "mo": false,
+      "n": "Cards Spread",
+      "po": false,
+      "sId": 3,
+      "sn": "CARDS_S",
+      "tp": 6
+    },
+    "1865": {
+      "bId": 1871,
+      "mcId": 4,
+      "mo": false,
+      "n": "Total Solo Tackles",
+      "po": false,
+      "sId": -1,
+      "sn": "TOTAL_PL_TACKLES",
+      "tg": { "Style": "Defense" },
+      "tp": 74
+    },
+    "2373": {
+      "bId": 2379,
+      "mcId": 3,
+      "mo": false,
+      "n": "Total Tackles",
+      "po": false,
+      "sId": -1,
+      "sn": "TOTAL_TACKLES",
+      "tg": { "Style": "Defense/Kicking" },
+      "tp": 5
+    },
+    "2377": {
+      "bId": 2383,
+      "mcId": 3,
+      "mo": false,
+      "n": "Team1 Total Tackles",
+      "po": false,
+      "sId": -1,
+      "sn": "T1_TOTAL_TACKLES",
+      "tg": { "Style": "Defense/Kicking" },
+      "tp": 7
+    },
+    "2378": {
+      "bId": 2384,
+      "mcId": 3,
+      "mo": false,
+      "n": "Team2 Total Tackles",
+      "po": false,
+      "sId": -1,
+      "sn": "T2_TOTAL_TACKLES",
+      "tg": { "Style": "Defense/Kicking" },
+      "tp": 8
+    },
+    "2799": {
+      "bId": 2805,
+      "mcId": 3,
+      "mo": false,
+      "n": "To Make The Final",
+      "po": false,
+      "sId": -1,
+      "sn": "MAKE_FINAL_YN",
+      "tp": 99
+    }
+  },
+  "eventCoefficients": {
+    "id": "210767261",
+    "m": null,
+    "c": {
+      "m": {
+        "1": { "o": { "1": 3.71, "2": 1.909091, "3": 3.62 } },
+        "5": {
+          "o": {
+            "2": [1.357143, 3.3],
+            "3": [2.29, 1.653595],
+            "4": [4.74, 1.206612],
+            "1.5": [1.250627, 4.15],
+            "1.75": [1.294985, 3.72],
+            "2.25": [1.555556, 2.52],
+            "2.5": [1.75188, 2.13],
+            "2.75": [1.952381, 1.892857],
+            "3.25": [2.57, 1.531915],
+            "3.5": [2.85, 1.44843],
+            "3.75": [3.48, 1.326797],
+            "4.25": [5.04, 1.188679],
+            "4.5": [5.34, 1.17301],
+            "5.5": [10.57, 1.057703]
+          },
+          "r": 2.5
+        },
+        "6": {
+          "o": {
+            "0": [2.751822, 1.416032],
+            "1": [1.469484, 2.79],
+            "2": [1.124533, 5.54],
+            "-0.25": [3.23, 1.315457],
+            "-0.5": [3.71, 1.249918],
+            "-1.5": [6.99, 1.080906],
+            "0.25": [2.14, 1.662252],
+            "0.5": [1.832224, 1.909091],
+            "0.75": [1.628931, 2.19],
+            "1.25": [1.371747, 3.07],
+            "1.5": [1.315457, 3.4],
+            "1.75": [1.210526, 4.1],
+            "2.25": [1.11325, 5.83],
+            "2.5": [1.10352, 6.12]
+          }
+        },
+        "7": {
+          "o": {
+            "0.5": [1.352113, 2.84],
+            "1.5": [2.8, 1.362319],
+            "2.5": [7.05, 1.053333],
+            "3.5": [18.98, 1.000001]
+          }
+        },
+        "8": {
+          "o": {
+            "0.5": [1.146843, 4.57],
+            "1.5": [1.793651, 1.862069],
+            "2.5": [3.58, 1.231481],
+            "3.5": [7.7, 1.040258]
+          }
+        },
+        "307": {
+          "d": { "9": "27:00" },
+          "o": { "9": [1.833333, 1.833333] }
+        },
+        "975": {
+          "o": {
+            "0": [1.485437, 2.44],
+            "-0.5": [1.943396, 1.847458],
+            "-1": [2.45, 1.478469],
+            "-1.5": [3.15, 1.330033],
+            "0.5": [1.340136, 3.1]
+          },
+          "r": -0.5
+        },
+        "1865": {
+          "a": {},
+          "bs": 2,
+          "d": {
+            "3277122": "Virgil Van Dijk",
+            "3277125": "James Mcconnell"
+          },
+          "o": {
+            "3277122": [1.416667, 1.00001],
+            "3277125": [1.125, 1.00001]
+          },
+          "t": {
+            "3277122": 2,
+            "3277125": 2
+          }
+        },
+        "2373": {
+          "o": {
+            "31.5": [1.833333, 1.833333],
+            "32.5": [1.869565, 1.869565]
+          },
+          "r": 31.5
+        },
+        "2377": {
+          "o": { "18.5": [1.877193, 1.847458] },
+          "r": 18.5
+        },
+        "2378": {
+          "o": { "13.5": [1.78125, 1.980392] },
+          "r": 13.5
+        }
+      }
+    }
+  }
+}
