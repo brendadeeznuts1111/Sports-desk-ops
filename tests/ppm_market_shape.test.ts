@@ -350,4 +350,43 @@ describe("ppm_market_shape (Phase 1 & Phase 4 living census matrix)", () => {
     expect(topicFlavorFromPpmTopic("livewire")).toBeNull();
     expect(topicFlavorFromPpmTopic("")).toBeNull();
   });
+
+  test("parsePpmWagerTypeCatalog rejects non-canonical numeric keys while retaining valid positive integers", () => {
+    const parsed = parsePpmWagerTypeCatalog({
+      "5": { n: "Total" },
+      "02": { n: "LeadingZero", tp: 5 },
+      " 6 ": { n: "Padded", tp: 6 },
+      "1e21": { n: "Scientific", tp: 5 },
+      "-5": { n: "Negative", tp: 5 },
+      "12.5": { n: "Float", tp: 5 },
+    });
+    expect([...parsed.keys()]).toEqual([5]);
+  });
+
+  test("PpmTopicWagerTypeStore recomputes active divergences when topics reconcile", () => {
+    const store = new PpmTopicWagerTypeStore();
+    const logs: PpmMarketShapeLogEvent[] = [];
+
+    store.updateTopic(
+      "prematch",
+      parsePpmWagerTypeCatalog({ "240": { n: "Tie Breaks", tp: 5 } }),
+      (ev) => logs.push(ev),
+    );
+    store.updateTopic(
+      "live",
+      parsePpmWagerTypeCatalog({ "240": { n: "Tie Breaks", tp: 240 } }),
+      (ev) => logs.push(ev),
+    );
+    expect(store.getDivergentMarketIds()).toEqual([240]);
+    expect(logs).toHaveLength(1);
+
+    // Once live aligns with prematch tp, getDivergentMarketIds must clear 240
+    store.updateTopic(
+      "live",
+      parsePpmWagerTypeCatalog({ "240": { n: "Tie Breaks", tp: 5 } }),
+      (ev) => logs.push(ev),
+    );
+    expect(store.getDivergentMarketIds()).toEqual([]);
+    expect(logs).toHaveLength(1);
+  });
 });

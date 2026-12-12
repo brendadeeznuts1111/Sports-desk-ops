@@ -1076,12 +1076,39 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     const small = new PpmPendingCatalogQueue<{
       readonly id: number;
       readonly isClosing: boolean;
+      readonly dedupeKey?: string;
     }>(2);
     small.enqueue("prematch", { id: 1, isClosing: false });
     small.enqueue("prematch", { id: 2, isClosing: true });
     small.enqueue("prematch", { id: 3, isClosing: false });
     expect(small.sizeFor("prematch")).toBe(2);
     expect(small.drain("prematch").map((x) => x.id)).toEqual([2, 3]);
+
+    // When completely full of closing snapshots, incoming non-closing items must NOT evict any closing snapshot
+    small.enqueue("prematch", { id: 10, isClosing: true });
+    small.enqueue("prematch", { id: 11, isClosing: true });
+    small.enqueue("prematch", { id: 12, isClosing: false });
+    expect(small.sizeFor("prematch")).toBe(2);
+    expect(small.drain("prematch").map((x) => x.id)).toEqual([10, 11]);
+
+    // dedupeKey replaces in-place without growing queue length, and clearNonClosing preserves closing items
+    small.enqueue("live", { id: 20, isClosing: false, dedupeKey: "100:0" });
+    small.enqueue("live", { id: 21, isClosing: true, dedupeKey: "100:1" });
+    small.enqueue("live", { id: 22, isClosing: false, dedupeKey: "100:0" });
+    expect(small.sizeFor("live")).toBe(2);
+    small.clearNonClosing("live");
+    expect(small.sizeFor("live")).toBe(1);
+    expect(small.drain("live").map((x) => x.id)).toEqual([21]);
+
+    // NaN / non-positive maxPerFlavor falls back cleanly to default 500 cap
+    const fallbackQueue = new PpmPendingCatalogQueue<{
+      readonly id: number;
+      readonly isClosing: boolean;
+    }>(Number.NaN);
+    for (let i = 0; i < 505; i += 1) {
+      fallbackQueue.enqueue("live", { id: i, isClosing: false });
+    }
+    expect(fallbackQueue.sizeFor("live")).toBe(500);
   });
 });
 
