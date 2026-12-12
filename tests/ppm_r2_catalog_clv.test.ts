@@ -162,7 +162,7 @@ class InMemoryR2Harness {
   }
 }
 
-function makeFixedClock(nowMs = 1_762_000_000_000): { nowMs(): number } {
+function makeFixedClock(nowMs = 1_793_575_000_000): { nowMs(): number } {
   return { nowMs: () => nowMs };
 }
 
@@ -171,7 +171,7 @@ function buildLineTickRecord(
 ): PpmLineTickRecord {
   return {
     event_id: 910001,
-    ts_ms: 1_762_000_100_000,
+    ts_ms: 1_793_575_100_000,
     line_set: "live",
     flavor: "live",
     sport_id: 1,
@@ -195,7 +195,7 @@ function buildParsedLineRow(
   const eventId = overrides.event_id ?? 910001;
   const marketId = overrides.market_id ?? 2;
   const periodKind = overrides.period_kind ?? "FG";
-  const tsMs = overrides.ts_ms ?? 1_762_000_100_000;
+  const tsMs = overrides.ts_ms ?? 1_793_575_100_000;
   const isClosing = overrides.is_closing ?? true;
   return {
     office: GENERIC_TAXONOMY.office,
@@ -357,7 +357,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
         markets: marketsPrematch,
         events: eventsPrematch,
       },
-      makeFixedClock(1_762_000_000_000),
+      makeFixedClock(1_793_575_000_000),
       {
         manifestKey: PPM_CATALOG_PREMATCH_MANIFEST_KEY,
         snapshotPrefix: "ppm-catalog-prematch/snapshots",
@@ -412,7 +412,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
         markets: marketsPrematch,
         events: eventsLive,
       },
-      makeFixedClock(1_762_000_001_000),
+      makeFixedClock(1_793_575_001_000),
     );
     expect(liveFlush.manifestKey).toBe(PPM_R2_CATALOG_MANIFEST_KEYS.live);
 
@@ -467,7 +467,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       line: -3.5,
       odds_a: 1.95,
       odds_b: 1.87,
-      ts_ms: 1_762_000_010_000,
+      ts_ms: 1_793_575_010_000,
       is_closing: 0,
     });
     const tick2 = buildLineTickRecord({
@@ -478,7 +478,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       line: -3.5,
       odds_a: 1.85,
       odds_b: 1.98,
-      ts_ms: 1_762_000_020_000,
+      ts_ms: 1_793_575_020_000,
       is_closing: 1,
     });
     const prematchTick = buildLineTickRecord({
@@ -491,7 +491,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       line: 23.5,
       odds_a: 1.9,
       odds_b: 1.92,
-      ts_ms: 1_762_000_030_000,
+      ts_ms: 1_793_575_030_000,
       is_closing: 1,
     });
 
@@ -499,7 +499,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       bucket,
       [tick1],
       WRITER_TAXONOMY,
-      makeFixedClock(1_762_000_011_000),
+      makeFixedClock(1_793_575_011_000),
       {
         manifestKey: PPM_R2_LINES_MANIFEST_KEYS.live,
         sinkId: "ppm-live-lines",
@@ -509,7 +509,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       bucket,
       [tick2],
       WRITER_TAXONOMY,
-      makeFixedClock(1_762_000_021_000),
+      makeFixedClock(1_793_575_021_000),
       {
         manifestKey: PPM_R2_LINES_MANIFEST_KEYS.live,
         sinkId: "ppm-live-lines",
@@ -519,7 +519,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       bucket,
       [prematchTick],
       WRITER_TAXONOMY,
-      makeFixedClock(1_762_000_031_000),
+      makeFixedClock(1_793_575_031_000),
       {
         manifestKey: PPM_R2_LINES_MANIFEST_KEYS.prematch,
         chunkPrefix: "ppm-prematch-lines/chunks",
@@ -535,7 +535,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
     expect(oneChunkOnly.chunksRead).toBe(1);
     expect(oneChunkOnly.rows.length).toBe(1);
     expect(oneChunkOnly.rows[0]?.is_closing).toBe(true);
-    expect(oneChunkOnly.rows[0]?.ts_ms).toBe(1_762_000_020_000);
+    expect(oneChunkOnly.rows[0]?.ts_ms).toBe(1_793_575_020_000);
 
     const bothFlavors = await PpmR2CatalogReader.readRecentLineTicks(reader, {
       flavor: "both",
@@ -561,7 +561,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
     expect(keyFg).toBe("5001:SPREAD:FG");
     expect(keyH1).toBe("5002:TOTAL:H1");
     expect(lineIndex.byKey.get(keyFg)?.latestClosingTick?.ts_ms).toBe(
-      1_762_000_020_000,
+      1_793_575_020_000,
     );
     expect(lineIndex.byKey.get(keyH1)?.latestClosingTick?.line).toBe(23.5);
 
@@ -732,7 +732,7 @@ describe("PpmR2CatalogReader fail-closed guards", () => {
           latest_snapshot_key: snapKey,
           latest_snapshot_sha256: wrongSha,
           counts: { sports: 0, leagues: 0, markets: 0, events: 0 },
-          r2_published_at_epoch_ms: 1_762_000_000_000,
+          r2_published_at_epoch_ms: 1_793_575_000_000,
           recent_snapshots: [],
         }),
       ),
@@ -775,7 +775,7 @@ describe("PpmR2CatalogReader fail-closed guards", () => {
           latest_snapshot_key: snapKey,
           latest_snapshot_sha256: sha256Hex(snapJson),
           counts: { sports: 0, leagues: 0, markets: 0, events: 0 },
-          r2_published_at_epoch_ms: 1_762_000_000_000,
+          r2_published_at_epoch_ms: 1_793_575_000_000,
           recent_snapshots: [],
         }),
       ),
@@ -1062,7 +1062,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.625,
         odds_b: 2.38,
         is_closing: true,
-        ts_ms: 1_762_000_500_000,
+        ts_ms: 1_793_575_500_000,
       }),
       // Exact Total single-sided close (oppClose is placeholder 1.001 -> raw fallback without devig)
       buildParsedLineRow({
@@ -1074,7 +1074,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.85,
         odds_b: 1.001,
         is_closing: true,
-        ts_ms: 1_762_000_500_000,
+        ts_ms: 1_793_575_500_000,
       }),
       // Moved spread (team1 -3.5 at close; wager bet side_b team2 at +2.5 vs close +3.5 -> negative -1 AND crosses key 3)
       // Wait: also include side_a bet taking -2.5 closing -3.5 -> positive +1.0 AND crosses key 3!
@@ -1087,7 +1087,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.91,
         odds_b: 1.91,
         is_closing: true,
-        ts_ms: 1_762_000_500_000,
+        ts_ms: 1_793_575_500_000,
       }),
     ];
 
@@ -1234,7 +1234,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.83,
         odds_b: 1.99,
         is_closing: false,
-        ts_ms: 1_762_000_200_000,
+        ts_ms: 1_793_575_200_000,
       }),
     ];
 
@@ -1267,7 +1267,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.8,
         odds_b: 2.02,
         is_closing: true,
-        ts_ms: 1_762_000_200_000,
+        ts_ms: 1_793_575_200_000,
       }),
       buildParsedLineRow({
         event_id: 6001,
@@ -1278,7 +1278,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         odds_a: 1.91,
         odds_b: 1.91,
         is_closing: true,
-        ts_ms: 1_762_000_250_000,
+        ts_ms: 1_793_575_250_000,
       }),
     ];
     const detailedMulti = WagerClosingLineClv.evaluateWagersDetailed(
@@ -2191,6 +2191,394 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
     expect(missingChunkErr).toBeInstanceOf(PpmR2ReaderError);
     expect((missingChunkErr as PpmR2ReaderError).code).toBe(
       "ERR_PPM_R2_MISSING",
+    );
+  });
+});
+
+describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)", () => {
+  test("restricts allowLatestTickFallback to the latest tick per market_id while preserving distinct alt markets and suspension safety", () => {
+    const fixtures = [
+      {
+        eventId: 8101,
+        home: { name: "Boston Celtics" },
+        away: { name: "Miami Heat" },
+        sportName: "Basketball",
+      },
+      {
+        eventId: 8102,
+        home: { name: "Denver Nuggets" },
+        away: { name: "Phoenix Suns" },
+        sportName: "Basketball",
+      },
+      {
+        eventId: 8103,
+        home: { name: "Milwaukee Bucks" },
+        away: { name: "Philadelphia 76ers" },
+        sportName: "Basketball",
+      },
+    ];
+
+    const wagers: LiveWager[] = [
+      // Single market_id=3 moved from 215.5 -> 218.5: must evaluate against latest 218.5 as moved, NOT obsolete 215.5
+      buildSynthWager([
+        {
+          sport: "Basketball",
+          game: "Boston Celtics vs Miami Heat",
+          period: "Game",
+          market: "Total",
+          pick: "Over 215.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "1",
+        },
+      ]),
+      // Distinct alt markets 301 (215.5) and 302 (218.5): still picks matching 301 cleanly
+      buildSynthWager([
+        {
+          sport: "Basketball",
+          game: "Denver Nuggets vs Phoenix Suns",
+          period: "Game",
+          market: "Total",
+          pick: "Over 215.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "2",
+        },
+      ]),
+      // Single market_id=3 was priced at t1 then suspended (placeholder 1.001) at t2 > t1: must fail closed
+      buildSynthWager([
+        {
+          sport: "Basketball",
+          game: "Milwaukee Bucks vs Philadelphia 76ers",
+          period: "Game",
+          market: "Total",
+          pick: "Over 220.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "3",
+        },
+      ]),
+    ];
+
+    const lineRows: PpmR2LineTickRow[] = [
+      buildParsedLineRow({
+        event_id: 8101,
+        market_id: 3,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 215.5,
+        odds_a: 1.91,
+        odds_b: 1.91,
+        is_closing: false,
+        ts_ms: 1_793_575_100_000,
+      }),
+      buildParsedLineRow({
+        event_id: 8101,
+        market_id: 3,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 218.5,
+        odds_a: 1.88,
+        odds_b: 1.95,
+        is_closing: false,
+        ts_ms: 1_793_575_200_000,
+      }),
+      buildParsedLineRow({
+        event_id: 8102,
+        market_id: 301,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 215.5,
+        odds_a: 1.82,
+        odds_b: 2.0,
+        is_closing: false,
+        ts_ms: 1_793_575_150_000,
+      }),
+      buildParsedLineRow({
+        event_id: 8102,
+        market_id: 302,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 218.5,
+        odds_a: 1.91,
+        odds_b: 1.91,
+        is_closing: false,
+        ts_ms: 1_793_575_250_000,
+      }),
+      buildParsedLineRow({
+        event_id: 8103,
+        market_id: 3,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 220.5,
+        odds_a: 1.91,
+        odds_b: 1.91,
+        is_closing: false,
+        ts_ms: 1_793_575_100_000,
+      }),
+      buildParsedLineRow({
+        event_id: 8103,
+        market_id: 3,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 220.5,
+        odds_a: 1.001,
+        odds_b: 1.001,
+        is_closing: false,
+        ts_ms: 1_793_575_300_000,
+      }),
+    ];
+
+    const detailed = WagerClosingLineClv.evaluateWagersDetailed(
+      wagers,
+      fixtures,
+      lineRows,
+      { allowLatestTickFallback: true },
+    );
+
+    expect(detailed.entries[0]?.status).toBe("evaluated_line_moved");
+    expect(detailed.entries[0]?.closeLine).toBe(218.5);
+    expect(detailed.entries[0]?.lineMoveAdvantage).toBe(3);
+    expect(detailed.entries[0]?.snapshotSource).toBe("latest_tick_fallback");
+
+    expect(detailed.entries[1]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[1]?.closeLine).toBe(215.5);
+    expect(detailed.entries[1]?.snapshotSource).toBe("latest_tick_fallback");
+
+    expect(detailed.entries[2]?.status).toBe("skipped_unpriced_closing_line");
+  });
+
+  test("rejects closing snapshots preceding America/New_York placement time and excludes prematch ticks on live legs", () => {
+    const fixtures = [
+      {
+        eventId: 8201,
+        home: { name: "Kansas City Chiefs" },
+        away: { name: "Buffalo Bills" },
+        sportName: "American Football",
+      },
+      {
+        eventId: 8202,
+        home: { name: "Baltimore Ravens" },
+        away: { name: "Pittsburgh Steelers" },
+        sportName: "American Football",
+      },
+      {
+        eventId: 8203,
+        home: { name: "Detroit Lions" },
+        away: { name: "Chicago Bears" },
+        sportName: "American Football",
+      },
+      {
+        eventId: 8204,
+        home: { name: "Green Bay Packers" },
+        away: { name: "Minnesota Vikings" },
+        sportName: "American Football",
+      },
+    ];
+
+    // InsertDateTime "2026-11-01 17:18:20.453" is 2026-11-01T22:18:20.453Z (EST UTC-5).
+    // A tick at 2026-11-01T18:00:00.000Z would look "after" under naive UTC parsing,
+    // but actually preceded wager placement by >4 hours!
+    const preEstCloseMs = Date.parse("2026-11-01T18:00:00.000Z");
+    const preLiveCloseMs = Date.parse("2026-11-01T22:00:00.000Z");
+    const postPlacementMs = Date.parse("2026-11-01T23:00:00.000Z");
+
+    const wagers: LiveWager[] = [
+      // 0: Pregame wager whose only closing tick is at 18:00Z (before 17:18 EST = 22:18Z) -> skipped_no_closing_line
+      buildSynthWager([
+        {
+          sport: "Football",
+          game: "Kansas City Chiefs vs Buffalo Bills",
+          period: "Game",
+          market: "Moneyline",
+          pick: "Kansas City Chiefs -130",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "1",
+        },
+      ]),
+      // 1: In-play wager placed at 17:18 EST with prematch close before AND even after placement -> rejected!
+      buildSynthWager(
+        [
+          {
+            sport: "Football",
+            game: "Baltimore Ravens vs Pittsburgh Steelers",
+            period: "Game",
+            market: "Moneyline",
+            pick: "Baltimore Ravens -140",
+            raw: "",
+            compact: false,
+            live: true,
+            gameNumber: "2",
+          },
+        ],
+        { live: true },
+      ),
+      // 2: In-play wager with earlier live close (< placement) + post-placement live close (>= placement) -> uses post-placement live close
+      buildSynthWager(
+        [
+          {
+            sport: "Football",
+            game: "Detroit Lions vs Chicago Bears",
+            period: "Game",
+            market: "Moneyline",
+            pick: "Detroit Lions -150",
+            raw: "",
+            compact: false,
+            live: true,
+            gameNumber: "3",
+          },
+        ],
+        { live: true },
+      ),
+      // 3: Mixed parlay: leg 0 pregame (leg.live=false), leg 1 live (leg.live=true -> wager.live=true).
+      // Prematch leg still scores against prematch close; live leg rejects prematch close.
+      buildSynthWager(
+        [
+          {
+            sport: "Football",
+            game: "Green Bay Packers vs Minnesota Vikings",
+            period: "Game",
+            market: "Moneyline",
+            pick: "Green Bay Packers -120",
+            raw: "",
+            compact: false,
+            live: false,
+            gameNumber: "4",
+          },
+          {
+            sport: "Football",
+            game: "Baltimore Ravens vs Pittsburgh Steelers",
+            period: "Game",
+            market: "Total",
+            pick: "Over 44.5 -110",
+            raw: "",
+            compact: false,
+            live: true,
+            gameNumber: "2",
+          },
+        ],
+        { live: true },
+      ),
+    ];
+
+    const lineRows: PpmR2LineTickRow[] = [
+      buildParsedLineRow({
+        event_id: 8201,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "prematch",
+        line: null,
+        odds_a: 1.65,
+        odds_b: 2.32,
+        is_closing: true,
+        ts_ms: preEstCloseMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8202,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "prematch",
+        line: null,
+        odds_a: 1.6,
+        odds_b: 2.4,
+        is_closing: true,
+        ts_ms: preLiveCloseMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8202,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "prematch",
+        line: null,
+        odds_a: 1.62,
+        odds_b: 2.38,
+        is_closing: true,
+        ts_ms: postPlacementMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8203,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "live",
+        line_set: "live",
+        line: null,
+        odds_a: 1.75,
+        odds_b: 2.15,
+        is_closing: true,
+        ts_ms: preLiveCloseMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8203,
+        market_id: 101,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "live",
+        line_set: "live",
+        line: null,
+        odds_a: 1.55,
+        odds_b: 2.55,
+        is_closing: true,
+        ts_ms: postPlacementMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8204,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        flavor: "prematch",
+        line: null,
+        odds_a: 1.72,
+        odds_b: 2.2,
+        is_closing: true,
+        ts_ms: postPlacementMs,
+      }),
+      buildParsedLineRow({
+        event_id: 8202,
+        market_id: 3,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        flavor: "prematch",
+        line: 44.5,
+        odds_a: 1.9,
+        odds_b: 1.92,
+        is_closing: true,
+        ts_ms: postPlacementMs,
+      }),
+    ];
+
+    const detailed = WagerClosingLineClv.evaluateWagersDetailed(
+      wagers,
+      fixtures,
+      lineRows,
+      { allowLatestTickFallback: true },
+    );
+
+    expect(detailed.entries[0]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[0]?.reason).toContain("precedes wager placement");
+
+    expect(detailed.entries[1]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[1]?.reason).toContain(
+      "prematch snapshot excluded for in-play leg",
+    );
+
+    expect(detailed.entries[2]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[2]?.closeDecimal).toBe(1.55);
+
+    // Parlay pregame leg passes; parlay live leg rejects prematch close.
+    expect(detailed.entries[3]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[3]?.closeDecimal).toBe(1.72);
+    expect(detailed.entries[4]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[4]?.reason).toContain(
+      "prematch snapshot excluded for in-play leg",
     );
   });
 });

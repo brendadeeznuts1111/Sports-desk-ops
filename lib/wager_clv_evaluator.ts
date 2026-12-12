@@ -20,6 +20,7 @@
 import { RowAttrMask } from "./clv_bit_planes.ts";
 import { ClvSlabKernel, type ClvKernelResult } from "./clv_slab_kernel.ts";
 import { ClvSlab, type ClvRowInput } from "./clv_slab_view.ts";
+import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import {
   isTickerNoise,
   type LiveWager,
@@ -322,15 +323,10 @@ function parseSpreadToken(token: string): number | null {
   return num === 0 ? 0 : num;
 }
 
-function parsePlacedTsSec(insertedAt: string): number {
-  const clean = insertedAt.trim();
-  if (clean === "") return 0;
-  const isoCandidate = clean.includes("T")
-    ? clean
-    : `${clean.replace(" ", "T")}Z`;
-  const parsedMs = Date.parse(isoCandidate);
-  if (!Number.isFinite(parsedMs) || parsedMs <= 0) return 0;
-  return Math.trunc(parsedMs / 1000);
+function parsePlacedAtMs(insertedAt: string): number | null {
+  const parsedMs = parseF402ServerTimestampMs(insertedAt);
+  if (!Number.isFinite(parsedMs) || parsedMs <= 0) return null;
+  return parsedMs;
 }
 
 function toProbPpm(prob: number): number {
@@ -420,13 +416,36 @@ function makeSkippedEntry(
   };
 }
 
+function latestTickPerMarket(
+  ticks: readonly PpmR2LineTickRow[],
+): PpmR2LineTickRow[] {
+  const byMarket = new Map<number, PpmR2LineTickRow>();
+  for (const tick of ticks) {
+    const prev = byMarket.get(tick.market_id);
+    if (
+      prev === undefined ||
+      tick.ts_ms > prev.ts_ms ||
+      (tick.ts_ms === prev.ts_ms && tick.id.localeCompare(prev.id) < 0)
+    ) {
+      byMarket.set(tick.market_id, tick);
+    }
+  }
+  return [...byMarket.values()].sort(
+    (a, b) =>
+      b.ts_ms - a.ts_ms ||
+      a.market_id - b.market_id ||
+      a.id.localeCompare(b.id),
+  );
+}
+
 function selectClosingTick(
   pool: readonly PpmR2LineTickRow[],
   marketKind: ClvMarketKind,
   side: ClvSelectionSide,
   takenLine: number | null,
 ): PpmR2LineTickRow | null {
-  const priced = pool.filter((tick) => {
+  const latestPerMarket = latestTickPerMarket(pool);
+  const priced = latestPerMarket.filter((tick) => {
     const selected = side === "side_a" ? tick.odds_a : tick.odds_b;
     return (
       selected !== null &&
@@ -774,7 +793,8 @@ export class WagerClosingLineClv {
       0,
       Math.round(wager.amountWagered / Math.max(1, wager.legs.length)),
     );
-    const placedTsSec = parsePlacedTsSec(wager.insertedAt);
+    const placedAtMs = parsePlacedAtMs(wager.insertedAt);
+    const placedTsSec = placedAtMs === null ? 0 : Math.trunc(placedAtMs / 1000);
     const sportLabel = leg.sport.trim() === "" ? "Unknown" : leg.sport.trim();
 
     if (isTickerNoise(wager)) {
@@ -898,15 +918,48 @@ export class WagerClosingLineClv {
     }
 
     const allowFallback = options.allowLatestTickFallback === true;
+    const isLiveLeg = leg.live || (wager.live && wager.legs.length === 1);
+    let excludedPrematchForLive = false;
+    let excludedBeforePlacement = false;
+    const isEligibleTick = (tick: PpmR2LineTickRow): boolean => {
+      if (isLiveLeg && tick.flavor === "prematch") {
+        excludedPrematchForLive = true;
+        return false;
+      }
+      if (placedAtMs !== null && tick.ts_ms < placedAtMs) {
+        excludedBeforePlacement = true;
+        return false;
+      }
+      return true;
+    };
+
+    const eligibleClosing = latestTickPerMarket(
+      lookupEntry.closingTicks.filter(isEligibleTick),
+    );
+    const eligibleAll = allowFallback
+      ? latestTickPerMarket(lookupEntry.allTicks.filter(isEligibleTick))
+      : [];
+
     let pool: readonly PpmR2LineTickRow[];
     let snapshotSource: ClvSnapshotSource;
-    if (lookupEntry.closingTicks.length > 0) {
-      pool = lookupEntry.closingTicks;
+    if (eligibleClosing.length > 0) {
+      pool = eligibleClosing;
       snapshotSource = "is_closing";
-    } else if (allowFallback && lookupEntry.allTicks.length > 0) {
-      pool = lookupEntry.allTicks;
+    } else if (allowFallback && eligibleAll.length > 0) {
+      pool = eligibleAll;
       snapshotSource = "latest_tick_fallback";
     } else {
+      const skipDetails: string[] = [];
+      if (excludedPrematchForLive) {
+        skipDetails.push("prematch snapshot excluded for in-play leg");
+      }
+      if (excludedBeforePlacement) {
+        skipDetails.push("snapshot precedes wager placement");
+      }
+      const skipReason =
+        skipDetails.length > 0
+          ? `No eligible tick found for ${key} (${skipDetails.join("; ")})`
+          : `No is_closing tick found for ${key}`;
       return makeSkippedEntry(
         wagerIndex,
         legIndex,
@@ -915,7 +968,7 @@ export class WagerClosingLineClv {
         "skipped_no_closing_line",
         stakeCents,
         placedTsSec,
-        `No is_closing tick found for ${key}`,
+        skipReason,
         {
           marketKind: spec.marketKind,
           periodKind: spec.periodKind,
