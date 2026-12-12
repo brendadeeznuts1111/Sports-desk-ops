@@ -1,4 +1,7 @@
-import { scheduleCollectors } from "../src/collector_watchdog.ts";
+import {
+  scheduleCollectors,
+  versionStampKeyForFlavor,
+} from "../src/collector_watchdog.ts";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -57,6 +60,7 @@ import {
   resolvePpmFrameTsMs,
   resolvePpmScoreTickTsMs,
   selectTargetSubscriptionEvents,
+  sha256Hex,
   topicFlavorFromPpmTopic,
   type LiveEventMeta,
   type PpmMarketShapeCounters,
@@ -239,13 +243,19 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     test("watchdog runs both flavors with version stamp " + prior, async () => {
       const calls: string[] = [];
       const waits: Promise<void>[] = [];
-      let generation = 0;
+      const generation: Record<string, number> = {
+        "partner-118-live": 0,
+        "partner-118-prematch": 0,
+      };
       scheduleCollectors(
         {
           CF_VERSION_METADATA: { id: "current" },
           OPS_STATE: {
             async get(key) {
-              expect(key).toBe("ppm_code_version");
+              expect([
+                versionStampKeyForFlavor("live"),
+                versionStampKeyForFlavor("prematch"),
+              ]).toContain(key);
               if (prior === "read-error") throw new Error("offline");
               return prior;
             },
@@ -256,11 +266,11 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
           },
           PPM_TICKS_COLLECTOR: {
             getByName(name) {
-              const instance = name + "-" + generation;
+              const instance = name + "-" + String(generation[name] ?? 0);
               return {
                 async resetIsolate() {
                   calls.push("reset " + instance);
-                  generation++;
+                  generation[name] = (generation[name] ?? 0) + 1;
                   throw new Error("aborted");
                 },
                 async noteCronRun() {
@@ -289,19 +299,279 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
       expect(waits).toHaveLength(2);
       await Promise.all(waits);
       const changed = prior === "older" || prior === "write-error";
-      expect(calls.filter((c) => c.startsWith("reset"))).toEqual(
-        changed ? ["reset partner-118-live-0"] : [],
+      expect(calls.filter((c) => c.startsWith("reset")).sort()).toEqual(
+        changed
+          ? ["reset partner-118-live-0", "reset partner-118-prematch-0"]
+          : [],
       );
       expect(calls.includes("ppm_code_version=current")).toBe(
         changed || prior === null,
       );
+      expect(calls.includes("ppm_code_version:prematch=current")).toBe(
+        changed || prior === null,
+      );
       expect(calls.filter((c) => c.startsWith("start")).sort()).toEqual([
         "start partner-118-live-" + Number(changed),
-        "start partner-118-prematch-0",
+        "start partner-118-prematch-" + Number(changed),
       ]);
       expect(calls.filter((c) => c.startsWith("maintain"))).toHaveLength(2);
     });
   }
+
+  test("watchdog recycles prematch on upgrade migration and isolates KV failures", async () => {
+    const runScenario = async (opts: {
+      liveValue: string | null | Error;
+      prematchValue: string | null | Error;
+      deployId: string;
+    }) => {
+      const calls: string[] = [];
+      const gets: Record<string, number> = {};
+      const waits: Promise<void>[] = [];
+      const generation: Record<string, number> = {
+        "partner-118-live": 0,
+        "partner-118-prematch": 0,
+      };
+      scheduleCollectors(
+        {
+          CF_VERSION_METADATA: { id: opts.deployId },
+          OPS_STATE: {
+            async get(key) {
+              gets[key] = (gets[key] ?? 0) + 1;
+              if (key === versionStampKeyForFlavor("live")) {
+                if (opts.liveValue instanceof Error) throw opts.liveValue;
+                return opts.liveValue;
+              }
+              if (key === versionStampKeyForFlavor("prematch")) {
+                if (opts.prematchValue instanceof Error) {
+                  throw opts.prematchValue;
+                }
+                return opts.prematchValue;
+              }
+              throw new Error("unexpected key " + key);
+            },
+            async put(key, value) {
+              calls.push(key + "=" + value);
+            },
+          },
+          PPM_TICKS_COLLECTOR: {
+            getByName(name) {
+              const instance = name + "-" + String(generation[name] ?? 0);
+              return {
+                async resetIsolate() {
+                  calls.push("reset " + instance);
+                  generation[name] = (generation[name] ?? 0) + 1;
+                  throw new Error("aborted");
+                },
+                async noteCronRun() {
+                  calls.push("stamp " + instance);
+                },
+                async ensureRunning(flavor) {
+                  expect(name).toBe("partner-118-" + flavor);
+                  calls.push("start " + instance);
+                  return { connected: true, subscribedEvents: 1 };
+                },
+                async analyzeIfStale() {
+                  calls.push("maintain " + name);
+                  return { analyzed: false, error: null, stat1Rows: null };
+                },
+              };
+            },
+          },
+        },
+        {
+          waitUntil(task) {
+            waits.push(task);
+          },
+        },
+      );
+      expect(waits).toHaveLength(2);
+      await Promise.all(waits);
+      return { calls, gets };
+    };
+
+    const migrationBoth = await runScenario({
+      liveValue: "v25",
+      prematchValue: null,
+      deployId: "v26",
+    });
+    expect(migrationBoth.gets).toEqual({
+      ppm_code_version: 1,
+      "ppm_code_version:prematch": 1,
+    });
+    expect(
+      migrationBoth.calls.filter((c) => c.startsWith("reset")).sort(),
+    ).toEqual(["reset partner-118-live-0", "reset partner-118-prematch-0"]);
+    expect(migrationBoth.calls).toContain("ppm_code_version=v26");
+    expect(migrationBoth.calls).toContain("ppm_code_version:prematch=v26");
+    expect(
+      migrationBoth.calls.filter((c) => c.startsWith("start")).sort(),
+    ).toEqual(["start partner-118-live-1", "start partner-118-prematch-1"]);
+
+    const prematchBackfillOnly = await runScenario({
+      liveValue: "v26",
+      prematchValue: null,
+      deployId: "v26",
+    });
+    expect(prematchBackfillOnly.gets).toEqual({
+      ppm_code_version: 1,
+      "ppm_code_version:prematch": 1,
+    });
+    expect(
+      prematchBackfillOnly.calls.filter((c) => c.startsWith("reset")).sort(),
+    ).toEqual(["reset partner-118-prematch-0"]);
+    expect(prematchBackfillOnly.calls).not.toContain("ppm_code_version=v26");
+    expect(prematchBackfillOnly.calls).toContain(
+      "ppm_code_version:prematch=v26",
+    );
+    expect(
+      prematchBackfillOnly.calls.filter((c) => c.startsWith("start")).sort(),
+    ).toEqual(["start partner-118-live-0", "start partner-118-prematch-1"]);
+
+    const partialKvFailure = await runScenario({
+      liveValue: "v25",
+      prematchValue: new Error("prematch kv timeout"),
+      deployId: "v26",
+    });
+    expect(
+      partialKvFailure.calls.filter((c) => c.startsWith("reset")).sort(),
+    ).toEqual(["reset partner-118-live-0"]);
+    expect(partialKvFailure.calls).toContain("ppm_code_version=v26");
+    expect(partialKvFailure.calls).not.toContain(
+      "ppm_code_version:prematch=v26",
+    );
+    expect(
+      partialKvFailure.calls.filter((c) => c.startsWith("start")).sort(),
+    ).toEqual(["start partner-118-live-1", "start partner-118-prematch-0"]);
+
+    // Two-pass recovery: live KV failure during prematch null migration leaves
+    // ppm_code_version:prematch unset so the next cron retries and recycles both.
+    const kv = new Map<string, string>([["ppm_code_version", "v25"]]);
+    let failLiveGet = true;
+    const passGeneration: Record<string, number> = {
+      "partner-118-live": 0,
+      "partner-118-prematch": 0,
+    };
+    const runPass = async () => {
+      const calls: string[] = [];
+      const waits: Promise<void>[] = [];
+      scheduleCollectors(
+        {
+          CF_VERSION_METADATA: { id: "v26" },
+          OPS_STATE: {
+            async get(key) {
+              if (failLiveGet && key === versionStampKeyForFlavor("live")) {
+                throw new Error("live kv timeout");
+              }
+              return kv.get(key) ?? null;
+            },
+            async put(key, value) {
+              kv.set(key, value);
+              calls.push(key + "=" + value);
+            },
+          },
+          PPM_TICKS_COLLECTOR: {
+            getByName(name) {
+              const instance = name + "-" + String(passGeneration[name] ?? 0);
+              return {
+                async resetIsolate() {
+                  calls.push("reset " + instance);
+                  passGeneration[name] = (passGeneration[name] ?? 0) + 1;
+                  throw new Error("aborted");
+                },
+                async noteCronRun() {
+                  calls.push("stamp " + instance);
+                },
+                async ensureRunning(flavor) {
+                  expect(name).toBe("partner-118-" + flavor);
+                  calls.push("start " + instance);
+                  return { connected: true, subscribedEvents: 1 };
+                },
+                async analyzeIfStale() {
+                  return { analyzed: false, error: null, stat1Rows: null };
+                },
+              };
+            },
+          },
+        },
+        {
+          waitUntil(task) {
+            waits.push(task);
+          },
+        },
+      );
+      await Promise.all(waits);
+      return calls;
+    };
+
+    const pass1Calls = await runPass();
+    expect(pass1Calls.filter((c) => c.startsWith("reset"))).toEqual([]);
+    expect(kv.get("ppm_code_version")).toBe("v25");
+    expect(kv.has("ppm_code_version:prematch")).toBe(false);
+    expect(pass1Calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+      "start partner-118-live-0",
+      "start partner-118-prematch-0",
+    ]);
+
+    failLiveGet = false;
+    const pass2Calls = await runPass();
+    expect(pass2Calls.filter((c) => c.startsWith("reset")).sort()).toEqual([
+      "reset partner-118-live-0",
+      "reset partner-118-prematch-0",
+    ]);
+    expect(kv.get("ppm_code_version")).toBe("v26");
+    expect(kv.get("ppm_code_version:prematch")).toBe("v26");
+    expect(pass2Calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+      "start partner-118-live-1",
+      "start partner-118-prematch-1",
+    ]);
+  });
+
+  test("decodeSpandoraFrame preserves UTF-8 and BOM rawSha256 and hashes Uint8Array slices", async () => {
+    const unicodePayload = {
+      isDiff: false,
+      ti: { h: "utf8-check", t: 1_795_624_123_456 },
+      payload: {
+        events: ["São Paulo FC", "Bayern München", "Atlético Madrid"],
+      },
+    };
+    const jsonText = JSON.stringify(unicodePayload);
+    const expectedHash = await sha256Hex(jsonText);
+
+    const gzPlain = Bun.gzipSync(Buffer.from(jsonText, "utf8"));
+    const decodedPlain = await decodeSpandoraFrame(gzPlain);
+    expect(decodedPlain.rawSha256).toBe(expectedHash);
+    expect(decodedPlain.ti).toEqual(unicodePayload.ti);
+    expect(decodedPlain.payload).toEqual(unicodePayload.payload);
+
+    const utf8Bytes = Buffer.from(jsonText, "utf8");
+    const bomBytes = new Uint8Array(3 + utf8Bytes.length);
+    bomBytes[0] = 0xef;
+    bomBytes[1] = 0xbb;
+    bomBytes[2] = 0xbf;
+    bomBytes.set(utf8Bytes, 3);
+    const gzBom = Bun.gzipSync(bomBytes);
+    const prefixedBom = new Uint8Array(1 + gzBom.length);
+    prefixedBom[0] = 0x04;
+    prefixedBom.set(gzBom, 1);
+
+    await expect(decodeSpandoraFrame(prefixedBom)).rejects.toThrow(
+      "spandora frame is not gzip-compressed",
+    );
+    const decodedBom = await decodeSpandoraFrame(prefixedBom.subarray(1));
+    expect(decodedBom.rawSha256).toBe(expectedHash);
+    expect(decodedBom.isDiff).toBe(false);
+    expect(decodedBom.ti).toEqual(unicodePayload.ti);
+    expect(decodedBom.payload).toEqual(unicodePayload.payload);
+
+    const padded = new Uint8Array(16);
+    padded.fill(0xff);
+    const sliceSource = Buffer.from("SPANDORA", "utf8");
+    padded.set(sliceSource, 2);
+    const fullCopy = new Uint8Array(sliceSource);
+    const expectedSliceHash = await sha256Hex("SPANDORA");
+    expect(await sha256Hex(fullCopy)).toBe(expectedSliceHash);
+    expect(await sha256Hex(padded.subarray(2, 10))).toBe(expectedSliceHash);
+  });
   test("RPC errors stay visible without cancelling the other flavor", async () => {
     const waits: Promise<void>[] = [];
     const started: string[] = [];
