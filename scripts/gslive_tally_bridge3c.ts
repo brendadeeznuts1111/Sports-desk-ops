@@ -102,7 +102,7 @@ export function assertGsliveReadOnlyBoundary(): void {
   }
 }
 
-function isOpenState(value: unknown): boolean {
+export function isOpenState(value: unknown): boolean {
   const state = String(value ?? "")
     .trim()
     .toLowerCase();
