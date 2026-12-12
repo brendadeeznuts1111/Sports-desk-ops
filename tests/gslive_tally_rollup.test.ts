@@ -15,6 +15,8 @@ import {
   streamBetReportBets,
 } from "../lib/gslive_tally_rollup.ts";
 
+import { selectOpenBetGroups } from "../scripts/gslive_tally_bridge3c.ts";
+
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0))
@@ -88,6 +90,76 @@ describe("fixed point", () => {
 });
 
 describe("streaming rollup", () => {
+  test("capture and rollup agree on lifecycle, mixed groups, zero results and free play", async () => {
+    const pending = (gid: string, extra: Record<string, unknown> = {}) =>
+      bet({
+        betGroupId: gid,
+        state: "1",
+        result: null,
+        betGroupResult: null,
+        gradeTime: null,
+        calcTime: "0",
+        ...extra,
+      });
+    const bets = [
+      pending("1", { state: 1, type: "1" }),
+      pending("1", { type: "1" }),
+      pending("2", { isFreePlay: "1" }),
+      pending("3", { betGroupResult: "0.000" }),
+      pending("4", { gradeTime: "2026-12-01" }),
+      pending("5", { state: "2" }),
+      pending("6", { state: "3" }),
+      pending("7", { state: "99" }),
+      pending("8", { resultTime: "12345" }),
+      pending("9", { type: "1" }),
+      bet({ betGroupId: "9", type: "1" }),
+    ];
+    for (const rows of [bets, bets.toReversed()]) {
+      const selected = selectOpenBetGroups(rows);
+      expect(selected).toHaveLength(3);
+      for (const input of [rows, selected]) {
+        const rollup = await buildGsliveTallyRollup(
+          await report(input as Record<string, unknown>[]),
+        );
+        expect(rollup.totals.openExposureCents).toBe(10_000);
+      }
+    }
+  });
+  test("live pending rows stay open in memory and never enter settled ROI or win counts", async () => {
+    const rows = [1, 2, 3, 4, 5].map((i) =>
+      bet({
+        betGroupId: String(i),
+        state: "1",
+        betGroupResult: null,
+        result: null,
+      }),
+    );
+    const open = await buildGsliveTallyRollup({ from: 1, to: 900, bets: rows });
+    expect(open.cells[0]?.settlementState).toBe("open");
+    expect(open.totals).toMatchObject({
+      openExposureCents: 50000,
+      settledNetCents: 0,
+      roiBps: null,
+      holdBps: null,
+    });
+    const won = rows.map((r) => ({
+      ...r,
+      state: "2",
+      betGroupResult: "20.00",
+    }));
+    const settled = await buildGsliveTallyRollup({
+      from: 1,
+      to: 900,
+      bets: won,
+    });
+    expect(settled.cells[0]?.settlementState).toBe("win");
+    expect(settled.totals).toMatchObject({
+      openExposureCents: 0,
+      settledNetCents: 10000,
+      roiBps: 2000,
+    });
+  });
+
   test("streams across tiny chunk boundaries", async () => {
     const path = await report([
       bet({ betGroupId: "1" }),

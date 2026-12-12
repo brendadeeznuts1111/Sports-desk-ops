@@ -1325,7 +1325,12 @@ export function toLiveWagerLegs(wagers: readonly LiveWager[]): LiveLegProfile {
   const legs = objects.map((object, index) => {
     const resolved = resolveLiveState(object[stateField]);
     return {
-      state: resolved.state,
+      // Partner 118 sends lifecycle codes. Retain its raw code for diagnostics,
+      // but classify the parent result just as the live row view does.
+      state:
+        stateField === "state" && String(object.partnerID) === "118"
+          ? stateLabel(object, stateField)
+          : resolved.state,
       ticket: ticketField === null ? null : ticketText(object[ticketField]),
       risk: riskField === null ? 0 : liveNumber(object[riskField]),
       toWin: toWinField === null ? 0 : liveNumber(object[toWinField]),
