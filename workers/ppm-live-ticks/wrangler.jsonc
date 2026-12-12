@@ -57,6 +57,15 @@
       "bucket_name": "sportsdesk-ops-reports",
     },
   ],
+  "kv_namespaces": [
+    {
+      "binding": "OPS_STATE",
+      "id": "16b1ecf068f94e34bdfff9c8582282d7",
+    },
+  ],
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA",
+  },
   "triggers": {
     "crons": ["*/5 * * * *"],
   },
