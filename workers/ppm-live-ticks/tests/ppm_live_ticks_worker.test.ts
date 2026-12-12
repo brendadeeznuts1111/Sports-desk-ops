@@ -1667,3 +1667,474 @@ describe("wrangler.jsonc production guardrails", () => {
     }
   });
 });
+
+describe("PPM reference catalog & R2 sink edge cases", () => {
+  test("extractSportCatalog skips unnamed/malformed sport rows and sorts ascending by sportId", () => {
+    expect(extractSportCatalog({})).toEqual([]);
+    expect(extractSportCatalog({ "323": {} })).toEqual([]);
+
+    const catalog = extractSportCatalog({
+      "323": {},
+      badKey: { n: "Ignored" },
+      "218": { n: "  Padel  ", o: -959, po: " " },
+      "2": { n: "Basketball", o: -1050, po: "m,bb" },
+      "1": { n: "Football", o: "not-a-num", po: 123 },
+      "5": { n: "   " },
+      "0": { n: "Zero Sport" },
+      "-4": { n: "Negative Sport" },
+    });
+
+    expect(catalog.map((s) => s.sportId)).toEqual([1, 2, 218]);
+    expect(catalog[0]).toEqual({
+      sportId: 1,
+      name: "Football",
+      sortOrder: null,
+      periodOrder: null,
+    });
+    expect(catalog[1]).toEqual({
+      sportId: 2,
+      name: "Basketball",
+      sortOrder: -1050,
+      periodOrder: "m,bb",
+    });
+    expect(catalog[2]).toEqual({
+      sportId: 218,
+      name: "Padel",
+      sortOrder: -959,
+      periodOrder: null,
+    });
+  });
+
+  test("extractMarketCatalogFromWagerTypes decodes 9-codec metadata, flags destroyed/binary markets, and sorts ascending", () => {
+    const entries = extractMarketCatalogFromWagerTypes({
+      not_num: { n: "Bad Key", tp: 5 },
+      "0": { n: "Zero Key", tp: 5 },
+      "2373": { n: "Total Tackles", sn: "TOTAL_TACKLES", tp: 5, mcId: 3 },
+      "5": { n: "Total", sn: "TOTAL", tp: 5, mcId: 1 },
+      "1865": { n: "Total Solo Tackles", sn: "SOLO_TACKLES", tp: 74, mcId: 4 },
+      "999": { n: "Destroyed Market", tp: -1, mcId: 9 },
+      "1": { n: "Money Line", tp: 1, mcId: 1 },
+      "33": { n: "   ", tp: 5 },
+    });
+
+    expect(entries.map((e) => e.marketId)).toEqual([1, 5, 33, 999, 1865, 2373]);
+    const byId = new Map(entries.map((e) => [e.marketId, e]));
+
+    expect(byId.get(5)).toMatchObject({
+      marketId: 5,
+      name: "Total",
+      mcId: 1,
+      mcName: "MAIN_LINES",
+      codec: "figureTotal",
+      isStandardLine: true,
+    });
+    expect(byId.get(2373)).toMatchObject({
+      marketId: 2373,
+      name: "Total Tackles",
+      shortName: "TOTAL_TACKLES",
+      tp: 5,
+      mcId: 3,
+      mcName: "GAME_PROPS",
+      codec: "figureTotal",
+      lineSubtype: "total",
+      isStandardLine: true,
+      isBinaryPacked: false,
+      isDestroyed: false,
+    });
+    expect(byId.get(33)?.name).toBeNull();
+    expect(byId.get(999)?.isDestroyed).toBe(true);
+    expect(byId.get(1865)).toMatchObject({
+      marketId: 1865,
+      mcId: 4,
+      mcName: "PLAYER_PROPS",
+      codec: "figureBinaryStore",
+      isStandardLine: false,
+      isBinaryPacked: true,
+      isDestroyed: false,
+    });
+  });
+
+  test("extractLiveEventsFromEventData decodes 4-level s.sport.country.league.event tuples and skips invalid rows", () => {
+    const extracted = extractLiveEventsFromEventData({
+      s: {
+        "5": {
+          "70": {
+            "170": {
+              "210767261": [
+                [" Leeds United ", 0, 0, 1001],
+                [" Liverpool ", 0, 0, 1002],
+                1_795_620_000,
+                0,
+                { ip: true, l: false, ht: false, s: 2 },
+              ],
+              "210767300": [
+                [" Solo Team ", 0, 0, 1003],
+                [],
+                0,
+                0,
+                { ip: 0, l: 1, ht: 1, s: 4 },
+              ],
+              "0": [
+                ["Zero Event", 0, 0, 1],
+                ["Away", 0, 0, 2],
+                1_795_620_000,
+                { ip: true },
+              ],
+              bad_eid: [
+                ["Bad Key", 0, 0, 1],
+                ["Away", 0, 0, 2],
+                1_795_620_000,
+                { ip: true },
+              ],
+              "210767401": [],
+              "210767402": [
+                ["No Slot", 0, 0, 1],
+                ["Away", 0, 0, 2],
+                1_795_620_000,
+                "not-an-obj",
+              ],
+            },
+            badLeague: "not-an-obj",
+          },
+          badCountry: "not-an-obj",
+        },
+        nonObj: "ignored",
+      },
+    });
+
+    expect(extracted).toHaveLength(2);
+    const byId = new Map(extracted.map((ev) => [ev.eventId, ev]));
+    expect(byId.get(210767261)).toEqual({
+      eventId: 210767261,
+      sportId: 5,
+      leagueId: 170,
+      homeTeam: "Leeds United",
+      awayTeam: "Liverpool",
+      homeTeamId: 1001,
+      awayTeamId: 1002,
+      startTimeUnix: 1_795_620_000,
+      inPlay: true,
+      isBlocked: false,
+      halfTime: false,
+      stateCode: 2,
+    });
+    expect(byId.get(210767300)).toEqual({
+      eventId: 210767300,
+      sportId: 5,
+      leagueId: 170,
+      homeTeam: "Solo Team",
+      awayTeam: null,
+      homeTeamId: 1003,
+      awayTeamId: null,
+      startTimeUnix: null,
+      inPlay: false,
+      isBlocked: true,
+      halfTime: true,
+      stateCode: 4,
+    });
+  });
+
+  test("flushCatalogSnapshotToR2 handles league/market/event deltas, permutation invariance, CAS retries, and isolated manifests", async () => {
+    const bucket = new InMemoryCasR2Bucket();
+    const baseSnapshot: PpmCatalogSnapshot = {
+      schema_version: 1,
+      flavor: "live",
+      line_set: PPM_DEFAULT_LINE_SET,
+      taxonomy: TAXONOMY,
+      counts: { sports: 2, leagues: 2, markets: 2, events: 2 },
+      sports: [
+        { sport_id: 5, name: "Tennis", sort_order: -900, period_order: null },
+        {
+          sport_id: 2,
+          name: "Basketball",
+          sort_order: -1050,
+          period_order: "m,bb",
+        },
+      ],
+      leagues: [
+        { league_id: 170, name: "Premier League", slug: "premier-league" },
+        { league_id: 6, name: "NBA", slug: "nba" },
+      ],
+      markets: [
+        {
+          market_id: 2373,
+          name: "Total Tackles",
+          short_name: "TOTAL_TACKLES",
+          tp: 5,
+          mc_id: 3,
+          mc_name: "GAME_PROPS",
+          codec: "figureTotal",
+          line_subtype: "total",
+          is_standard_line: true,
+          is_binary_packed: false,
+          is_destroyed: false,
+          flavor_divergent: false,
+        },
+        {
+          market_id: 5,
+          name: "Total",
+          short_name: "TOTAL",
+          tp: 5,
+          mc_id: 1,
+          mc_name: "MAIN_LINES",
+          codec: "figureTotal",
+          line_subtype: "total",
+          is_standard_line: true,
+          is_binary_packed: false,
+          is_destroyed: false,
+          flavor_divergent: false,
+        },
+      ],
+      events: [
+        {
+          event_id: 210767999,
+          sport_id: 2,
+          league_id: 6,
+          home_team: "Boston Celtics",
+          away_team: "New York Knicks",
+          home_team_id: 2001,
+          away_team_id: 2002,
+          start_time_unix: 1_795_629_000,
+          in_play: false,
+        },
+        {
+          event_id: 210767261,
+          sport_id: 5,
+          league_id: 170,
+          home_team: "Leeds United",
+          away_team: "Liverpool",
+          home_team_id: 1001,
+          away_team_id: 1002,
+          start_time_unix: 1_795_620_000,
+          in_play: true,
+        },
+      ],
+    };
+
+    const g1 = await flushCatalogSnapshotToR2(bucket, baseSnapshot, {
+      nowMs: () => 1_795_626_000_000,
+    });
+    expect(g1.generationU32).toBe(1);
+    expect(g1.skippedUnchanged).toBe(false);
+    expect(typeof g1.snapshotSha256).toBe("string");
+
+    // Shuffle all 4 arrays simultaneously -> canonicalized hash matches, zero new objects written
+    const objectCountBeforePermute = bucket.objects.size;
+    const permutedRes = await flushCatalogSnapshotToR2(
+      bucket,
+      {
+        ...baseSnapshot,
+        sports: [...baseSnapshot.sports].reverse(),
+        leagues: [...baseSnapshot.leagues].reverse(),
+        markets: [...baseSnapshot.markets].reverse(),
+        events: [...baseSnapshot.events].reverse(),
+      },
+      { nowMs: () => 1_795_626_060_000 },
+    );
+    expect(permutedRes.skippedUnchanged).toBe(true);
+    expect(permutedRes.generationU32).toBe(1);
+    expect(permutedRes.snapshotSha256).toBe(g1.snapshotSha256);
+    expect(bucket.objects.size).toBe(objectCountBeforePermute);
+
+    // Mutate only a league name + event in_play status under weak ETag & CAS conflict -> publishes gen 2
+    bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.weak = true;
+    bucket.forceConflictOnce = true;
+
+    const g2 = await flushCatalogSnapshotToR2(
+      bucket,
+      {
+        ...baseSnapshot,
+        leagues: [
+          { league_id: 6, name: "NBA", slug: "nba" },
+          { league_id: 170, name: "EPL", slug: "epl" },
+        ],
+        events: baseSnapshot.events.map((e) =>
+          e.event_id === 210767999 ? { ...e, in_play: true } : e,
+        ),
+      },
+      { nowMs: () => 1_795_626_120_000 },
+    );
+    expect(g2.generationU32).toBe(2);
+    expect(g2.skippedUnchanged).toBe(false);
+    expect(typeof g2.snapshotSha256).toBe("string");
+    expect(g2.snapshotSha256).not.toBe(g1.snapshotSha256);
+
+    if (g1.snapshotSha256 === null || g2.snapshotSha256 === null) {
+      throw new Error("expected snapshotSha256 digests to be non-null");
+    }
+
+    const manifest = JSON.parse(
+      bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.body,
+    ) as PpmCatalogManifest;
+    expect(manifest.generation_u32).toBe(2);
+    expect(manifest.recent_snapshots.map((r) => r.sha256)).toEqual([
+      g2.snapshotSha256,
+      g1.snapshotSha256,
+    ]);
+
+    // Ensure prematch catalog stays completely decoupled in the same R2 bucket
+    const prematchRes = await flushCatalogSnapshotToR2(
+      bucket,
+      { ...baseSnapshot, flavor: "prematch" },
+      { nowMs: () => 1_795_626_180_000 },
+      {
+        manifestKey: PPM_CATALOG_PREMATCH_MANIFEST_KEY,
+        snapshotPrefix: "ppm-catalog-prematch/snapshots",
+        sinkId: "ppm-catalog-prematch",
+      },
+    );
+    expect(prematchRes.generationU32).toBe(1);
+    expect(prematchRes.manifestKey).toBe(PPM_CATALOG_PREMATCH_MANIFEST_KEY);
+  });
+
+  test("flushLineTicksBatchToR2 skips empty batches, honors custom prematch sinkId, and retries weak-ETag CAS conflicts", async () => {
+    const bucket = new InMemoryCasR2Bucket();
+    const empty = await flushLineTicksBatchToR2(bucket, [], TAXONOMY, {
+      nowMs: () => 1_795_627_000_000,
+    });
+    expect(empty.flushedRows).toBe(0);
+    expect(empty.generationU32).toBe(0);
+    expect(bucket.objects.size).toBe(0);
+
+    const makeLine = (idx: number): PpmLineTickRecord => ({
+      event_id: 210767261,
+      ts_ms: 1_795_627_000_000 + idx * 1_000,
+      line_set: PPM_DEFAULT_LINE_SET,
+      flavor: "prematch",
+      sport_id: 5,
+      league_id: 170,
+      market_id: 2373,
+      market_kind: "TOTAL",
+      period_kind: "FG",
+      line: 31.5 + idx,
+      odds_a: 1.85,
+      odds_b: 1.95,
+      is_closing: 0,
+      source_topic: `prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.210767261`,
+      raw_sha256: "c".repeat(64),
+    });
+
+    const opts = {
+      manifestKey: "manifests/ppm-prematch-lines/latest",
+      chunkPrefix: "ppm-prematch-lines/chunks",
+      sinkId: "ppm-prematch-lines",
+    } as const;
+
+    const r1 = await flushLineTicksBatchToR2(
+      bucket,
+      [makeLine(1)],
+      TAXONOMY,
+      { nowMs: () => 1_795_627_010_000 },
+      opts,
+    );
+    expect(r1.generationU32).toBe(1);
+    const m1 = JSON.parse(
+      bucket.objects.get("manifests/ppm-prematch-lines/latest")!.body,
+    ) as { readonly sink_id: string };
+    expect(m1.sink_id).toBe("ppm-prematch-lines");
+
+    bucket.objects.get("manifests/ppm-prematch-lines/latest")!.weak = true;
+    bucket.forceConflictOnce = true;
+
+    const r2 = await flushLineTicksBatchToR2(
+      bucket,
+      [makeLine(2), makeLine(3)],
+      TAXONOMY,
+      { nowMs: () => 1_795_627_020_000 },
+      opts,
+    );
+    expect(r2.generationU32).toBe(2);
+    expect(r2.flushedRows).toBe(2);
+    const m2 = JSON.parse(
+      bucket.objects.get("manifests/ppm-prematch-lines/latest")!.body,
+    ) as { readonly sink_id: string };
+    expect(m2.sink_id).toBe("ppm-prematch-lines");
+  });
+
+  test("offline pipeline pairs extracted catalog metadata with decoded derivative totals without OTHER leaks", async () => {
+    const rawWagerTypes: Record<string, unknown> = {
+      "5": { n: "Total", sn: "TOTAL", tp: 5, mcId: 1 },
+      "6": { n: "Spread", sn: "SPREAD", tp: 6, mcId: 1 },
+      "2373": { n: "Total Tackles", sn: "TOTAL_TACKLES", tp: 5, mcId: 3 },
+      "2377": { n: "Team 1 Total Tackles", sn: "T1_TACKLES", tp: 7, mcId: 3 },
+      "2378": { n: "Team 2 Total Tackles", sn: "T2_TACKLES", tp: 8, mcId: 3 },
+      "2799": { n: "Both Teams Score", sn: "BTTS", tp: 99, mcId: 2 },
+    };
+    const sports = extractSportCatalog({
+      "5": { n: "Soccer", o: -1100, po: "m" },
+      "323": {},
+    });
+    expect(sports[0]?.sortOrder).toBe(-1100);
+    const markets = extractMarketCatalogFromWagerTypes(rawWagerTypes);
+    expect(markets.every((m) => (m.name?.length ?? 0) > 0)).toBe(true);
+    expect(
+      markets.filter((m) => m.isStandardLine).map((m) => m.marketId),
+    ).toEqual([5, 6, 2373, 2377, 2378]);
+
+    const wireCatalog = parsePpmWagerTypeCatalog(rawWagerTypes);
+    const decoded = extractMarketLinesFromCoefficients(
+      {
+        c: {
+          m: {
+            "2373": { r: 31.5, o: { "31.5": [1.833333, 1.833333] } },
+            "2377": { r: 15.5, o: { "15.5": [1.85, 1.95] } },
+            "2378": { r: 15.5, o: { "15.5": [1.9, 1.9] } },
+            "2799": { o: { yes: 1.75, no: 2.05 } },
+          },
+        },
+      },
+      wireCatalog,
+    );
+    expect(decoded.map((d) => [d.marketId, d.marketKind])).toEqual([
+      [2373, "TOTAL"],
+      [2377, "TEAM_TOTAL"],
+      [2378, "TEAM_TOTAL"],
+    ]);
+
+    const bucket = new InMemoryCasR2Bucket();
+    const published = await flushCatalogSnapshotToR2(
+      bucket,
+      {
+        schema_version: 1,
+        flavor: "live",
+        line_set: PPM_DEFAULT_LINE_SET,
+        taxonomy: TAXONOMY,
+        counts: {
+          sports: sports.length,
+          leagues: 1,
+          markets: markets.length,
+          events: 0,
+        },
+        sports: sports.map((s) => ({
+          sport_id: s.sportId,
+          name: s.name,
+          sort_order: s.sortOrder,
+          period_order: s.periodOrder,
+        })),
+        leagues: [{ league_id: 170, name: "Premier League", slug: "epl" }],
+        markets: markets.map((m) => ({
+          market_id: m.marketId,
+          name: m.name ?? "",
+          short_name: m.shortName,
+          tp: m.tp,
+          mc_id: m.mcId,
+          mc_name: m.mcName,
+          codec: m.codec,
+          line_subtype: m.lineSubtype,
+          is_standard_line: m.isStandardLine,
+          is_binary_packed: m.isBinaryPacked,
+          is_destroyed: m.isDestroyed,
+          flavor_divergent: false,
+        })),
+        events: [],
+      },
+      { nowMs: () => 1_795_628_000_000 },
+    );
+    expect(published.counts).toEqual({
+      sports: 1,
+      leagues: 1,
+      markets: 6,
+      events: 0,
+    });
+  });
+});
