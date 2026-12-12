@@ -245,6 +245,12 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
   let view: Uint8Array<ArrayBuffer>;
   if (typeof data === "string") {
     view = UTF8_ENCODER.encode(data) as Uint8Array<ArrayBuffer>;
+  } else if (
+    data.buffer instanceof ArrayBuffer &&
+    data.byteOffset === 0 &&
+    data.byteLength === data.buffer.byteLength
+  ) {
+    view = data as Uint8Array<ArrayBuffer>;
   } else {
     view = new Uint8Array(data.byteLength);
     view.set(data);
@@ -269,7 +275,14 @@ export async function decodeSpandoraFrame(
   }
   const decompressed = await gunzipBounded(bytes);
   const text = UTF8_DECODER.decode(decompressed);
-  const rawSha256 = await sha256Hex(text);
+  const hasUtf8Bom =
+    decompressed.byteLength >= 3 &&
+    decompressed[0] === 0xef &&
+    decompressed[1] === 0xbb &&
+    decompressed[2] === 0xbf;
+  const rawSha256 = await sha256Hex(
+    hasUtf8Bom ? decompressed.subarray(3) : decompressed,
+  );
   const parsed = JSON.parse(text) as unknown;
   if (!isRecord(parsed) || typeof parsed.isDiff !== "boolean") {
     throw new Error("spandora frame missing boolean isDiff");
