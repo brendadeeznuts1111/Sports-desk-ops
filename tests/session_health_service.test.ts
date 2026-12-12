@@ -33,6 +33,7 @@ test("replay proof requires matching account response and closes transport", asy
     let closed = false;
     const result = await probeReplaySession({
       agent: "FIXTURE",
+      env: { F402_BASE_URL: "https://www.fantasy402.net" },
       hasSession: () => true,
       now: () => now,
       transport: async () => ({
@@ -51,6 +52,46 @@ test("replay proof requires matching account response and closes transport", asy
     expect(JSON.stringify(result)).not.toContain("FIXTURE");
   }
 });
+test("session health uses the renewal base URL and refuses host drift before replay", async () => {
+  const net = "https://www.fantasy402.net";
+  const com = "https://www.fantasy402.com";
+  for (const [env, expected] of [
+    [{ F402_BASE_URL: net + "/" }, net],
+    [{ F402_BASE_URL: com, F402_PROBE_HOST: com + "/" }, com],
+    [{ F402_BASE_URL: net, F402_PROBE_HOST: com }, null],
+    [{ F402_BASE_URL: com, F402_PROBE_HOST: net }, null],
+    [{ F402_BASE_URL: net + ".invalid" }, null],
+    [{ F402_PROBE_HOST: net }, null],
+    [{}, null],
+  ] as const) {
+    const urls: string[] = [];
+    let opened = false;
+    const result = await probeReplaySession({
+      agent: "FIXTURE",
+      env,
+      hasSession: () => true,
+      transport: async () => {
+        opened = true;
+        return {
+          label: "session-file",
+          fetch: async (url) => {
+            urls.push(String(url));
+            return Response.json({
+              accountInfo: { Login: "FIXTURE", AgentType: "A" },
+            });
+          },
+          close: async () => {},
+        };
+      },
+    });
+    expect(urls).toEqual(
+      expected ? [expected + "/cloud/api/Manager/getAccountInfoOwner"] : [],
+    );
+    expect(opened).toBe(expected !== null);
+    expect(result.status).toBe(expected ? "ok" : "unverified");
+  }
+});
+
 test("health returns immediately while refresh is pending and rejects other routes", async () => {
   let release!: (value: ReturnType<typeof classifyManagerReceipt>) => void;
   let calls = 0;
