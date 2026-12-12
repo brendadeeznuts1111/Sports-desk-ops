@@ -77,10 +77,6 @@ export const KEYCHAIN_GUARD_BASELINE: readonly KeychainGuardBaselineEntry[] = [
     path: "tests/verify_gslive_tickets.test.ts",
     via: "scripts/verify-gslive-tickets.ts SecretsService.delete(Bun.secrets, F402_AUTH_JWT)",
   },
-  {
-    path: "tests/bet_flags_file_source.test.ts",
-    via: "spawned CLI -> lib/kalshi_live_execution.ts readSecretOrNull (child process)",
-  },
 ];
 
 const KEYCHAIN_BINARIES = new Set(["security", "op"]);
