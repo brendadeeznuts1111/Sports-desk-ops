@@ -61,7 +61,9 @@ import {
   PpmTopicWagerTypeStore,
   parseBinaryAttachmentTopic,
   parsePpmWagerTypeCatalog,
+  selectTargetSubscriptionEvents,
   topicFlavorFromPpmTopic,
+  type LiveEventMeta,
   type PpmFeedFlavor,
   type PpmMarketShapeCounters,
   type PpmMarketShapeLogEvent,
@@ -191,6 +193,7 @@ interface ScoreState {
   isBlocked: boolean;
   sportId: number;
   leagueId: number;
+  startTimeUnix: number | null;
 }
 
 interface PendingLineExtraction {
@@ -227,6 +230,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   // Monotonic timers (`bigint` nanoseconds) — never mixed with wall-clock `Date.now()`!
   private lastHeartbeatNs: bigint | null = null;
   private lastFlushNs: bigint | null = null;
+  private lastCatalogFlushNs: bigint | null = null;
   private nextReconnectAfterNs: bigint | null = null;
 
   private textFramesReceived = 0;
@@ -239,7 +243,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private lastLineFlush: FlushTicksResult | null = null;
   private lastCatalogFlush: FlushCatalogResult | null = null;
   private lastCatalogError: string | null = null;
-  private catalogDirty = false;
+  private catalogTaxonomyDirty = false;
+  private catalogEventsDirty = false;
   private catalogRevision = 0;
   private lastError: string | null = null;
   private wsMessageChain: Promise<void> = Promise.resolve();
@@ -393,10 +398,10 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   private getMaxSubscribedEvents(): number {
-    const parsed = Number(this.env.MAX_SUBSCRIBED_EVENTS || "120");
+    const parsed = Number(this.env.MAX_SUBSCRIBED_EVENTS || "250");
     return Number.isFinite(parsed) && parsed > 0
       ? Math.min(500, Math.trunc(parsed))
-      : 120;
+      : 250;
   }
 
   private getFlushIntervalMs(): number {
@@ -404,6 +409,14 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     return Number.isFinite(parsed) && parsed >= 10
       ? Math.trunc(parsed) * 1_000
       : 60_000;
+  }
+
+  private getCatalogEventFlushIntervalMs(): number {
+    const raw = this.env.CATALOG_EVENT_FLUSH_INTERVAL_SEC?.trim();
+    if (!raw) return 900_000;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return 900_000;
+    return Math.min(86_400, Math.trunc(parsed)) * 1_000;
   }
 
   private getRetentionMs(): number {
@@ -518,6 +531,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           error: this.lastError,
         });
       }
+      this.rebalancePrematchSubscriptions(defaultWallClock.nowMs());
     }
 
     this.pruneExpiredTicks();
@@ -773,9 +787,43 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.logStructured("info", entry.message, { ...entry });
   }
 
-  private markCatalogDirty(): void {
-    this.catalogDirty = true;
+  private markCatalogDirty(kind: "taxonomy" | "events"): void {
     this.catalogRevision += 1;
+    if (kind === "taxonomy") {
+      this.catalogTaxonomyDirty = true;
+    } else {
+      this.catalogEventsDirty = true;
+    }
+  }
+
+  private isNearPrematchKickoff(
+    startTimeUnix: number | null,
+    eventSec: number,
+  ): boolean {
+    return (
+      startTimeUnix === null ||
+      (eventSec >= startTimeUnix - 1_800 && eventSec <= startTimeUnix + 7_200)
+    );
+  }
+
+  private shouldFlushCatalog(forceCatalog: boolean, nowNs: bigint): boolean {
+    if (this.lastCatalogFlush === null && this.hasPersistedCatalogRows()) {
+      return true;
+    }
+    if (this.catalogTaxonomyDirty) {
+      return true;
+    }
+    if (!this.catalogEventsDirty) {
+      return false;
+    }
+    if (forceCatalog) {
+      return true;
+    }
+    return (
+      this.lastCatalogFlushNs === null ||
+      elapsedMsFromNs(this.lastCatalogFlushNs, nowNs) >=
+        this.getCatalogEventFlushIntervalMs()
+    );
   }
 
   private extractEventsAtPatchPath(
@@ -939,7 +987,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       });
     }
     if (changedRows > 0) {
-      this.markCatalogDirty();
+      this.markCatalogDirty("taxonomy");
     }
     const pending = this.pendingLineExtractions.drain(flavor);
     if (pending.length > 0) {
@@ -998,7 +1046,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       }
     });
     if (changedRows > 0) {
-      this.markCatalogDirty();
+      this.markCatalogDirty("taxonomy");
     }
 
     // Unsubscribe once hydrated so we don't re-stream 9k+ static league objects
@@ -1042,7 +1090,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       }
     });
     if (changedRows > 0) {
-      this.markCatalogDirty();
+      this.markCatalogDirty("taxonomy");
     }
 
     // Unsubscribe once hydrated so static sport dictionaries are fetched once per connect
@@ -1121,17 +1169,17 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           isBlocked: ev.isBlocked,
           sportId: ev.sportId,
           leagueId: ev.leagueId,
+          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
         });
-        if (
-          !this.subscribedIds.has(ev.eventId) &&
-          this.subscribedIds.size < maxSub
-        ) {
-          this.subscribedIds.add(ev.eventId);
-          newSubs.push(
-            liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
-          );
-        }
       }
+
+      const targetEvents = selectTargetSubscriptionEvents(liveEvents, {
+        flavor: this.flavor,
+        maxSubscribed: maxSub,
+        nowSec: Math.floor(nowMs / 1_000),
+        currentlySubscribed: this.subscribedIds,
+      });
+      const targetIds = new Set(targetEvents.map((e) => e.eventId));
 
       let changedRows = 0;
       this.ctx.storage.transactionSync(() => {
@@ -1157,29 +1205,52 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
                 );
           changedRows += recCur.rowsWritten ?? 0;
         } else {
+          // Only prune omitted prematch events whose kickoff is still >30m in the future (cancelled pre-kickoff);
+          // recently closed / kicked-off events stay retained until `pruneExpiredTicks` expires RETENTION_HOURS.
+          const futureCancelCutoffSec = Math.floor(nowMs / 1_000) + 1_800;
           const recCur =
             liveNow.size > 0
               ? this.ctx.storage.sql.exec(
                   `DELETE FROM ppm_events
-                   WHERE event_id NOT IN (SELECT value FROM json_each(?))`,
+                   WHERE event_id NOT IN (SELECT value FROM json_each(?))
+                     AND start_time_unix IS NOT NULL
+                     AND start_time_unix > ?`,
                   JSON.stringify([...liveNow]),
+                  futureCancelCutoffSec,
                 )
-              : this.ctx.storage.sql.exec("DELETE FROM ppm_events");
+              : this.ctx.storage.sql.exec(
+                  `DELETE FROM ppm_events
+                   WHERE start_time_unix IS NOT NULL
+                     AND start_time_unix > ?`,
+                  futureCancelCutoffSec,
+                );
           changedRows += recCur.rowsWritten ?? 0;
         }
       });
       if (changedRows > 0) {
-        this.markCatalogDirty();
+        this.markCatalogDirty("events");
       }
 
-      for (const existingId of this.subscribedIds) {
-        if (!liveNow.has(existingId)) {
+      for (const existingId of [...this.subscribedIds]) {
+        if (!targetIds.has(existingId)) {
           this.subscribedIds.delete(existingId);
           this.coeffDocs.delete(existingId);
           this.clearEventLineSignatures(existingId);
-          this.eventState.delete(existingId);
           toUnsubscribe.push(
             liveCoefficientsTopic(existingId, this.getLineSet(), this.flavor),
+          );
+        }
+      }
+      for (const existingId of [...this.eventState.keys()]) {
+        if (!liveNow.has(existingId)) {
+          this.eventState.delete(existingId);
+        }
+      }
+      for (const ev of targetEvents) {
+        if (!this.subscribedIds.has(ev.eventId)) {
+          this.subscribedIds.add(ev.eventId);
+          newSubs.push(
+            liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
           );
         }
       }
@@ -1188,6 +1259,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
       }
     } else if (decoded.isDiff && decoded.patch) {
+      const removedMeta = new Map<number, LiveEventMeta>();
       const removedEventIds = new Set<number>();
       for (const op of decoded.patch) {
         if (op.op !== "remove") continue;
@@ -1196,6 +1268,9 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           const eid = Number(rmMatch[4]);
           if (Number.isSafeInteger(eid) && eid > 0) {
             removedEventIds.add(eid);
+            for (const ev of this.extractEventsAtPatchPath(op.path)) {
+              removedMeta.set(ev.eventId, ev);
+            }
           }
           continue;
         }
@@ -1209,6 +1284,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         ) {
           for (const ev of this.extractEventsAtPatchPath(op.path)) {
             removedEventIds.add(ev.eventId);
+            removedMeta.set(ev.eventId, ev);
           }
         }
       }
@@ -1265,6 +1341,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
               isBlocked: false,
               sportId,
               leagueId,
+              startTimeUnix: null,
             };
             prev.isBlocked = isBlocked;
             this.eventState.set(eid, prev);
@@ -1295,6 +1372,30 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         }
       }
 
+      const patchEventTsMs = decoded.ti?.t ?? nowMs;
+      const patchEventSec = Math.floor(patchEventTsMs / 1_000);
+      const retainRemovedEventIds = new Set<number>();
+      if (this.flavor === "prematch") {
+        for (const eid of removedEventIds) {
+          if (exitedEventIds.has(eid)) continue;
+          const startTimeUnix =
+            this.eventState.get(eid)?.startTimeUnix ??
+            removedMeta.get(eid)?.startTimeUnix ??
+            null;
+          if (this.isNearPrematchKickoff(startTimeUnix, patchEventSec)) {
+            retainRemovedEventIds.add(eid);
+            if (this.coeffDocs.has(eid)) {
+              this.snapshotClosingLines(
+                eid,
+                patchEventTsMs,
+                liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
+                decoded.rawSha256,
+              );
+            }
+          }
+        }
+      }
+
       const upserts = new Map<
         number,
         ReturnType<typeof extractLiveEventsFromEventData>[number]
@@ -1316,33 +1417,46 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       ) {
         this.ctx.storage.transactionSync(() => {
           for (const eid of removedEventIds) {
-            const cur =
-              this.flavor === "prematch"
-                ? this.ctx.storage.sql.exec(
-                    "DELETE FROM ppm_events WHERE event_id = ?",
-                    eid,
-                  )
-                : this.ctx.storage.sql.exec(
-                    "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
-                    nowMs,
-                    eid,
-                  );
-            changedRows += cur.rowsWritten ?? 0;
+            if (this.flavor === "prematch") {
+              if (retainRemovedEventIds.has(eid)) {
+                this.ctx.storage.sql.exec(
+                  "UPDATE ppm_events SET updated_at_ms = ? WHERE event_id = ?",
+                  nowMs,
+                  eid,
+                );
+              } else {
+                const cur = this.ctx.storage.sql.exec(
+                  "DELETE FROM ppm_events WHERE event_id = ?",
+                  eid,
+                );
+                changedRows += cur.rowsWritten ?? 0;
+              }
+            } else {
+              const cur = this.ctx.storage.sql.exec(
+                "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
+                nowMs,
+                eid,
+              );
+              changedRows += cur.rowsWritten ?? 0;
+            }
           }
           for (const eid of exitedEventIds) {
             if (removedEventIds.has(eid)) continue;
-            const cur =
-              this.flavor === "prematch"
-                ? this.ctx.storage.sql.exec(
-                    "DELETE FROM ppm_events WHERE event_id = ?",
-                    eid,
-                  )
-                : this.ctx.storage.sql.exec(
-                    "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
-                    nowMs,
-                    eid,
-                  );
-            changedRows += cur.rowsWritten ?? 0;
+            if (this.flavor === "prematch") {
+              // Retain closed prematch event metadata through RETENTION_HOURS for downstream CLV joins.
+              this.ctx.storage.sql.exec(
+                "UPDATE ppm_events SET updated_at_ms = ? WHERE event_id = ?",
+                nowMs,
+                eid,
+              );
+            } else {
+              const cur = this.ctx.storage.sql.exec(
+                "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
+                nowMs,
+                eid,
+              );
+              changedRows += cur.rowsWritten ?? 0;
+            }
           }
           for (const ev of upserts.values()) {
             changedRows += this.upsertEventRowSql(ev, nowMs);
@@ -1351,20 +1465,20 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       }
 
       for (const eid of removedEventIds) {
+        this.eventState.delete(eid);
         if (this.subscribedIds.delete(eid)) {
           this.coeffDocs.delete(eid);
           this.clearEventLineSignatures(eid);
-          this.eventState.delete(eid);
           toUnsubscribe.push(
             liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
           );
         }
       }
       for (const eid of exitedEventIds) {
+        this.eventState.delete(eid);
         if (this.subscribedIds.delete(eid)) {
           this.coeffDocs.delete(eid);
           this.clearEventLineSignatures(eid);
-          this.eventState.delete(eid);
           toUnsubscribe.push(
             liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
           );
@@ -1378,6 +1492,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           isBlocked: ev.isBlocked,
           sportId: ev.sportId,
           leagueId: ev.leagueId,
+          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
         });
         if (
           !this.subscribedIds.has(ev.eventId) &&
@@ -1394,13 +1509,69 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
       }
       if (changedRows > 0) {
-        this.markCatalogDirty();
+        this.markCatalogDirty("events");
       }
     }
 
     if (toUnsubscribe.length > 0) {
       this.unsubscribedCount += toUnsubscribe.length;
       this.sendText(`42["unsubscribe",${JSON.stringify(toUnsubscribe)}]`);
+    }
+  }
+
+  private rebalancePrematchSubscriptions(nowMs: number): void {
+    if (this.flavor !== "prematch" || !this.connected) return;
+    if (Object.keys(this.eventDataDoc).length === 0) return;
+
+    const liveEvents = extractLiveEventsFromEventData(this.eventDataDoc);
+    if (liveEvents.length === 0) return;
+
+    const maxSub = this.getMaxSubscribedEvents();
+    const targetEvents = selectTargetSubscriptionEvents(liveEvents, {
+      flavor: "prematch",
+      maxSubscribed: maxSub,
+      nowSec: Math.floor(nowMs / 1_000),
+      currentlySubscribed: this.subscribedIds,
+    });
+    const targetIds = new Set(targetEvents.map((e) => e.eventId));
+    const toUnsubscribe: string[] = [];
+    const newSubs: string[] = [];
+
+    for (const existingId of [...this.subscribedIds]) {
+      if (!targetIds.has(existingId)) {
+        this.subscribedIds.delete(existingId);
+        this.coeffDocs.delete(existingId);
+        this.clearEventLineSignatures(existingId);
+        toUnsubscribe.push(
+          liveCoefficientsTopic(existingId, this.getLineSet(), this.flavor),
+        );
+      }
+    }
+
+    for (const ev of targetEvents) {
+      if (!this.subscribedIds.has(ev.eventId)) {
+        const prev = this.eventState.get(ev.eventId);
+        this.eventState.set(ev.eventId, {
+          home: prev?.home ?? null,
+          away: prev?.away ?? null,
+          isBlocked: ev.isBlocked,
+          sportId: ev.sportId,
+          leagueId: ev.leagueId,
+          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
+        });
+        this.subscribedIds.add(ev.eventId);
+        newSubs.push(
+          liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
+        );
+      }
+    }
+
+    if (toUnsubscribe.length > 0) {
+      this.unsubscribedCount += toUnsubscribe.length;
+      this.sendText(`42["unsubscribe",${JSON.stringify(toUnsubscribe)}]`);
+    }
+    if (newSubs.length > 0) {
+      this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
     }
   }
 
@@ -1427,6 +1598,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       isBlocked: false,
       sportId: 0,
       leagueId: 0,
+      startTimeUnix: null,
     };
 
     const scoreChanged =
@@ -1487,6 +1659,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       isBlocked: false,
       sportId: 0,
       leagueId: 0,
+      startTimeUnix: null,
     };
     this.persistChangedMarketLines(
       eventId,
@@ -1640,7 +1813,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       cutoffSec,
     );
     if ((delCur.rowsWritten ?? 0) > 0) {
-      this.markCatalogDirty();
+      this.markCatalogDirty("events");
     }
   }
 
@@ -1771,11 +1944,14 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   /** Flush pending unflushed ticks and dirty reference catalogs to R2 via immutable chunks + ETag CAS. */
-  async flushNow(): Promise<FlushTicksResult> {
+  async flushNow(options?: {
+    readonly forceCatalog?: boolean;
+  }): Promise<FlushTicksResult> {
     if (this.flushInFlight !== null) {
       return this.flushInFlight;
     }
-    const promise = this.runFlushNow().finally(() => {
+    const forceCatalog = options?.forceCatalog === true;
+    const promise = this.runFlushNow(forceCatalog).finally(() => {
       if (this.flushInFlight === promise) {
         this.flushInFlight = null;
       }
@@ -1784,7 +1960,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     return promise;
   }
 
-  private async runFlushNow(): Promise<FlushTicksResult> {
+  private async runFlushNow(forceCatalog = false): Promise<FlushTicksResult> {
     const tickFlushOptions =
       this.flavor === "prematch"
         ? {
@@ -1935,18 +2111,17 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     }
 
     let catalogError: unknown = null;
-    if (
-      this.catalogDirty ||
-      (this.lastCatalogFlush === null && this.hasPersistedCatalogRows())
-    ) {
+    if (this.shouldFlushCatalog(forceCatalog, defaultMonotonicClock.nowNs())) {
       try {
         const revBefore = this.catalogRevision;
         const catalogResult = await this.flushCatalogNow();
         this.lastCatalogError = null;
         if (catalogResult !== null) {
+          this.lastCatalogFlushNs = defaultMonotonicClock.nowNs();
           this.lastCatalogFlush = catalogResult;
           if (this.catalogRevision === revBefore) {
-            this.catalogDirty = false;
+            this.catalogTaxonomyDirty = false;
+            this.catalogEventsDirty = false;
           }
           if (!catalogResult.skippedUnchanged) {
             this.logStructured("info", "flushed ppm reference catalog to R2", {
@@ -1957,7 +2132,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
             });
           }
         } else if (this.catalogRevision === revBefore) {
-          this.catalogDirty = false;
+          this.catalogTaxonomyDirty = false;
+          this.catalogEventsDirty = false;
         }
       } catch (err) {
         catalogError = err;
