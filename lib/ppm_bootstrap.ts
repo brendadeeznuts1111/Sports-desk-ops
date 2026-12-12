@@ -42,6 +42,7 @@
  */
 
 import {
+  PPM_HARDCODED_MARKET_CODECS,
   resolvePpmMarketCodec,
   type PpmResolvedMarketCodec,
 } from "./ppm_market_codec.ts";
@@ -124,8 +125,8 @@ function asDecimal(value: unknown): number | null {
 export interface PpmBootstrapOptions {
   /**
    * Resolved wagerType catalog (`prematch.wagerTypes` / `live.wagerTypes` /
-   * `eventsMetadata.wagertypes`). Line-keyed shape is determined strictly from
-   * `wagerType.tp` via {@link PpmMarketShapeTracker} with no `marketId` fallback.
+   * `eventsMetadata.wagertypes`). Line-keyed shape is determined via
+   * {@link resolvePpmMarketCodec} and tracked via {@link PpmMarketShapeTracker}.
    */
   readonly wagerTypes: PpmWagerTypeCatalog;
   /** Optional logger override for once-per-snapshot missing-`tp` warnings. */
@@ -149,13 +150,12 @@ function pairPricesLikeBook(a: number | null, b: number | null): boolean {
 }
 
 function sideRole(
-  wagerType: PpmWagerTypeEntry | undefined,
   codec: PpmResolvedMarketCodec | null,
   side: number,
   lineKeyed: boolean,
 ): PpmSideRole | null {
   if (!lineKeyed) return null;
-  if (codec?.lineSubtype === "spread" || wagerType?.tp === 6) {
+  if (codec?.lineSubtype === "spread") {
     return side === 0 ? "quoted" : "other";
   }
   return side === 0 ? "over" : "under";
@@ -174,15 +174,20 @@ function parseMarketNode(
   period: string,
   node: unknown,
   wagerType: PpmWagerTypeEntry | undefined,
+  catalogNonEmpty: boolean,
   eventTracker: PpmMarketShapeTracker,
   snapshotTracker?: PpmMarketShapeTracker,
 ): PpmMarketPrices | null {
-  const shape = eventTracker.classify(marketId, wagerType);
-  snapshotTracker?.classify(marketId, wagerType);
   const codec =
     wagerType !== undefined ? resolvePpmMarketCodec(marketId, wagerType) : null;
-  const lineKeyed =
-    shape.kind === "line-keyed" || (codec?.isStandardLineMarket ?? false);
+  const lineKeyed = codec?.isStandardLineMarket ?? false;
+  const suppressMissingTp =
+    catalogNonEmpty &&
+    wagerType === undefined &&
+    PPM_HARDCODED_MARKET_CODECS.get(marketId) === "figureLess";
+  const classifyOpts = { lineKeyedOverride: lineKeyed, suppressMissingTp };
+  eventTracker.classify(marketId, wagerType, classifyOpts);
+  snapshotTracker?.classify(marketId, wagerType, classifyOpts);
   const refLine =
     isRecord(node) && typeof node.r === "number" && Number.isFinite(node.r)
       ? node.r
@@ -222,7 +227,7 @@ function parseMarketNode(
             key,
             line: lineKeyed && numeric ? numericKey : null,
             side,
-            role: sideRole(wagerType, codec, side, lineKeyed),
+            role: sideRole(codec, side, lineKeyed),
             decimal,
           });
         });
@@ -238,7 +243,7 @@ function parseMarketNode(
               key,
               line: numeric ? numericKey : null,
               side,
-              role: sideRole(wagerType, codec, side, true),
+              role: sideRole(codec, side, true),
               decimal,
             });
           }
@@ -298,6 +303,7 @@ function parseEventEntry(
       shapeCounters: eventTracker.snapshot(),
     };
   }
+  const catalogNonEmpty = options.wagerTypes.size > 0;
   const markets: PpmMarketPrices[] = [];
   for (const [periodKey, periodValue] of Object.entries(entry.c)) {
     // `m` is the full match; `h1`/`h2` and `s1`…`s13` are already the feed's
@@ -306,6 +312,7 @@ function parseEventEntry(
     const period = periodKey === "m" ? "full" : periodKey;
     if (!isRecord(periodValue)) continue;
     for (const [marketKey, node] of Object.entries(periodValue)) {
+      if (!/^[1-9]\d*$/.test(marketKey)) continue;
       const marketId = Number(marketKey);
       if (!Number.isSafeInteger(marketId) || marketId <= 0) continue;
       const parsed = parseMarketNode(
@@ -313,6 +320,7 @@ function parseEventEntry(
         period,
         node,
         options.wagerTypes.get(marketId),
+        catalogNonEmpty,
         eventTracker,
         snapshotTracker,
       );

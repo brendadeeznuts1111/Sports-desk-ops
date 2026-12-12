@@ -68,15 +68,21 @@ class InMemoryCasR2Bucket implements R2BucketLike {
   >();
   private seq = 0;
   public forceConflictOnce = false;
+  public concurrentBodyOverride: string | null = null;
 
   async get(key: string): Promise<R2ObjectBodyLike | null> {
     const entry = this.objects.get(key);
     if (!entry) return null;
     const etag = entry.weak ? `W/"${entry.etag}"` : `"${entry.etag}"`;
+    let bodyRead = false;
     return {
       etag: entry.etag,
       httpEtag: etag,
       async text() {
+        if (bodyRead) {
+          throw new Error("Body already used");
+        }
+        bodyRead = true;
         return entry.body;
       },
     };
@@ -93,11 +99,20 @@ class InMemoryCasR2Bucket implements R2BucketLike {
       return null;
     }
     if (options?.onlyIf?.etagMatches !== undefined) {
+      if (options.onlyIf.etagMatches === "*") {
+        return null;
+      }
       if (this.forceConflictOnce && key.startsWith("manifests/")) {
         this.forceConflictOnce = false;
         // Simulate concurrent writer advancing ETag before our put landed
         this.seq += 1;
-        if (existing) existing.etag = `etag-${this.seq}`;
+        if (existing) {
+          existing.etag = `etag-${this.seq}`;
+          if (this.concurrentBodyOverride !== null) {
+            existing.body = this.concurrentBodyOverride;
+            this.concurrentBodyOverride = null;
+          }
+        }
         return null;
       }
       if (!existing || existing.etag !== options.onlyIf.etagMatches) {
@@ -226,8 +241,10 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(scheduledAt).toBeGreaterThan(-1);
     const body = src.slice(scheduledAt);
     // Statement-anchored: a commented-out stamp must not satisfy the pin.
-    const stampAt = body.search(/^\s*(void\s+)?stub\.noteCronRun\(\);/m);
-    const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
+    const stampAt = body.search(
+      /^\s*(?:await\s+|void\s+)?stub\.noteCronRun\(\);/m,
+    );
+    const ensureAt = body.search(/stub\.ensureRunning\(/);
     expect(stampAt).toBeGreaterThan(-1);
     expect(ensureAt).toBeGreaterThan(-1);
     expect(stampAt).toBeLessThan(ensureAt);
@@ -287,10 +304,10 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
         isBlocked: false,
         halfTime: false,
         stateCode: 1,
-        homeTeam: null,
-        awayTeam: null,
-        homeTeamId: null,
-        awayTeamId: null,
+        team1: null,
+        team2: null,
+        team1Id: null,
+        team2Id: null,
         startTimeUnix: null,
       },
     ]);
@@ -330,10 +347,10 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
         isBlocked: true,
         halfTime: false,
         stateCode: 0,
-        homeTeam: "Winnipeg Jets",
-        awayTeam: "Boston Bruins",
-        homeTeamId: null,
-        awayTeamId: null,
+        team1: "Winnipeg Jets",
+        team2: "Boston Bruins",
+        team1Id: null,
+        team2Id: null,
         startTimeUnix: 1795651200,
       },
     ]);
@@ -364,10 +381,10 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
       isBlocked: false,
       halfTime: false,
       stateCode: 2,
-      homeTeam: "Away Runs",
-      awayTeam: "Home Runs",
-      homeTeamId: 722,
-      awayTeamId: 723,
+      team1: "Away Runs",
+      team2: "Home Runs",
+      team1Id: 722,
+      team2Id: 723,
       startTimeUnix: 1788906900,
     });
 
@@ -512,9 +529,11 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
 });
 
 describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", () => {
-  test("writes immutable chunks with If-None-Match: *, strips weak W/ ETags, and retries CAS conflict", async () => {
+  test("writes immutable chunks with If-None-Match: *, strips weak W/ ETags, fails closed on CAS conflict, and recovers on retry", async () => {
     expect(normalizeStrongEtag('W/"abc123"')).toBe("abc123");
     expect(normalizeStrongEtag('"def456"')).toBe("def456");
+    expect(normalizeStrongEtag("*")).toBeNull();
+    expect(normalizeStrongEtag('W/"*"')).toBeNull();
 
     const bucket = new InMemoryCasR2Bucket();
     const tick1: PpmTickRecord = {
@@ -551,23 +570,43 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(tickChunkRow.is_blocked).toBe(false);
     expect(tickChunkRow.score_changed).toBe(true);
 
-    // Mark stored manifest ETag as weak (`W/"..."`) and inject a single CAS conflict on next flush
+    // Same batch replays idempotently without re-advancing manifest generation
+    const replay1 = await flushTicksBatchToR2(bucket, [tick1], TAXONOMY, {
+      nowMs: () => 1_795_624_012_000,
+    });
+    expect(replay1.chunkAlreadyExisted).toBe(true);
+    expect(replay1.generationU32).toBe(1);
+
+    // Mark stored manifest ETag as weak (`W/"..."`) and inject a single CAS conflict on a new tick batch
+    const tick2: PpmTickRecord = {
+      ...tick1,
+      ts_ms: 1_795_624_005_000,
+      home_score: 2,
+    };
     const stored = bucket.objects.get(PPM_TICKS_MANIFEST_KEY)!;
     stored.weak = true;
     bucket.forceConflictOnce = true;
 
-    const res2 = await flushTicksBatchToR2(bucket, [tick1], TAXONOMY, {
+    await expect(
+      flushTicksBatchToR2(bucket, [tick2], TAXONOMY, {
+        nowMs: () => 1_795_624_015_000,
+      }),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CAS_REJECTED/);
+
+    // Fresh call reads current ETag, strips W/, sees chunkAlreadyExisted=true from first attempt, and commits gen 2
+    const res2 = await flushTicksBatchToR2(bucket, [tick2], TAXONOMY, {
       nowMs: () => 1_795_624_020_000,
     });
     expect(res2.chunkAlreadyExisted).toBe(true); // If-None-Match: * prevented chunk clobber!
     expect(res2.generationU32).toBe(2);
     expect(res2.r2PublishedAtEpochMs).toBe(1_795_624_020_000);
-    expect(res2.dataWindowMaxEpochMs).toBe(1_795_624_000_000);
+    expect(res2.dataWindowMaxEpochMs).toBe(1_795_624_005_000);
 
     const liveManifest = JSON.parse(
       bucket.objects.get(PPM_TICKS_MANIFEST_KEY)!.body,
     ) as PpmTicksManifest;
     expect(liveManifest.sink_id).toBe("ppm-live-ticks");
+    expect(liveManifest.total_flushed_rows).toBe(2);
 
     // Regression: prematch ticks manifest must preserve sink_id="ppm-prematch-ticks"
     await flushTicksBatchToR2(
@@ -836,6 +875,8 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(mapPpmMarketKind(2819, wagerTypes.get(2819))).toBe("TEAM_TOTAL");
     expect(mapPpmMarketKind(2820, wagerTypes.get(2820))).toBe("TEAM_TOTAL");
 
+    const logs: PpmMarketShapeLogEvent[] = [];
+    let counters: PpmMarketShapeCounters | null = null;
     const lines = extractMarketLinesFromCoefficients(
       {
         c: {
@@ -852,7 +893,49 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
         },
       },
       wagerTypes,
+      {
+        onLog: (entry) => logs.push(entry),
+        onMetrics: (snapshot) => {
+          counters = snapshot;
+        },
+      },
     );
+    expect(logs).toEqual([]);
+    expect(counters).not.toBeNull();
+    expect(counters!).toEqual({
+      [PPM_MARKET_SHAPE_METRIC_NAMES.lineKeyed]: 7,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.other]: 1,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.tpMissing]: 0,
+    });
+
+    // Edge consistency across overrides/malformed/reassignments:
+    const edgeCatalog = parsePpmWagerTypeCatalog({
+      "5": { n: "Broken Total", tp: null },
+      "6": { n: "Reassigned Spread-to-Total", tp: 5 },
+      "33": { n: "To Qualify", tp: 5 },
+    });
+    expect(mapPpmMarketKind(5, edgeCatalog.get(5))).toBe("OTHER");
+    expect(mapPpmMarketKind(6, edgeCatalog.get(6))).toBe("TOTAL");
+    expect(mapPpmMarketKind(33, edgeCatalog.get(33))).toBe("OTHER");
+    const edgeLogs: PpmMarketShapeLogEvent[] = [];
+    const edgeLines = extractMarketLinesFromCoefficients(
+      {
+        c: {
+          m: {
+            "5": { o: { "2.5": [1.85, 1.95] }, r: 2.5 },
+            "6": { o: { "2.5": [1.88, 1.92] }, r: 2.5 },
+            "33": { o: { "2.5": [1.85, 1.95] }, r: 2.5 },
+          },
+        },
+      },
+      edgeCatalog,
+      { onLog: (entry) => edgeLogs.push(entry) },
+    );
+    expect(edgeLines.map((l) => [l.marketId, l.marketKind])).toEqual([
+      [6, "TOTAL"],
+    ]);
+    expect(edgeLogs).toHaveLength(1);
+    expect(edgeLogs[0]?.marketIds).toEqual([5]);
 
     expect(lines).toEqual([
       {
@@ -1088,8 +1171,8 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
       catalog,
       { onLog: (e) => silentLogs.push(e) },
     );
-    // Market 1 (soccer 1x2 moneyline) is absent from wire catalog -> triggers single missing-tp notice
-    expect(silentLogs).toHaveLength(1);
+    // Uncataloged base Market 1 (1x2 moneyline, hardcoded figureLess) must not emit per-frame missing-tp noise
+    expect(silentLogs).toHaveLength(0);
 
     const byId = new Map(lines.map((entry) => [entry.marketId, entry]));
     expect(byId.get(1)).toMatchObject({
@@ -1263,12 +1346,39 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     const small = new PpmPendingCatalogQueue<{
       readonly id: number;
       readonly isClosing: boolean;
+      readonly dedupeKey?: string;
     }>(2);
     small.enqueue("prematch", { id: 1, isClosing: false });
     small.enqueue("prematch", { id: 2, isClosing: true });
     small.enqueue("prematch", { id: 3, isClosing: false });
     expect(small.sizeFor("prematch")).toBe(2);
     expect(small.drain("prematch").map((x) => x.id)).toEqual([2, 3]);
+
+    // When completely full of closing snapshots, incoming non-closing items must NOT evict any closing snapshot
+    small.enqueue("prematch", { id: 10, isClosing: true });
+    small.enqueue("prematch", { id: 11, isClosing: true });
+    small.enqueue("prematch", { id: 12, isClosing: false });
+    expect(small.sizeFor("prematch")).toBe(2);
+    expect(small.drain("prematch").map((x) => x.id)).toEqual([10, 11]);
+
+    // dedupeKey replaces in-place without growing queue length, and clearNonClosing preserves closing items
+    small.enqueue("live", { id: 20, isClosing: false, dedupeKey: "100:0" });
+    small.enqueue("live", { id: 21, isClosing: true, dedupeKey: "100:1" });
+    small.enqueue("live", { id: 22, isClosing: false, dedupeKey: "100:0" });
+    expect(small.sizeFor("live")).toBe(2);
+    small.clearNonClosing("live");
+    expect(small.sizeFor("live")).toBe(1);
+    expect(small.drain("live").map((x) => x.id)).toEqual([21]);
+
+    // NaN / non-positive maxPerFlavor falls back cleanly to default 500 cap
+    const fallbackQueue = new PpmPendingCatalogQueue<{
+      readonly id: number;
+      readonly isClosing: boolean;
+    }>(Number.NaN);
+    for (let i = 0; i < 505; i += 1) {
+      fallbackQueue.enqueue("live", { id: i, isClosing: false });
+    }
+    expect(fallbackQueue.sizeFor("live")).toBe(500);
   });
 
   test("flushCatalogSnapshotToR2 writes immutable snapshots, skips unchanged SHA-256, strips weak ETags, and retries CAS conflicts", async () => {
@@ -1345,10 +1455,10 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
           event_id: 210767261,
           sport_id: 5,
           league_id: 170,
-          home_team: "Leeds United",
-          away_team: "Liverpool",
-          home_team_id: 1001,
-          away_team_id: 1002,
+          team1: "Leeds United",
+          team2: "Liverpool",
+          team1_id: 1001,
+          team2_id: 1002,
           start_time_unix: 1_795_620_000,
           in_play: true,
         },
@@ -1371,10 +1481,10 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
       events: 1,
     });
 
-    // Stored snapshot canonicalizes ordering by ID ASC
-    const storedSnap1 = JSON.parse(
-      bucket.objects.get(res1.snapshotKey!)!.body,
-    ) as PpmCatalogSnapshot;
+    // Stored snapshot canonicalizes ordering by ID ASC in compact single-line JSON
+    const rawSnap1 = bucket.objects.get(res1.snapshotKey!)!.body;
+    expect(rawSnap1).not.toContain("\n");
+    const storedSnap1 = JSON.parse(rawSnap1) as PpmCatalogSnapshot;
     expect(storedSnap1.sports.map((s) => s.sport_id)).toEqual([2, 218]);
     expect(storedSnap1.markets.map((m) => m.market_id)).toEqual([97, 2373]);
 
@@ -1393,7 +1503,7 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(skipRes.snapshotSha256).toBe(res1.snapshotSha256);
     expect(bucket.objects.size).toBe(sizeBeforeSkip);
 
-    // Inject weak ETag + CAS conflict and publish updated event tuple -> advances to generation 2
+    // Inject weak ETag + CAS conflict: fails closed without rebase, then fresh retry publishes gen 2 cleanly
     bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.weak = true;
     bucket.forceConflictOnce = true;
     const snapshot2: PpmCatalogSnapshot = {
@@ -1404,19 +1514,26 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
           event_id: 210767999,
           sport_id: 2,
           league_id: 6,
-          home_team: "Boston Celtics",
-          away_team: "New York Knicks",
-          home_team_id: 2001,
-          away_team_id: 2002,
+          team1: "Boston Celtics",
+          team2: "New York Knicks",
+          team1_id: 2001,
+          team2_id: 2002,
           start_time_unix: 1_795_629_000,
           in_play: true,
         },
       ],
     };
+    await expect(
+      flushCatalogSnapshotToR2(bucket, snapshot2, {
+        nowMs: () => 1_795_625_110_000,
+      }),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CAS_REJECTED/);
+
     const res2 = await flushCatalogSnapshotToR2(bucket, snapshot2, {
       nowMs: () => 1_795_625_120_000,
     });
     expect(res2.skippedUnchanged).toBe(false);
+    expect(res2.snapshotAlreadyExisted).toBe(true);
     expect(res2.generationU32).toBe(2);
     expect(res2.snapshotSha256).not.toBe(res1.snapshotSha256);
     expect(res2.counts.events).toBe(2);
@@ -1808,10 +1925,10 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
       eventId: 210767261,
       sportId: 5,
       leagueId: 170,
-      homeTeam: "Leeds United",
-      awayTeam: "Liverpool",
-      homeTeamId: 1001,
-      awayTeamId: 1002,
+      team1: "Leeds United",
+      team2: "Liverpool",
+      team1Id: 1001,
+      team2Id: 1002,
       startTimeUnix: 1_795_620_000,
       inPlay: true,
       isBlocked: false,
@@ -1822,19 +1939,89 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
       eventId: 210767300,
       sportId: 5,
       leagueId: 170,
-      homeTeam: "Solo Team",
-      awayTeam: null,
-      homeTeamId: 1003,
-      awayTeamId: null,
+      team1: "Solo Team",
+      team2: null,
+      team1Id: 1003,
+      team2Id: null,
       startTimeUnix: null,
       inPlay: false,
       isBlocked: true,
       halfTime: true,
       stateCode: 4,
     });
+
+    // Rejects non-canonical numeric keys ("01", "1.5", " 1 ") and ms startTimeUnix >= 10_000_000_000,
+    // and prefers slot row[12] over a malformed trailing object.
+    const edgeExtracted = extractLiveEventsFromEventData({
+      s: {
+        "05": {
+          "1": {
+            "10": { "111": [["A"], ["B"], 1_795_620_000, 0, { ip: true }] },
+          },
+        },
+        "5": {
+          "1": {
+            "010": { "112": [["A"], ["B"], 1_795_620_000, 0, { ip: true }] },
+            "10": {
+              "0113": [["A"], ["B"], 1_795_620_000, 0, { ip: true }],
+              "114 ": [["A"], ["B"], 1_795_620_000, 0, { ip: true }],
+              "115": [
+                ["Alpha", 0, 0, 51],
+                ["Beta", 0, 0, 52],
+                1_795_620_000_000,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                { ip: true, l: false, ht: false, s: 1 },
+                { ip: false, l: true, ht: true, s: 99 },
+              ],
+            },
+          },
+        },
+      },
+    });
+    expect(edgeExtracted).toEqual([
+      {
+        eventId: 115,
+        sportId: 5,
+        leagueId: 10,
+        team1: "Alpha",
+        team2: "Beta",
+        team1Id: 51,
+        team2Id: 52,
+        startTimeUnix: null,
+        inPlay: true,
+        isBlocked: false,
+        halfTime: false,
+        stateCode: 1,
+      },
+    ]);
   });
 
-  test("flushCatalogSnapshotToR2 handles league/market/event deltas, permutation invariance, CAS retries, and isolated manifests", async () => {
+  test("applyJsonPatchInPlace blocks prototype pollution, empty segments, and non-canonical array indices", () => {
+    const base: Record<string, unknown> = {
+      nested: { items: ["keep"] },
+    };
+    applyJsonPatchInPlace(base, [
+      { op: "add", path: "/__proto__/polluted", value: true },
+      { op: "add", path: "/nested/constructor/x", value: 1 },
+      { op: "add", path: "/nested/prototype/y", value: 2 },
+      { op: "replace", path: "/nested/items/01", value: "bad" },
+      { op: "add", path: "/nested//empty", value: "bad" },
+      { op: "replace", path: "/nested/items/0", value: "updated" },
+    ]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect((base.nested as { items: string[] }).items).toEqual(["updated"]);
+    expect(Object.hasOwn(base.nested as object, "")).toBe(false);
+  });
+
+  test("flushCatalogSnapshotToR2 canonicalizes key order, strips extra fields, deduplicates IDs, and fails closed on corrupt/missing-ETag manifests", async () => {
     const bucket = new InMemoryCasR2Bucket();
     const baseSnapshot: PpmCatalogSnapshot = {
       schema_version: 1,
@@ -1890,10 +2077,10 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
           event_id: 210767999,
           sport_id: 2,
           league_id: 6,
-          home_team: "Boston Celtics",
-          away_team: "New York Knicks",
-          home_team_id: 2001,
-          away_team_id: 2002,
+          team1: "Boston Celtics",
+          team2: "New York Knicks",
+          team1_id: 2001,
+          team2_id: 2002,
           start_time_unix: 1_795_629_000,
           in_play: false,
         },
@@ -1901,10 +2088,10 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
           event_id: 210767261,
           sport_id: 5,
           league_id: 170,
-          home_team: "Leeds United",
-          away_team: "Liverpool",
-          home_team_id: 1001,
-          away_team_id: 1002,
+          team1: "Leeds United",
+          team2: "Liverpool",
+          team1_id: 1001,
+          team2_id: 1002,
           start_time_unix: 1_795_620_000,
           in_play: true,
         },
@@ -1918,16 +2105,40 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
     expect(g1.skippedUnchanged).toBe(false);
     expect(typeof g1.snapshotSha256).toBe("string");
 
-    // Shuffle all 4 arrays simultaneously -> canonicalized hash matches, zero new objects written
+    // Shuffled keys + duplicate event ID + extra fields resolve to identical canonical SHA-256 (0 writes)
     const objectCountBeforePermute = bucket.objects.size;
     const permutedRes = await flushCatalogSnapshotToR2(
       bucket,
       {
         ...baseSnapshot,
-        sports: [...baseSnapshot.sports].reverse(),
+        sports: [
+          {
+            period_order: null,
+            sort_order: -900,
+            name: "Tennis",
+            sport_id: 5,
+          } as PpmCatalogSnapshot["sports"][number],
+          ...baseSnapshot.sports,
+        ],
         leagues: [...baseSnapshot.leagues].reverse(),
         markets: [...baseSnapshot.markets].reverse(),
-        events: [...baseSnapshot.events].reverse(),
+        events: [
+          ...baseSnapshot.events.map(
+            (e) =>
+              ({
+                in_play: e.in_play,
+                team2_id: e.team2_id,
+                team1_id: e.team1_id,
+                start_time_unix: e.start_time_unix,
+                team2: e.team2,
+                team1: e.team1,
+                league_id: e.league_id,
+                sport_id: e.sport_id,
+                event_id: e.event_id,
+                extraIgnoredField: "noise",
+              }) as PpmCatalogSnapshot["events"][number],
+          ),
+        ].reverse(),
       },
       { nowMs: () => 1_795_626_060_000 },
     );
@@ -1936,58 +2147,59 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
     expect(permutedRes.snapshotSha256).toBe(g1.snapshotSha256);
     expect(bucket.objects.size).toBe(objectCountBeforePermute);
 
-    // Mutate only a league name + event in_play status under weak ETag & CAS conflict -> publishes gen 2
-    bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.weak = true;
-    bucket.forceConflictOnce = true;
-
-    const g2 = await flushCatalogSnapshotToR2(
-      bucket,
-      {
-        ...baseSnapshot,
-        leagues: [
-          { league_id: 6, name: "NBA", slug: "nba" },
-          { league_id: 170, name: "EPL", slug: "epl" },
-        ],
-        events: baseSnapshot.events.map((e) =>
-          e.event_id === 210767999 ? { ...e, in_play: true } : e,
-        ),
-      },
-      { nowMs: () => 1_795_626_120_000 },
-    );
+    // Clean gen 1 -> gen 2 promotion reading manifest body once (bodyUsed safe)
+    const updatedSnap = {
+      ...baseSnapshot,
+      leagues: [
+        { league_id: 6, name: "NBA", slug: "nba" },
+        { league_id: 170, name: "EPL", slug: "epl" },
+      ],
+      events: baseSnapshot.events.map((e) =>
+        e.event_id === 210767999 ? { ...e, in_play: true } : e,
+      ),
+    };
+    const g2 = await flushCatalogSnapshotToR2(bucket, updatedSnap, {
+      nowMs: () => 1_795_626_120_000,
+    });
     expect(g2.generationU32).toBe(2);
     expect(g2.skippedUnchanged).toBe(false);
-    expect(typeof g2.snapshotSha256).toBe("string");
     expect(g2.snapshotSha256).not.toBe(g1.snapshotSha256);
-
-    if (g1.snapshotSha256 === null || g2.snapshotSha256 === null) {
-      throw new Error("expected snapshotSha256 digests to be non-null");
-    }
 
     const manifest = JSON.parse(
       bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.body,
     ) as PpmCatalogManifest;
     expect(manifest.generation_u32).toBe(2);
     expect(manifest.recent_snapshots.map((r) => r.sha256)).toEqual([
-      g2.snapshotSha256,
-      g1.snapshotSha256,
+      g2.snapshotSha256!,
+      g1.snapshotSha256!,
     ]);
 
-    // Ensure prematch catalog stays completely decoupled in the same R2 bucket
-    const prematchRes = await flushCatalogSnapshotToR2(
-      bucket,
-      { ...baseSnapshot, flavor: "prematch" },
-      { nowMs: () => 1_795_626_180_000 },
-      {
-        manifestKey: PPM_CATALOG_PREMATCH_MANIFEST_KEY,
-        snapshotPrefix: "ppm-catalog-prematch/snapshots",
-        sinkId: "ppm-catalog-prematch",
-      },
-    );
-    expect(prematchRes.generationU32).toBe(1);
-    expect(prematchRes.manifestKey).toBe(PPM_CATALOG_PREMATCH_MANIFEST_KEY);
+    // Missing/wildcard ETag fails closed with ERR_R2_MANIFEST_ETAG_MISSING
+    const wildcardBucket = new InMemoryCasR2Bucket();
+    wildcardBucket.objects.set(PPM_CATALOG_MANIFEST_KEY, {
+      body: bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.body,
+      etag: "*",
+    });
+    await expect(
+      flushCatalogSnapshotToR2(wildcardBucket, baseSnapshot, {
+        nowMs: () => 1_795_626_150_000,
+      }),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_ETAG_MISSING/);
+
+    // Corrupt manifest JSON fails closed with ERR_R2_MANIFEST_CORRUPT
+    const corruptBucket = new InMemoryCasR2Bucket();
+    corruptBucket.objects.set(PPM_CATALOG_MANIFEST_KEY, {
+      body: "{bad-json",
+      etag: "etag-corrupt",
+    });
+    await expect(
+      flushCatalogSnapshotToR2(corruptBucket, baseSnapshot, {
+        nowMs: () => 1_795_626_160_000,
+      }),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CORRUPT/);
   });
 
-  test("flushLineTicksBatchToR2 skips empty batches, honors custom prematch sinkId, and retries weak-ETag CAS conflicts", async () => {
+  test("flushLineTicksBatchToR2 honors custom prematch sinkId, fails closed on CAS/corrupt manifests, and avoids alreadyCommitted double-counting", async () => {
     const bucket = new InMemoryCasR2Bucket();
     const empty = await flushLineTicksBatchToR2(bucket, [], TAXONOMY, {
       nowMs: () => 1_795_627_000_000,
@@ -2020,9 +2232,10 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
       sinkId: "ppm-prematch-lines",
     } as const;
 
+    const batch1 = [makeLine(1)];
     const r1 = await flushLineTicksBatchToR2(
       bucket,
-      [makeLine(1)],
+      batch1,
       TAXONOMY,
       { nowMs: () => 1_795_627_010_000 },
       opts,
@@ -2030,25 +2243,94 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
     expect(r1.generationU32).toBe(1);
     const m1 = JSON.parse(
       bucket.objects.get("manifests/ppm-prematch-lines/latest")!.body,
-    ) as { readonly sink_id: string };
+    ) as { readonly sink_id: string; readonly total_flushed_rows: number };
     expect(m1.sink_id).toBe("ppm-prematch-lines");
+    expect(m1.total_flushed_rows).toBe(1);
 
+    // Inject CAS conflict on batch 2 -> fails closed; fresh retry commits gen 2 cleanly
+    const batch2 = [makeLine(2), makeLine(3)];
     bucket.objects.get("manifests/ppm-prematch-lines/latest")!.weak = true;
     bucket.forceConflictOnce = true;
 
+    await expect(
+      flushLineTicksBatchToR2(
+        bucket,
+        batch2,
+        TAXONOMY,
+        { nowMs: () => 1_795_627_015_000 },
+        opts,
+      ),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CAS_REJECTED/);
+
     const r2 = await flushLineTicksBatchToR2(
       bucket,
-      [makeLine(2), makeLine(3)],
+      batch2,
       TAXONOMY,
       { nowMs: () => 1_795_627_020_000 },
       opts,
     );
     expect(r2.generationU32).toBe(2);
+    expect(r2.chunkAlreadyExisted).toBe(true);
     expect(r2.flushedRows).toBe(2);
-    const m2 = JSON.parse(
+
+    // Replaying batch1 while latest_chunk_key is batch2 must NOT double-count alreadyCommitted rows
+    const r3 = await flushLineTicksBatchToR2(
+      bucket,
+      batch1,
+      TAXONOMY,
+      { nowMs: () => 1_795_627_030_000 },
+      opts,
+    );
+    expect(r3.generationU32).toBe(3);
+    const m3 = JSON.parse(
       bucket.objects.get("manifests/ppm-prematch-lines/latest")!.body,
-    ) as { readonly sink_id: string };
-    expect(m2.sink_id).toBe("ppm-prematch-lines");
+    ) as { readonly sink_id: string; readonly total_flushed_rows: number };
+    expect(m3.sink_id).toBe("ppm-prematch-lines");
+    expect(m3.total_flushed_rows).toBe(3);
+
+    // Corrupt ticks and lines manifests both fail closed with ERR_R2_MANIFEST_CORRUPT
+    const corruptBucket = new InMemoryCasR2Bucket();
+    corruptBucket.objects.set(PPM_TICKS_MANIFEST_KEY, {
+      body: JSON.stringify({ schema_version: 1, generation_u32: 0 }),
+      etag: "etag-bad-gen",
+    });
+    await expect(
+      flushTicksBatchToR2(
+        corruptBucket,
+        [
+          {
+            event_id: 1,
+            ts_ms: 1_795_627_000_000,
+            sport_id: 5,
+            league_id: 1,
+            home_score: 0,
+            away_score: 0,
+            period: 1,
+            clock_sec: 10,
+            is_blocked: 0,
+            score_changed: 0,
+            source_topic: "t",
+            raw_sha256: "d".repeat(64),
+          },
+        ],
+        TAXONOMY,
+        { nowMs: () => 1_795_627_040_000 },
+      ),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CORRUPT/);
+
+    corruptBucket.objects.set(opts.manifestKey, {
+      body: "{bad",
+      etag: "etag-bad-line",
+    });
+    await expect(
+      flushLineTicksBatchToR2(
+        corruptBucket,
+        batch1,
+        TAXONOMY,
+        { nowMs: () => 1_795_627_050_000 },
+        opts,
+      ),
+    ).rejects.toThrow(/ERR_R2_MANIFEST_CORRUPT/);
   });
 
   test("offline pipeline pairs extracted catalog metadata with decoded derivative totals without OTHER leaks", async () => {

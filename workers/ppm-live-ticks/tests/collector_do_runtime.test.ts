@@ -1,0 +1,1199 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  test,
+} from "bun:test";
+import { Database } from "bun:sqlite";
+
+import type {
+  R2BucketLike,
+  R2ObjectBodyLike,
+  R2ObjectHeadLike,
+  R2PutOptionsLike,
+} from "../src/r2_cas_flush.ts";
+import { PPM_DEFAULT_LINE_SET } from "../src/spandora_wire.ts";
+import { inspectSqliteReadOnly } from "../src/sqlite_inspect.ts";
+
+class MockDurableObject<E = unknown> {
+  protected ctx: DurableObjectState;
+  protected env: E;
+  constructor(ctx: DurableObjectState, env: E) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+}
+
+mock.module("cloudflare:workers", () => ({
+  DurableObject: MockDurableObject,
+}));
+
+let PpmLiveTicksCollectorDO!: typeof import("../src/collector_do.ts").PpmLiveTicksCollectorDO;
+let worker!: typeof import("../src/index.ts").default;
+
+beforeAll(async () => {
+  const doMod = await import("../src/collector_do.ts");
+  const idxMod = await import("../src/index.ts");
+  PpmLiveTicksCollectorDO = doMod.PpmLiveTicksCollectorDO;
+  worker = idxMod.default;
+});
+
+type SqlBinding = string | number | bigint | Uint8Array | null;
+
+function toSqlBinding(v: unknown): SqlBinding {
+  if (
+    v === null ||
+    v === undefined ||
+    typeof v === "string" ||
+    typeof v === "number" ||
+    typeof v === "bigint" ||
+    v instanceof Uint8Array
+  ) {
+    return v ?? null;
+  }
+  if (typeof v === "boolean") {
+    return v ? 1 : 0;
+  }
+  return JSON.stringify(v);
+}
+
+class RuntimeSqlAdapter {
+  readonly db: Database;
+
+  constructor(existingDb?: Database) {
+    this.db = existingDb ?? new Database(":memory:");
+  }
+
+  asSqlStorage(): SqlStorage {
+    const db = this.db;
+    const adapter = {
+      exec<T extends Record<string, SqlStorageValue>>(
+        query: string,
+        ...rawBindings: unknown[]
+      ): SqlStorageCursor<T> {
+        if (rawBindings.length > 100) {
+          throw new Error(
+            `too many SQL variables (${rawBindings.length} > 100)`,
+          );
+        }
+        const bindings = rawBindings.map(toSqlBinding);
+        const trimmed = query.trim();
+        const isQuery = /^(?:SELECT|PRAGMA|EXPLAIN|WITH)\b/i.test(trimmed);
+        if (isQuery) {
+          const rows = db.query(query).all(...bindings) as T[];
+          let index = 0;
+          return {
+            columnNames: rows[0] ? Object.keys(rows[0]) : [],
+            rowsRead: rows.length,
+            rowsWritten: 0,
+            raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
+              const mapped = rows.map((r) => Object.values(r) as U);
+              return mapped[Symbol.iterator]();
+            },
+            toArray: () => rows,
+            one: () => {
+              if (rows.length !== 1) {
+                throw new Error(`expected 1 row, got ${rows.length}`);
+              }
+              return rows[0]!;
+            },
+            next: () =>
+              index < rows.length
+                ? { value: rows[index++]!, done: false }
+                : { done: true },
+            [Symbol.iterator]() {
+              return rows[Symbol.iterator]();
+            },
+          };
+        }
+        const emptyCursor = (rowsWritten: number): SqlStorageCursor<T> => ({
+          columnNames: [],
+          rowsRead: 0,
+          rowsWritten,
+          raw<U extends SqlStorageValue[]>(): IterableIterator<U> {
+            return ([] as U[])[Symbol.iterator]();
+          },
+          toArray: () => [],
+          one: () => {
+            throw new Error("no rows returned");
+          },
+          next: () => ({ done: true }),
+          [Symbol.iterator]() {
+            return ([] as T[])[Symbol.iterator]();
+          },
+        });
+        if (bindings.length === 0 && trimmed.includes(";")) {
+          const statements = trimmed
+            .split(";")
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0);
+          if (statements.length > 1) {
+            db.exec(query);
+            return emptyCursor(0);
+          }
+        }
+        const res = db.query(query).run(...bindings);
+        return emptyCursor(Number(res.changes ?? 0));
+      },
+    };
+    return adapter as Partial<SqlStorage> as SqlStorage;
+  }
+}
+
+function coerceMock<T extends object>(value: object): T {
+  const assertType: (v: object) => asserts v is T = () => {};
+  assertType(value);
+  return value;
+}
+
+class RuntimeCasR2Bucket implements R2BucketLike {
+  readonly objects = new Map<
+    string,
+    { body: string; etag: string; weak?: boolean }
+  >();
+  private seq = 0;
+  public failPutForKey: ((key: string) => Error | null) | null = null;
+  public beforePutHook: ((key: string) => Promise<void>) | null = null;
+  public putCalls: string[] = [];
+
+  async get(key: string): Promise<R2ObjectBodyLike | null> {
+    const entry = this.objects.get(key);
+    if (!entry) return null;
+    const etag = entry.weak ? `W/"${entry.etag}"` : `"${entry.etag}"`;
+    let bodyRead = false;
+    return {
+      etag: entry.etag,
+      httpEtag: etag,
+      async text() {
+        if (bodyRead) {
+          throw new Error("Body already used");
+        }
+        bodyRead = true;
+        return entry.body;
+      },
+    };
+  }
+
+  async put(
+    key: string,
+    value:
+      string | ArrayBuffer | ArrayBufferView | ReadableStream | Blob | null,
+    options?: R2PutOptionsLike,
+  ): Promise<R2ObjectHeadLike | null> {
+    this.putCalls.push(key);
+    if (this.beforePutHook !== null) {
+      await this.beforePutHook(key);
+    }
+    if (this.failPutForKey !== null) {
+      const injected = this.failPutForKey(key);
+      if (injected !== null) throw injected;
+    }
+    const existing = this.objects.get(key);
+    if (options?.onlyIf?.etagDoesNotMatch === "*" && existing !== undefined) {
+      return null;
+    }
+    if (options?.onlyIf?.etagMatches !== undefined) {
+      if (
+        options.onlyIf.etagMatches === "*" ||
+        !existing ||
+        existing.etag !== options.onlyIf.etagMatches
+      ) {
+        return null;
+      }
+    }
+    this.seq += 1;
+    const nextEtag = `etag-${this.seq}`;
+    const body = typeof value === "string" ? value : "";
+    this.objects.set(key, { body, etag: nextEtag });
+    return { etag: nextEtag, httpEtag: `"${nextEtag}"` };
+  }
+}
+
+class MockWorkerWebSocket {
+  private readonly listeners = new Map<string, Array<(evt: unknown) => void>>();
+  public readonly sent: string[] = [];
+  public accepted = false;
+  public closedWith: {
+    code?: number | undefined;
+    reason?: string | undefined;
+  } | null = null;
+
+  addEventListener(type: string, listener: (evt: unknown) => void): void {
+    const arr = this.listeners.get(type) ?? [];
+    arr.push(listener);
+    this.listeners.set(type, arr);
+  }
+
+  accept(): void {
+    this.accepted = true;
+  }
+
+  send(payload: string): void {
+    this.sent.push(payload);
+  }
+
+  close(code?: number, reason?: string): void {
+    this.closedWith = { code, reason };
+  }
+
+  dispatchMessage(data: unknown): void {
+    for (const fn of this.listeners.get("message") ?? []) {
+      fn({ data });
+    }
+  }
+
+  dispatchClose(code: number): void {
+    for (const fn of this.listeners.get("close") ?? []) {
+      fn({ code });
+    }
+  }
+
+  dispatchError(): void {
+    for (const fn of this.listeners.get("error") ?? []) {
+      fn({});
+    }
+  }
+}
+
+function makeDoHarness(
+  name: string,
+  bucket: RuntimeCasR2Bucket,
+  existingDb?: Database,
+) {
+  const sqlAdapter = new RuntimeSqlAdapter(existingDb);
+  const sql = sqlAdapter.asSqlStorage();
+  const waitPromises: Promise<unknown>[] = [];
+  let alarmAt: number | null = null;
+
+  const state = {
+    id: {
+      name,
+      toString: () => `id:${name}`,
+      equals: () => false,
+    } as Partial<DurableObjectId> as DurableObjectId,
+    storage: {
+      sql,
+      transactionSync<T>(fn: () => T): T {
+        return sqlAdapter.db.transaction(fn)();
+      },
+      async setAlarm(scheduledTime: number | Date): Promise<void> {
+        alarmAt =
+          scheduledTime instanceof Date
+            ? scheduledTime.getTime()
+            : scheduledTime;
+      },
+      async getAlarm(): Promise<number | null> {
+        return alarmAt;
+      },
+      async deleteAlarm(): Promise<void> {
+        alarmAt = null;
+      },
+    } as Partial<DurableObjectStorage> as DurableObjectStorage,
+    waitUntil(promise: Promise<unknown>): void {
+      waitPromises.push(promise);
+    },
+    async blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T> {
+      const p = fn();
+      waitPromises.push(p);
+      return p;
+    },
+    abort(): void {},
+  } as Partial<DurableObjectState> as DurableObjectState;
+
+  const env = {
+    REPORTS_BUCKET: coerceMock<R2Bucket>(bucket),
+    OFFICE: "buckeye" as const,
+    SUPPLIER: "ganchrow" as const,
+    PARTNER_ID: "118" as const,
+    ENDPOINT: "ppm-live-ticks" as const,
+    PROVENANCE: "live_api" as const,
+    PPM_FEED_URL:
+      "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket" as const,
+    PPM_LINE_SET: PPM_DEFAULT_LINE_SET,
+    MAX_SUBSCRIBED_EVENTS: "120" as const,
+    RETENTION_HOURS: "24" as const,
+    FLUSH_INTERVAL_SEC: "60" as const,
+    TICKS_API_TOKEN: "test-runtime-bearer-token",
+  } as Partial<Env> as Env;
+
+  const instance = new PpmLiveTicksCollectorDO(state, env);
+
+  async function settle(): Promise<void> {
+    while (waitPromises.length > 0) {
+      const batch = waitPromises.splice(0, waitPromises.length);
+      await Promise.allSettled(batch);
+    }
+  }
+
+  return {
+    instance,
+    db: sqlAdapter.db,
+    sql,
+    env,
+    settle,
+    getAlarm: () => alarmAt,
+  };
+}
+
+function gzipTopicPayload(
+  payload: unknown,
+  isDiff = false,
+  ti?: { h?: string; t?: number },
+): Uint8Array {
+  const json = JSON.stringify({
+    isDiff,
+    payload,
+    ...(ti ? { ti } : {}),
+  });
+  return Bun.gzipSync(Buffer.from(json));
+}
+
+describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
+  const originalFetch = globalThis.fetch;
+  let sockets: MockWorkerWebSocket[] = [];
+
+  beforeEach(() => {
+    sockets = [];
+    globalThis.fetch = (async () => {
+      const sock = new MockWorkerWebSocket();
+      sockets.push(sock);
+      return Object.assign(new Response(null, { status: 200 }), {
+        webSocket: sock as Partial<WebSocket> as WebSocket,
+      });
+    }) as Partial<typeof fetch> as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  test("serializes concurrent WS binary frames and ignores events from stale sockets after reconnect", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const doHarness = makeDoHarness("partner-118-live", bucket);
+    await doHarness.settle();
+
+    await doHarness.instance.ensureRunning("live");
+    expect(sockets).toHaveLength(1);
+    const sock1 = sockets[0]!;
+
+    // Trigger socket 1 disconnect and immediate reconnect -> socket 2 becomes active
+    sock1.dispatchClose(1006);
+    await doHarness.instance.ensureRunning("live");
+    expect(sockets).toHaveLength(2);
+    const sock2 = sockets[1]!;
+
+    // Stale events emitted on sock1 must NOT disconnect or poison sock2
+    sock1.dispatchClose(1001);
+    sock1.dispatchError();
+    sock1.dispatchMessage('451-["live.sports",{"_placeholder":true}]');
+    expect(doHarness.instance.getStatus().connected).toBe(true);
+
+    // Fire two pairs of (451 header + binary attachment) back-to-back without awaiting between them.
+    // The wsMessageChain serializes execution so each header binds strictly to its paired binary frame.
+    const slowBlob = new Blob([
+      gzipTopicPayload({ "5": { n: "Soccer", o: -1100, po: "m" } }),
+    ]);
+    const leaguesBytes = gzipTopicPayload({
+      "170": { n: "Premier League", in: "premier-league" },
+    });
+
+    sock2.dispatchMessage('451-["live.sports",{"_placeholder":true}]');
+    sock2.dispatchMessage(slowBlob);
+    sock2.dispatchMessage('451-["live.leagues",{"_placeholder":true}]');
+    sock2.dispatchMessage(leaguesBytes);
+
+    await doHarness.settle();
+
+    expect(doHarness.instance.querySports([5])).toMatchObject([
+      { sport_id: 5, name: "Soccer" },
+    ]);
+    expect(doHarness.instance.queryLeagues([170])).toMatchObject([
+      { league_id: 170, name: "Premier League", slug: "premier-league" },
+    ]);
+  });
+
+  test("handles eventData full-snapshot reconciliation, diff add/kickoff/parent-removal, and closing-line snapshots across flavors", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+
+    // 1. Live flavor DO
+    const live = makeDoHarness("partner-118-live", bucket);
+    await live.settle();
+    await live.instance.ensureRunning("live");
+    const liveSock = sockets[0]!;
+
+    liveSock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    liveSock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "70": {
+              "170": {
+                "1001": [
+                  ["Arsenal", 0, 0, 11],
+                  ["Chelsea", 0, 0, 12],
+                  1_795_620_000,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: false, s: 1 },
+                ],
+                "1002": [
+                  ["Liverpool", 0, 0, 13],
+                  ["Everton", 0, 0, 14],
+                  1_795_620_100,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: false, s: 1 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    await live.settle();
+    expect(
+      live.instance.queryEvents().map((e) => [e.event_id, e.team1, e.in_play]),
+    ).toEqual([
+      [1001, "Arsenal", 1],
+      [1002, "Liverpool", 1],
+    ]);
+
+    // Diff add new event 1003, set 1001 in-play = 0 (numeric), remove entire league 170 on another sport? Here add 1003 in league 171 first
+    liveSock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    liveSock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          {
+            op: "add",
+            path: "/s/5/70/171/1003",
+            value: [
+              ["Real Madrid", 0, 0, 15],
+              ["Barcelona", 0, 0, 16],
+              1_795_621_000,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              { ip: 1, l: 0, ht: 0, s: 1 },
+            ],
+          },
+          { op: "replace", path: "/s/5/70/170/1001/12/ip", value: 0 },
+        ],
+        true,
+      ),
+    );
+    await live.settle();
+    expect(
+      live.instance.queryEvents().map((e) => [e.event_id, e.in_play]),
+    ).toEqual([
+      [1001, 0],
+      [1002, 1],
+      [1003, 1],
+    ]);
+
+    // Parent-subtree removal on /s/5/70/170 marks 1002 in_play = 0 while leaving 1003 live
+    liveSock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    liveSock.dispatchMessage(
+      gzipTopicPayload([{ op: "remove", path: "/s/5/70/170" }], true),
+    );
+    await live.settle();
+    expect(
+      live.instance.queryEvents({ inPlayOnly: true }).map((e) => e.event_id),
+    ).toEqual([1003]);
+
+    // Subsequent empty snapshot reconciles remaining live event 1003 -> in_play = 0
+    liveSock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    liveSock.dispatchMessage(gzipTopicPayload({ s: {} }));
+    await live.settle();
+    expect(live.instance.queryEvents({ inPlayOnly: true })).toEqual([]);
+
+    // 2. Prematch flavor DO: snapshots closing lines on kickoff (ip=1) and deletes finished/departed events
+    const pm = makeDoHarness("partner-118-prematch", bucket);
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const pmSock = sockets[1]!;
+
+    pmSock.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    pmSock.dispatchMessage(gzipTopicPayload({ "5": { n: "Total", tp: 5 } }));
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "2": {
+            "4": {
+              "6": {
+                "2001": [
+                  ["Celtics", 0, 0, 21],
+                  ["Knicks", 0, 0, 22],
+                  1_795_630_000,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: false, l: false, ht: false, s: 0 },
+                ],
+                "2002": [
+                  ["Lakers", 0, 0, 23],
+                  ["Heat", 0, 0, 24],
+                  1_795_631_000,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: 0, l: 0, ht: 0, s: 0 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.2001",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        m: { m: [0, 0], gp: 0, t: 0, tu: 1_795_629_900_000 },
+        c: { m: { "5": { r: 221.5, o: { "221.5": [1.91, 1.91] } } } },
+      }),
+    );
+    await pm.settle();
+
+    // Kickoff on 2001 (ip: 1): closing line snapshot saved and 2001 deleted from prematch ppm_events
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        [{ op: "replace", path: "/s/2/4/6/2001/12/ip", value: 1 }],
+        true,
+        { t: 1_795_630_000_000 },
+      ),
+    );
+    await pm.settle();
+
+    expect(pm.instance.queryEvents().map((e) => e.event_id)).toEqual([2002]);
+    expect(pm.instance.queryLines([2001], { closingOnly: true })).toHaveLength(
+      1,
+    );
+
+    // Full snapshot omitting 2002 deletes 2002 cleanly
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(gzipTopicPayload({ s: {} }));
+    await pm.settle();
+    expect(pm.instance.queryEvents()).toEqual([]);
+  });
+
+  test("persists flavor_divergent across arrival orders, migrates legacy table schema, and survives cold DO restart into R2 catalog", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+
+    // Pre-create ppm_wager_types WITHOUT flavor_divergent column to verify migration ALTER TABLE
+    const legacyDb = new Database(":memory:");
+    legacyDb.exec(`
+      CREATE TABLE ppm_wager_types (
+        market_id INTEGER PRIMARY KEY,
+        name TEXT,
+        short_name TEXT,
+        tp INTEGER,
+        mc_id INTEGER,
+        mc_name TEXT,
+        codec TEXT NOT NULL,
+        line_subtype TEXT,
+        is_standard_line INTEGER NOT NULL DEFAULT 0,
+        is_binary_packed INTEGER NOT NULL DEFAULT 0,
+        is_destroyed INTEGER NOT NULL DEFAULT 0,
+        updated_at_ms INTEGER NOT NULL
+      );
+    `);
+
+    // Order A: live DO receives live.wagerTypes first, then prematch.wagerTypes
+    const h1 = makeDoHarness("partner-118-live", bucket, legacyDb);
+    await h1.settle();
+    const cols = h1.db
+      .query("PRAGMA table_info(ppm_wager_types)")
+      .all() as Array<{ name: string }>;
+    expect(cols.some((c) => c.name === "flavor_divergent")).toBe(true);
+
+    await h1.instance.ensureRunning("live");
+    const sockA = sockets[0]!;
+    sockA.dispatchMessage('451-["live.wagerTypes",{}]');
+    sockA.dispatchMessage(
+      gzipTopicPayload({
+        "500": { n: "Market 500", tp: 5 },
+        "501": { n: "Market 501", tp: 6 },
+      }),
+    );
+    sockA.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    sockA.dispatchMessage(
+      gzipTopicPayload({
+        "500": { n: "Market 500", tp: 6 }, // diverges from live tp=5
+        "501": { n: "Market 501", tp: 6 },
+      }),
+    );
+    await h1.settle();
+
+    expect(
+      h1.instance.queryMarkets().map((m) => [m.market_id, m.flavor_divergent]),
+    ).toEqual([
+      [500, 1],
+      [501, 0],
+    ]);
+
+    // Cold DO restart on the same persisted SQLite database before any catalog R2 flush
+    const hRestart = makeDoHarness("partner-118-live", bucket, legacyDb);
+    await hRestart.settle();
+    const restartedStatus = hRestart.instance.getStatus();
+    expect(restartedStatus.running).toBe(true);
+    expect(restartedStatus.flavor).toBe("live");
+
+    // hasPersistedCatalogRows() triggers R2 catalog flush on restart even when catalogDirty=false
+    await hRestart.instance.flushNow();
+    const r2Catalog = hRestart.instance.getStatus().lastCatalogFlush;
+    expect(r2Catalog?.skippedUnchanged).toBe(false);
+    const snapJson = JSON.parse(
+      bucket.objects.get(r2Catalog!.snapshotKey!)!.body,
+    ) as { markets: Array<{ market_id: number; flavor_divergent: boolean }> };
+    expect(
+      snapJson.markets.map((m) => [m.market_id, m.flavor_divergent]),
+    ).toEqual([
+      [500, true],
+      [501, false],
+    ]);
+
+    // Order B: prematch DO receives live.wagerTypes BEFORE its own prematch.wagerTypes
+    const h2 = makeDoHarness("partner-118-prematch", bucket);
+    await h2.settle();
+    expect(h2.instance.getStatus().flavor).toBe("prematch");
+    await h2.instance.ensureRunning();
+    const sockB = sockets[1]!;
+    sockB.dispatchMessage('451-["live.wagerTypes",{}]');
+    sockB.dispatchMessage(
+      gzipTopicPayload({
+        "500": { n: "Market 500", tp: 5 },
+        "501": { n: "Market 501", tp: 6 },
+      }),
+    );
+    sockB.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    sockB.dispatchMessage(
+      gzipTopicPayload({
+        "500": { n: "Market 500", tp: 6 },
+        "501": { n: "Market 501", tp: 6 },
+      }),
+    );
+    await h2.settle();
+    expect(
+      h2.instance.queryMarkets().map((m) => [m.market_id, m.flavor_divergent]),
+    ).toEqual([
+      [500, 1],
+      [501, 0],
+    ]);
+  });
+
+  test("pruneExpiredTicks preserves in_play=1 and future start_time_unix events while deleting expired past rows", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-prematch", bucket);
+    await h.settle();
+    await h.instance.ensureRunning("prematch");
+    await h.instance.flushNow();
+
+    const oldUpdatedMs = Date.now() - 48 * 3_600_000;
+    const futureSec = Math.floor(Date.now() / 1_000) + 7_200;
+    const pastSec = Math.floor(Date.now() / 1_000) - 48 * 3_600;
+
+    h.db.run(
+      `INSERT INTO ppm_events (event_id, sport_id, league_id, team1, team2, team1_id, team2_id, start_time_unix, in_play, updated_at_ms)
+       VALUES (1, 5, 10, 'Live A', 'Live B', 1, 2, ?, 1, ?),
+              (2, 5, 10, 'Future A', 'Future B', 3, 4, ?, 0, ?),
+              (3, 5, 10, 'Expired A', 'Expired B', 5, 6, ?, 0, ?)`,
+      [pastSec, oldUpdatedMs, futureSec, oldUpdatedMs, pastSec, oldUpdatedMs],
+    );
+
+    await h.instance.alarm();
+    expect(h.instance.queryEvents().map((e) => e.event_id)).toEqual([1, 2]);
+  });
+
+  test("flushNow enforces single-flight mutex, sink error isolation, lastCatalogError tracking, and catalogRevision mutation guard", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-live", bucket);
+    await h.settle();
+    await h.instance.ensureRunning("live");
+    const sock = sockets[0]!;
+
+    h.db.run(
+      `INSERT INTO ppm_live_ticks (event_id, ts_ms, sport_id, league_id, home_score, away_score, period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256, flushed)
+       VALUES (1001, 1795624000000, 5, 170, 1, 0, 1, 60, 0, 1, 't', '${"a".repeat(64)}', 0)`,
+    );
+    h.db.run(
+      `INSERT INTO ppm_line_ticks (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed)
+       VALUES (1001, 1795624000000, '${PPM_DEFAULT_LINE_SET}', 'live', 5, 170, 5, 'TOTAL', 'FG', 2.5, 1.9, 1.9, 0, 't', '${"b".repeat(64)}', 0)`,
+    );
+    sock.dispatchMessage('451-["live.sports",{}]');
+    sock.dispatchMessage(gzipTopicPayload({ "5": { n: "Soccer" } }));
+    await h.settle();
+
+    // Concurrent flushNow() shares one in-flight execution and runs catalog mutation mid-flush
+    let resolveHook!: () => void;
+    let triggerConcurrentEdit = true;
+    bucket.beforePutHook = async (key) => {
+      if (triggerConcurrentEdit && key.startsWith("manifests/ppm-catalog/")) {
+        triggerConcurrentEdit = false;
+        const pause = new Promise<void>((r) => {
+          resolveHook = r;
+        });
+        sock.dispatchMessage('451-["live.sports",{}]');
+        sock.dispatchMessage(
+          gzipTopicPayload({
+            "5": { n: "Soccer" },
+            "2": { n: "Basketball" },
+          }),
+        );
+        await h.settle();
+        resolveHook();
+        await pause;
+      }
+    };
+
+    const p1 = h.instance.flushNow();
+    const p2 = h.instance.flushNow();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual(r2);
+    expect(r1.generationU32).toBe(1);
+    expect(
+      bucket.putCalls.filter((k) => k === "manifests/ppm-live-ticks/latest"),
+    ).toHaveLength(1);
+
+    // Concurrent sports edit bumped catalogRevision during flushNow, so next flush still publishes sport 2!
+    bucket.beforePutHook = null;
+    await h.instance.flushNow();
+    const latestCat = JSON.parse(
+      bucket.objects.get(h.instance.getStatus().lastCatalogFlush!.snapshotKey!)!
+        .body,
+    ) as { counts: { sports: number } };
+    expect(latestCat.counts.sports).toBe(2);
+
+    // Failing ticks manifest must NOT prevent lines or catalog from flushing
+    h.db.run(
+      `INSERT INTO ppm_live_ticks (event_id, ts_ms, sport_id, league_id, home_score, away_score, period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256, flushed)
+       VALUES (1001, 1795624010000, 5, 170, 2, 0, 1, 70, 0, 1, 't', '${"c".repeat(64)}', 0)`,
+    );
+    h.db.run(
+      `INSERT INTO ppm_line_ticks (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed)
+       VALUES (1001, 1795624010000, '${PPM_DEFAULT_LINE_SET}', 'live', 5, 170, 5, 'TOTAL', 'FG', 2.75, 1.9, 1.9, 0, 't', '${"d".repeat(64)}', 0)`,
+    );
+    sock.dispatchMessage('451-["live.sports",{}]');
+    sock.dispatchMessage(
+      gzipTopicPayload({
+        "5": { n: "Soccer" },
+        "2": { n: "Basketball" },
+        "4": { n: "Hockey" },
+      }),
+    );
+    await h.settle();
+
+    bucket.failPutForKey = (k) =>
+      k === "manifests/ppm-live-ticks/latest"
+        ? new Error("injected ticks manifest failure")
+        : null;
+    await expect(h.instance.flushNow()).rejects.toThrow(
+      /injected ticks manifest failure/,
+    );
+    expect(h.instance.getStatus().ticksUnflushed).toBe(1);
+    expect(h.instance.getStatus().lineTicksUnflushed).toBe(0);
+    expect(h.instance.getStatus().lastCatalogFlush?.counts.sports).toBe(3);
+
+    // Failing catalog manifest sets lastCatalogError while flushNow still returns ticks cleanly
+    bucket.failPutForKey = (k) =>
+      k === "manifests/ppm-catalog/latest"
+        ? new Error("injected catalog manifest failure")
+        : null;
+    sock.dispatchMessage('451-["live.sports",{}]');
+    sock.dispatchMessage(gzipTopicPayload({ "1": { n: "Football" } }));
+    await h.settle();
+
+    const okTicks = await h.instance.flushNow();
+    expect(okTicks.flushedRows).toBe(1);
+    expect(h.instance.getStatus().lastCatalogError).toContain(
+      "injected catalog manifest failure",
+    );
+
+    // Clearing error and retrying flush succeeds and resets lastCatalogError to null
+    bucket.failPutForKey = null;
+    await h.instance.flushNow();
+    expect(h.instance.getStatus().lastCatalogError).toBeNull();
+    expect(h.instance.getStatus().lastCatalogFlush?.counts.sports).toBe(4);
+  });
+
+  test("json_each queries handle >100 IDs cleanly and EXPLAIN QUERY PLAN uses indexes with zero TEMP B-TREE", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-live", bucket);
+    await h.settle();
+
+    const ids150 = Array.from({ length: 150 }, (_, i) => i + 1);
+    const tx = h.db.transaction(() => {
+      for (const id of ids150) {
+        h.db.run(
+          "INSERT INTO ppm_sports (sport_id, name, sort_order, period_order, updated_at_ms) VALUES (?, ?, ?, null, 1)",
+          [id, `Sport-${id}`, -id],
+        );
+        h.db.run(
+          "INSERT INTO ppm_leagues (league_id, name, slug, updated_at_ms) VALUES (?, ?, ?, 1)",
+          [id, `League-${id}`, `league-${id}`],
+        );
+        h.db.run(
+          "INSERT INTO ppm_wager_types (market_id, name, short_name, tp, mc_id, mc_name, codec, line_subtype, is_standard_line, is_binary_packed, is_destroyed, flavor_divergent, updated_at_ms) VALUES (?, ?, ?, 5, 1, 'MAIN_LINES', 'figureTotal', 'total', 1, 0, 0, 0, 1)",
+          [id, `Market-${id}`, `M_${id}`],
+        );
+        h.db.run(
+          "INSERT INTO ppm_events (event_id, sport_id, league_id, team1, team2, team1_id, team2_id, start_time_unix, in_play, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1)",
+          [
+            id,
+            (id % 5) + 1,
+            id,
+            `T1-${id}`,
+            `T2-${id}`,
+            id * 10,
+            id * 10 + 1,
+            1_795_600_000 + id,
+          ],
+        );
+        h.db.run(
+          "INSERT INTO ppm_live_ticks (event_id, ts_ms, sport_id, league_id, home_score, away_score, period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256, flushed) VALUES (?, 1795624000000, ?, ?, 1, 0, 1, 10, 0, 0, 't', 'a', 0)",
+          [id, (id % 5) + 1, id],
+        );
+        h.db.run(
+          "INSERT INTO ppm_line_ticks (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed) VALUES (?, 1795624000000, ?, 'live', ?, ?, ?, 'TOTAL', 'FG', 2.5, 1.9, 1.9, 0, 't', 'b', 0)",
+          [id, PPM_DEFAULT_LINE_SET, (id % 5) + 1, id, id],
+        );
+      }
+    });
+    tx();
+
+    expect(h.instance.querySports(ids150)).toHaveLength(150);
+    expect(h.instance.queryLeagues(ids150)).toHaveLength(150);
+    expect(h.instance.queryMarkets({ marketIds: ids150 })).toHaveLength(150);
+    expect(h.instance.queryEvents({ eventIds: ids150 })).toHaveLength(150);
+    expect(h.instance.queryTicks(ids150)).toHaveLength(150);
+    expect(h.instance.queryLines(ids150)).toHaveLength(150);
+
+    const unfilteredPlan = inspectSqliteReadOnly(
+      h.sql,
+      "explain",
+      `SELECT event_id, sport_id, league_id, team1, team2, team1_id, team2_id,
+              start_time_unix, in_play, updated_at_ms
+       FROM ppm_events
+       ORDER BY start_time_unix ASC, event_id ASC
+       LIMIT ?`,
+      [50],
+    );
+    if (unfilteredPlan.mode !== "explain") {
+      throw new Error("expected explain result");
+    }
+    const unfilteredDetails = unfilteredPlan.plan
+      .map((r) => String(r.detail ?? ""))
+      .join(" | ");
+    expect(unfilteredDetails).not.toContain("USE TEMP B-TREE");
+
+    const filteredPlan = inspectSqliteReadOnly(
+      h.sql,
+      "explain",
+      `SELECT event_id, sport_id, league_id, team1, team2, team1_id, team2_id,
+              start_time_unix, in_play, updated_at_ms
+       FROM ppm_events
+       WHERE sport_id = ?
+       ORDER BY start_time_unix ASC, event_id ASC
+       LIMIT ?`,
+      [2, 50],
+    );
+    if (filteredPlan.mode !== "explain") {
+      throw new Error("expected explain result");
+    }
+    const filteredDetails = filteredPlan.plan
+      .map((r) => String(r.detail ?? ""))
+      .join(" | ");
+    expect(filteredDetails).not.toContain("USE TEMP B-TREE");
+  });
+
+  test("Worker HTTP router enforces auth, validates query params, serves /health /sports /markets /events /ticks /flush, and scheduled() wakes both flavors", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const live = makeDoHarness("partner-118-live", bucket);
+    const prematch = makeDoHarness("partner-118-prematch", bucket);
+    await Promise.all([live.settle(), prematch.settle()]);
+
+    const callOrder: Array<{ flavor: string; op: string }> = [];
+    const makeStub = (
+      flavorName: "live" | "prematch",
+      h: ReturnType<typeof makeDoHarness>,
+    ) => ({
+      noteCronRun: () => {
+        callOrder.push({ flavor: flavorName, op: "noteCronRun" });
+        return h.instance.noteCronRun();
+      },
+      ensureRunning: async (f?: "live" | "prematch") => {
+        callOrder.push({ flavor: flavorName, op: "ensureRunning" });
+        return h.instance.ensureRunning(f);
+      },
+      analyzeIfStale: () => h.instance.analyzeIfStale(),
+      getStatus: () => h.instance.getStatus(),
+      queryTicks: (
+        ids: number[],
+        fromMs?: number,
+        toMs?: number,
+        limit?: number,
+      ) => h.instance.queryTicks(ids, fromMs, toMs, limit),
+      queryLines: (
+        ids: number[],
+        opts?: Parameters<typeof h.instance.queryLines>[1],
+      ) => h.instance.queryLines(ids, opts),
+      queryLeagues: (ids?: number[], limit?: number) =>
+        h.instance.queryLeagues(ids, limit),
+      querySports: (ids?: number[], limit?: number) =>
+        h.instance.querySports(ids, limit),
+      queryMarkets: (opts?: Parameters<typeof h.instance.queryMarkets>[0]) =>
+        h.instance.queryMarkets(opts),
+      queryEvents: (opts?: Parameters<typeof h.instance.queryEvents>[0]) =>
+        h.instance.queryEvents(opts),
+      evaluateBet: (input: Parameters<typeof h.instance.evaluateBet>[0]) =>
+        h.instance.evaluateBet(input),
+      flushNow: () => h.instance.flushNow(),
+      stopCollector: () => h.instance.stopCollector(),
+      resetIsolate: () => h.instance.resetIsolate(),
+      fetch: (url: string, init?: RequestInit) =>
+        h.instance.fetch(new Request(url, init)),
+    });
+
+    const env = {
+      ...live.env,
+      PPM_TICKS_COLLECTOR: coerceMock<Env["PPM_TICKS_COLLECTOR"]>({
+        getByName(name: string) {
+          return name === "partner-118-prematch"
+            ? makeStub("prematch", prematch)
+            : makeStub("live", live);
+        },
+      }),
+    };
+
+    const schedPromises: Promise<unknown>[] = [];
+    await worker.scheduled(
+      {
+        cron: "*/5 * * * *",
+        scheduledTime: Date.now(),
+        noRetry() {},
+      } as Partial<ScheduledController> as ScheduledController,
+      env,
+      {
+        waitUntil(p: Promise<unknown>) {
+          schedPromises.push(p);
+        },
+        passThroughOnException() {},
+      } as Partial<ExecutionContext> as ExecutionContext,
+    );
+    await Promise.all(schedPromises);
+
+    expect(
+      callOrder.filter((c) => c.flavor === "live").map((c) => c.op),
+    ).toEqual(["noteCronRun", "ensureRunning"]);
+    expect(
+      callOrder.filter((c) => c.flavor === "prematch").map((c) => c.op),
+    ).toEqual(["noteCronRun", "ensureRunning"]);
+    expect(live.instance.getStatus().lastCronMs).not.toBeNull();
+    expect(prematch.instance.getStatus().lastCronMs).not.toBeNull();
+
+    // Seed sample catalog + tick into live DB
+    live.db.run(
+      "INSERT INTO ppm_sports (sport_id, name, sort_order, period_order, updated_at_ms) VALUES (5, 'Soccer', -1100, 'm', 1)",
+    );
+    live.db.run(
+      "INSERT INTO ppm_leagues (league_id, name, slug, updated_at_ms) VALUES (170, 'Premier League', 'epl', 1)",
+    );
+    live.db.run(
+      "INSERT INTO ppm_wager_types (market_id, name, short_name, tp, mc_id, mc_name, codec, line_subtype, is_standard_line, is_binary_packed, is_destroyed, flavor_divergent, updated_at_ms) VALUES (5, 'Total', 'TOTAL', 5, 1, 'MAIN_LINES', 'figureTotal', 'total', 1, 0, 0, 0, 1)",
+    );
+    live.db.run(
+      "INSERT INTO ppm_events (event_id, sport_id, league_id, team1, team2, team1_id, team2_id, start_time_unix, in_play, updated_at_ms) VALUES (9001, 5, 170, 'Arsenal', 'Chelsea', 11, 12, 1795620000, 1, 1)",
+    );
+    live.db.run(
+      "INSERT INTO ppm_live_ticks (event_id, ts_ms, sport_id, league_id, home_score, away_score, period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256, flushed) VALUES (9001, 1795624000000, 5, 170, 1, 0, 1, 10, 0, 1, 't', 'a', 0)",
+    );
+
+    const authHeaders = {
+      authorization: "Bearer test-runtime-bearer-token",
+    };
+
+    // Unauthenticated /health succeeds; unauthenticated /sports fails with 401
+    const healthResp = await worker.fetch(
+      new Request("https://ticks.example/health"),
+      env,
+    );
+    expect(healthResp.status).toBe(200);
+    const unauthSports = await worker.fetch(
+      new Request("https://ticks.example/sports"),
+      env,
+    );
+    expect(unauthSports.status).toBe(401);
+
+    // Malformed numeric & ID params return 400
+    for (const badPath of [
+      "/sports?ids=1,abc",
+      "/sports?limit=10abc",
+      "/markets?limit=0",
+      "/events?sportId=0",
+      "/ticks?eids=9001&from=NaN",
+      "/lines?eids=9001&limit=99x",
+    ]) {
+      const badResp = await worker.fetch(
+        new Request(`https://ticks.example${badPath}`, {
+          headers: authHeaders,
+        }),
+        env,
+      );
+      expect(badResp.status).toBe(400);
+    }
+
+    // Valid authenticated queries return expected positional fields and joined enrichments
+    const sportsResp = (await (
+      await worker.fetch(
+        new Request("https://ticks.example/sports?ids=5", {
+          headers: authHeaders,
+        }),
+        env,
+      )
+    ).json()) as { sports: Array<{ sport_id: number; name: string }> };
+    expect(sportsResp.sports).toMatchObject([{ sport_id: 5, name: "Soccer" }]);
+
+    const marketsResp = (await (
+      await worker.fetch(
+        new Request(
+          "https://ticks.example/markets?standardOnly=1&codec=figureTotal",
+          {
+            headers: authHeaders,
+          },
+        ),
+        env,
+      )
+    ).json()) as { markets: Array<{ market_id: number; codec: string }> };
+    expect(marketsResp.markets).toMatchObject([
+      { market_id: 5, codec: "figureTotal" },
+    ]);
+
+    const eventsResp = (await (
+      await worker.fetch(
+        new Request("https://ticks.example/events?sportId=5&inPlayOnly=1", {
+          headers: authHeaders,
+        }),
+        env,
+      )
+    ).json()) as {
+      events: Array<{ event_id: number; team1: string; team2: string }>;
+    };
+    expect(eventsResp.events).toMatchObject([
+      { event_id: 9001, team1: "Arsenal", team2: "Chelsea" },
+    ]);
+
+    const ticksResp = (await (
+      await worker.fetch(
+        new Request("https://ticks.example/ticks?eids=9001", {
+          headers: authHeaders,
+        }),
+        env,
+      )
+    ).json()) as {
+      ticks: Array<{
+        event_id: number;
+        sport_name: string;
+        team1: string;
+        team2: string;
+      }>;
+    };
+    expect(ticksResp.ticks).toMatchObject([
+      {
+        event_id: 9001,
+        sport_name: "Soccer",
+        team1: "Arsenal",
+        team2: "Chelsea",
+      },
+    ]);
+
+    // POST /flush returns catalogFlush + catalogError
+    const flushResp = (await (
+      await worker.fetch(
+        new Request("https://ticks.example/flush", {
+          method: "POST",
+          headers: authHeaders,
+        }),
+        env,
+      )
+    ).json()) as {
+      ok: boolean;
+      catalogFlush: { generationU32: number } | null;
+      catalogError: string | null;
+    };
+    expect(flushResp.ok).toBe(true);
+    expect(flushResp.catalogFlush?.generationU32).toBe(1);
+    expect(flushResp.catalogError).toBeNull();
+
+    // Service-binding host "internal" serves /_internal/sqlite-inspect and rejects arrays/non-SELECT
+    const inspectOk = await worker.fetch(
+      new Request("https://internal/_internal/sqlite-inspect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "schema" }),
+      }),
+      env,
+    );
+    expect(inspectOk.status).toBe(200);
+
+    const inspectBadArray = await worker.fetch(
+      new Request("https://internal/_internal/sqlite-inspect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "[]",
+      }),
+      env,
+    );
+    expect(inspectBadArray.status).toBe(400);
+  });
+});

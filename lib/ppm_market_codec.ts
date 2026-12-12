@@ -150,6 +150,17 @@ const PLAYER_PROP_BINARY_ROOTS = new Set([
   287,
 ]);
 
+const PLAYER_BAND_CONTEST_MARKETS = new Set([
+  61, 2829, 2831, 2832, 2833, 2834, 2835, 2836, 2965, 2966, 2967,
+]);
+
+const PLAYER_COUNT_CONTEST_MARKETS = new Set([
+  65, 709, 710, 711, 718, 1311, 1317, 2837, 2838, 2839, 2840, 2841, 2842, 2843,
+  2844, 2845, 2846, 2847, 2851, 2852, 2853, 2854, 2856, 2962, 2970, 2971, 2972,
+]);
+
+const MAX_UINT32 = 0xffff_ffff;
+
 export type PpmCodecResolutionSource =
   "hardcoded" | "tp" | "destroyed" | "unknown";
 
@@ -207,8 +218,8 @@ function isStandardSubtype(subtype: PpmLineKeyedSubtype): boolean {
  * Resolves a Pandora market's wire codec (`figureTotal`, `figureSpread`,
  * `figureLess`, `figureContest`, `figureBinaryStore`, etc.) using Ganchrow's
  * 2-step lookup (`hardcoded` base types first, `tp` template fallback second),
- * while preserving PR #824's rule that explicit non-line-keyed `tp` overrides
- * on `{5, 6, 7, 8}` stay governed by `tp`.
+ * while failing closed on malformed catalog entries (`tp` missing/non-numeric)
+ * and honoring explicit `tp` overrides on `{5, 6, 7, 8}`.
  */
 export function resolvePpmMarketCodec(
   marketId: number,
@@ -228,12 +239,22 @@ export function resolvePpmMarketCodec(
     };
   }
 
-  // Respect explicit non-line-keyed tp overrides on root IDs {5, 6, 7, 8}
-  if (
-    PPM_LINE_KEYED_TP.has(marketId) &&
-    tp !== null &&
-    !PPM_LINE_KEYED_TP.has(tp)
-  ) {
+  // Fail closed when a catalog entry exists with an explicit missing/malformed tp
+  if (wagerType !== null && wagerType !== undefined && tp === null) {
+    return {
+      codec: "unknown",
+      source: "unknown",
+      resolvedTp: null,
+      isDestroyed: false,
+      isLineKeyedCodec: false,
+      isStandardLineMarket: false,
+      lineSubtype: null,
+      isBinaryPacked: false,
+    };
+  }
+
+  // Respect explicit tp overrides/reassignments on root IDs {5, 6, 7, 8}
+  if (PPM_LINE_KEYED_TP.has(marketId) && tp !== null && tp !== marketId) {
     const overriddenCodec = PPM_HARDCODED_MARKET_CODECS.get(tp) ?? "unknown";
     const subtype = classifyLineSubtype(tp, overriddenCodec);
     return {
@@ -303,15 +324,35 @@ export function ppmPlayerPropScaleFactor(
 }
 
 /**
- * Unpacks a Ganchrow 32-bit packed integer key `((hi * hiScale) << 16) + lo * loScale`
- * into `[hi, lo]`. Uses unsigned right shift for `hi` so bits 31..16 decode accurately.
+ * Unpacks a Ganchrow 32-bit unsigned integer key `((hi * hiScale) << 16) + lo * loScale`
+ * into `[hi, lo]`. Uses unsigned right shift for `hi` and rejects out-of-range inputs or
+ * non-positive scales.
  */
 export function unpackPpmBinaryKey(
   packedKey: number,
   hiScale = 1,
   loScale = 1,
 ): readonly [number, number] {
-  const u = Math.trunc(packedKey) >>> 0;
+  if (
+    !Number.isSafeInteger(packedKey) ||
+    packedKey < 0 ||
+    packedKey > MAX_UINT32
+  ) {
+    throw new RangeError(
+      `ERR_PPM_BINARY_KEY_RANGE: packedKey must be an unsigned 32-bit integer (got ${String(packedKey)})`,
+    );
+  }
+  if (!Number.isFinite(hiScale) || hiScale <= 0) {
+    throw new RangeError(
+      `ERR_PPM_BINARY_SCALE: hiScale must be finite and > 0 (got ${String(hiScale)})`,
+    );
+  }
+  if (!Number.isFinite(loScale) || loScale <= 0) {
+    throw new RangeError(
+      `ERR_PPM_BINARY_SCALE: loScale must be finite and > 0 (got ${String(loScale)})`,
+    );
+  }
+  const u = packedKey >>> 0;
   return [(u >>> 16) / hiScale, (u & 0xffff) / loScale];
 }
 
@@ -380,6 +421,7 @@ export function decodePpmBinaryKey(
     const rhs = trimmed.slice(dot + 1);
     if (
       resolved.codec === "figureContest" &&
+      (rootId === 61 || PLAYER_BAND_CONTEST_MARKETS.has(marketId)) &&
       /^\d+$/.test(lhs) &&
       /^\d+(?:\.\d+)?$/.test(rhs)
     ) {
@@ -387,11 +429,15 @@ export function decodePpmBinaryKey(
       const upperBound = Number(rhs);
       if (
         Number.isSafeInteger(packed) &&
-        packed >= 65_536 &&
-        Number.isFinite(upperBound)
+        packed > 0 &&
+        packed <= MAX_UINT32 &&
+        Number.isFinite(upperBound) &&
+        upperBound >= 0
       ) {
         const [lowerBound, playerId] = unpackPpmBinaryKey(packed, 1, 1);
-        return { kind: "player-band", lowerBound, upperBound, playerId };
+        if (playerId > 0 && lowerBound <= upperBound) {
+          return { kind: "player-band", lowerBound, upperBound, playerId };
+        }
       }
     }
     return null;
@@ -402,7 +448,7 @@ export function decodePpmBinaryKey(
   if (!Number.isSafeInteger(num)) return null;
 
   if (rootId === 16) {
-    if (num < 0) return null;
+    if (num < 0 || num > MAX_UINT32) return null;
     const [homeScore, awayScore] = unpackPpmBinaryKey(num, 1, 1);
     return {
       kind: "exact-score",
@@ -413,7 +459,10 @@ export function decodePpmBinaryKey(
   }
 
   if (rootId === 60) {
-    const [minMargin, rawMax] = unpackPpmBinaryKey(Math.abs(num), 1, 1);
+    const abs = Math.abs(num);
+    if (num === 0 || abs > MAX_UINT32) return null;
+    const [minMargin, rawMax] = unpackPpmBinaryKey(abs, 1, 1);
+    if (minMargin < 1) return null;
     return {
       kind: "winning-margin",
       teamSide: num < 0 ? 2 : 1,
@@ -423,13 +472,13 @@ export function decodePpmBinaryKey(
   }
 
   if (rootId === 21) {
-    if (num < 0) return null;
+    if (num < 0 || num > MAX_UINT32) return null;
     const [gameNumber, pointNumber] = unpackPpmBinaryKey(num, 1, 1);
     return { kind: "tennis-point", gameNumber, pointNumber };
   }
 
   if (rootId === 23 || rootId === 24) {
-    if (num < 0) return null;
+    if (num < 0 || num > MAX_UINT32) return null;
     const [overNumber, runsLine] = unpackPpmBinaryKey(num, 1, 100);
     return { kind: "runs-in-over", overNumber, runsLine };
   }
@@ -439,7 +488,7 @@ export function decodePpmBinaryKey(
     (PLAYER_PROP_BINARY_ROOTS.has(marketId) ||
       PLAYER_PROP_BINARY_ROOTS.has(rootId))
   ) {
-    if (num < 65_536) return null;
+    if (num <= 0 || num > MAX_UINT32 || (num & 0xffff) === 0) return null;
     const scale = ppmPlayerPropScaleFactor(marketId, wagerType);
     const [line, playerId] = unpackPpmBinaryKey(num, scale, 1);
     return { kind: "player-prop", line, playerId, scale };
@@ -448,7 +497,10 @@ export function decodePpmBinaryKey(
   if (
     (resolved.codec === "figureContest" ||
       resolved.codec === "figureGroupedContest") &&
-    num >= 65_536
+    (PLAYER_COUNT_CONTEST_MARKETS.has(marketId) || rootId === 65) &&
+    num >= 65_536 &&
+    num <= MAX_UINT32 &&
+    (num & 0xffff) > 0
   ) {
     const [count, playerId] = unpackPpmBinaryKey(num, 1, 1);
     return { kind: "player-count", count, playerId };

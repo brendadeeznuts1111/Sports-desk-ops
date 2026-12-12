@@ -100,6 +100,7 @@ export type PpmWagerTypeRow = {
   readonly is_standard_line: number;
   readonly is_binary_packed: number;
   readonly is_destroyed: number;
+  readonly flavor_divergent: number;
   readonly updated_at_ms: number;
 };
 
@@ -107,10 +108,10 @@ export type PpmEventRow = {
   readonly event_id: number;
   readonly sport_id: number;
   readonly league_id: number;
-  readonly home_team: string | null;
-  readonly away_team: string | null;
-  readonly home_team_id: number | null;
-  readonly away_team_id: number | null;
+  readonly team1: string | null;
+  readonly team2: string | null;
+  readonly team1_id: number | null;
+  readonly team2_id: number | null;
   readonly start_time_unix: number | null;
   readonly in_play: number;
   readonly updated_at_ms: number;
@@ -120,8 +121,8 @@ export type PpmEnrichedTickRecord = PpmTickRecord & {
   readonly league_name: string | null;
   readonly league_slug: string | null;
   readonly sport_name: string | null;
-  readonly home_team: string | null;
-  readonly away_team: string | null;
+  readonly team1: string | null;
+  readonly team2: string | null;
 };
 
 export interface BetAnomalyEvaluationInput {
@@ -174,12 +175,14 @@ export interface CollectorStatus {
   readonly lastFlush: FlushTicksResult | null;
   readonly lastLineFlush: FlushTicksResult | null;
   readonly lastCatalogFlush: FlushCatalogResult | null;
+  readonly lastCatalogError: string | null;
   readonly lastError: string | null;
 }
 
 const ALARM_INTERVAL_MS = 15_000;
 const HEARTBEAT_STALE_MS = 45_000;
 const MAX_FLUSH_BATCH = 2_000;
+const MAX_FLUSH_BATCHES_PER_RUN = 5;
 const MAX_PENDING_LINE_EXTRACTIONS = 500;
 
 interface ScoreState {
@@ -198,6 +201,7 @@ interface PendingLineExtraction {
   readonly topic: string;
   readonly rawSha256: string;
   readonly isClosing: boolean;
+  readonly dedupeKey: string;
 }
 
 export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
@@ -215,6 +219,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       MAX_PENDING_LINE_EXTRACTIONS,
     );
   private lastShapeCounters: PpmMarketShapeCounters | null = null;
+  private loggedMissingTpMarketIds = new Set<number>();
   private lastLineSignature = new Map<string, string>();
   private subscribedIds = new Set<number>();
   private eventState = new Map<number, ScoreState>();
@@ -233,8 +238,12 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private lastFlush: FlushTicksResult | null = null;
   private lastLineFlush: FlushTicksResult | null = null;
   private lastCatalogFlush: FlushCatalogResult | null = null;
+  private lastCatalogError: string | null = null;
   private catalogDirty = false;
+  private catalogRevision = 0;
   private lastError: string | null = null;
+  private wsMessageChain: Promise<void> = Promise.resolve();
+  private flushInFlight: Promise<FlushTicksResult> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -308,32 +317,54 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           is_standard_line INTEGER NOT NULL DEFAULT 0,
           is_binary_packed INTEGER NOT NULL DEFAULT 0,
           is_destroyed INTEGER NOT NULL DEFAULT 0,
+          flavor_divergent INTEGER NOT NULL DEFAULT 0,
           updated_at_ms INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS ppm_events (
           event_id INTEGER PRIMARY KEY,
           sport_id INTEGER NOT NULL,
           league_id INTEGER NOT NULL,
-          home_team TEXT,
-          away_team TEXT,
-          home_team_id INTEGER,
-          away_team_id INTEGER,
+          team1 TEXT,
+          team2 TEXT,
+          team1_id INTEGER,
+          team2_id INTEGER,
           start_time_unix INTEGER,
           in_play INTEGER NOT NULL DEFAULT 0,
           updated_at_ms INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_ppm_events_sport_start
           ON ppm_events (sport_id, start_time_unix);
+        CREATE INDEX IF NOT EXISTS idx_ppm_events_start
+          ON ppm_events (start_time_unix);
+        CREATE INDEX IF NOT EXISTS idx_ppm_events_inplay_updated
+          ON ppm_events (in_play, updated_at_ms);
         CREATE TABLE IF NOT EXISTS collector_meta (
           k TEXT PRIMARY KEY,
           v TEXT NOT NULL
         );
       `);
+      const wagerCols = this.ctx.storage.sql
+        .exec<{ name: string }>("PRAGMA table_info(ppm_wager_types)")
+        .toArray();
+      if (!wagerCols.some((c) => c.name === "flavor_divergent")) {
+        this.ctx.storage.sql.exec(
+          "ALTER TABLE ppm_wager_types ADD COLUMN flavor_divergent INTEGER NOT NULL DEFAULT 0",
+        );
+      }
       const storedFlavor = this.ctx.storage.sql
         .exec<{ v: string }>("SELECT v FROM collector_meta WHERE k = 'flavor'")
         .toArray()[0]?.v;
       if (storedFlavor === "prematch" || storedFlavor === "live") {
         this.flavor = storedFlavor;
+      } else {
+        this.flavor =
+          this.ctx.id.name === "partner-118-prematch" ? "prematch" : "live";
+      }
+      const storedRunning = this.ctx.storage.sql
+        .exec<{ v: string }>("SELECT v FROM collector_meta WHERE k = 'running'")
+        .toArray()[0]?.v;
+      if (storedRunning === "1") {
+        this.running = true;
       }
     });
   }
@@ -411,7 +442,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   /** Start or maintain the outbound Pandora Socket.IO collector and schedule the alarm watchdog. */
   async ensureRunning(flavor?: PpmFeedFlavor): Promise<CollectorStatus> {
-    if (flavor && flavor !== this.flavor) {
+    if (flavor) {
       this.flavor = flavor;
       this.ctx.storage.sql.exec(
         "INSERT OR REPLACE INTO collector_meta (k, v) VALUES ('flavor', ?)",
@@ -419,6 +450,9 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       );
     }
     this.running = true;
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO collector_meta (k, v) VALUES ('running', '1')",
+    );
     await this.connectIfNeeded();
     await this.scheduleNextAlarm();
     return this.getStatus();
@@ -427,6 +461,9 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   /** Gracefully stop the outbound WebSocket collector (does not drop stored SQLite ticks). */
   async stopCollector(): Promise<CollectorStatus> {
     this.running = false;
+    this.ctx.storage.sql.exec(
+      "INSERT OR REPLACE INTO collector_meta (k, v) VALUES ('running', '0')",
+    );
     this.closeSocket("operator_stop");
     await this.ctx.storage.deleteAlarm();
     return this.getStatus();
@@ -535,21 +572,32 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       this.lastError = null;
       this.subscribedIds.clear();
       this.coeffDocs.clear();
+      this.lastLineSignature.clear();
+      this.eventState.clear();
+      this.loggedMissingTpMarketIds.clear();
+      this.pendingLineExtractions.clearNonClosing();
+      this.wsMessageChain = Promise.resolve();
 
       sock.addEventListener("message", (evt: MessageEvent) => {
-        this.ctx.waitUntil(
-          this.handleWsMessage(evt.data).catch((err) => {
+        this.wsMessageChain = this.wsMessageChain
+          .then(async () => {
+            if (this.ws !== sock) return;
+            await this.handleWsMessage(evt.data);
+          })
+          .catch((err) => {
             this.lastError = err instanceof Error ? err.message : String(err);
             this.logStructured("error", "ws message handler failed", {
               error: this.lastError,
             });
-          }),
-        );
+          });
+        this.ctx.waitUntil(this.wsMessageChain);
       });
       sock.addEventListener("close", (evt: CloseEvent) => {
+        if (this.ws !== sock) return;
         this.handleWsDisconnect(`close:${evt.code}`);
       });
       sock.addEventListener("error", () => {
+        if (this.ws !== sock) return;
         this.handleWsDisconnect("socket_error");
       });
       sock.accept();
@@ -567,6 +615,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.ws = null;
     this.connected = false;
     this.pendingBinaryTopic = null;
+    this.pendingLineExtractions.clearNonClosing();
     this.lastError = reason;
     const backoffMs = computeReconnectBackoffMs(this.reconnectAttempts);
     this.reconnectAttempts += 1;
@@ -702,7 +751,91 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   private logShapeEvent(entry: PpmMarketShapeLogEvent): void {
+    if (
+      entry.event === "ppm_market_tp_missing" &&
+      entry.marketIds &&
+      entry.marketIds.length > 0
+    ) {
+      const unseen = entry.marketIds.filter(
+        (id) => !this.loggedMissingTpMarketIds.has(id),
+      );
+      if (unseen.length === 0) return;
+      for (const id of unseen) {
+        this.loggedMissingTpMarketIds.add(id);
+      }
+      this.logStructured("info", entry.message, {
+        ...entry,
+        marketIds: unseen,
+        count: unseen.length,
+      });
+      return;
+    }
     this.logStructured("info", entry.message, { ...entry });
+  }
+
+  private markCatalogDirty(): void {
+    this.catalogDirty = true;
+    this.catalogRevision += 1;
+  }
+
+  private extractEventsAtPatchPath(
+    path: string,
+  ): ReturnType<typeof extractLiveEventsFromEventData> {
+    if (!path.startsWith("/")) return [];
+    const segments = path.slice(1).split("/");
+    if (segments.length === 0 || segments[0] !== "s") return [];
+    if (segments.length === 1) {
+      return extractLiveEventsFromEventData(this.eventDataDoc);
+    }
+    const rawS = this.eventDataDoc.s;
+    if (typeof rawS !== "object" || rawS === null || Array.isArray(rawS)) {
+      return [];
+    }
+    const sp = segments[1]!;
+    if (!Object.hasOwn(rawS, sp)) return [];
+    const spNode = (rawS as Record<string, unknown>)[sp];
+    if (segments.length === 2) {
+      return extractLiveEventsFromEventData({ s: { [sp]: spNode } });
+    }
+    if (
+      typeof spNode !== "object" ||
+      spNode === null ||
+      Array.isArray(spNode)
+    ) {
+      return [];
+    }
+    const c = segments[2]!;
+    if (!Object.hasOwn(spNode, c)) return [];
+    const cNode = (spNode as Record<string, unknown>)[c];
+    if (segments.length === 3) {
+      return extractLiveEventsFromEventData({
+        s: { [sp]: { [c]: cNode } },
+      });
+    }
+    if (typeof cNode !== "object" || cNode === null || Array.isArray(cNode)) {
+      return [];
+    }
+    const lg = segments[3]!;
+    if (!Object.hasOwn(cNode, lg)) return [];
+    const lgNode = (cNode as Record<string, unknown>)[lg];
+    if (segments.length === 4) {
+      return extractLiveEventsFromEventData({
+        s: { [sp]: { [c]: { [lg]: lgNode } } },
+      });
+    }
+    if (
+      typeof lgNode !== "object" ||
+      lgNode === null ||
+      Array.isArray(lgNode)
+    ) {
+      return [];
+    }
+    const eid = segments[4]!;
+    if (!Object.hasOwn(lgNode, eid)) return [];
+    const evNode = (lgNode as Record<string, unknown>)[eid];
+    return extractLiveEventsFromEventData({
+      s: { [sp]: { [c]: { [lg]: { [eid]: evNode } } } },
+    });
   }
 
   private processWagerTypesFrame(
@@ -718,13 +851,13 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.wagerTypeStore.updateTopic(flavor, catalog, (entry) =>
       this.logShapeEvent(entry),
     );
-    this.catalogDirty = true;
+    let changedRows = 0;
     if (flavor === this.flavor) {
       const resolvedRows = extractMarketCatalogFromWagerTypes(decoded.payload);
       if (resolvedRows.length > 0) {
         this.ctx.storage.transactionSync(() => {
           for (const row of resolvedRows) {
-            this.ctx.storage.sql.exec(
+            const cur = this.ctx.storage.sql.exec(
               `INSERT INTO ppm_wager_types
                (market_id, name, short_name, tp, mc_id, mc_name, codec, line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -739,7 +872,17 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
                  is_standard_line = excluded.is_standard_line,
                  is_binary_packed = excluded.is_binary_packed,
                  is_destroyed = excluded.is_destroyed,
-                 updated_at_ms = excluded.updated_at_ms`,
+                 updated_at_ms = excluded.updated_at_ms
+               WHERE COALESCE(excluded.name, ppm_wager_types.name) IS NOT ppm_wager_types.name
+                  OR COALESCE(excluded.short_name, ppm_wager_types.short_name) IS NOT ppm_wager_types.short_name
+                  OR excluded.tp IS NOT ppm_wager_types.tp
+                  OR excluded.mc_id IS NOT ppm_wager_types.mc_id
+                  OR excluded.mc_name IS NOT ppm_wager_types.mc_name
+                  OR excluded.codec IS NOT ppm_wager_types.codec
+                  OR excluded.line_subtype IS NOT ppm_wager_types.line_subtype
+                  OR excluded.is_standard_line IS NOT ppm_wager_types.is_standard_line
+                  OR excluded.is_binary_packed IS NOT ppm_wager_types.is_binary_packed
+                  OR excluded.is_destroyed IS NOT ppm_wager_types.is_destroyed`,
               row.marketId,
               row.name,
               row.shortName,
@@ -753,21 +896,66 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
               row.isDestroyed ? 1 : 0,
               nowMs,
             );
+            changedRows += cur.rowsWritten ?? 0;
           }
         });
       }
     }
+    if (
+      this.wagerTypeStore.sizeFor("live") > 0 &&
+      this.wagerTypeStore.sizeFor("prematch") > 0
+    ) {
+      const divergentList = this.wagerTypeStore.getDivergentMarketIds();
+      this.ctx.storage.transactionSync(() => {
+        if (divergentList.length > 0) {
+          const divJson = JSON.stringify(divergentList);
+          const setCur = this.ctx.storage.sql.exec(
+            `UPDATE ppm_wager_types
+             SET flavor_divergent = 1, updated_at_ms = ?
+             WHERE market_id IN (SELECT value FROM json_each(?))
+               AND flavor_divergent != 1`,
+            nowMs,
+            divJson,
+          );
+          const clearCur = this.ctx.storage.sql.exec(
+            `UPDATE ppm_wager_types
+             SET flavor_divergent = 0, updated_at_ms = ?
+             WHERE market_id NOT IN (SELECT value FROM json_each(?))
+               AND flavor_divergent != 0`,
+            nowMs,
+            divJson,
+          );
+          changedRows +=
+            (setCur.rowsWritten ?? 0) + (clearCur.rowsWritten ?? 0);
+        } else {
+          const clearCur = this.ctx.storage.sql.exec(
+            `UPDATE ppm_wager_types
+             SET flavor_divergent = 0, updated_at_ms = ?
+             WHERE flavor_divergent != 0`,
+            nowMs,
+          );
+          changedRows += clearCur.rowsWritten ?? 0;
+        }
+      });
+    }
+    if (changedRows > 0) {
+      this.markCatalogDirty();
+    }
     const pending = this.pendingLineExtractions.drain(flavor);
-    for (const item of pending) {
-      this.persistChangedMarketLines(
-        item.eventId,
-        item.doc,
-        item.tsMs,
-        item.state,
-        item.topic,
-        item.rawSha256,
-        item.isClosing,
-      );
+    if (pending.length > 0) {
+      this.ctx.storage.transactionSync(() => {
+        for (const item of pending) {
+          this.insertChangedMarketLinesRows(
+            item.eventId,
+            item.doc,
+            item.tsMs,
+            item.state,
+            item.topic,
+            item.rawSha256,
+            item.isClosing,
+          );
+        }
+      });
     }
 
     // Unsubscribe once hydrated so we don't re-stream 2.8k+ static wagerType objects
@@ -789,23 +977,29 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const entries = extractLeagueCatalog(decoded.payload);
     if (entries.length === 0) return;
 
+    let changedRows = 0;
     this.ctx.storage.transactionSync(() => {
       for (const entry of entries) {
-        this.ctx.storage.sql.exec(
+        const cur = this.ctx.storage.sql.exec(
           `INSERT INTO ppm_leagues (league_id, name, slug, updated_at_ms)
            VALUES (?, ?, ?, ?)
            ON CONFLICT(league_id) DO UPDATE SET
              name = COALESCE(excluded.name, ppm_leagues.name),
              slug = COALESCE(excluded.slug, ppm_leagues.slug),
-             updated_at_ms = excluded.updated_at_ms`,
+             updated_at_ms = excluded.updated_at_ms
+           WHERE COALESCE(excluded.name, ppm_leagues.name) IS NOT ppm_leagues.name
+              OR COALESCE(excluded.slug, ppm_leagues.slug) IS NOT ppm_leagues.slug`,
           entry.leagueId,
           entry.name,
           entry.slug,
           nowMs,
         );
+        changedRows += cur.rowsWritten ?? 0;
       }
     });
-    this.catalogDirty = true;
+    if (changedRows > 0) {
+      this.markCatalogDirty();
+    }
 
     // Unsubscribe once hydrated so we don't re-stream 9k+ static league objects
     this.sendText(`42["unsubscribe",${JSON.stringify([topic])}]`);
@@ -824,25 +1018,32 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const entries = extractSportCatalog(decoded.payload);
     if (entries.length === 0) return;
 
+    let changedRows = 0;
     this.ctx.storage.transactionSync(() => {
       for (const entry of entries) {
-        this.ctx.storage.sql.exec(
+        const cur = this.ctx.storage.sql.exec(
           `INSERT INTO ppm_sports (sport_id, name, sort_order, period_order, updated_at_ms)
            VALUES (?, ?, ?, ?, ?)
            ON CONFLICT(sport_id) DO UPDATE SET
              name = excluded.name,
              sort_order = COALESCE(excluded.sort_order, ppm_sports.sort_order),
              period_order = COALESCE(excluded.period_order, ppm_sports.period_order),
-             updated_at_ms = excluded.updated_at_ms`,
+             updated_at_ms = excluded.updated_at_ms
+           WHERE excluded.name IS NOT ppm_sports.name
+              OR COALESCE(excluded.sort_order, ppm_sports.sort_order) IS NOT ppm_sports.sort_order
+              OR COALESCE(excluded.period_order, ppm_sports.period_order) IS NOT ppm_sports.period_order`,
           entry.sportId,
           entry.name,
           entry.sortOrder,
           entry.periodOrder,
           nowMs,
         );
+        changedRows += cur.rowsWritten ?? 0;
       }
     });
-    this.catalogDirty = true;
+    if (changedRows > 0) {
+      this.markCatalogDirty();
+    }
 
     // Unsubscribe once hydrated so static sport dictionaries are fetched once per connect
     this.sendText(`42["unsubscribe",${JSON.stringify([topic])}]`);
@@ -850,6 +1051,46 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       topic,
       entries: entries.length,
     });
+  }
+
+  private upsertEventRowSql(
+    ev: ReturnType<typeof extractLiveEventsFromEventData>[number],
+    nowMs: number,
+  ): number {
+    const cur = this.ctx.storage.sql.exec(
+      `INSERT INTO ppm_events
+       (event_id, sport_id, league_id, team1, team2, team1_id, team2_id, start_time_unix, in_play, updated_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(event_id) DO UPDATE SET
+         sport_id = excluded.sport_id,
+         league_id = excluded.league_id,
+         team1 = COALESCE(excluded.team1, ppm_events.team1),
+         team2 = COALESCE(excluded.team2, ppm_events.team2),
+         team1_id = COALESCE(excluded.team1_id, ppm_events.team1_id),
+         team2_id = COALESCE(excluded.team2_id, ppm_events.team2_id),
+         start_time_unix = COALESCE(excluded.start_time_unix, ppm_events.start_time_unix),
+         in_play = excluded.in_play,
+         updated_at_ms = excluded.updated_at_ms
+       WHERE excluded.sport_id IS NOT ppm_events.sport_id
+          OR excluded.league_id IS NOT ppm_events.league_id
+          OR COALESCE(excluded.team1, ppm_events.team1) IS NOT ppm_events.team1
+          OR COALESCE(excluded.team2, ppm_events.team2) IS NOT ppm_events.team2
+          OR COALESCE(excluded.team1_id, ppm_events.team1_id) IS NOT ppm_events.team1_id
+          OR COALESCE(excluded.team2_id, ppm_events.team2_id) IS NOT ppm_events.team2_id
+          OR COALESCE(excluded.start_time_unix, ppm_events.start_time_unix) IS NOT ppm_events.start_time_unix
+          OR excluded.in_play IS NOT ppm_events.in_play`,
+      ev.eventId,
+      ev.sportId,
+      ev.leagueId,
+      ev.team1,
+      ev.team2,
+      ev.team1Id,
+      ev.team2Id,
+      ev.startTimeUnix,
+      ev.inPlay ? 1 : 0,
+      nowMs,
+    );
+    return cur.rowsWritten ?? 0;
   }
 
   private processEventDataFrame(
@@ -892,43 +1133,50 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         }
       }
 
-      if (matchingEvents.length > 0) {
-        this.ctx.storage.transactionSync(() => {
-          for (const ev of matchingEvents) {
-            this.ctx.storage.sql.exec(
-              `INSERT INTO ppm_events
-               (event_id, sport_id, league_id, home_team, away_team, home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(event_id) DO UPDATE SET
-                 sport_id = excluded.sport_id,
-                 league_id = excluded.league_id,
-                 home_team = COALESCE(excluded.home_team, ppm_events.home_team),
-                 away_team = COALESCE(excluded.away_team, ppm_events.away_team),
-                 home_team_id = COALESCE(excluded.home_team_id, ppm_events.home_team_id),
-                 away_team_id = COALESCE(excluded.away_team_id, ppm_events.away_team_id),
-                 start_time_unix = COALESCE(excluded.start_time_unix, ppm_events.start_time_unix),
-                 in_play = excluded.in_play,
-                 updated_at_ms = excluded.updated_at_ms`,
-              ev.eventId,
-              ev.sportId,
-              ev.leagueId,
-              ev.homeTeam,
-              ev.awayTeam,
-              ev.homeTeamId,
-              ev.awayTeamId,
-              ev.startTimeUnix,
-              ev.inPlay ? 1 : 0,
-              nowMs,
-            );
-          }
-        });
-        this.catalogDirty = true;
+      let changedRows = 0;
+      this.ctx.storage.transactionSync(() => {
+        for (const ev of matchingEvents) {
+          changedRows += this.upsertEventRowSql(ev, nowMs);
+        }
+        if (this.flavor === "live") {
+          const recCur =
+            liveNow.size > 0
+              ? this.ctx.storage.sql.exec(
+                  `UPDATE ppm_events
+                   SET in_play = 0, updated_at_ms = ?
+                   WHERE in_play = 1
+                     AND event_id NOT IN (SELECT value FROM json_each(?))`,
+                  nowMs,
+                  JSON.stringify([...liveNow]),
+                )
+              : this.ctx.storage.sql.exec(
+                  `UPDATE ppm_events
+                   SET in_play = 0, updated_at_ms = ?
+                   WHERE in_play = 1`,
+                  nowMs,
+                );
+          changedRows += recCur.rowsWritten ?? 0;
+        } else {
+          const recCur =
+            liveNow.size > 0
+              ? this.ctx.storage.sql.exec(
+                  `DELETE FROM ppm_events
+                   WHERE event_id NOT IN (SELECT value FROM json_each(?))`,
+                  JSON.stringify([...liveNow]),
+                )
+              : this.ctx.storage.sql.exec("DELETE FROM ppm_events");
+          changedRows += recCur.rowsWritten ?? 0;
+        }
+      });
+      if (changedRows > 0) {
+        this.markCatalogDirty();
       }
 
       for (const existingId of this.subscribedIds) {
         if (!liveNow.has(existingId)) {
           this.subscribedIds.delete(existingId);
           this.coeffDocs.delete(existingId);
+          this.clearEventLineSignatures(existingId);
           this.eventState.delete(existingId);
           toUnsubscribe.push(
             liveCoefficientsTopic(existingId, this.getLineSet(), this.flavor),
@@ -940,95 +1188,213 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
       }
     } else if (decoded.isDiff && decoded.patch) {
-      applyJsonPatchInPlace(this.eventDataDoc, decoded.patch);
+      const removedEventIds = new Set<number>();
       for (const op of decoded.patch) {
-        if (op.op === "remove") {
-          const rmMatch = EVENT_DATA_REMOVE_RE.exec(op.path);
-          if (rmMatch) {
-            const eid = Number(rmMatch[4]);
-            this.ctx.storage.sql.exec(
-              "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ?",
-              nowMs,
-              eid,
-            );
-            this.catalogDirty = true;
-            if (this.subscribedIds.delete(eid)) {
-              this.coeffDocs.delete(eid);
-              this.eventState.delete(eid);
-              toUnsubscribe.push(
-                liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
-              );
+        if (op.op !== "remove") continue;
+        const rmMatch = EVENT_DATA_REMOVE_RE.exec(op.path);
+        if (rmMatch) {
+          const eid = Number(rmMatch[4]);
+          if (Number.isSafeInteger(eid) && eid > 0) {
+            removedEventIds.add(eid);
+          }
+          continue;
+        }
+        const segments = op.path.startsWith("/")
+          ? op.path.slice(1).split("/")
+          : [];
+        if (
+          segments[0] === "s" &&
+          segments.length >= 1 &&
+          segments.length <= 4
+        ) {
+          for (const ev of this.extractEventsAtPatchPath(op.path)) {
+            removedEventIds.add(ev.eventId);
+          }
+        }
+      }
+
+      applyJsonPatchInPlace(this.eventDataDoc, decoded.patch);
+
+      const exitedEventIds = new Set<number>();
+      const touchedPaths = new Set<string>();
+      const maxSub = this.getMaxSubscribedEvents();
+      const newSubs: string[] = [];
+      let changedRows = 0;
+
+      for (const op of decoded.patch) {
+        if (op.op !== "add" && op.op !== "replace") continue;
+        const lockMatch = EVENT_DATA_LOCK_RE.exec(op.path);
+        if (lockMatch) {
+          const sportId = Number(lockMatch[1]);
+          // Path is /s/<sportId>/<countryId>/<leagueId>/<eventId>/12/<field>
+          const leagueId = Number(lockMatch[3]);
+          const eid = Number(lockMatch[4]);
+          const field = lockMatch[5];
+
+          if (field === "ip") {
+            const ipVal =
+              op.value === true || op.value === 1
+                ? true
+                : op.value === false || op.value === 0
+                  ? false
+                  : null;
+            if (
+              ipVal !== null &&
+              ((this.flavor === "live" && ipVal === false) ||
+                (this.flavor === "prematch" && ipVal === true))
+            ) {
+              if (this.flavor === "prematch" && ipVal === true) {
+                // Snapshot final prematch coefficients as authoritative closing lines before unsubscribing.
+                this.snapshotClosingLines(
+                  eid,
+                  decoded.ti?.t ?? nowMs,
+                  liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
+                  decoded.rawSha256,
+                );
+              }
+              exitedEventIds.add(eid);
+              continue;
             }
           }
-          continue;
+
+          if (field === "l") {
+            const isBlocked = op.value === true || op.value === 1;
+            const prev = this.eventState.get(eid) ?? {
+              home: null,
+              away: null,
+              isBlocked: false,
+              sportId,
+              leagueId,
+            };
+            prev.isBlocked = isBlocked;
+            this.eventState.set(eid, prev);
+            this.insertTick({
+              event_id: eid,
+              ts_ms: decoded.ti?.t ?? nowMs,
+              sport_id: prev.sportId,
+              league_id: prev.leagueId,
+              home_score: prev.home,
+              away_score: prev.away,
+              period: null,
+              clock_sec: null,
+              is_blocked: isBlocked ? 1 : 0,
+              score_changed: 0,
+              source_topic: topic,
+              raw_sha256: decoded.rawSha256,
+            });
+          }
         }
 
-        const lockMatch = EVENT_DATA_LOCK_RE.exec(op.path);
-        if (!lockMatch) continue;
-        const sportId = Number(lockMatch[1]);
-        // Path is /s/<sportId>/<countryId>/<leagueId>/<eventId>/12/<field>
-        const leagueId = Number(lockMatch[3]);
-        const eid = Number(lockMatch[4]);
-        const field = lockMatch[5];
+        if (op.path === "/s" || op.path.startsWith("/s/")) {
+          const segments = op.path.slice(1).split("/");
+          const canonicalPath =
+            segments.length >= 5
+              ? `/${segments.slice(0, 5).join("/")}`
+              : op.path;
+          touchedPaths.add(canonicalPath);
+        }
+      }
 
-        if (
-          field === "ip" &&
-          ((this.flavor === "live" && op.value === false) ||
-            (this.flavor === "prematch" && op.value === true))
-        ) {
-          if (this.flavor === "prematch" && op.value === true) {
-            // Snapshot final prematch coefficients as authoritative closing lines before unsubscribing.
-            this.snapshotClosingLines(
-              eid,
-              decoded.ti?.t ?? nowMs,
-              liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
-              decoded.rawSha256,
-            );
+      const upserts = new Map<
+        number,
+        ReturnType<typeof extractLiveEventsFromEventData>[number]
+      >();
+      for (const touchedPath of touchedPaths) {
+        for (const ev of this.extractEventsAtPatchPath(touchedPath)) {
+          if (exitedEventIds.has(ev.eventId)) continue;
+          const matchesFlavor =
+            this.flavor === "prematch" ? !ev.inPlay : ev.inPlay;
+          if (!matchesFlavor) continue;
+          upserts.set(ev.eventId, ev);
+        }
+      }
+
+      if (
+        removedEventIds.size > 0 ||
+        exitedEventIds.size > 0 ||
+        upserts.size > 0
+      ) {
+        this.ctx.storage.transactionSync(() => {
+          for (const eid of removedEventIds) {
+            const cur =
+              this.flavor === "prematch"
+                ? this.ctx.storage.sql.exec(
+                    "DELETE FROM ppm_events WHERE event_id = ?",
+                    eid,
+                  )
+                : this.ctx.storage.sql.exec(
+                    "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
+                    nowMs,
+                    eid,
+                  );
+            changedRows += cur.rowsWritten ?? 0;
           }
-          this.ctx.storage.sql.exec(
-            "UPDATE ppm_events SET in_play = ?, updated_at_ms = ? WHERE event_id = ?",
-            op.value === true ? 1 : 0,
-            nowMs,
-            eid,
+          for (const eid of exitedEventIds) {
+            if (removedEventIds.has(eid)) continue;
+            const cur =
+              this.flavor === "prematch"
+                ? this.ctx.storage.sql.exec(
+                    "DELETE FROM ppm_events WHERE event_id = ?",
+                    eid,
+                  )
+                : this.ctx.storage.sql.exec(
+                    "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ? AND in_play != 0",
+                    nowMs,
+                    eid,
+                  );
+            changedRows += cur.rowsWritten ?? 0;
+          }
+          for (const ev of upserts.values()) {
+            changedRows += this.upsertEventRowSql(ev, nowMs);
+          }
+        });
+      }
+
+      for (const eid of removedEventIds) {
+        if (this.subscribedIds.delete(eid)) {
+          this.coeffDocs.delete(eid);
+          this.clearEventLineSignatures(eid);
+          this.eventState.delete(eid);
+          toUnsubscribe.push(
+            liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
           );
-          this.catalogDirty = true;
-          if (this.subscribedIds.delete(eid)) {
-            this.coeffDocs.delete(eid);
-            this.clearEventLineSignatures(eid);
-            this.eventState.delete(eid);
-            toUnsubscribe.push(
-              liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
-            );
-          }
-          continue;
         }
+      }
+      for (const eid of exitedEventIds) {
+        if (this.subscribedIds.delete(eid)) {
+          this.coeffDocs.delete(eid);
+          this.clearEventLineSignatures(eid);
+          this.eventState.delete(eid);
+          toUnsubscribe.push(
+            liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
+          );
+        }
+      }
+      for (const ev of upserts.values()) {
+        const prev = this.eventState.get(ev.eventId);
+        this.eventState.set(ev.eventId, {
+          home: prev?.home ?? null,
+          away: prev?.away ?? null,
+          isBlocked: ev.isBlocked,
+          sportId: ev.sportId,
+          leagueId: ev.leagueId,
+        });
+        if (
+          !this.subscribedIds.has(ev.eventId) &&
+          this.subscribedIds.size < maxSub
+        ) {
+          this.subscribedIds.add(ev.eventId);
+          newSubs.push(
+            liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
+          );
+        }
+      }
 
-        if (field === "l") {
-          const isBlocked = op.value === true || op.value === 1;
-          const prev = this.eventState.get(eid) ?? {
-            home: null,
-            away: null,
-            isBlocked: false,
-            sportId,
-            leagueId,
-          };
-          prev.isBlocked = isBlocked;
-          this.eventState.set(eid, prev);
-          this.insertTick({
-            event_id: eid,
-            ts_ms: decoded.ti?.t ?? nowMs,
-            sport_id: prev.sportId,
-            league_id: prev.leagueId,
-            home_score: prev.home,
-            away_score: prev.away,
-            period: null,
-            clock_sec: null,
-            is_blocked: isBlocked ? 1 : 0,
-            score_changed: 0,
-            source_topic: topic,
-            raw_sha256: decoded.rawSha256,
-          });
-        }
+      if (newSubs.length > 0) {
+        this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
+      }
+      if (changedRows > 0) {
+        this.markCatalogDirty();
       }
     }
 
@@ -1147,22 +1513,62 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       topicFlavor !== null &&
       this.wagerTypeStore.sizeFor(topicFlavor) === 0
     ) {
+      const compactDoc: Record<string, unknown> =
+        doc.c !== undefined ? { c: structuredClone(doc.c) } : {};
       this.pendingLineExtractions.enqueue(topicFlavor, {
         eventId,
-        doc: structuredClone(doc),
+        doc: compactDoc,
         tsMs,
         state: { ...state },
         topic,
         rawSha256,
         isClosing,
+        dedupeKey: `${eventId}:${isClosing ? 1 : 0}`,
       });
       return;
     }
+    this.ctx.storage.transactionSync(() => {
+      this.insertChangedMarketLinesRows(
+        eventId,
+        doc,
+        tsMs,
+        state,
+        topic,
+        rawSha256,
+        isClosing,
+      );
+    });
+  }
+
+  private insertChangedMarketLinesRows(
+    eventId: number,
+    doc: Record<string, unknown>,
+    tsMs: number,
+    state: ScoreState,
+    topic: string,
+    rawSha256: string,
+    isClosing: boolean,
+  ): void {
     const wagerTypes = this.wagerTypeStore.catalogForTopic(topic);
     const lines = extractMarketLinesFromCoefficients(doc, wagerTypes, {
       onLog: (entry) => this.logShapeEvent(entry),
       onMetrics: (counters) => {
-        this.lastShapeCounters = counters;
+        const prev = this.lastShapeCounters;
+        if (prev === null) {
+          this.lastShapeCounters = counters;
+          return;
+        }
+        this.lastShapeCounters = {
+          ppm_market_shape_classified_line_keyed_total:
+            prev.ppm_market_shape_classified_line_keyed_total +
+            counters.ppm_market_shape_classified_line_keyed_total,
+          ppm_market_shape_classified_other_total:
+            prev.ppm_market_shape_classified_other_total +
+            counters.ppm_market_shape_classified_other_total,
+          ppm_market_shape_tp_missing_total:
+            prev.ppm_market_shape_tp_missing_total +
+            counters.ppm_market_shape_tp_missing_total,
+        };
       },
     });
     if (lines.length === 0) return;
@@ -1227,23 +1633,31 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       "DELETE FROM ppm_line_ticks WHERE flushed = 1 AND is_closing = 0 AND ts_ms < ?",
       cutoffMs,
     );
-    const prevEventCount = Number(
-      this.ctx.storage.sql
-        .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_events")
-        .one().cnt ?? 0,
-    );
-    this.ctx.storage.sql.exec(
-      "DELETE FROM ppm_events WHERE updated_at_ms < ?",
+    const cutoffSec = Math.floor(cutoffMs / 1_000);
+    const delCur = this.ctx.storage.sql.exec(
+      "DELETE FROM ppm_events WHERE in_play = 0 AND updated_at_ms < ? AND (start_time_unix IS NULL OR start_time_unix < ?)",
       cutoffMs,
+      cutoffSec,
     );
-    const nextEventCount = Number(
-      this.ctx.storage.sql
-        .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_events")
-        .one().cnt ?? 0,
-    );
-    if (nextEventCount !== prevEventCount) {
-      this.catalogDirty = true;
+    if ((delCur.rowsWritten ?? 0) > 0) {
+      this.markCatalogDirty();
     }
+  }
+
+  private hasPersistedCatalogRows(): boolean {
+    const tables = [
+      "ppm_sports",
+      "ppm_leagues",
+      "ppm_wager_types",
+      "ppm_events",
+    ] as const;
+    for (const tbl of tables) {
+      const row = this.ctx.storage.sql
+        .exec<{ hit: number }>(`SELECT 1 AS hit FROM ${tbl} LIMIT 1`)
+        .toArray()[0];
+      if (row !== undefined) return true;
+    }
+    return false;
   }
 
   private async flushCatalogNow(): Promise<FlushCatalogResult | null> {
@@ -1264,15 +1678,16 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const marketRows = this.ctx.storage.sql
       .exec<PpmWagerTypeRow>(
         `SELECT market_id, name, short_name, tp, mc_id, mc_name, codec,
-                line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms
+                line_subtype, is_standard_line, is_binary_packed, is_destroyed,
+                flavor_divergent, updated_at_ms
          FROM ppm_wager_types
          ORDER BY market_id ASC`,
       )
       .toArray();
     const eventRows = this.ctx.storage.sql
       .exec<PpmEventRow>(
-        `SELECT event_id, sport_id, league_id, home_team, away_team,
-                home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms
+        `SELECT event_id, sport_id, league_id, team1, team2,
+                team1_id, team2_id, start_time_unix, in_play, updated_at_ms
          FROM ppm_events
          ORDER BY event_id ASC`,
       )
@@ -1287,7 +1702,6 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       return null;
     }
 
-    const divergentSet = new Set(this.wagerTypeStore.getDivergentMarketIds());
     const sports: PpmCatalogSportItem[] = sportsRows.map((s) => ({
       sport_id: s.sport_id,
       name: s.name,
@@ -1311,16 +1725,16 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       is_standard_line: m.is_standard_line === 1,
       is_binary_packed: m.is_binary_packed === 1,
       is_destroyed: m.is_destroyed === 1,
-      flavor_divergent: divergentSet.has(m.market_id),
+      flavor_divergent: m.flavor_divergent === 1,
     }));
     const events: PpmCatalogEventItem[] = eventRows.map((e) => ({
       event_id: e.event_id,
       sport_id: e.sport_id,
       league_id: e.league_id,
-      home_team: e.home_team,
-      away_team: e.away_team,
-      home_team_id: e.home_team_id,
-      away_team_id: e.away_team_id,
+      team1: e.team1,
+      team2: e.team2,
+      team1_id: e.team1_id,
+      team2_id: e.team2_id,
       start_time_unix: e.start_time_unix,
       in_play: e.in_play === 1,
     }));
@@ -1358,95 +1772,182 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   /** Flush pending unflushed ticks and dirty reference catalogs to R2 via immutable chunks + ETag CAS. */
   async flushNow(): Promise<FlushTicksResult> {
-    const rows = this.ctx.storage.sql
-      .exec<PpmTickRecord>(
-        `SELECT event_id, ts_ms, sport_id, league_id, home_score, away_score,
-                period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
-         FROM ppm_live_ticks
-         WHERE flushed = 0
-         ORDER BY ts_ms ASC, event_id ASC
-         LIMIT ?`,
-        MAX_FLUSH_BATCH,
-      )
-      .toArray();
+    if (this.flushInFlight !== null) {
+      return this.flushInFlight;
+    }
+    const promise = this.runFlushNow().finally(() => {
+      if (this.flushInFlight === promise) {
+        this.flushInFlight = null;
+      }
+    });
+    this.flushInFlight = promise;
+    return promise;
+  }
 
-    const result = await flushTicksBatchToR2(
-      this.env.REPORTS_BUCKET,
-      rows,
-      this.getTaxonomy(),
-      defaultWallClock,
+  private async runFlushNow(): Promise<FlushTicksResult> {
+    const tickFlushOptions =
       this.flavor === "prematch"
         ? {
             manifestKey: "manifests/ppm-prematch-ticks/latest",
             chunkPrefix: "ppm-prematch-ticks/chunks",
-            sinkId: "ppm-prematch-ticks",
+            sinkId: "ppm-prematch-ticks" as const,
           }
-        : undefined,
-    );
+        : undefined;
 
-    if (rows.length > 0) {
-      const maxTs = rows[rows.length - 1]!.ts_ms;
-      this.ctx.storage.sql.exec(
-        "UPDATE ppm_live_ticks SET flushed = 1 WHERE flushed = 0 AND ts_ms <= ?",
-        maxTs,
-      );
-      this.lastFlush = result;
-      this.logStructured("info", "flushed ppm_live_ticks batch to R2", {
-        flushedRows: result.flushedRows,
-        chunkKey: result.chunkKey,
-        generationU32: result.generationU32,
+    let totalTicksFlushed = 0;
+    let tickResult: FlushTicksResult | null = null;
+    let tickError: unknown = null;
+    try {
+      for (let batch = 0; batch < MAX_FLUSH_BATCHES_PER_RUN; batch += 1) {
+        const rows = this.ctx.storage.sql
+          .exec<PpmTickRecord>(
+            `SELECT event_id, ts_ms, sport_id, league_id, home_score, away_score,
+                    period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
+             FROM ppm_live_ticks
+             WHERE flushed = 0
+             ORDER BY ts_ms ASC, event_id ASC
+             LIMIT ?`,
+            MAX_FLUSH_BATCH,
+          )
+          .toArray();
+        if (batch > 0 && rows.length === 0) {
+          break;
+        }
+
+        const batchResult = await flushTicksBatchToR2(
+          this.env.REPORTS_BUCKET,
+          rows,
+          this.getTaxonomy(),
+          defaultWallClock,
+          tickFlushOptions,
+        );
+
+        if (rows.length === 0) {
+          tickResult = batchResult;
+          break;
+        }
+
+        this.ctx.storage.transactionSync(() => {
+          for (const row of rows) {
+            this.ctx.storage.sql.exec(
+              "UPDATE ppm_live_ticks SET flushed = 1 WHERE event_id = ? AND ts_ms = ? AND flushed = 0",
+              row.event_id,
+              row.ts_ms,
+            );
+          }
+        });
+        totalTicksFlushed += batchResult.flushedRows;
+        tickResult = { ...batchResult, flushedRows: totalTicksFlushed };
+        this.lastFlush = tickResult;
+        this.logStructured("info", "flushed ppm_live_ticks batch to R2", {
+          flushedRows: batchResult.flushedRows,
+          chunkKey: batchResult.chunkKey,
+          generationU32: batchResult.generationU32,
+        });
+
+        if (rows.length < MAX_FLUSH_BATCH) {
+          break;
+        }
+      }
+    } catch (err) {
+      tickError = err;
+      const message = err instanceof Error ? err.message : String(err);
+      this.lastError = message;
+      this.logStructured("error", "ppm_live_ticks r2 cas flush failed", {
+        error: message,
       });
     }
 
-    const lineRows = this.ctx.storage.sql
-      .exec<PpmLineTickRecord>(
-        `SELECT event_id, ts_ms, line_set, flavor, sport_id, league_id,
-                market_id, market_kind, period_kind, line, odds_a, odds_b,
-                is_closing, source_topic, raw_sha256
-         FROM ppm_line_ticks
-         WHERE flushed = 0
-         ORDER BY ts_ms ASC, event_id ASC
-         LIMIT ?`,
-        MAX_FLUSH_BATCH,
-      )
-      .toArray();
-    if (lineRows.length > 0) {
-      const lineResult = await flushLineTicksBatchToR2(
-        this.env.REPORTS_BUCKET,
-        lineRows,
-        this.getTaxonomy(),
-        defaultWallClock,
-        this.flavor === "prematch"
-          ? {
-              manifestKey: "manifests/ppm-prematch-lines/latest",
-              chunkPrefix: "ppm-prematch-lines/chunks",
-              sinkId: "ppm-prematch-lines",
-            }
-          : {
-              manifestKey: "manifests/ppm-live-lines/latest",
-              chunkPrefix: "ppm-live-lines/chunks",
-              sinkId: "ppm-live-lines",
-            },
-      );
-      const maxLineTs = lineRows[lineRows.length - 1]!.ts_ms;
-      this.ctx.storage.sql.exec(
-        "UPDATE ppm_line_ticks SET flushed = 1 WHERE flushed = 0 AND ts_ms <= ?",
-        maxLineTs,
-      );
-      this.lastLineFlush = lineResult;
-      this.logStructured("info", "flushed ppm_line_ticks batch to R2", {
-        flushedRows: lineResult.flushedRows,
-        chunkKey: lineResult.chunkKey,
-        generationU32: lineResult.generationU32,
+    const lineFlushOptions =
+      this.flavor === "prematch"
+        ? {
+            manifestKey: "manifests/ppm-prematch-lines/latest",
+            chunkPrefix: "ppm-prematch-lines/chunks",
+            sinkId: "ppm-prematch-lines" as const,
+          }
+        : {
+            manifestKey: "manifests/ppm-live-lines/latest",
+            chunkPrefix: "ppm-live-lines/chunks",
+            sinkId: "ppm-live-lines" as const,
+          };
+
+    let totalLineTicksFlushed = 0;
+    let lineError: unknown = null;
+    try {
+      for (let batch = 0; batch < MAX_FLUSH_BATCHES_PER_RUN; batch += 1) {
+        const lineRows = this.ctx.storage.sql
+          .exec<PpmLineTickRecord>(
+            `SELECT event_id, ts_ms, line_set, flavor, sport_id, league_id,
+                    market_id, market_kind, period_kind, line, odds_a, odds_b,
+                    is_closing, source_topic, raw_sha256
+             FROM ppm_line_ticks
+             WHERE flushed = 0
+             ORDER BY ts_ms ASC, event_id ASC, market_id ASC, period_kind ASC, is_closing ASC
+             LIMIT ?`,
+            MAX_FLUSH_BATCH,
+          )
+          .toArray();
+        if (lineRows.length === 0) {
+          break;
+        }
+
+        const lineResult = await flushLineTicksBatchToR2(
+          this.env.REPORTS_BUCKET,
+          lineRows,
+          this.getTaxonomy(),
+          defaultWallClock,
+          lineFlushOptions,
+        );
+        this.ctx.storage.transactionSync(() => {
+          for (const row of lineRows) {
+            this.ctx.storage.sql.exec(
+              "UPDATE ppm_line_ticks SET flushed = 1 WHERE event_id = ? AND market_id = ? AND period_kind = ? AND ts_ms = ? AND is_closing = ? AND flushed = 0",
+              row.event_id,
+              row.market_id,
+              row.period_kind,
+              row.ts_ms,
+              row.is_closing,
+            );
+          }
+        });
+        totalLineTicksFlushed += lineResult.flushedRows;
+        this.lastLineFlush = {
+          ...lineResult,
+          flushedRows: totalLineTicksFlushed,
+        };
+        this.logStructured("info", "flushed ppm_line_ticks batch to R2", {
+          flushedRows: lineResult.flushedRows,
+          chunkKey: lineResult.chunkKey,
+          generationU32: lineResult.generationU32,
+        });
+
+        if (lineRows.length < MAX_FLUSH_BATCH) {
+          break;
+        }
+      }
+    } catch (err) {
+      lineError = err;
+      const message = err instanceof Error ? err.message : String(err);
+      this.lastError = message;
+      this.logStructured("error", "ppm_line_ticks r2 cas flush failed", {
+        error: message,
       });
     }
 
-    if (this.catalogDirty || this.lastCatalogFlush === null) {
+    let catalogError: unknown = null;
+    if (
+      this.catalogDirty ||
+      (this.lastCatalogFlush === null && this.hasPersistedCatalogRows())
+    ) {
       try {
+        const revBefore = this.catalogRevision;
         const catalogResult = await this.flushCatalogNow();
+        this.lastCatalogError = null;
         if (catalogResult !== null) {
           this.lastCatalogFlush = catalogResult;
-          this.catalogDirty = false;
+          if (this.catalogRevision === revBefore) {
+            this.catalogDirty = false;
+          }
           if (!catalogResult.skippedUnchanged) {
             this.logStructured("info", "flushed ppm reference catalog to R2", {
               manifestKey: catalogResult.manifestKey,
@@ -1455,17 +1956,39 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
               counts: catalogResult.counts,
             });
           }
+        } else if (this.catalogRevision === revBefore) {
+          this.catalogDirty = false;
         }
       } catch (err) {
+        catalogError = err;
         const message = err instanceof Error ? err.message : String(err);
+        this.lastCatalogError = message;
+        this.lastError = message;
         this.logStructured("error", "ppm catalog r2 cas flush failed", {
           error: message,
         });
       }
     }
 
-    this.lastFlushNs = defaultMonotonicClock.nowNs();
-    return result;
+    if (tickError === null && lineError === null && catalogError === null) {
+      this.lastFlushNs = defaultMonotonicClock.nowNs();
+    }
+    if (tickError !== null) {
+      throw tickError;
+    }
+    if (lineError !== null) {
+      throw lineError;
+    }
+    return (
+      tickResult ??
+      (await flushTicksBatchToR2(
+        this.env.REPORTS_BUCKET,
+        [],
+        this.getTaxonomy(),
+        defaultWallClock,
+        tickFlushOptions,
+      ))
+    );
   }
 
   /**
@@ -1546,24 +2069,25 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     } = {},
   ): PpmLineTickRecord[] {
     const cleanIds = eventIds
-      .filter((id) => Number.isInteger(id) && id > 0)
-      .slice(0, 100);
+      .filter((id) => Number.isSafeInteger(id) && id > 0)
+      .slice(0, 200);
     if (cleanIds.length === 0) return [];
     const fromMs = Number.isFinite(options.fromMs) ? options.fromMs! : 0;
     const toMs = Number.isFinite(options.toMs)
       ? options.toMs!
       : Number.MAX_SAFE_INTEGER;
-    const safeLimit = Math.max(
-      1,
-      Math.min(5_000, Math.trunc(options.limit ?? 2_000)),
-    );
-    const placeholders = cleanIds.map(() => "?").join(",");
+    const rawLimit = Number.isFinite(options.limit) ? options.limit! : 2_000;
+    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(rawLimit)));
     const clauses = [
-      `event_id IN (${placeholders})`,
+      "event_id IN (SELECT value FROM json_each(?))",
       "ts_ms >= ?",
       "ts_ms <= ?",
     ];
-    const params: Array<number | string> = [...cleanIds, fromMs, toMs];
+    const params: Array<number | string> = [
+      JSON.stringify(cleanIds),
+      fromMs,
+      toMs,
+    ];
     if (options.closingOnly) {
       clauses.push("is_closing = 1");
     }
@@ -1598,27 +2122,30 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     limit = 2_000,
   ): PpmEnrichedTickRecord[] {
     const cleanIds = eventIds
-      .filter((id) => Number.isInteger(id) && id > 0)
-      .slice(0, 100);
+      .filter((id) => Number.isSafeInteger(id) && id > 0)
+      .slice(0, 200);
     if (cleanIds.length === 0) return [];
-    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(limit)));
-    const placeholders = cleanIds.map(() => "?").join(",");
+    const safeFromMs = Number.isFinite(fromMs) ? fromMs : 0;
+    const safeToMs = Number.isFinite(toMs) ? toMs : Number.MAX_SAFE_INTEGER;
+    const rawLimit = Number.isFinite(limit) ? limit : 2_000;
+    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(rawLimit)));
     return this.ctx.storage.sql
       .exec<PpmEnrichedTickRecord>(
         `SELECT t.event_id, t.ts_ms, t.sport_id, t.league_id, t.home_score, t.away_score,
                 t.period, t.clock_sec, t.is_blocked, t.score_changed, t.source_topic, t.raw_sha256,
                 l.name AS league_name, l.slug AS league_slug,
-                s.name AS sport_name, e.home_team, e.away_team
+                s.name AS sport_name, e.team1, e.team2
          FROM ppm_live_ticks t
          LEFT JOIN ppm_leagues l ON l.league_id = t.league_id
          LEFT JOIN ppm_sports s ON s.sport_id = t.sport_id
          LEFT JOIN ppm_events e ON e.event_id = t.event_id
-         WHERE t.event_id IN (${placeholders}) AND t.ts_ms >= ? AND t.ts_ms <= ?
+         WHERE t.event_id IN (SELECT value FROM json_each(?))
+           AND t.ts_ms >= ? AND t.ts_ms <= ?
          ORDER BY t.event_id ASC, t.ts_ms ASC
          LIMIT ?`,
-        ...cleanIds,
-        fromMs,
-        toMs,
+        JSON.stringify(cleanIds),
+        safeFromMs,
+        safeToMs,
         safeLimit,
       )
       .toArray();
@@ -1626,21 +2153,21 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   /** Query hydrated Pandora league names (`live.leagues` + `prematch.leagues`). */
   queryLeagues(leagueIds?: readonly number[], limit = 200): PpmLeagueRow[] {
-    const safeLimit = Math.max(1, Math.min(1_000, Math.trunc(limit)));
+    const rawLimit = Number.isFinite(limit) ? limit : 200;
+    const safeLimit = Math.max(1, Math.min(1_000, Math.trunc(rawLimit)));
     if (leagueIds && leagueIds.length > 0) {
       const cleanIds = leagueIds
-        .filter((id) => Number.isInteger(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id > 0)
         .slice(0, 200);
       if (cleanIds.length === 0) return [];
-      const placeholders = cleanIds.map(() => "?").join(",");
       return this.ctx.storage.sql
         .exec<PpmLeagueRow>(
           `SELECT league_id, name, slug, updated_at_ms
            FROM ppm_leagues
-           WHERE league_id IN (${placeholders})
+           WHERE league_id IN (SELECT value FROM json_each(?))
            ORDER BY league_id ASC
            LIMIT ?`,
-          ...cleanIds,
+          JSON.stringify(cleanIds),
           safeLimit,
         )
         .toArray();
@@ -1658,21 +2185,21 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   /** Query hydrated Pandora sports (`live.sports` + `prematch.sports`). */
   querySports(sportIds?: readonly number[], limit = 300): PpmSportRow[] {
-    const safeLimit = Math.max(1, Math.min(1_000, Math.trunc(limit)));
+    const rawLimit = Number.isFinite(limit) ? limit : 300;
+    const safeLimit = Math.max(1, Math.min(1_000, Math.trunc(rawLimit)));
     if (sportIds && sportIds.length > 0) {
       const cleanIds = sportIds
-        .filter((id) => Number.isInteger(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id > 0)
         .slice(0, 200);
       if (cleanIds.length === 0) return [];
-      const placeholders = cleanIds.map(() => "?").join(",");
       return this.ctx.storage.sql
         .exec<PpmSportRow>(
           `SELECT sport_id, name, sort_order, period_order, updated_at_ms
            FROM ppm_sports
-           WHERE sport_id IN (${placeholders})
+           WHERE sport_id IN (SELECT value FROM json_each(?))
            ORDER BY sport_id ASC
            LIMIT ?`,
-          ...cleanIds,
+          JSON.stringify(cleanIds),
           safeLimit,
         )
         .toArray();
@@ -1697,20 +2224,17 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       readonly limit?: number | undefined;
     } = {},
   ): PpmWagerTypeRow[] {
-    const safeLimit = Math.max(
-      1,
-      Math.min(5_000, Math.trunc(options.limit ?? 3_000)),
-    );
+    const rawLimit = Number.isFinite(options.limit) ? options.limit! : 3_000;
+    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(rawLimit)));
     const clauses: string[] = [];
     const params: Array<number | string> = [];
     if (options.marketIds && options.marketIds.length > 0) {
       const cleanIds = options.marketIds
-        .filter((id) => Number.isInteger(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id > 0)
         .slice(0, 200);
       if (cleanIds.length === 0) return [];
-      const placeholders = cleanIds.map(() => "?").join(",");
-      clauses.push(`market_id IN (${placeholders})`);
-      params.push(...cleanIds);
+      clauses.push("market_id IN (SELECT value FROM json_each(?))");
+      params.push(JSON.stringify(cleanIds));
     }
     if (options.standardOnly) {
       clauses.push("is_standard_line = 1");
@@ -1724,7 +2248,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     return this.ctx.storage.sql
       .exec<PpmWagerTypeRow>(
         `SELECT market_id, name, short_name, tp, mc_id, mc_name, codec,
-                line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms
+                line_subtype, is_standard_line, is_binary_packed, is_destroyed,
+                flavor_divergent, updated_at_ms
          FROM ppm_wager_types
          ${whereSql}
          ORDER BY market_id ASC
@@ -1743,25 +2268,22 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       readonly limit?: number | undefined;
     } = {},
   ): PpmEventRow[] {
-    const safeLimit = Math.max(
-      1,
-      Math.min(5_000, Math.trunc(options.limit ?? 500)),
-    );
+    const rawLimit = Number.isFinite(options.limit) ? options.limit! : 500;
+    const safeLimit = Math.max(1, Math.min(5_000, Math.trunc(rawLimit)));
     const clauses: string[] = [];
     const params: Array<number | string> = [];
     if (options.eventIds && options.eventIds.length > 0) {
       const cleanIds = options.eventIds
-        .filter((id) => Number.isInteger(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id > 0)
         .slice(0, 200);
       if (cleanIds.length === 0) return [];
-      const placeholders = cleanIds.map(() => "?").join(",");
-      clauses.push(`event_id IN (${placeholders})`);
-      params.push(...cleanIds);
+      clauses.push("event_id IN (SELECT value FROM json_each(?))");
+      params.push(JSON.stringify(cleanIds));
     }
     if (
       options.sportId !== null &&
       options.sportId !== undefined &&
-      Number.isInteger(options.sportId) &&
+      Number.isSafeInteger(options.sportId) &&
       options.sportId > 0
     ) {
       clauses.push("sport_id = ?");
@@ -1774,11 +2296,11 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     params.push(safeLimit);
     return this.ctx.storage.sql
       .exec<PpmEventRow>(
-        `SELECT event_id, sport_id, league_id, home_team, away_team,
-                home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms
+        `SELECT event_id, sport_id, league_id, team1, team2,
+                team1_id, team2_id, start_time_unix, in_play, updated_at_ms
          FROM ppm_events
          ${whereSql}
-         ORDER BY COALESCE(start_time_unix, 0) ASC, event_id ASC
+         ORDER BY start_time_unix ASC, event_id ASC
          LIMIT ?`,
         ...params,
       )
@@ -1938,6 +2460,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       lastFlush: this.lastFlush,
       lastLineFlush: this.lastLineFlush,
       lastCatalogFlush: this.lastCatalogFlush,
+      lastCatalogError: this.lastCatalogError,
       lastError: this.lastError,
     };
   }
@@ -1964,7 +2487,24 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       });
     }
     try {
-      const body = (await request.json()) as SqliteInspectRequest;
+      const rawBody: unknown = await request.json();
+      if (
+        typeof rawBody !== "object" ||
+        rawBody === null ||
+        Array.isArray(rawBody)
+      ) {
+        return Response.json(
+          { error: "ERR_SQL_INSPECT_INVALID_BODY" },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      const body = rawBody as SqliteInspectRequest;
+      if (body.params !== undefined && !Array.isArray(body.params)) {
+        return Response.json(
+          { error: "ERR_SQL_INSPECT_INVALID_PARAMS" },
+          { status: 400, headers: { "Cache-Control": "no-store" } },
+        );
+      }
       const result = inspectSqliteReadOnly(
         this.ctx.storage.sql,
         body.mode,

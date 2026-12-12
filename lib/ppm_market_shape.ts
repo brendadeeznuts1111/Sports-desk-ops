@@ -123,14 +123,23 @@ export class PpmMarketShapeTracker {
   classify(
     marketId: number,
     wagerType: PpmWagerTypeRef | null | undefined,
+    options?: {
+      readonly lineKeyedOverride?: boolean | undefined;
+      readonly suppressMissingTp?: boolean | undefined;
+    },
   ): PpmMarketShape {
-    if (!hasValidNumericTp(wagerType)) {
+    if (!hasValidNumericTp(wagerType) && !options?.suppressMissingTp) {
       this.tpMissingCount += 1;
       if (this.missingTpIds.size < MAX_MISSING_SAMPLE_IDS) {
         this.missingTpIds.add(marketId);
       }
     }
-    const shape = classifyPpmMarket(wagerType);
+    const shape =
+      options?.lineKeyedOverride !== undefined
+        ? options.lineKeyedOverride
+          ? SHAPE_LINE_KEYED
+          : SHAPE_OTHER
+        : classifyPpmMarket(wagerType);
     if (shape.kind === "line-keyed") {
       this.lineKeyedCount += 1;
     } else {
@@ -174,12 +183,11 @@ export function parsePpmWagerTypeCatalog(
   if (!isPlainObject(payload)) return catalog;
 
   for (const [key, raw] of Object.entries(payload)) {
+    if (!/^[1-9]\d*$/.test(key) || !isPlainObject(raw)) {
+      continue;
+    }
     const marketId = Number(key);
-    if (
-      !Number.isSafeInteger(marketId) ||
-      marketId <= 0 ||
-      !isPlainObject(raw)
-    ) {
+    if (!Number.isSafeInteger(marketId) || marketId <= 0) {
       continue;
     }
     let tp: number | undefined;
@@ -287,6 +295,17 @@ export class PpmTopicWagerTypeStore {
   }
 
   getDivergentMarketIds(): readonly number[] {
-    return [...this.loggedDivergenceIds].sort((a, b) => a - b);
+    const active: number[] = [];
+    for (const [marketId, pmEntry] of this.prematch) {
+      const lvEntry = this.live.get(marketId);
+      if (!lvEntry) continue;
+      const prematchTp = hasValidNumericTp(pmEntry) ? pmEntry.tp : null;
+      const liveTp = hasValidNumericTp(lvEntry) ? lvEntry.tp : null;
+      if (prematchTp !== liveTp) {
+        active.push(marketId);
+      }
+    }
+    active.sort((a, b) => a - b);
+    return active;
   }
 }

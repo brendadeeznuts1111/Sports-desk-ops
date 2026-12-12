@@ -514,5 +514,59 @@ describe("tp-driven line-keyed decoding (event 210767261 probe & Phase 3 invaria
       { wagerTypes: new Map(), onShapeLog: SILENT_LOG },
     );
     expect(uncataloged.markets[0]!.keyKind).toBe("outcome");
+
+    // Legacy/override standard-line markets must count under line_keyed_total, not other_total
+    expect(parsed.shapeCounters).toEqual({
+      [PPM_MARKET_SHAPE_METRIC_NAMES.lineKeyed]: 15,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.other]: 2,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.tpMissing]: 0,
+    });
+  });
+
+  test("unifies classification across 33(tp=5), malformed 5(tp=null), and 5(tp=6) reassignments without Market 1 log noise", () => {
+    const logs: PpmMarketShapeLogEvent[] = [];
+    const wagerTypes = parsePpmWagerTypeCatalog({
+      "5": { n: "Broken Total", tp: null },
+      "6": { n: "Reassigned Spread-to-Total", tp: 5 },
+      "33": { n: "To Qualify", tp: 5 },
+      "101": { n: "Total Corners" },
+    });
+
+    const parsed = parsePpmEventPrices(
+      "evt-unified",
+      {
+        c: {
+          m: {
+            "1": { o: { "1": 1.85, "2": 2.05 } },
+            "5": { o: { "2.5": [1.85, 1.95] }, r: 2.5 },
+            "6": { o: { "2.5": [1.88, 1.92] }, r: 2.5 },
+            "33": { o: { "1": 1.85, "2": 1.95 } },
+            "101": { o: { "8.5": [1.85, 1.95] }, r: 8.5 },
+          },
+        },
+      },
+      { wagerTypes, onShapeLog: (ev) => logs.push(ev) },
+    );
+
+    const byId = new Map(parsed.markets.map((m) => [m.marketId, m]));
+    expect(byId.get(1)?.keyKind).toBe("outcome");
+    expect(byId.get(5)?.keyKind).toBe("outcome");
+    expect(byId.get(6)?.keyKind).toBe("line");
+    expect(byId.get(6)?.points.map((p) => p.role)).toEqual(["over", "under"]);
+    expect(byId.get(33)?.keyKind).toBe("outcome");
+    expect(byId.get(101)?.keyKind).toBe("line");
+
+    // Market 1 (uncataloged base figureLess) is suppressed; only malformed market 5 logs tp_missing
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      event: "ppm_market_tp_missing",
+      count: 1,
+      marketIds: [5],
+    });
+    expect(parsed.shapeCounters).toEqual({
+      [PPM_MARKET_SHAPE_METRIC_NAMES.lineKeyed]: 2,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.other]: 3,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.tpMissing]: 1,
+    });
   });
 });

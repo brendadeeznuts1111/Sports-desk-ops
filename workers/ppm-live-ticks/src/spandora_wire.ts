@@ -149,6 +149,12 @@ export interface DecodedSpandoraFrame {
   readonly rawSha256: string;
 }
 
+/**
+ * Event metadata extracted from Pandora `eventData`.
+ *
+ * `team1` / `team2` preserve Pandora's slot `[0]` / `[1]` rotation order (Away / Home
+ * on US sports; Home / Away on international soccer), matching `lib/live_bets.ts`.
+ */
 export interface LiveEventMeta {
   readonly eventId: number;
   readonly sportId: number;
@@ -157,10 +163,10 @@ export interface LiveEventMeta {
   readonly isBlocked: boolean;
   readonly halfTime: boolean;
   readonly stateCode: number;
-  readonly homeTeam: string | null;
-  readonly awayTeam: string | null;
-  readonly homeTeamId: number | null;
-  readonly awayTeamId: number | null;
+  readonly team1: string | null;
+  readonly team2: string | null;
+  readonly team1Id: number | null;
+  readonly team2Id: number | null;
   readonly startTimeUnix: number | null;
 }
 
@@ -333,8 +339,19 @@ function unescapeJsonPointerToken(token: string): string {
   return token.replace(/~1/g, "/").replace(/~0/g, "~");
 }
 
+const FORBIDDEN_PATCH_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CANONICAL_ARRAY_IDX_RE = /^(?:0|[1-9]\d*)$/;
+const CANONICAL_POS_INT_RE = /^[1-9]\d*$/;
+
+function parseCanonicalPositiveId(rawKey: string): number | null {
+  if (!CANONICAL_POS_INT_RE.test(rawKey)) return null;
+  const n = Number(rawKey);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 /**
  * Minimal zero-dependency RFC-6902 JSON Patch applicator (`add`, `replace`, `remove`).
+ * Blocks prototype-polluting keys and non-canonical array indices.
  */
 export function applyJsonPatchInPlace(
   root: Record<string, unknown>,
@@ -343,21 +360,27 @@ export function applyJsonPatchInPlace(
   for (const op of ops) {
     if (!op.path.startsWith("/")) continue;
     const segments = op.path.slice(1).split("/").map(unescapeJsonPointerToken);
-    if (segments.length === 0) continue;
+    if (segments.some((seg) => seg === "" || FORBIDDEN_PATCH_KEYS.has(seg))) {
+      continue;
+    }
 
     let cursor: unknown = root;
     let valid = true;
     for (let i = 0; i < segments.length - 1; i += 1) {
       const seg = segments[i]!;
       if (Array.isArray(cursor)) {
+        if (!CANONICAL_ARRAY_IDX_RE.test(seg)) {
+          valid = false;
+          break;
+        }
         const idx = Number(seg);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= cursor.length) {
+        if (idx < 0 || idx >= cursor.length) {
           valid = false;
           break;
         }
         cursor = cursor[idx];
       } else if (isRecord(cursor)) {
-        if (!(seg in cursor)) {
+        if (!Object.hasOwn(cursor, seg)) {
           if (op.op === "add" || op.op === "replace") {
             cursor[seg] = {};
           } else {
@@ -379,8 +402,8 @@ export function applyJsonPatchInPlace(
         cursor.push(op.value);
         continue;
       }
+      if (!CANONICAL_ARRAY_IDX_RE.test(leaf)) continue;
       const idx = Number(leaf);
-      if (!Number.isInteger(idx) || idx < 0) continue;
       if (op.op === "remove") {
         if (idx < cursor.length) cursor.splice(idx, 1);
       } else if (op.op === "add") {
@@ -426,51 +449,49 @@ export function extractLiveEventsFromEventData(
   if (!isRecord(sports)) return out;
 
   for (const [sportKey, countries] of Object.entries(sports)) {
-    const sportId = Number(sportKey);
-    if (!isRecord(countries)) continue;
+    const sportId = parseCanonicalPositiveId(sportKey);
+    if (sportId === null || !isRecord(countries)) continue;
     for (const leagues of Object.values(countries)) {
       if (!isRecord(leagues)) continue;
       for (const [leagueKey, events] of Object.entries(leagues)) {
-        const leagueId = Number(leagueKey);
-        if (!isRecord(events)) continue;
+        const leagueId = parseCanonicalPositiveId(leagueKey);
+        if (leagueId === null || !isRecord(events)) continue;
         for (const [eidKey, row] of Object.entries(events)) {
-          const eventId = Number(eidKey);
-          if (
-            !Number.isFinite(eventId) ||
-            eventId <= 0 ||
-            !Array.isArray(row) ||
-            row.length === 0
-          ) {
+          const eventId = parseCanonicalPositiveId(eidKey);
+          if (eventId === null || !Array.isArray(row) || row.length === 0) {
             continue;
           }
-          const tail = row[row.length - 1];
-          const slot12 = isRecord(tail) ? tail : row[12];
+          const slot12 = isRecord(row[12]) ? row[12] : row[row.length - 1];
           if (!isRecord(slot12)) continue;
           const inPlay = slot12.ip === true || slot12.ip === 1;
           const isBlocked = slot12.l === true || slot12.l === 1;
           const halfTime = slot12.ht === true || slot12.ht === 1;
-          const stateCode = typeof slot12.s === "number" ? slot12.s : 0;
-          const home = extractTeamTuple(row[0]);
-          const away = extractTeamTuple(row[1]);
+          const stateCode =
+            typeof slot12.s === "number" && Number.isSafeInteger(slot12.s)
+              ? slot12.s
+              : 0;
+          const t1 = extractTeamTuple(row[0]);
+          const t2 = extractTeamTuple(row[1]);
           const startTimeUnix =
             row.length > 2 &&
             typeof row[2] === "number" &&
             Number.isSafeInteger(row[2]) &&
-            row[2] > 0
+            row[2] > 0 &&
+            row[2] < 10_000_000_000
               ? row[2]
               : null;
           out.push({
             eventId,
-            sportId: Number.isFinite(sportId) ? sportId : 0,
-            leagueId: Number.isFinite(leagueId) ? leagueId : 0,
+            sportId,
+            leagueId,
             inPlay,
             isBlocked,
             halfTime,
             stateCode,
-            homeTeam: home.name,
-            awayTeam: away.name,
-            homeTeamId: home.teamId,
-            awayTeamId: away.teamId,
+            team1: t1.name,
+            team2: t2.name,
+            team1Id: t1.teamId,
+            team2Id: t2.teamId,
             startTimeUnix,
           });
         }
@@ -518,9 +539,8 @@ export function extractLeagueCatalog(
 ): LeagueCatalogEntry[] {
   const out: LeagueCatalogEntry[] = [];
   for (const [key, val] of Object.entries(payload)) {
-    const leagueId = Number(key);
-    if (!Number.isInteger(leagueId) || leagueId <= 0 || !isRecord(val))
-      continue;
+    const leagueId = parseCanonicalPositiveId(key);
+    if (leagueId === null || !isRecord(val)) continue;
     const rawName = typeof val.n === "string" ? val.n.trim() : "";
     const rawSlug = typeof val.in === "string" ? val.in.trim() : "";
     if (rawName === "" && rawSlug === "") continue;
@@ -542,8 +562,8 @@ export function extractSportCatalog(
 ): SportCatalogEntry[] {
   const out: SportCatalogEntry[] = [];
   for (const [key, val] of Object.entries(payload)) {
-    const sportId = Number(key);
-    if (!Number.isInteger(sportId) || sportId <= 0 || !isRecord(val)) {
+    const sportId = parseCanonicalPositiveId(key);
+    if (sportId === null || !isRecord(val)) {
       continue;
     }
     const rawName = typeof val.n === "string" ? val.n.trim() : "";
@@ -654,21 +674,16 @@ export function mapPpmMarketKind(
     ) {
       return "TEAM_TOTAL";
     }
+    if (
+      (marketId === 1 || marketId === 2 || marketId === 3) &&
+      resolved.codec === "figureLess" &&
+      (wagerType.tp === undefined || wagerType.tp === marketId)
+    ) {
+      return "MONEYLINE";
+    }
+    return "OTHER";
   }
-  const tp =
-    wagerType !== null &&
-    wagerType !== undefined &&
-    typeof wagerType.tp === "number" &&
-    Number.isFinite(wagerType.tp)
-      ? wagerType.tp
-      : undefined;
-  if (tp === 6) return "SPREAD";
-  if (tp === 5) return "TOTAL";
-  if (tp === 7 || tp === 8) return "TEAM_TOTAL";
-  if (
-    (marketId === 1 || marketId === 2 || marketId === 3) &&
-    (tp === undefined || tp === marketId)
-  ) {
+  if (marketId === 1 || marketId === 2 || marketId === 3) {
     return "MONEYLINE";
   }
   return "OTHER";
@@ -699,7 +714,7 @@ export interface ExtractMarketLinesOptions {
 /**
  * Extract primary reference market lines & decimal odds from an `eventCoefficients.<eID>` document
  * (`doc.c[periodKey][marketId] = { o: { [lineOrSel]: number | [a, b] }, r?: refLine }`).
- * Classifies line-keyed markets strictly via `PpmMarketShapeTracker` (`classifyPpmMarket`).
+ * Classifies line-keyed markets via `resolvePpmMarketCodec` + `PpmMarketShapeTracker`.
  * Handles absent/empty line-keyed nodes and all-placeholder pairs without falling back to `OTHER`.
  */
 export function extractMarketLinesFromCoefficients(
@@ -715,24 +730,31 @@ export function extractMarketLinesFromCoefficients(
     return [];
   }
 
+  const catalogNonEmpty = wagerTypes.size > 0;
   const out: PpmExtractedMarketLine[] = [];
   for (const [periodKey, periodMarkets] of Object.entries(coeffRoot)) {
     if (!isRecord(periodMarkets)) continue;
     const periodKind = mapPpmPeriodKind(periodKey);
     for (const [marketKey, node] of Object.entries(periodMarkets)) {
+      if (!/^[1-9]\d*$/.test(marketKey)) continue;
       const marketId = Number(marketKey);
-      if (!Number.isInteger(marketId) || marketId <= 0) {
+      if (!Number.isSafeInteger(marketId) || marketId <= 0) {
         continue;
       }
       const wagerType = wagerTypes.get(marketId);
-      const shape = tracker.classify(marketId, wagerType);
       const resolvedCodec =
         wagerType !== undefined
           ? resolvePpmMarketCodec(marketId, wagerType)
           : null;
-      const lineKeyed =
-        shape.kind === "line-keyed" ||
-        (resolvedCodec?.isStandardLineMarket ?? false);
+      const lineKeyed = resolvedCodec?.isStandardLineMarket ?? false;
+      const suppressMissingTp =
+        catalogNonEmpty &&
+        wagerType === undefined &&
+        PPM_HARDCODED_MARKET_CODECS.get(marketId) === "figureLess";
+      tracker.classify(marketId, wagerType, {
+        lineKeyedOverride: lineKeyed,
+        suppressMissingTp,
+      });
       const marketKind = mapPpmMarketKind(marketId, wagerType);
       const refLine =
         isRecord(node) && typeof node.r === "number" && Number.isFinite(node.r)
@@ -856,19 +878,44 @@ export function extractMarketLinesFromCoefficients(
  * decoding on cold start. Evicts oldest non-closing updates first so closing
  * line snapshots are preserved under queue saturation.
  */
-export class PpmPendingCatalogQueue<T extends { readonly isClosing: boolean }> {
+export class PpmPendingCatalogQueue<
+  T extends {
+    readonly isClosing: boolean;
+    readonly dedupeKey?: string | undefined;
+  },
+> {
   private readonly queues = new Map<PpmFeedFlavor, T[]>();
   private readonly maxPerFlavor: number;
 
   constructor(maxPerFlavor = 500) {
-    this.maxPerFlavor = Math.max(1, Math.trunc(maxPerFlavor));
+    this.maxPerFlavor =
+      Number.isFinite(maxPerFlavor) && maxPerFlavor >= 1
+        ? Math.trunc(maxPerFlavor)
+        : 500;
   }
 
   enqueue(flavor: PpmFeedFlavor, item: T): void {
     const queue = this.queues.get(flavor) ?? [];
+    if (item.dedupeKey !== undefined) {
+      const existingIdx = queue.findIndex(
+        (entry) => entry.dedupeKey === item.dedupeKey,
+      );
+      if (existingIdx >= 0) {
+        queue.splice(existingIdx, 1);
+        queue.push(item);
+        this.queues.set(flavor, queue);
+        return;
+      }
+    }
     if (queue.length >= this.maxPerFlavor) {
       const evictIdx = queue.findIndex((entry) => !entry.isClosing);
-      queue.splice(evictIdx >= 0 ? evictIdx : 0, 1);
+      if (evictIdx >= 0) {
+        queue.splice(evictIdx, 1);
+      } else if (!item.isClosing) {
+        return;
+      } else {
+        queue.splice(0, 1);
+      }
     }
     queue.push(item);
     this.queues.set(flavor, queue);
@@ -879,6 +926,21 @@ export class PpmPendingCatalogQueue<T extends { readonly isClosing: boolean }> {
     if (!queue || queue.length === 0) return [];
     this.queues.delete(flavor);
     return queue;
+  }
+
+  clearNonClosing(flavor?: PpmFeedFlavor): void {
+    const flavors: readonly PpmFeedFlavor[] =
+      flavor !== undefined ? [flavor] : [...this.queues.keys()];
+    for (const target of flavors) {
+      const queue = this.queues.get(target);
+      if (!queue) continue;
+      const closingOnly = queue.filter((entry) => entry.isClosing);
+      if (closingOnly.length === 0) {
+        this.queues.delete(target);
+      } else {
+        this.queues.set(target, closingOnly);
+      }
+    }
   }
 
   sizeFor(flavor: PpmFeedFlavor): number {
