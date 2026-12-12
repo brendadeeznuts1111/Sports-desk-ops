@@ -129,6 +129,26 @@ export function computeReconnectBackoffMs(
   return Math.min(maxMs, ceiling + jitter);
 }
 
+/**
+ * Whether the DO isolate must be recycled because the deployed Worker
+ * version changed since the stamp persisted in KV. The collector DO's
+ * pinned isolate (live WebSocket + 15s alarm) otherwise never evicts, so
+ * new code would only land on a chance turnover. First sighting (stored
+ * null) and missing current version never recycle.
+ */
+export function shouldRecycleForVersion(
+  storedVersion: string | null,
+  currentVersion: string | null | undefined,
+): boolean {
+  return (
+    storedVersion !== null &&
+    storedVersion !== "" &&
+    currentVersion != null &&
+    currentVersion !== "" &&
+    storedVersion !== currentVersion
+  );
+}
+
 const UTF8_ENCODER = new TextEncoder();
 
 /**

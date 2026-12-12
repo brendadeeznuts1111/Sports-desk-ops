@@ -240,7 +240,9 @@ empty directory:
 - Docs: the docs MCP search for `bun fmt check` returns `/guides/format/migrate-from-oxfmt`;
   `docs/cli/fmt.mdx` does not exist at the audited commit (checked 2026-11-18), so there is no
   pinned blob to cite for the command page yet.
-- `tests/bun_fmt_contract.test.ts` re-measures the three rows above.
+- `tests/bun_fmt_check_exit.test.ts` re-measures the check exit codes;
+  `tests/bun_fmt_paths.test.ts` verifies file rewrites and selection.
+  Current command documentation: [Formatter](https://bun.com/docs/format#check-without-writing).
 
 ## `bun check` and `bun --check` (re-measured 2026-12-04)
 
@@ -277,12 +279,12 @@ The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4)
 workspace publishing. Measured against a local mock registry (`tests/bun_publish_recursive.test.ts`,
 no network, fake bearer token):
 
-| Claim                                           | Measured                                                    |
-| :---------------------------------------------- | :---------------------------------------------------------- |
-| `--recursive` publishes workspace packages      | public packages uploaded; `private: true` skipped           |
-| `--filter <pattern>` narrows the set            | only matching package names uploaded                        |
-| Versions already on the registry are skipped    | a second run exits 0 and uploads nothing                    |
-| Every package is packed before the first upload | both `prepack` markers existed when the first `PUT` arrived |
+| Claim                                         | Measured                                                              |
+| :-------------------------------------------- | :-------------------------------------------------------------------- |
+| `--recursive` publishes workspace packages    | public packages uploaded; `private: true` skipped                     |
+| `--filter <pattern>` narrows the set          | only matching package names uploaded                                  |
+| Versions already on the registry are skipped  | a second run exits 0 and uploads nothing                              |
+| Prepack lifecycle markers at the first upload | Linux: both markers; macOS 1.4.5: no markers (re-measured 2026-12-12) |
 
 - Re-running after a failure is safe for the same reason: already-published versions are skipped,
   while the remaining ones are retried.
@@ -290,8 +292,10 @@ no network, fake bearer token):
   `publishConfig.access=public`); the other seven manifests are private and are skipped by
   `--recursive`. Publishing needs registry auth — without an `.npmrc`/`NPM_TOKEN` the command exits
   1 with `missing authentication`.
-- The mock registry test is the evidence: it starts `Bun.serve`, spawns the real CLI asynchronously,
-  and records the `PUT` order, so the pack-before-publish claim is checked rather than assumed.
+- The restored mock registry test starts a loopback `Bun.serve`, spawns the real CLI asynchronously,
+  and records `PUT` order. Its lifecycle assertion follows `tests/bun_pm_pack_contract.test.ts`:
+  Linux runs prepack; macOS 1.4.5 does not. Marker ordering therefore does not prove pack ordering
+  on macOS. No external registry is contacted.
 
 <!-- bun-behavior: link-paths -->
 
@@ -301,7 +305,7 @@ The [bun-v1.4.4 release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4)
 `link:` accept a path. Measured in a fixture whose `package.json` declares
 `"linked": "link:./vendor/linked"`: `bun install` creates
 `node_modules/linked -> ../vendor/linked` (a real symlink; `bun link` is not required first).
-The path is relative to the `package.json` that declares it. `tests/bun_link_paths.test.ts`
+The path is relative to the `package.json` that declares it. `tests/bun_pm_behaviors.test.ts`
 re-measures the symlink target.
 
 <!-- bun-behavior: bunx-cwd-env-file -->

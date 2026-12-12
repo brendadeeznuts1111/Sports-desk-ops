@@ -254,6 +254,7 @@ for (const mode of ["--graded-only", "--wagers-only", "--full"]) {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr.match(/MOCK_R2 PUT/g)).toHaveLength(3);
     expect(r.stderr).toContain("MOCK_POST /upsert");
+    if (mode !== "--full") expect(r.stderr).not.toContain("MOCK_POST /prune");
     expect(r.stderr.indexOf("graded_archive_verified")).toBeGreaterThan(0);
     expect(r.stderr.indexOf("graded_archive_verified")).toBeLessThan(
       r.stderr.indexOf("MOCK_POST"),

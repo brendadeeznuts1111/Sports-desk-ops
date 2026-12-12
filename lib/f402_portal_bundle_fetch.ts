@@ -22,8 +22,7 @@ export async function fetchPortalArtifactBytes(
       return { kind: "http_error", status: res.status };
     }
     const bytes = new Uint8Array(await res.arrayBuffer());
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const sha256 = Buffer.from(digest).toString("hex");
+    const sha256 = Bun.CryptoHasher.hash("sha256", bytes, "hex");
     return { kind: "ok", sha256, bytes: bytes.length, body: bytes };
   } catch (e) {
     const msg = String(e);

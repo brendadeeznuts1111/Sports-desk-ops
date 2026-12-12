@@ -21,11 +21,76 @@ key's age is unknown, and the alert must not blame a key for the probe's own aut
 | `f402-weblog/latest.json`     | 1h30m | weblog pointer (hourly cadence) |
 | `wagers-by-state/latest.json` | 1h    | wager-state histogram           |
 
-Why only these four: the operator's live branch still predates PR #42, so the newer keys
-(`live-wagers/latest.json`, `agent-tree/latest.json`, `customer-profiles/latest.json`, etc.)
-currently 404. Adding them to v1 would spam `MISSING` alerts for keys that nothing is yet
-publishing. They move into scope once the operator is on main; edit
-`BRIDGE_STALENESS_TARGETS` in `lib/r2_staleness.ts` to add them.
+The alert target list lives in `BRIDGE_STALENESS_TARGETS` in `lib/r2_staleness.ts`.
+BookDeskOps checks its required private R2 objects separately with `r2_feed_freshness`.
+
+## Recover the two GSLive reports
+
+Use a verified Manager Tools session from the operator Keychain. When the session
+expires, renew it with `bun --no-env-file run gslive:login`. Stop on an interactive
+sign-in requirement. Never send credentials or session values in messages.
+
+The dedicated Mac LaunchAgent `com.sportsdesk.gslive-session-refresh` checks a
+one-hour Manager Tools report every five minutes. It runs
+`bun --no-env-file run scripts/refresh_gslive_session.ts --scheduled`. Use
+`--dry-run` for a read-only access check. A recognized session expiry first
+tries the existing session exchange. If that also confirms expiry, the agent
+reserves one Keychain sign-in. A failed sign-in stays paused across launches.
+Use `--pause-login` after a known rejection to record that pause before loading
+the agent. A successful report clears the pause. Challenges, ambiguous errors
+and timeouts do not trigger a password attempt.
+
+Authenticated dashboard health reads only the private receipt at
+`~/.local/state/sportsdesk/gslive-session-health.json`. Check the report status
+and the publication time separately. The collector publishes both reports on
+the first verified run and approximately every 15 minutes thereafter. A
+publication counts only after all three objects pass byte and SHA-256 checks.
+The agent never starts the shared scheduler or sends a digest. To stop only
+this job, run `launchctl bootout gui/$(id -u)/com.sportsdesk.gslive-session-refresh`.
+
+Run `bun --no-env-file run scripts/refresh_gslive_rollups.ts --dry-run` to validate the
+24-hour open tally and seven-day state summary. Both use the full requested window.
+An authentication error, an empty response or old source data leaves R2 unchanged.
+After checking the event time and counts, run with `--publish` to capture again and
+verify the daily tally, its pointer and the state summary in that order. These are
+three separate conditional writes. Inspect any partial write before retrying.
+Check both publication age and event age on the dashboard. This command runs once
+and does not start the digest scheduler or send Telegram messages.
+
+## Recover the private pending and directory reports
+
+Use `scripts/publish_report_feeds.ts` for the `sportsdesk-ops-reports` bucket. It runs
+independently of the digest scheduler and sends no Telegram messages. The operator's
+Keychain provides the existing R2 credentials, portal session and pending scope. Keep
+the directory subtree in `~/.local/state/sportsdesk/report-directory-scope.json` with
+mode 0600 and string fields `agentID` and `agentType`. Match the existing authorized
+subtree, including the same root IDs. Never commit the file or print its contents.
+
+Run `bun --no-env-file run scripts/publish_report_feeds.ts --dry-run` first. Compare
+the counts with the existing reports. The dry run fetches fresh inputs and validates
+the prior objects without writing R2. Append `pending` or `directory` to restrict
+the target. Check the ticker separately with `--dry-run ticker`. Use `--publish ticker`
+to update only that report. The default manual scope remains pending and directory.
+
+Render the four placeholders in `infra/launchd/com.sportsdesk.report-feed-publish.plist`
+with the home directory, checkout, Bun binary and its directory. Validate with
+`plutil -lint` before loading the user agent. Unscoped `--scheduled` polls pending and
+the F402 bet ticker every 15 minutes. It refreshes `agent-index/latest.json` and `agent-tree/latest.json`
+together after six hours or when observation times differ. Each write requires the
+previous ETag and verifies the byte count and SHA-256 on readback. The two directory
+writes are separate. If one fails, the next tick detects the incomplete pair.
+
+The ticker uses the cached F402 session and reads the complete ticker from cursor zero.
+It publishes only the sanitized aggregate at `f402-bet-ticker/latest.json`. It leaves the
+streaming cursor, WebSocket and Telegram jobs alone. A partial page, empty capture,
+unchanged or regressing event time, or event older than 15 minutes preserves the last
+object. Compare the receipt's `asOf` with the event time in the dashboard R2 tab.
+
+Check `launchctl print gui/$(id -u)/com.sportsdesk.report-feed-publish` and the
+receipts in `~/.local/state/sportsdesk/report-feeds.stdout.log`. Verify both directory
+objects have the same write ID and confirm all three keys with `r2_feed_freshness`.
+Investigate errors in `report-feeds.stderr.log` before retrying. Keep the shared
+scheduler stopped during a reports-only recovery.
 
 ## Required repo secrets
 

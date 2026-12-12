@@ -10,16 +10,17 @@
   is NOT re-posted on ticks (58k customers); it is seeded/refreshed by
   manual full seven-day runs of the same script.
 
-  Each tick also requires both Scratch/graded JSON captures. Set
+  Each tick also fetches overlapping agent grading reports, archives both
+  captures, and publishes changed tickets plus a verified check time. Set
   CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in the
   runtime env with read and write access to the private f402-backups bucket.
   The publisher verifies both originals and a batch manifest before sending
   any ledger rows. See docs/runbooks/graded_archive.md.
 
   Credentials come from a materialized 0600 env file passed via Bun's
-  environment file option (the f402-session.env pattern): the runtime never invokes the
-  interactive `op` CLI and never touches the Keychain. Regenerate that file
-  interactively when LEDGER_WRITE_TOKEN or the R2 credentials rotate.
+  environment file option. The session refresh agent owns portal renewals.
+  The agent ID comes from F402_AGENT_ID or the existing Keychain entry.
+  Regenerate the file when LEDGER_WRITE_TOKEN or the R2 credentials rotate.
 
   Substitute these placeholders before loading (see
   scripts/install_session_refresh_agent.sh for the house pattern):
@@ -50,6 +51,7 @@
       <string>scripts/publish_book_ledger.ts</string>
       <string>--wagers-only</string>
       <string>--window-days=1</string>
+      <string>--refresh-grading</string>
     </array>
 
     <key>WorkingDirectory</key>
@@ -82,10 +84,9 @@
     <key>StandardErrorPath</key>
     <string>__OPERATOR_HOME__/.local/state/sportsdesk/book-ledger.stderr.log</string>
 
+    <!-- Retain lower CPU priority. Standard I/O scheduling lets private archive
+         transfers finish within the bounded request deadline on a busy host. -->
     <key>Nice</key>
     <integer>5</integer>
-
-    <key>ProcessType</key>
-    <string>Background</string>
   </dict>
 </plist>

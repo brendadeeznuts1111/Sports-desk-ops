@@ -16,6 +16,7 @@
  */
 
 export type SecretGroup =
+  | "search"
   | "ledger"
   | "r2"
   | "pages"
@@ -82,6 +83,14 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
     inject: true,
     description:
       "Pages-scoped token for `wrangler pages deploy` (wrangler fixes the name)",
+  },
+  {
+    envName: "SEARCH_MCP_TOKEN",
+    keychainName: null,
+    groups: ["search"],
+    inject: false,
+    description:
+      "Customer-pattern graph sync reads the environment or its own bookdeskops-search-graph keychain service",
   },
   {
     envName: "LEDGER_WRITE_TOKEN",

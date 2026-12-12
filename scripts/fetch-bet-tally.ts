@@ -267,6 +267,15 @@ export function extractBetRows(payload: unknown): readonly unknown[] {
     );
   }
   if (Array.isArray(parsed.data)) return parsed.data;
+  const errorCode = parsed.data.e;
+  if (
+    errorCode != null &&
+    errorCode !== 0 &&
+    errorCode !== "0" &&
+    errorCode !== false
+  ) {
+    throw new Error("unexpected getBetReport error envelope");
+  }
 
   for (const key of ROW_COLLECTIONS) {
     const value = parsed.data[key];

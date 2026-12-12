@@ -20,6 +20,10 @@
  * @file workers/ppm-live-ticks/src/index.ts
  */
 
+import {
+  collectorNameForFlavor,
+  scheduleCollectors,
+} from "./collector_watchdog.ts";
 import { timingSafeBearerMatch } from "./clocks.ts";
 import {
   PpmLiveTicksCollectorDO,
@@ -32,10 +36,6 @@ export { PpmLiveTicksCollectorDO };
 
 function parseFlavor(raw: string | null): PpmFeedFlavor {
   return raw?.trim().toLowerCase() === "prematch" ? "prematch" : "live";
-}
-
-function collectorNameForFlavor(flavor: PpmFeedFlavor): string {
-  return flavor === "prematch" ? "partner-118-prematch" : "partner-118-live";
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -449,42 +449,6 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    const flavors: readonly PpmFeedFlavor[] = ["live", "prematch"];
-    ctx.waitUntil(
-      Promise.allSettled(
-        flavors.map(async (flavor) => {
-          const stub = env.PPM_TICKS_COLLECTOR.getByName(
-            collectorNameForFlavor(flavor),
-          );
-          await stub.noteCronRun();
-          const status = await stub.ensureRunning(flavor);
-          console.log(
-            JSON.stringify({
-              service: "ppm-live-ticks",
-              flavor,
-              message: "cron watchdog ensured collector running",
-              connected: status.connected,
-              subscribedEvents: status.subscribedEvents,
-              ticksUnflushed: status.ticksUnflushed,
-            }),
-          );
-          // Daily-gated ANALYZE (persisted last_analyzed_at in the DO); the
-          // 5-minute cron calls it, the DO no-ops unless 24h have elapsed.
-          const result = await stub.analyzeIfStale();
-          if (result.analyzed || result.error) {
-            console.log(
-              JSON.stringify({
-                service: "ppm-live-ticks",
-                flavor,
-                message: "cron watchdog ANALYZE check",
-                analyzed: result.analyzed,
-                stat1Rows: result.stat1Rows,
-                error: result.error,
-              }),
-            );
-          }
-        }),
-      ),
-    );
+    scheduleCollectors(env, ctx);
   },
 } satisfies ExportedHandler<Env>;

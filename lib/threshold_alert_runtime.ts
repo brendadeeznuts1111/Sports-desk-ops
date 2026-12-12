@@ -20,7 +20,6 @@
  * same transition: the store is atomic but it has no cross-process lock.
  */
 
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -96,7 +95,7 @@ export function createJsonThresholdStateStore(
     },
 
     async write(mask: BitSet32): Promise<void> {
-      const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+      const temporaryPath = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
       const payload = `${JSON.stringify({ mask32: asBitSet32(mask) }, null, 2)}\n`;
       try {
         await mkdir(dirname(path), { recursive: true });

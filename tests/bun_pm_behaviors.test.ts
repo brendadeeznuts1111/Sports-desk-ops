@@ -105,6 +105,7 @@ function seedDependency(dir: string, name: string): Manifest {
   return manifest;
 }
 
+// @bun-behavior: link-paths
 // @bun-behavior: install-flags
 // @bun-behavior: package-extensions
 // @bun-behavior: minimum-release-age

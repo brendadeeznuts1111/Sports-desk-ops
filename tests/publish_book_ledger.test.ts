@@ -15,6 +15,8 @@ import {
   parseGradedOutcomes,
   parseLedgerWindowDays,
   selectionKeyFromDescription,
+  classifyWagerMarket,
+  leagueLabelFromDescription,
   parseTicketFields,
   postLedgerBatch,
   type LedgerWagerRow,
@@ -150,6 +152,12 @@ describe("buildStubCustomers (wagers-only tick)", () => {
     isLive: 0,
     rotNum: null,
     selectionKey: null,
+    marketType: null,
+    subjectKind: null,
+    statLabel: null,
+    sideKind: null,
+    leagueLabel: null,
+    eventLabel: null,
     venue: "FANTASY_402",
     status: "PENDING",
     netUsd: null,
@@ -384,6 +392,229 @@ describe("period/line/price extraction", () => {
       ShortDesc: "S.Football #190 Mississippi St +6 -110 - For Game",
     });
     expect(w?.selectionKey).toBe("mississippi st +6 -110 - for game");
+  });
+
+  test("classifyWagerMarket breaks structured GSBUILDER stat props down by subject+stat", () => {
+    expect(
+      classifyWagerMarket(
+        "M.G16892836 Top Soccer - Slovan Bratislava vs Shakhtar Donetsk (Ukr) / Match / Slovan Bratislava total tackles / Over 16.5 -128",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "team_total",
+      subjectKind: "team",
+      statLabel: "tackles",
+      sideKind: "over",
+      eventLabel: "Slovan Bratislava vs Shakhtar Donetsk (Ukr)",
+    });
+    expect(
+      classifyWagerMarket(
+        "M.G16892874 Top Soccer - Liverpool (Eng) vs Porto (Prt) / Match / total tackles / Over 30.5 -125",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "total",
+      subjectKind: "event",
+      statLabel: "tackles",
+      sideKind: "over",
+      eventLabel: "Liverpool (Eng) vs Porto (Prt)",
+    });
+    expect(
+      classifyWagerMarket(
+        "M.G16892946 Top Soccer - Lens vs Bodo/Glimt / Match / Lens total throw-ins / Over 17.5 +101",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "team_total",
+      subjectKind: "team",
+      statLabel: "throw-ins",
+      sideKind: "over",
+      eventLabel: "Lens vs Bodo/Glimt",
+    });
+    expect(
+      classifyWagerMarket(
+        "M.G16927307 Basketball - Utah Jazz vs Los Angeles Lakers / Game / Total Points / Collin Sexton Over 13.5 -107",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "player_prop",
+      subjectKind: "player",
+      statLabel: "points",
+      sideKind: "over",
+      eventLabel: "Utah Jazz vs Los Angeles Lakers",
+    });
+    expect(
+      classifyWagerMarket(
+        "M.G16748596 Football - Detroit Lions vs Atlanta Falcons / Game / total player touchdowns / Brock Wright Over 0.5 +800",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "player_prop",
+      subjectKind: "player",
+      statLabel: "touchdowns",
+      sideKind: "over",
+      eventLabel: "Detroit Lions vs Atlanta Falcons",
+    });
+  });
+
+  test("classifyWagerMarket keeps parser types for spread/ML/game-total; parlay is multi; unknown is null", () => {
+    expect(
+      classifyWagerMarket(
+        "S.Football #190 Mississippi St +6 -110 - For Game",
+        "S",
+        1,
+      ),
+    ).toEqual({
+      marketType: "spread",
+      subjectKind: "team",
+      statLabel: null,
+      sideKind: "pick",
+      eventLabel: "Mississippi St",
+    });
+    expect(
+      classifyWagerMarket(
+        "M.G325\nBasketball - Rice W vs Houston W / 1st Half / Total / Under 53.5 -120",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "total",
+      subjectKind: "event",
+      statLabel: null,
+      sideKind: "under",
+      eventLabel: "Rice W vs Houston W",
+    });
+    expect(
+      classifyWagerMarket(
+        "S.Hockey - Uta Mammoth vs St. Louis Blues / Game / Winner (2 way) / Uta Mammoth +111",
+        "S",
+        1,
+      ),
+    ).toMatchObject({
+      marketType: "moneyline",
+      subjectKind: "team",
+      sideKind: "pick",
+    });
+    expect(
+      classifyWagerMarket("S.Football #190 X -3 -110 - For Game", "P", 3),
+    ).toEqual({
+      marketType: "multi",
+      subjectKind: null,
+      statLabel: null,
+      sideKind: null,
+      eventLabel: null,
+    });
+    expect(classifyWagerMarket("", "M", 1).marketType).toBeNull();
+    expect(classifyWagerMarket("garbage text", "M", 1).marketType).toBeNull();
+
+    // "total team throw-ins" segment normalizes to team_total/throw-ins (not a
+    // duplicate "team throw-ins" bucket), and compact slash game totals keep
+    // statLabel null instead of leaking a team name as a fake stat.
+    expect(
+      classifyWagerMarket(
+        "M.G16892946 Top Soccer - Lens vs Bodo/Glimt / Match / Lens total team throw-ins / Over 17.5 +101",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "team_total",
+      subjectKind: "team",
+      statLabel: "throw-ins",
+      sideKind: "over",
+      eventLabel: "Lens vs Bodo/Glimt",
+    });
+    expect(
+      classifyWagerMarket(
+        "L.Basketball #541 Bulls/Magic O 108 -110 - For 1st Half",
+        "L",
+        1,
+      ),
+    ).toEqual({
+      marketType: "total",
+      subjectKind: "event",
+      statLabel: null,
+      sideKind: "over",
+      eventLabel: "Bulls/Magic",
+    });
+    // "<Team> team total" (soccer goals) is a team total with no stat label,
+    // not a "total" stat bucket.
+    expect(
+      classifyWagerMarket(
+        "M.G314861001 Soccer - England U21 vs Slovakia U21 / Match / England U21 team total / Over 2.5 -116",
+        "M",
+        1,
+      ),
+    ).toEqual({
+      marketType: "team_total",
+      subjectKind: "team",
+      statLabel: null,
+      sideKind: "over",
+      eventLabel: "England U21 vs Slovakia U21",
+    });
+
+    // Mapper carries the breakdown through (AF12 prop shape).
+    const mapped = mapStreamWager({
+      WagerNumber: 772170003,
+      AgentID: "TESTACCT",
+      CustomerID: "AF12",
+      WagerType: "M",
+      AmountWagered: 38400,
+      ToWinAmount: 30000,
+      InsertDateTime: "2026-12-08 22:05:30.133",
+      TicketWriter: "GSBUILDER",
+      ShortDesc:
+        "M.G16892836 Top Soccer - Slovan Bratislava vs Shakhtar Donetsk (Ukr) / Match / Slovan Bratislava total tackles / Over 16.5 -128",
+    });
+    expect(mapped?.marketType).toBe("team_total");
+    expect(mapped?.subjectKind).toBe("team");
+    expect(mapped?.statLabel).toBe("tackles");
+    expect(mapped?.sideKind).toBe("over");
+    expect(mapped?.eventLabel).toBe(
+      "Slovan Bratislava vs Shakhtar Donetsk (Ukr)",
+    );
+    expect(mapped?.leagueLabel).toBe("Top Soccer");
+  });
+
+  test("leagueLabelFromDescription takes structured sport prefixes only", () => {
+    expect(
+      leagueLabelFromDescription(
+        "M.G16892836 Top Soccer - Slovan Bratislava vs Shakhtar Donetsk (Ukr) / Match / Slovan Bratislava total tackles / Over 16.5 -128",
+      ),
+    ).toBe("Top Soccer");
+    expect(
+      leagueLabelFromDescription(
+        "M.G16927307 Basketball - Utah Jazz vs Los Angeles Lakers / Game / Total Points / Collin Sexton Over 13.5 -107&#x0D;\n",
+      ),
+    ).toBe("Basketball");
+    expect(
+      leagueLabelFromDescription(
+        "C:FOOTBALL - Detroit Lions vs Atlanta Falcons / Game / Winner / Detroit Lions -110",
+      ),
+    ).toBe("Football");
+    expect(
+      leagueLabelFromDescription(
+        "M.G1 Fifa Women's World Cup - England vs Spain / Match / Total / Over 2.5 -110",
+      ),
+    ).toBe("Fifa Women's World Cup");
+    // Compact rows carry no competition prefix.
+    expect(
+      leagueLabelFromDescription(
+        "S.Football #190 Mississippi St +6 -110 - For Game",
+      ),
+    ).toBeNull();
+    // Draw-prop picks with vs/digits are not sport prefixes.
+    expect(
+      leagueLabelFromDescription(
+        "#224519 Draw ( OFI vs Hapoel Beer Sheva ) +130",
+      ),
+    ).toBeNull();
+    expect(leagueLabelFromDescription("")).toBeNull();
+    expect(leagueLabelFromDescription(null)).toBeNull();
   });
 
   test("normalizeWagerPeriod canonical tokens incl. F5/hockey/null cases", () => {
