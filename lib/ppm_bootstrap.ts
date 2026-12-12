@@ -30,19 +30,27 @@
  * filtered before the test. When both elements survive, both are emitted, with
  * `side` 0/1 and — where the market type says so — a named `role`:
  *
- * - totals (5/7/8): `over` / `under`
- * - spread (6): `quoted` / `other`
+ * - totals (`tp` 5/7/8): `over` / `under`
+ * - spread (`tp` 6): `quoted` / `other`
  * - any other two-price pair (an exact total, a player prop): role `null`,
  *   because the payload does not say what the second side means
  *
- * A key is a line only in the line-keyed markets; elsewhere it is a
- * selection/outcome id, even when it is numeric. `line`, `side`, `role` and
- * `twoSided` record exactly that, so a consumer never has to re-guess.
+ * A key is a line only in markets whose wagerType `tp` is line-keyed; elsewhere
+ * it is a selection/outcome id, even when it is numeric. `line`, `side`,
+ * `role` and `twoSided` record exactly that, so a consumer never has to
+ * re-guess.
  */
 
-/** Which side of a pair a price is, where the market type names them. */
+import {
+  PpmMarketShapeTracker,
+  type PpmMarketShapeCounters,
+  type PpmMarketShapeLogger,
+  type PpmWagerTypeCatalog,
+  type PpmWagerTypeEntry,
+} from "./ppm_market_shape.ts";
 import { isRecord } from "./shared_primitives.ts";
 
+/** Which side of a pair a price is, where the market type names them. */
 export type PpmSideRole = "over" | "under" | "quoted" | "other";
 
 /** What a market's `o` keys name. */
@@ -88,6 +96,7 @@ export interface PpmMarketPrices {
 export interface PpmEventPrices {
   readonly eventId: string;
   readonly markets: readonly PpmMarketPrices[];
+  readonly shapeCounters: PpmMarketShapeCounters;
 }
 
 /**
@@ -108,23 +117,15 @@ function asDecimal(value: unknown): number | null {
     : null;
 }
 
-/**
- * Markets whose `o` is keyed by a **line** and whose pair is the two sides of
- * that line (`[over, under]`, `[home, away]`). GSLive's wagertype metadata
- * names them: 5 Total (bId 2), 6 Spread (bId 1), 7/8 Team Total (bId 3/4).
- * Every other market keys on an outcome/selection id; its pair is two offers
- * only when it passes `pairPricesLikeBook` (e.g. a player prop quoted both
- * ways), and the second side is then emitted without a named role.
- *
- * This is metadata the payload does not carry — `parsePpmBootstrap` accepts an
- * override so a caller holding `eventsMetadata` can extend or replace it.
- */
-export const PPM_LINE_KEYED_MARKETS: ReadonlySet<number> = new Set([
-  5, 6, 7, 8,
-]);
-
 export interface PpmBootstrapOptions {
-  readonly lineKeyedMarkets?: ReadonlySet<number>;
+  /**
+   * Resolved wagerType catalog (`prematch.wagerTypes` / `live.wagerTypes` /
+   * `eventsMetadata.wagertypes`). Line-keyed shape is determined strictly from
+   * `wagerType.tp` via {@link PpmMarketShapeTracker} with no `marketId` fallback.
+   */
+  readonly wagerTypes: PpmWagerTypeCatalog;
+  /** Optional logger override for once-per-snapshot missing-`tp` warnings. */
+  readonly onShapeLog?: PpmMarketShapeLogger | undefined;
 }
 
 /**
@@ -144,12 +145,12 @@ function pairPricesLikeBook(a: number | null, b: number | null): boolean {
 }
 
 function sideRole(
-  marketId: number,
+  wagerType: PpmWagerTypeEntry | undefined,
   side: number,
   lineKeyed: boolean,
 ): PpmSideRole | null {
   if (!lineKeyed) return null;
-  if (marketId === 6) return side === 0 ? "quoted" : "other";
+  if (wagerType?.tp === 6) return side === 0 ? "quoted" : "other";
   return side === 0 ? "over" : "under";
 }
 
@@ -165,9 +166,31 @@ function parseMarketNode(
   marketId: number,
   period: string,
   node: unknown,
-  lineKeyed: boolean,
+  wagerType: PpmWagerTypeEntry | undefined,
+  eventTracker: PpmMarketShapeTracker,
+  snapshotTracker?: PpmMarketShapeTracker,
 ): PpmMarketPrices | null {
-  if (!isRecord(node) || !isRecord(node.o)) return null;
+  const shape = eventTracker.classify(marketId, wagerType);
+  snapshotTracker?.classify(marketId, wagerType);
+  const lineKeyed = shape.kind === "line-keyed";
+  const refLine =
+    isRecord(node) && typeof node.r === "number" && Number.isFinite(node.r)
+      ? node.r
+      : null;
+
+  if (!isRecord(node) || !isRecord(node.o)) {
+    return lineKeyed
+      ? {
+          marketId,
+          period,
+          line: refLine,
+          keyKind: "line",
+          twoSided: false,
+          points: [],
+        }
+      : null;
+  }
+
   const points: PpmPricePoint[] = [];
   let twoSided = false;
   for (const [key, raw] of Object.entries(node.o)) {
@@ -189,7 +212,7 @@ function parseMarketNode(
             key,
             line: lineKeyed && numeric ? numericKey : null,
             side,
-            role: sideRole(marketId, side, lineKeyed),
+            role: sideRole(wagerType, side, lineKeyed),
             decimal,
           });
         });
@@ -205,7 +228,7 @@ function parseMarketNode(
               key,
               line: numeric ? numericKey : null,
               side,
-              role: sideRole(marketId, side, true),
+              role: sideRole(wagerType, side, true),
               decimal,
             });
           }
@@ -229,27 +252,42 @@ function parseMarketNode(
       points.push({ key, line: null, side: null, role: null, decimal });
     }
   }
-  if (points.length === 0) return null;
+  if (points.length === 0) {
+    return lineKeyed
+      ? {
+          marketId,
+          period,
+          line: refLine,
+          keyKind: "line",
+          twoSided: false,
+          points: [],
+        }
+      : null;
+  }
   return {
     marketId,
     period,
-    line: typeof node.r === "number" ? node.r : null,
+    line: refLine,
     keyKind: lineKeyed ? "line" : "outcome",
     twoSided,
     points,
   };
 }
 
-/** Parses one event's coefficient entry (`c[eventId].c`). */
-export function parsePpmEventPrices(
+function parseEventEntry(
   eventId: string,
   entry: unknown,
-  options: PpmBootstrapOptions = {},
+  options: PpmBootstrapOptions,
+  eventTracker: PpmMarketShapeTracker,
+  snapshotTracker?: PpmMarketShapeTracker,
 ): PpmEventPrices {
   if (!isRecord(entry) || !isRecord(entry.c)) {
-    return { eventId, markets: [] };
+    return {
+      eventId,
+      markets: [],
+      shapeCounters: eventTracker.snapshot(),
+    };
   }
-  const lineKeyedMarkets = options.lineKeyedMarkets ?? PPM_LINE_KEYED_MARKETS;
   const markets: PpmMarketPrices[] = [];
   for (const [periodKey, periodValue] of Object.entries(entry.c)) {
     // `m` is the full match; `h1`/`h2` and `s1`…`s13` are already the feed's
@@ -259,17 +297,35 @@ export function parsePpmEventPrices(
     if (!isRecord(periodValue)) continue;
     for (const [marketKey, node] of Object.entries(periodValue)) {
       const marketId = Number(marketKey);
-      if (!Number.isSafeInteger(marketId)) continue;
+      if (!Number.isSafeInteger(marketId) || marketId <= 0) continue;
       const parsed = parseMarketNode(
         marketId,
         period,
         node,
-        lineKeyedMarkets.has(marketId),
+        options.wagerTypes.get(marketId),
+        eventTracker,
+        snapshotTracker,
       );
       if (parsed) markets.push(parsed);
     }
   }
-  return { eventId, markets };
+  return {
+    eventId,
+    markets,
+    shapeCounters: eventTracker.snapshot(),
+  };
+}
+
+/** Parses one event's coefficient entry (`c[eventId].c`). */
+export function parsePpmEventPrices(
+  eventId: string,
+  entry: unknown,
+  options: PpmBootstrapOptions,
+): PpmEventPrices {
+  const tracker = new PpmMarketShapeTracker(options.onShapeLog);
+  const parsed = parseEventEntry(eventId, entry, options, tracker);
+  tracker.flushLogs();
+  return parsed;
 }
 
 export interface PpmBootstrap {
@@ -282,7 +338,10 @@ export interface PpmBootstrap {
     readonly twoSidedMarkets: number;
     readonly pricePoints: number;
   };
+  readonly shapeCounters: PpmMarketShapeCounters;
 }
+
+const NOOP_LOGGER: PpmMarketShapeLogger = () => {};
 
 /**
  * Parses the first section of a `getUpdates` payload. Events without open
@@ -291,18 +350,26 @@ export interface PpmBootstrap {
  */
 export function parsePpmBootstrap(
   payload: unknown,
-  options: PpmBootstrapOptions = {},
+  options: PpmBootstrapOptions,
 ): PpmBootstrap {
   const first = Array.isArray(payload) ? payload[0] : payload;
   if (!isRecord(first) || !isRecord(first.c)) {
     throw new Error("ppm bootstrap: expected [{ c: { eventId: … } }]");
   }
+  const snapshotTracker = new PpmMarketShapeTracker(options.onShapeLog);
   const events: PpmEventPrices[] = [];
   let markets = 0;
   let twoSidedMarkets = 0;
   let pricePoints = 0;
   for (const [eventId, entry] of Object.entries(first.c)) {
-    const parsed = parsePpmEventPrices(eventId, entry, options);
+    const eventTracker = new PpmMarketShapeTracker(NOOP_LOGGER);
+    const parsed = parseEventEntry(
+      eventId,
+      entry,
+      options,
+      eventTracker,
+      snapshotTracker,
+    );
     events.push(parsed);
     markets += parsed.markets.length;
     for (const market of parsed.markets) {
@@ -310,6 +377,7 @@ export function parsePpmBootstrap(
       if (market.twoSided) twoSidedMarkets += 1;
     }
   }
+  snapshotTracker.flushLogs();
   return {
     updatedAtMs: typeof first.t === "number" ? first.t : null,
     events,
@@ -320,5 +388,6 @@ export function parsePpmBootstrap(
       twoSidedMarkets,
       pricePoints,
     },
+    shapeCounters: snapshotTracker.snapshot(),
   };
 }

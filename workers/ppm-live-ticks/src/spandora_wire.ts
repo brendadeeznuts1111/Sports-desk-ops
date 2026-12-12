@@ -8,6 +8,38 @@
  * @file workers/ppm-live-ticks/src/spandora_wire.ts
  */
 
+import {
+  classifyPpmMarket,
+  PPM_MARKET_SHAPE_METRIC_NAMES,
+  PpmMarketShapeTracker,
+  PpmTopicWagerTypeStore,
+  parsePpmWagerTypeCatalog,
+  topicFlavorFromPpmTopic,
+  type PpmMarketShape,
+  type PpmMarketShapeCounters,
+  type PpmMarketShapeLogEvent,
+  type PpmMarketShapeLogger,
+  type PpmWagerTypeCatalog,
+  type PpmWagerTypeEntry,
+  type PpmWagerTypeRef,
+} from "../../../lib/ppm_market_shape.ts";
+
+export {
+  classifyPpmMarket,
+  PPM_MARKET_SHAPE_METRIC_NAMES,
+  PpmMarketShapeTracker,
+  PpmTopicWagerTypeStore,
+  parsePpmWagerTypeCatalog,
+  topicFlavorFromPpmTopic,
+  type PpmMarketShape,
+  type PpmMarketShapeCounters,
+  type PpmMarketShapeLogEvent,
+  type PpmMarketShapeLogger,
+  type PpmWagerTypeCatalog,
+  type PpmWagerTypeEntry,
+  type PpmWagerTypeRef,
+};
+
 export type PpmFeedFlavor = "live" | "prematch";
 
 export const PPM_DEFAULT_LINE_SET = "U0VWU1NWUkJSMFU9";
@@ -413,7 +445,6 @@ export function extractLeagueCatalog(
 }
 
 const PPM_PLACEHOLDER_DECIMAL = 1.001;
-const PPM_LINE_KEYED_MARKETS = new Set([5, 6, 7, 8]);
 
 function asPpmDecimal(value: unknown): number | null {
   return typeof value === "number" &&
@@ -429,12 +460,32 @@ function pairPricesLikeBook(a: number | null, b: number | null): boolean {
   return sum >= 1.0 && sum <= 1.3;
 }
 
-/** Map Spandora market IDs (`5=TOTAL`, `6=SPREAD`, `7/8=TEAM_TOTAL`, `1/2/3=MONEYLINE`) to canonical market kind. */
-export function mapPpmMarketKind(marketId: number): PpmMarketKind {
-  if (marketId === 6) return "SPREAD";
-  if (marketId === 5) return "TOTAL";
-  if (marketId === 7 || marketId === 8) return "TEAM_TOTAL";
-  if (marketId === 1 || marketId === 2 || marketId === 3) return "MONEYLINE";
+/**
+ * Map a Pandora wagerType template parent (`tp` 5=TOTAL, 6=SPREAD, 7/8=TEAM_TOTAL)
+ * to canonical market kind while preserving `MONEYLINE` strictly for root
+ * `marketId ∈ {1, 2, 3}` (never widening to derivative `tp ∈ {1, 2, 3}` markets).
+ * Never falls back to a `marketId` allowlist for line-keyed markets.
+ */
+export function mapPpmMarketKind(
+  marketId: number,
+  wagerType?: PpmWagerTypeRef | null,
+): PpmMarketKind {
+  const tp =
+    wagerType !== null &&
+    wagerType !== undefined &&
+    typeof wagerType.tp === "number" &&
+    Number.isFinite(wagerType.tp)
+      ? wagerType.tp
+      : undefined;
+  if (tp === 6) return "SPREAD";
+  if (tp === 5) return "TOTAL";
+  if (tp === 7 || tp === 8) return "TEAM_TOTAL";
+  if (
+    (marketId === 1 || marketId === 2 || marketId === 3) &&
+    (tp === undefined || tp === marketId)
+  ) {
+    return "MONEYLINE";
+  }
   return "OTHER";
 }
 
@@ -455,16 +506,29 @@ export function mapPpmPeriodKind(periodKey: string): string {
   return k.toUpperCase() || "FG";
 }
 
+export interface ExtractMarketLinesOptions {
+  readonly onLog?: PpmMarketShapeLogger | undefined;
+  readonly onMetrics?: ((counters: PpmMarketShapeCounters) => void) | undefined;
+}
+
 /**
  * Extract primary reference market lines & decimal odds from an `eventCoefficients.<eID>` document
  * (`doc.c[periodKey][marketId] = { o: { [lineOrSel]: number | [a, b] }, r?: refLine }`).
- * Filters placeholder values (`<= 1.001`) and selects the reference line `r` (or tightest two-sided book).
+ * Classifies line-keyed markets strictly via `PpmMarketShapeTracker` (`classifyPpmMarket`).
+ * Handles absent/empty line-keyed nodes and all-placeholder pairs without falling back to `OTHER`.
  */
 export function extractMarketLinesFromCoefficients(
   doc: Record<string, unknown>,
+  wagerTypes: PpmWagerTypeCatalog,
+  options: ExtractMarketLinesOptions = {},
 ): PpmExtractedMarketLine[] {
   const coeffRoot = doc.c;
-  if (!isRecord(coeffRoot)) return [];
+  const tracker = new PpmMarketShapeTracker(options.onLog);
+  if (!isRecord(coeffRoot)) {
+    tracker.flushLogs();
+    options.onMetrics?.(tracker.snapshot());
+    return [];
+  }
 
   const out: PpmExtractedMarketLine[] = [];
   for (const [periodKey, periodMarkets] of Object.entries(coeffRoot)) {
@@ -472,16 +536,32 @@ export function extractMarketLinesFromCoefficients(
     const periodKind = mapPpmPeriodKind(periodKey);
     for (const [marketKey, node] of Object.entries(periodMarkets)) {
       const marketId = Number(marketKey);
-      if (!Number.isInteger(marketId) || marketId <= 0 || !isRecord(node)) {
+      if (!Number.isInteger(marketId) || marketId <= 0) {
         continue;
       }
-      if (!isRecord(node.o)) continue;
-      const lineKeyed = PPM_LINE_KEYED_MARKETS.has(marketId);
-      const marketKind = mapPpmMarketKind(marketId);
+      const wagerType = wagerTypes.get(marketId);
+      const shape = tracker.classify(marketId, wagerType);
+      const lineKeyed = shape.kind === "line-keyed";
+      const marketKind = mapPpmMarketKind(marketId, wagerType);
       const refLine =
-        typeof node.r === "number" && Number.isFinite(node.r) ? node.r : null;
+        isRecord(node) && typeof node.r === "number" && Number.isFinite(node.r)
+          ? node.r
+          : null;
 
       if (lineKeyed) {
+        if (!isRecord(node) || !isRecord(node.o)) {
+          out.push({
+            marketId,
+            marketKind,
+            periodKey,
+            periodKind,
+            line: refLine,
+            oddsA: null,
+            oddsB: null,
+            twoSided: false,
+          });
+          continue;
+        }
         let bestLine: number | null = null;
         let bestOddsA: number | null = null;
         let bestOddsB: number | null = null;
@@ -526,8 +606,23 @@ export function extractMarketLinesFromCoefficients(
             oddsB: bestOddsB,
             twoSided: bestTwoSided,
           });
+        } else {
+          out.push({
+            marketId,
+            marketKind,
+            periodKey,
+            periodKind,
+            line: refLine,
+            oddsA: null,
+            oddsB: null,
+            twoSided: false,
+          });
         }
-      } else if (marketKind === "MONEYLINE") {
+      } else if (
+        marketKind === "MONEYLINE" &&
+        isRecord(node) &&
+        isRecord(node.o)
+      ) {
         const entries = Object.entries(node.o);
         let oddsA: number | null = null;
         let oddsB: number | null = null;
@@ -559,5 +654,83 @@ export function extractMarketLinesFromCoefficients(
       }
     }
   }
+  tracker.flushLogs();
+  options.onMetrics?.(tracker.snapshot());
   return out;
+}
+
+/**
+ * Bounded per-flavor buffer for coefficient updates that arrive before the
+ * corresponding `live.wagerTypes` / `prematch.wagerTypes` catalog has finished
+ * decoding on cold start. Evicts oldest non-closing updates first so closing
+ * line snapshots are preserved under queue saturation.
+ */
+export class PpmPendingCatalogQueue<
+  T extends {
+    readonly isClosing: boolean;
+    readonly dedupeKey?: string | undefined;
+  },
+> {
+  private readonly queues = new Map<PpmFeedFlavor, T[]>();
+  private readonly maxPerFlavor: number;
+
+  constructor(maxPerFlavor = 500) {
+    this.maxPerFlavor =
+      Number.isFinite(maxPerFlavor) && maxPerFlavor >= 1
+        ? Math.trunc(maxPerFlavor)
+        : 500;
+  }
+
+  enqueue(flavor: PpmFeedFlavor, item: T): void {
+    const queue = this.queues.get(flavor) ?? [];
+    if (item.dedupeKey !== undefined) {
+      const existingIdx = queue.findIndex(
+        (entry) => entry.dedupeKey === item.dedupeKey,
+      );
+      if (existingIdx >= 0) {
+        queue.splice(existingIdx, 1);
+        queue.push(item);
+        this.queues.set(flavor, queue);
+        return;
+      }
+    }
+    if (queue.length >= this.maxPerFlavor) {
+      const evictIdx = queue.findIndex((entry) => !entry.isClosing);
+      if (evictIdx >= 0) {
+        queue.splice(evictIdx, 1);
+      } else if (!item.isClosing) {
+        return;
+      } else {
+        queue.splice(0, 1);
+      }
+    }
+    queue.push(item);
+    this.queues.set(flavor, queue);
+  }
+
+  drain(flavor: PpmFeedFlavor): T[] {
+    const queue = this.queues.get(flavor);
+    if (!queue || queue.length === 0) return [];
+    this.queues.delete(flavor);
+    return queue;
+  }
+
+  clearNonClosing(flavor?: PpmFeedFlavor): void {
+    const flavors: readonly PpmFeedFlavor[] =
+      flavor !== undefined ? [flavor] : [...this.queues.keys()];
+    for (const target of flavors) {
+      const queue = this.queues.get(target);
+      if (!queue) continue;
+      const closingOnly = queue.filter((entry) => entry.isClosing);
+      if (closingOnly.length === 0) {
+        this.queues.delete(target);
+      } else {
+        this.queues.set(target, closingOnly);
+      }
+    }
+  }
+
+  sizeFor(flavor: PpmFeedFlavor): number {
+    return this.queues.get(flavor)?.length ?? 0;
+  }
 }
