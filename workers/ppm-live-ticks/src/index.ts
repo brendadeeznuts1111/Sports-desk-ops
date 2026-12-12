@@ -4,6 +4,11 @@
  * Routes:
  *  - `GET  /health`                          — safe non-PII collector status (unauthenticated)
  *  - `GET  /ticks?eids=1,2&from=...&to=...`  — query Partner 118 live ticks (bearer-authenticated)
+ *  - `GET  /lines?eids=1,2&closingOnly=1`    — query standard/closing market lines (bearer)
+ *  - `GET  /leagues?ids=...`                 — query hydrated leagues (bearer)
+ *  - `GET  /sports?ids=...`                  — query hydrated sports catalog (bearer)
+ *  - `GET  /markets?standardOnly=1&codec=...` — query 9-codec wagerTypes catalog (bearer)
+ *  - `GET  /events?sportId=...&inPlayOnly=1` — query event/team tuples (bearer)
  *  - `POST /evaluate`                        — evaluate a bet timing window against ticks (bearer)
  *  - `POST /flush`                           — trigger immediate R2 ETag CAS flush (bearer)
  *  - `POST /start`                           — start/ensure collector & alarm watchdog (bearer)
@@ -43,15 +48,64 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function parseEventIdsParam(raw: string | null): number[] {
-  if (!raw) return [];
+type ParseResult<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false };
+
+const CANONICAL_POS_INT_RE = /^[1-9]\d*$/;
+
+function parseOptionalIdListParam(
+  raw: string | null,
+  maxIds = 100,
+): ParseResult<number[]> {
+  if (raw === null || raw.trim() === "") {
+    return { ok: true, value: [] };
+  }
   const out: number[] = [];
   for (const part of raw.split(",")) {
-    const n = Number(part.trim());
-    if (Number.isInteger(n) && n > 0) out.push(n);
-    if (out.length >= 100) break;
+    const token = part.trim();
+    if (token === "") continue;
+    if (!CANONICAL_POS_INT_RE.test(token)) {
+      return { ok: false };
+    }
+    const n = Number(token);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      return { ok: false };
+    }
+    out.push(n);
+    if (out.length >= maxIds) break;
   }
-  return out;
+  return out.length > 0 ? { ok: true, value: out } : { ok: false };
+}
+
+function parseOptionalFiniteNumber(
+  raw: string | null,
+  fallback: number,
+): ParseResult<number> {
+  if (raw === null || raw.trim() === "") {
+    return { ok: true, value: fallback };
+  }
+  const n = Number(raw.trim());
+  if (!Number.isFinite(n)) {
+    return { ok: false };
+  }
+  return { ok: true, value: n };
+}
+
+function parseOptionalPositiveInt(
+  raw: string | null,
+): ParseResult<number | null> {
+  if (raw === null || raw.trim() === "") {
+    return { ok: true, value: null };
+  }
+  const token = raw.trim();
+  if (!CANONICAL_POS_INT_RE.test(token)) {
+    return { ok: false };
+  }
+  const n = Number(token);
+  if (!Number.isSafeInteger(n) || n <= 0) {
+    return { ok: false };
+  }
+  return { ok: true, value: n };
 }
 
 export default {
@@ -88,12 +142,19 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       }
 
-      let body: SqliteInspectRequest;
+      let rawBody: unknown;
       try {
-        body = (await request.json()) as SqliteInspectRequest;
+        rawBody = await request.json();
       } catch {
         return jsonResponse({ ok: false, error: "invalid JSON body" }, 400);
       }
+      if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+        return jsonResponse(
+          { ok: false, error: "request body must be an object" },
+          400,
+        );
+      }
+      const body = rawBody as SqliteInspectRequest;
       if (
         body.flavor !== undefined &&
         body.flavor !== "live" &&
@@ -129,23 +190,33 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/ticks") {
-      const eids = parseEventIdsParam(url.searchParams.get("eids"));
-      if (eids.length === 0) {
+      const parsedEids = parseOptionalIdListParam(url.searchParams.get("eids"));
+      if (!parsedEids.ok || parsedEids.value.length === 0) {
         return jsonResponse(
           { ok: false, error: "missing valid eids query param" },
           400,
         );
       }
-      const fromMs = Number(url.searchParams.get("from") ?? "0");
-      const toMs = Number(
-        url.searchParams.get("to") ?? String(Number.MAX_SAFE_INTEGER),
+      const fromRes = parseOptionalFiniteNumber(
+        url.searchParams.get("from"),
+        0,
       );
-      const limit = Number(url.searchParams.get("limit") ?? "2000");
+      const toRes = parseOptionalFiniteNumber(
+        url.searchParams.get("to"),
+        Number.MAX_SAFE_INTEGER,
+      );
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!fromRes.ok || !toRes.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid numeric query parameter" },
+          400,
+        );
+      }
       const ticks = await stub.queryTicks(
-        eids,
-        Number.isFinite(fromMs) ? fromMs : 0,
-        Number.isFinite(toMs) ? toMs : Number.MAX_SAFE_INTEGER,
-        Number.isFinite(limit) ? limit : 2000,
+        parsedEids.value,
+        fromRes.value,
+        toRes.value,
+        limitRes.value ?? 2000,
       );
       return jsonResponse({
         ok: true,
@@ -162,28 +233,38 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/lines") {
-      const eids = parseEventIdsParam(url.searchParams.get("eids"));
-      if (eids.length === 0) {
+      const parsedEids = parseOptionalIdListParam(url.searchParams.get("eids"));
+      if (!parsedEids.ok || parsedEids.value.length === 0) {
         return jsonResponse(
           { ok: false, error: "missing valid eids query param" },
           400,
         );
       }
-      const fromMs = Number(url.searchParams.get("from") ?? "0");
-      const toMs = Number(
-        url.searchParams.get("to") ?? String(Number.MAX_SAFE_INTEGER),
+      const fromRes = parseOptionalFiniteNumber(
+        url.searchParams.get("from"),
+        0,
       );
-      const limit = Number(url.searchParams.get("limit") ?? "2000");
+      const toRes = parseOptionalFiniteNumber(
+        url.searchParams.get("to"),
+        Number.MAX_SAFE_INTEGER,
+      );
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!fromRes.ok || !toRes.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid numeric query parameter" },
+          400,
+        );
+      }
       const closingOnly =
         url.searchParams.get("closingOnly") === "1" ||
         url.searchParams.get("closingOnly")?.toLowerCase() === "true";
-      const lines = await stub.queryLines(eids, {
-        fromMs: Number.isFinite(fromMs) ? fromMs : 0,
-        toMs: Number.isFinite(toMs) ? toMs : Number.MAX_SAFE_INTEGER,
+      const lines = await stub.queryLines(parsedEids.value, {
+        fromMs: fromRes.value,
+        toMs: toRes.value,
         closingOnly,
         marketKind: url.searchParams.get("market"),
         periodKind: url.searchParams.get("period"),
-        limit: Number.isFinite(limit) ? limit : 2000,
+        limit: limitRes.value ?? 2000,
       });
       return jsonResponse({
         ok: true,
@@ -208,7 +289,7 @@ export default {
       } catch {
         return jsonResponse({ ok: false, error: "invalid JSON body" }, 400);
       }
-      if (!body || typeof body !== "object") {
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse(
           { ok: false, error: "request body must be an object" },
           400,
@@ -219,43 +300,126 @@ export default {
       const placedMs = Number(raw.placedMs);
       const acceptedMs = Number(raw.acceptedMs ?? raw.placedMs);
       if (
-        !Number.isInteger(eventId) ||
+        !Number.isSafeInteger(eventId) ||
         eventId <= 0 ||
-        !Number.isFinite(placedMs)
+        !Number.isFinite(placedMs) ||
+        !Number.isFinite(acceptedMs)
       ) {
         return jsonResponse(
           { ok: false, error: "eventId and placedMs are required" },
           400,
         );
       }
+      const snipeThresholdMs =
+        typeof raw.snipeThresholdMs === "number" &&
+        Number.isFinite(raw.snipeThresholdMs) &&
+        raw.snipeThresholdMs >= 0
+          ? raw.snipeThresholdMs
+          : undefined;
+      const stallWindowMs =
+        typeof raw.stallWindowMs === "number" &&
+        Number.isFinite(raw.stallWindowMs) &&
+        raw.stallWindowMs >= 0
+          ? raw.stallWindowMs
+          : undefined;
       const evalInput: BetAnomalyEvaluationInput = {
         eventId,
         placedMs,
-        acceptedMs: Number.isFinite(acceptedMs) ? acceptedMs : placedMs,
-        ...(typeof raw.snipeThresholdMs === "number"
-          ? { snipeThresholdMs: raw.snipeThresholdMs }
-          : {}),
-        ...(typeof raw.stallWindowMs === "number"
-          ? { stallWindowMs: raw.stallWindowMs }
-          : {}),
+        acceptedMs,
+        ...(snipeThresholdMs !== undefined ? { snipeThresholdMs } : {}),
+        ...(stallWindowMs !== undefined ? { stallWindowMs } : {}),
       };
       const evaluation = await stub.evaluateBet(evalInput);
       return jsonResponse({ ok: true, evaluation });
     }
 
     if (request.method === "GET" && url.pathname === "/leagues") {
-      const ids = parseEventIdsParam(url.searchParams.get("ids"));
-      const limit = Number(url.searchParams.get("limit") ?? "200");
+      const parsedIds = parseOptionalIdListParam(url.searchParams.get("ids"));
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!parsedIds.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid ids or limit query param" },
+          400,
+        );
+      }
       const leagues = await stub.queryLeagues(
-        ids.length > 0 ? ids : undefined,
-        Number.isFinite(limit) ? limit : 200,
+        parsedIds.value.length > 0 ? parsedIds.value : undefined,
+        limitRes.value ?? 200,
       );
       return jsonResponse({ ok: true, flavor, count: leagues.length, leagues });
     }
 
+    if (request.method === "GET" && url.pathname === "/sports") {
+      const parsedIds = parseOptionalIdListParam(url.searchParams.get("ids"));
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!parsedIds.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid ids or limit query param" },
+          400,
+        );
+      }
+      const sports = await stub.querySports(
+        parsedIds.value.length > 0 ? parsedIds.value : undefined,
+        limitRes.value ?? 300,
+      );
+      return jsonResponse({ ok: true, flavor, count: sports.length, sports });
+    }
+
+    if (request.method === "GET" && url.pathname === "/markets") {
+      const parsedIds = parseOptionalIdListParam(url.searchParams.get("ids"));
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!parsedIds.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid ids or limit query param" },
+          400,
+        );
+      }
+      const standardOnly =
+        url.searchParams.get("standardOnly") === "1" ||
+        url.searchParams.get("standardOnly")?.toLowerCase() === "true";
+      const codec = url.searchParams.get("codec");
+      const markets = await stub.queryMarkets({
+        ...(parsedIds.value.length > 0 ? { marketIds: parsedIds.value } : {}),
+        standardOnly,
+        codec,
+        limit: limitRes.value ?? 3000,
+      });
+      return jsonResponse({ ok: true, flavor, count: markets.length, markets });
+    }
+
+    if (request.method === "GET" && url.pathname === "/events") {
+      const parsedEids = parseOptionalIdListParam(url.searchParams.get("eids"));
+      const sportIdRes = parseOptionalPositiveInt(
+        url.searchParams.get("sportId"),
+      );
+      const limitRes = parseOptionalPositiveInt(url.searchParams.get("limit"));
+      if (!parsedEids.ok || !sportIdRes.ok || !limitRes.ok) {
+        return jsonResponse(
+          { ok: false, error: "invalid eids, sportId, or limit query param" },
+          400,
+        );
+      }
+      const inPlayOnly =
+        url.searchParams.get("inPlayOnly") === "1" ||
+        url.searchParams.get("inPlayOnly")?.toLowerCase() === "true";
+      const events = await stub.queryEvents({
+        ...(parsedEids.value.length > 0 ? { eventIds: parsedEids.value } : {}),
+        sportId: sportIdRes.value,
+        inPlayOnly,
+        limit: limitRes.value ?? 500,
+      });
+      return jsonResponse({ ok: true, flavor, count: events.length, events });
+    }
+
     if (request.method === "POST" && url.pathname === "/flush") {
       const result = await stub.flushNow();
-      return jsonResponse({ ok: true, result });
+      const status = await stub.getStatus();
+      return jsonResponse({
+        ok: true,
+        result,
+        catalogFlush: status.lastCatalogFlush,
+        catalogError: status.lastCatalogError,
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/start") {

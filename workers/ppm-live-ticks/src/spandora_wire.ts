@@ -96,6 +96,27 @@ export interface LeagueCatalogEntry {
   readonly slug: string | null;
 }
 
+export interface SportCatalogEntry {
+  readonly sportId: number;
+  readonly name: string;
+  readonly sortOrder: number | null;
+  readonly periodOrder: string | null;
+}
+
+export interface MarketCatalogEntry {
+  readonly marketId: number;
+  readonly name: string | null;
+  readonly shortName: string | null;
+  readonly tp: number | null;
+  readonly mcId: number | null;
+  readonly mcName: PpmMarketCategoryName | null;
+  readonly codec: PpmMarketCodec;
+  readonly lineSubtype: PpmLineKeyedSubtype;
+  readonly isStandardLine: boolean;
+  readonly isBinaryPacked: boolean;
+  readonly isDestroyed: boolean;
+}
+
 export type PpmMarketKind =
   "SPREAD" | "TOTAL" | "TEAM_TOTAL" | "MONEYLINE" | "OTHER";
 
@@ -128,6 +149,12 @@ export interface DecodedSpandoraFrame {
   readonly rawSha256: string;
 }
 
+/**
+ * Event metadata extracted from Pandora `eventData`.
+ *
+ * `team1` / `team2` preserve Pandora's slot `[0]` / `[1]` rotation order (Away / Home
+ * on US sports; Home / Away on international soccer), matching `lib/live_bets.ts`.
+ */
 export interface LiveEventMeta {
   readonly eventId: number;
   readonly sportId: number;
@@ -136,6 +163,11 @@ export interface LiveEventMeta {
   readonly isBlocked: boolean;
   readonly halfTime: boolean;
   readonly stateCode: number;
+  readonly team1: string | null;
+  readonly team2: string | null;
+  readonly team1Id: number | null;
+  readonly team2Id: number | null;
+  readonly startTimeUnix: number | null;
 }
 
 export interface ScoreSnapshot {
@@ -307,8 +339,19 @@ function unescapeJsonPointerToken(token: string): string {
   return token.replace(/~1/g, "/").replace(/~0/g, "~");
 }
 
+const FORBIDDEN_PATCH_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const CANONICAL_ARRAY_IDX_RE = /^(?:0|[1-9]\d*)$/;
+const CANONICAL_POS_INT_RE = /^[1-9]\d*$/;
+
+function parseCanonicalPositiveId(rawKey: string): number | null {
+  if (!CANONICAL_POS_INT_RE.test(rawKey)) return null;
+  const n = Number(rawKey);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 /**
  * Minimal zero-dependency RFC-6902 JSON Patch applicator (`add`, `replace`, `remove`).
+ * Blocks prototype-polluting keys and non-canonical array indices.
  */
 export function applyJsonPatchInPlace(
   root: Record<string, unknown>,
@@ -317,21 +360,27 @@ export function applyJsonPatchInPlace(
   for (const op of ops) {
     if (!op.path.startsWith("/")) continue;
     const segments = op.path.slice(1).split("/").map(unescapeJsonPointerToken);
-    if (segments.length === 0) continue;
+    if (segments.some((seg) => seg === "" || FORBIDDEN_PATCH_KEYS.has(seg))) {
+      continue;
+    }
 
     let cursor: unknown = root;
     let valid = true;
     for (let i = 0; i < segments.length - 1; i += 1) {
       const seg = segments[i]!;
       if (Array.isArray(cursor)) {
+        if (!CANONICAL_ARRAY_IDX_RE.test(seg)) {
+          valid = false;
+          break;
+        }
         const idx = Number(seg);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= cursor.length) {
+        if (idx < 0 || idx >= cursor.length) {
           valid = false;
           break;
         }
         cursor = cursor[idx];
       } else if (isRecord(cursor)) {
-        if (!(seg in cursor)) {
+        if (!Object.hasOwn(cursor, seg)) {
           if (op.op === "add" || op.op === "replace") {
             cursor[seg] = {};
           } else {
@@ -353,8 +402,8 @@ export function applyJsonPatchInPlace(
         cursor.push(op.value);
         continue;
       }
+      if (!CANONICAL_ARRAY_IDX_RE.test(leaf)) continue;
       const idx = Number(leaf);
-      if (!Number.isInteger(idx) || idx < 0) continue;
       if (op.op === "remove") {
         if (idx < cursor.length) cursor.splice(idx, 1);
       } else if (op.op === "add") {
@@ -372,7 +421,26 @@ export function applyJsonPatchInPlace(
   }
 }
 
-/** Extract live event metadata entries from a decoded `eventData` snapshot payload. */
+function extractTeamTuple(raw: unknown): {
+  readonly name: string | null;
+  readonly teamId: number | null;
+} {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { name: null, teamId: null };
+  }
+  const name =
+    typeof raw[0] === "string" && raw[0].trim() !== "" ? raw[0].trim() : null;
+  const teamId =
+    raw.length > 3 &&
+    typeof raw[3] === "number" &&
+    Number.isSafeInteger(raw[3]) &&
+    raw[3] > 0
+      ? raw[3]
+      : null;
+  return { name, teamId };
+}
+
+/** Extract live event metadata entries (scores slot12 plus team tuples & start time) from a decoded `eventData` snapshot payload. */
 export function extractLiveEventsFromEventData(
   payload: Record<string, unknown>,
 ): LiveEventMeta[] {
@@ -381,38 +449,50 @@ export function extractLiveEventsFromEventData(
   if (!isRecord(sports)) return out;
 
   for (const [sportKey, countries] of Object.entries(sports)) {
-    const sportId = Number(sportKey);
-    if (!isRecord(countries)) continue;
+    const sportId = parseCanonicalPositiveId(sportKey);
+    if (sportId === null || !isRecord(countries)) continue;
     for (const leagues of Object.values(countries)) {
       if (!isRecord(leagues)) continue;
       for (const [leagueKey, events] of Object.entries(leagues)) {
-        const leagueId = Number(leagueKey);
-        if (!isRecord(events)) continue;
+        const leagueId = parseCanonicalPositiveId(leagueKey);
+        if (leagueId === null || !isRecord(events)) continue;
         for (const [eidKey, row] of Object.entries(events)) {
-          const eventId = Number(eidKey);
-          if (
-            !Number.isFinite(eventId) ||
-            eventId <= 0 ||
-            !Array.isArray(row) ||
-            row.length === 0
-          ) {
+          const eventId = parseCanonicalPositiveId(eidKey);
+          if (eventId === null || !Array.isArray(row) || row.length === 0) {
             continue;
           }
-          const tail = row[row.length - 1];
-          const slot12 = isRecord(tail) ? tail : row[12];
+          const slot12 = isRecord(row[12]) ? row[12] : row[row.length - 1];
           if (!isRecord(slot12)) continue;
           const inPlay = slot12.ip === true || slot12.ip === 1;
           const isBlocked = slot12.l === true || slot12.l === 1;
           const halfTime = slot12.ht === true || slot12.ht === 1;
-          const stateCode = typeof slot12.s === "number" ? slot12.s : 0;
+          const stateCode =
+            typeof slot12.s === "number" && Number.isSafeInteger(slot12.s)
+              ? slot12.s
+              : 0;
+          const t1 = extractTeamTuple(row[0]);
+          const t2 = extractTeamTuple(row[1]);
+          const startTimeUnix =
+            row.length > 2 &&
+            typeof row[2] === "number" &&
+            Number.isSafeInteger(row[2]) &&
+            row[2] > 0 &&
+            row[2] < 10_000_000_000
+              ? row[2]
+              : null;
           out.push({
             eventId,
-            sportId: Number.isFinite(sportId) ? sportId : 0,
-            leagueId: Number.isFinite(leagueId) ? leagueId : 0,
+            sportId,
+            leagueId,
             inPlay,
             isBlocked,
             halfTime,
             stateCode,
+            team1: t1.name,
+            team2: t2.name,
+            team1Id: t1.teamId,
+            team2Id: t2.teamId,
+            startTimeUnix,
           });
         }
       }
@@ -459,9 +539,8 @@ export function extractLeagueCatalog(
 ): LeagueCatalogEntry[] {
   const out: LeagueCatalogEntry[] = [];
   for (const [key, val] of Object.entries(payload)) {
-    const leagueId = Number(key);
-    if (!Number.isInteger(leagueId) || leagueId <= 0 || !isRecord(val))
-      continue;
+    const leagueId = parseCanonicalPositiveId(key);
+    if (leagueId === null || !isRecord(val)) continue;
     const rawName = typeof val.n === "string" ? val.n.trim() : "";
     const rawSlug = typeof val.in === "string" ? val.in.trim() : "";
     if (rawName === "" && rawSlug === "") continue;
@@ -471,6 +550,90 @@ export function extractLeagueCatalog(
       slug: rawSlug !== "" ? rawSlug : null,
     });
   }
+  return out;
+}
+
+/**
+ * Extract named `(sportId, name, sortOrder, periodOrder)` entries from a decoded
+ * `live.sports` or `prematch.sports` snapshot payload, skipping unnamed placeholders like `323: {}`.
+ */
+export function extractSportCatalog(
+  payload: Record<string, unknown>,
+): SportCatalogEntry[] {
+  const out: SportCatalogEntry[] = [];
+  for (const [key, val] of Object.entries(payload)) {
+    const sportId = parseCanonicalPositiveId(key);
+    if (sportId === null || !isRecord(val)) {
+      continue;
+    }
+    const rawName = typeof val.n === "string" ? val.n.trim() : "";
+    if (rawName === "") continue;
+    const sortOrder =
+      typeof val.o === "number" && Number.isFinite(val.o) ? val.o : null;
+    const rawPo = typeof val.po === "string" ? val.po.trim() : "";
+    const periodOrder = rawPo !== "" ? rawPo : null;
+    out.push({
+      sportId,
+      name: rawName,
+      sortOrder,
+      periodOrder,
+    });
+  }
+  out.sort((a, b) => a.sportId - b.sportId);
+  return out;
+}
+
+const CATEGORY_NAME_BY_MC_ID: ReadonlyMap<number, PpmMarketCategoryName> =
+  new Map(
+    Object.entries(PPM_MARKET_CATEGORY_NAMES).map(([id, label]) => [
+      Number(id),
+      label,
+    ]),
+  );
+
+/**
+ * Extract sorted, codec-resolved market catalog rows from a decoded `live.wagerTypes`
+ * or `prematch.wagerTypes` snapshot payload.
+ */
+export function extractMarketCatalogFromWagerTypes(
+  payload: Record<string, unknown>,
+): MarketCatalogEntry[] {
+  const parsed = parsePpmWagerTypeCatalog(payload);
+  const out: MarketCatalogEntry[] = [];
+  for (const [marketId, entry] of parsed.entries()) {
+    const rawEntry = payload[String(marketId)];
+    const shortName =
+      isRecord(rawEntry) &&
+      typeof rawEntry.sn === "string" &&
+      rawEntry.sn.trim() !== ""
+        ? rawEntry.sn.trim()
+        : null;
+    const rawName = entry.name !== undefined ? entry.name.trim() : "";
+    const name = rawName !== "" ? rawName : null;
+    const tp =
+      entry.tp !== undefined && Number.isFinite(entry.tp) ? entry.tp : null;
+    const mcId =
+      entry.mcId !== undefined && Number.isInteger(entry.mcId)
+        ? entry.mcId
+        : null;
+    const mcName =
+      mcId !== null ? (CATEGORY_NAME_BY_MC_ID.get(mcId) ?? null) : null;
+    const resolved = resolvePpmMarketCodec(marketId, entry);
+    out.push({
+      marketId,
+      name,
+      shortName,
+      tp,
+      mcId,
+      mcName,
+      codec: resolved.codec,
+      lineSubtype: resolved.lineSubtype,
+      isStandardLine: resolved.isStandardLineMarket,
+      isBinaryPacked: resolved.isBinaryPacked,
+      isDestroyed: resolved.isDestroyed,
+    });
+  }
+  out.sort((a, b) => a.marketId - b.marketId);
   return out;
 }
 
