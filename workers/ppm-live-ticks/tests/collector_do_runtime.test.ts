@@ -1689,4 +1689,517 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
       sock2.sent.some((s) => s.includes('["subscribe"') && s.includes("6003")),
     ).toBe(true);
   });
+
+  test("halftime frozen doc.m.tu preserves live odds history without rewinding timestamps or duplicating R2 chunks", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-live", bucket);
+    await h.settle();
+    await h.instance.ensureRunning("live");
+    const sock = sockets[0]!;
+
+    const t0 = Date.now();
+    const frozenHalftimeTu = t0 - 16 * 60_000;
+
+    sock.dispatchMessage('451-["live.wagerTypes",{}]');
+    sock.dispatchMessage(gzipTopicPayload({ "6": { n: "Spread", tp: 6 } }));
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "2": {
+            "1": {
+              "6": {
+                "7001": [
+                  ["Duke", 0, 0, 71],
+                  ["UNC", 0, 0, 72],
+                  Math.floor(t0 / 1_000) - 1_800,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: true, s: 1 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    // Initial live snapshot during halftime (frozen tu, initial tick + initial spread -4.5)
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7001",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        {
+          m: { m: [63, 29], gp: 2, t: 0, tu: frozenHalftimeTu },
+          c: {
+            m: { "6": { r: -4.5, o: { "-4.5": [1.91, 1.91] } } },
+          },
+        },
+        false,
+        { t: t0 - 300_000 },
+      ),
+    );
+    await h.settle();
+    const flush1 = await h.instance.flushNow();
+    expect(flush1.flushedRows).toBe(1);
+    const liveFlush1 = h.instance.getStatus().lastLineFlush!;
+    expect(liveFlush1.flushedRows).toBe(1);
+
+    // 2 halftime odds diffs while doc.m.tu stays frozen 16 min in the past -> must NOT rewind to frozenHalftimeTu
+    const tDiff1 = Date.now() - 250;
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7001",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "replace", path: "/c/m/6/r", value: -5.5 },
+          { op: "add", path: "/c/m/6/o/-5.5", value: [1.92, 1.9] },
+        ],
+        true,
+        { t: tDiff1 },
+      ),
+    );
+    await h.settle();
+    await h.instance.flushNow();
+
+    const tDiff2 = Date.now() - 100;
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7001",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "replace", path: "/c/m/6/r", value: -6.5 },
+          { op: "add", path: "/c/m/6/o/-6.5", value: [1.95, 1.87] },
+        ],
+        true,
+        { t: tDiff2 },
+      ),
+    );
+    await h.settle();
+    await h.instance.flushNow();
+
+    // All 3 line prices preserved in order with fresh timestamps (never overwritten at frozenHalftimeTu)
+    const lines = h.instance.queryLines([7001], { limit: 20 });
+    expect(lines.map((r) => r.line)).toEqual([-4.5, -5.5, -6.5]);
+    expect(Math.min(...lines.map((r) => r.ts_ms))).toBeGreaterThanOrEqual(
+      t0 - 1_000,
+    );
+
+    // Zero duplicate row IDs across consecutive R2 chunks
+    const lineManifest = JSON.parse(
+      bucket.objects.get("manifests/ppm-live-lines/latest")!.body,
+    ) as {
+      recent_chunks: Array<{ key: string }>;
+    };
+    const seenLineIds = new Set<string>();
+    let totalLineRowsAcrossChunks = 0;
+    for (const chunk of lineManifest.recent_chunks) {
+      const body = bucket.objects.get(chunk.key)!.body;
+      for (const line of body.trim().split("\n")) {
+        const row = JSON.parse(line) as { id: string; ts_ms: number };
+        expect(seenLineIds.has(row.id)).toBe(false);
+        expect(row.ts_ms).toBeGreaterThanOrEqual(t0 - 1_000);
+        seenLineIds.add(row.id);
+        totalLineRowsAcrossChunks += 1;
+      }
+    }
+    expect(totalLineRowsAcrossChunks).toBe(3);
+  });
+
+  test("clamps stale prematch snapshot ti.t to nowMs, eliminates redundant null-score ticks, and persists sport-aware Q1-Q4/1P-3P/REG periods", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const pm = makeDoHarness("partner-118-prematch", bucket);
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const pmSock = sockets[0]!;
+
+    const nowMs = Date.now();
+    const futureSec = Math.floor(nowMs / 1_000) + 1_200;
+    const stale15hMs = nowMs - 15 * 3_600_000;
+
+    pmSock.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        "1": { n: "1X2", tp: 1 },
+        "5": { n: "Total", tp: 5 },
+        "6": { n: "Spread", tp: 6 },
+      }),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "2": {
+            "1": {
+              "6": {
+                "7101": [
+                  ["Celtics", 0, 0, 1],
+                  ["Heat", 0, 0, 2],
+                  futureSec,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: false, l: false, ht: false, s: 0 },
+                ],
+              },
+            },
+          },
+          "4": {
+            "1": {
+              "10": {
+                "7102": [
+                  ["Panthers", 0, 0, 3],
+                  ["Red Wings", 0, 0, 4],
+                  futureSec + 60,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: false, l: false, ht: false, s: 0 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    // Basketball 7101: initial snapshot carries 15-hour-old ti.t + null scoreboard + s1/s2 quarters
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7101",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        {
+          m: null,
+          c: {
+            m: { "5": { r: 221.5, o: { "221.5": [1.91, 1.91] } } },
+            s1: { "6": { r: -1.5, o: { "-1.5": [1.9, 1.92] } } },
+            s4: { "5": { r: 53.5, o: { "53.5": [1.88, 1.94] } } },
+          },
+        },
+        false,
+        { t: stale15hMs },
+      ),
+    );
+
+    // Follow with 5 odds-only diffs -> must NOT spam null-score rows into ppm_live_ticks
+    for (let i = 1; i <= 5; i++) {
+      const nextLine = 221.5 + i * 0.5;
+      pmSock.dispatchMessage(
+        `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7101",{}]`,
+      );
+      pmSock.dispatchMessage(
+        gzipTopicPayload(
+          [
+            { op: "replace", path: "/c/m/5/r", value: nextLine },
+            {
+              op: "add",
+              path: `/c/m/5/o/${nextLine}`,
+              value: [1.9, 1.92],
+            },
+          ],
+          true,
+          { t: Date.now() },
+        ),
+      );
+    }
+
+    // Lock toggle l: true writes exactly 1 blocked tick, repeated l: true is deduplicated
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        [{ op: "replace", path: "/s/2/1/6/7101/12/l", value: true }],
+        true,
+        { t: Date.now() },
+      ),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        [{ op: "replace", path: "/s/2/1/6/7101/12/l", value: true }],
+        true,
+        { t: Date.now() },
+      ),
+    );
+
+    // Hockey 7102: h1 -> REG, s1..s3 -> 1P..3P
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7102",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        {
+          m: null,
+          c: {
+            m: { "5": { r: 6.5, o: { "6.5": [1.95, 1.87] } } },
+            h1: { "6": { r: -0.5, o: { "-0.5": [1.78, 2.04] } } },
+            s1: { "6": { r: -0.5, o: { "-0.5": [2.4, 1.6] } } },
+            s2: { "5": { r: 1.5, o: { "1.5": [1.75, 2.08] } } },
+            s3: { "5": { r: 1.5, o: { "1.5": [1.85, 1.95] } } },
+          },
+        },
+        false,
+        { t: stale15hMs },
+      ),
+    );
+    await pm.settle();
+
+    // Only 2 ticks for 7101 (initial observation + l=true transition), stamped near nowMs (not stale15hMs!)
+    const ticks7101 = pm.instance.queryTicks([7101], undefined, undefined, 50);
+    expect(ticks7101).toHaveLength(2);
+    expect(Math.min(...ticks7101.map((t) => t.ts_ms))).toBeGreaterThanOrEqual(
+      nowMs - 1_000,
+    );
+    expect(ticks7101.map((t) => t.is_blocked)).toEqual([0, 1]);
+
+    // All 5 odds updates STILL persisted for 7101, and Basketball periods normalized to FG/Q1/Q4
+    const lines7101 = pm.instance.queryLines([7101], { limit: 50 });
+    expect(lines7101.filter((l) => l.period_kind === "FG")).toHaveLength(6);
+    expect([...new Set(lines7101.map((l) => l.period_kind))].sort()).toEqual([
+      "FG",
+      "Q1",
+      "Q4",
+    ]);
+
+    // Hockey periods normalized strictly to FG, REG, 1P, 2P, 3P (never H1 or S1..S3)
+    const lines7102 = pm.instance.queryLines([7102], { limit: 50 });
+    expect([...new Set(lines7102.map((l) => l.period_kind))].sort()).toEqual([
+      "1P",
+      "2P",
+      "3P",
+      "FG",
+      "REG",
+    ]);
+  });
+
+  test("live heartbeat dedupes within 15s, preserves evaluateBet 30s non-stall, skips /m-only line scans, and EXPLAIN QUERY PLAN flush has zero TEMP B-TREE", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-live", bucket);
+    await h.settle();
+    await h.instance.ensureRunning("live");
+    const sock = sockets[0]!;
+
+    const t0 = Date.now() - 40_000;
+    sock.dispatchMessage('451-["live.wagerTypes",{}]');
+    sock.dispatchMessage(gzipTopicPayload({ "5": { n: "Total", tp: 5 } }));
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "7201": [
+                  ["Arsenal", 0, 0, 1],
+                  ["Chelsea", 0, 0, 2],
+                  Math.floor(t0 / 1_000) - 600,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: false, s: 1 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    // Initial live snapshot
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7201",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        {
+          m: { m: [1, 0], gp: 1, t: 1_200, tu: t0 },
+          c: { m: { "5": { r: 2.5, o: { "2.5": [1.9, 1.9] } } } },
+        },
+        false,
+        { t: t0 },
+      ),
+    );
+    await h.settle();
+    const initialTickTs = h.instance.queryTicks(
+      [7201],
+      undefined,
+      undefined,
+      5,
+    )[0]!.ts_ms;
+
+    // 1. /m-only clock tick -> writes tick, skips line extraction completely (1 line total remains)
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7201",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "replace", path: "/m/t", value: 1_201 },
+          { op: "replace", path: "/m/tu", value: initialTickTs + 1_000 },
+        ],
+        true,
+        { t: initialTickTs + 1_000 },
+      ),
+    );
+
+    // 2. Identical-state odds diff 2s later (<15s) -> updates line tick, dedupes identical live tick
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7201",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "replace", path: "/c/m/5/r", value: 2.75 },
+          { op: "add", path: "/c/m/5/o/2.75", value: [1.95, 1.85] },
+        ],
+        true,
+        { t: initialTickTs + 3_000 },
+      ),
+    );
+
+    // 3. Identical-state odds diff 16s after last written tick (>=15s heartbeat) -> MUST write heartbeat tick
+    const placedMs = initialTickTs + 22_000;
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.7201",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "replace", path: "/c/m/5/r", value: 3.0 },
+          { op: "add", path: "/c/m/5/o/3", value: [2.0, 1.82] },
+        ],
+        true,
+        { t: initialTickTs + 17_000 },
+      ),
+    );
+    await h.settle();
+
+    // Ticks: initial (t0/now), clock tick (+1s), heartbeat (+17s -> clamped or >15s), skipping +3s duplicate!
+    const allTicks = h.instance.queryTicks([7201], undefined, undefined, 20);
+    expect(allTicks).toHaveLength(3);
+    expect(h.instance.queryLines([7201], { limit: 20 })).toHaveLength(3);
+
+    // evaluateBet placed 22s after initialTickTs sees the 17s heartbeat tick (<30s window) -> no false FEED_STALL_AT_PLACEMENT
+    const audit = h.instance.evaluateBet({
+      eventId: 7201,
+      placedMs,
+      acceptedMs: placedMs + 3_000,
+    });
+    expect(audit.feedStallAtPlacement).toBe(false);
+
+    // Flush queries execute via covering index with zero USE TEMP B-TREE
+    const liveFlushPlan = inspectSqliteReadOnly(
+      h.sql,
+      "explain",
+      `SELECT event_id, ts_ms, sport_id, league_id, home_score, away_score,
+              period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
+       FROM ppm_live_ticks
+       WHERE flushed = 0
+       ORDER BY ts_ms ASC
+       LIMIT ?`,
+      [2_000],
+    );
+    const lineFlushPlan = inspectSqliteReadOnly(
+      h.sql,
+      "explain",
+      `SELECT event_id, ts_ms, line_set, flavor, sport_id, league_id,
+              market_id, market_kind, period_kind, line, odds_a, odds_b,
+              is_closing, source_topic, raw_sha256
+       FROM ppm_line_ticks
+       WHERE flushed = 0
+       ORDER BY ts_ms ASC
+       LIMIT ?`,
+      [2_000],
+    );
+    if (liveFlushPlan.mode !== "explain" || lineFlushPlan.mode !== "explain") {
+      throw new Error("expected explain mode");
+    }
+    expect(
+      liveFlushPlan.plan.map((r) => String(r.detail ?? "")).join(" | "),
+    ).not.toContain("USE TEMP B-TREE");
+    expect(
+      lineFlushPlan.plan.map((r) => String(r.detail ?? "")).join(" | "),
+    ).not.toContain("USE TEMP B-TREE");
+  });
+
+  test("throttles pruneExpiredTicks to flush cadence and retains flushed closing lines for 7 days while expiring >7d", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-prematch", bucket);
+    await h.settle();
+    await h.instance.ensureRunning("prematch");
+    await h.instance.flushNow();
+
+    const nowMs = Date.now();
+    const twoDaysOld = nowMs - 2 * 24 * 3_600_000;
+    const eightDaysOld = nowMs - 8 * 24 * 3_600_000;
+
+    // Seed flushed non-closing (2d -> expired at 24h), flushed closing (2d -> retained 7d, 8d -> expired), and unflushed closing (8d -> never pruned)
+    h.db.run(
+      `INSERT INTO ppm_line_ticks
+       (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed)
+       VALUES
+       (8101, ?, '${PPM_DEFAULT_LINE_SET}', 'prematch', 2, 6, 5, 'TOTAL', 'FG', 210.5, 1.9, 1.9, 0, 't', 'a', 1),
+       (8102, ?, '${PPM_DEFAULT_LINE_SET}', 'prematch', 2, 6, 5, 'TOTAL', 'FG', 211.5, 1.9, 1.9, 1, 't', 'b', 1),
+       (8103, ?, '${PPM_DEFAULT_LINE_SET}', 'prematch', 2, 6, 5, 'TOTAL', 'FG', 212.5, 1.9, 1.9, 1, 't', 'c', 1),
+       (8104, ?, '${PPM_DEFAULT_LINE_SET}', 'prematch', 2, 6, 5, 'TOTAL', 'FG', 213.5, 1.9, 1.9, 1, 't', 'd', 0)`,
+      [twoDaysOld, twoDaysOld, eightDaysOld, eightDaysOld],
+    );
+
+    // First alarm runs pruneExpiredTicks (lastPruneNs === null)
+    await h.instance.alarm();
+    expect(
+      h.instance
+        .queryLines([8101, 8102, 8103, 8104])
+        .map((r) => r.event_id)
+        .sort((a, b) => a - b),
+    ).toEqual([8102, 8104]);
+
+    // Immediate second alarm within flushIntervalMs (60s) throttles pruneExpiredTicks (2d closing row 8105 is NOT re-scanned if added as expired 8d flushed)
+    h.db.run(
+      `INSERT INTO ppm_line_ticks
+       (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed)
+       VALUES (8105, ?, '${PPM_DEFAULT_LINE_SET}', 'prematch', 2, 6, 5, 'TOTAL', 'FG', 214.5, 1.9, 1.9, 0, 't', 'e', 1)`,
+      [twoDaysOld],
+    );
+    await h.instance.alarm();
+    expect(h.instance.queryLines([8105])).toHaveLength(1);
+  });
 });

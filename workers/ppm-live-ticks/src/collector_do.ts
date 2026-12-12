@@ -55,16 +55,20 @@ import {
   extractMarketLinesFromCoefficients,
   extractScoreSnapshot,
   extractSportCatalog,
+  inspectCoefficientsPatch,
   liveCoefficientsTopic,
   PPM_DEFAULT_LINE_SET,
   PpmPendingCatalogQueue,
   PpmTopicWagerTypeStore,
   parseBinaryAttachmentTopic,
   parsePpmWagerTypeCatalog,
+  resolvePpmFrameTsMs,
+  resolvePpmScoreTickTsMs,
   selectTargetSubscriptionEvents,
   topicFlavorFromPpmTopic,
   type LiveEventMeta,
   type PpmFeedFlavor,
+  type PpmMarketKind,
   type PpmMarketShapeCounters,
   type PpmMarketShapeLogEvent,
 } from "./spandora_wire.ts";
@@ -183,6 +187,8 @@ export interface CollectorStatus {
 
 const ALARM_INTERVAL_MS = 15_000;
 const HEARTBEAT_STALE_MS = 45_000;
+const LIVE_TICK_HEARTBEAT_MS = 15_000;
+const CLOSING_LINE_MIN_RETENTION_MS = 7 * 24 * 3_600_000;
 const MAX_FLUSH_BATCH = 2_000;
 const MAX_FLUSH_BATCHES_PER_RUN = 5;
 const MAX_PENDING_LINE_EXTRACTIONS = 500;
@@ -194,6 +200,20 @@ interface ScoreState {
   sportId: number;
   leagueId: number;
   startTimeUnix: number | null;
+  lastTickTsMs: number | null;
+  lastTickStateSig: string | null;
+  lastLineTsMs: number | null;
+}
+
+interface PreparedMarketLineWrite {
+  readonly sigKey: string;
+  readonly sigVal: string;
+  readonly marketId: number;
+  readonly marketKind: PpmMarketKind;
+  readonly periodKind: string;
+  readonly line: number | null;
+  readonly oddsA: number | null;
+  readonly oddsB: number | null;
 }
 
 interface PendingLineExtraction {
@@ -231,6 +251,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   // Monotonic timers (`bigint` nanoseconds) — never mixed with wall-clock `Date.now()`!
   private lastHeartbeatNs: bigint | null = null;
   private lastFlushNs: bigint | null = null;
+  private lastPruneNs: bigint | null = null;
   private lastCatalogFlushNs: bigint | null = null;
   private nextReconnectAfterNs: bigint | null = null;
 
@@ -535,7 +556,13 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       this.rebalancePrematchSubscriptions(defaultWallClock.nowMs());
     }
 
-    this.pruneExpiredTicks();
+    const pruneDue =
+      this.lastPruneNs === null ||
+      elapsedMsFromNs(this.lastPruneNs, nowNs) >= this.getFlushIntervalMs();
+    if (pruneDue) {
+      this.pruneExpiredTicks();
+      this.lastPruneNs = defaultMonotonicClock.nowNs();
+    }
     await this.scheduleNextAlarm();
   }
 
@@ -543,6 +570,35 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(
       defaultWallClock.nowMs() + ALARM_INTERVAL_MS,
     );
+  }
+
+  private makeEventState(
+    prev: ScoreState | undefined,
+    overrides: Partial<ScoreState> &
+      Pick<ScoreState, "sportId" | "leagueId" | "isBlocked">,
+  ): ScoreState {
+    return {
+      home: overrides.home ?? prev?.home ?? null,
+      away: overrides.away ?? prev?.away ?? null,
+      isBlocked: overrides.isBlocked,
+      sportId: overrides.sportId,
+      leagueId: overrides.leagueId,
+      startTimeUnix: overrides.startTimeUnix ?? prev?.startTimeUnix ?? null,
+      lastTickTsMs: overrides.lastTickTsMs ?? prev?.lastTickTsMs ?? null,
+      lastTickStateSig:
+        overrides.lastTickStateSig ?? prev?.lastTickStateSig ?? null,
+      lastLineTsMs: overrides.lastLineTsMs ?? prev?.lastLineTsMs ?? null,
+    };
+  }
+
+  private static buildTickStateSig(
+    homeScore: number | null,
+    awayScore: number | null,
+    period: number | null,
+    clockSec: number | null,
+    isBlocked: boolean,
+  ): string {
+    return `${homeScore ?? ""}|${awayScore ?? ""}|${period ?? ""}|${clockSec ?? ""}|${isBlocked ? 1 : 0}`;
   }
 
   private closeSocket(reason: string): void {
@@ -996,19 +1052,72 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     }
     const pending = this.pendingLineExtractions.drain(flavor);
     if (pending.length > 0) {
-      this.ctx.storage.transactionSync(() => {
-        for (const item of pending) {
-          this.insertChangedMarketLinesRows(
-            item.eventId,
-            item.doc,
-            item.tsMs,
-            item.state,
-            item.topic,
-            item.rawSha256,
-            item.isClosing,
+      const maxLineTsByEvent = new Map<number, number>();
+      const preparedBatch: Array<{
+        readonly eventId: number;
+        readonly tsMs: number;
+        readonly lineSet: string;
+        readonly state: ScoreState;
+        readonly liveState: ScoreState;
+        readonly topic: string;
+        readonly rawSha256: string;
+        readonly isClosing: boolean;
+        readonly writes: PreparedMarketLineWrite[];
+      }> = [];
+      for (const item of pending) {
+        const minLineTsOverride = maxLineTsByEvent.get(item.eventId);
+        const prepared = this.prepareChangedMarketLines(
+          item.eventId,
+          item.doc,
+          item.tsMs,
+          item.state,
+          item.topic,
+          item.isClosing,
+          undefined,
+          minLineTsOverride,
+        );
+        if (prepared !== null) {
+          if (!item.isClosing) {
+            maxLineTsByEvent.set(item.eventId, prepared.effectiveTsMs);
+          }
+          preparedBatch.push({
+            eventId: item.eventId,
+            tsMs: prepared.effectiveTsMs,
+            lineSet: prepared.lineSet,
+            state: item.state,
+            liveState: prepared.liveState,
+            topic: item.topic,
+            rawSha256: item.rawSha256,
+            isClosing: item.isClosing,
+            writes: prepared.writes,
+          });
+        }
+      }
+      if (preparedBatch.length > 0) {
+        this.ctx.storage.transactionSync(() => {
+          for (const batchItem of preparedBatch) {
+            this.writePreparedMarketLineRows(
+              batchItem.eventId,
+              batchItem.tsMs,
+              batchItem.lineSet,
+              batchItem.liveState,
+              batchItem.isClosing,
+              batchItem.topic,
+              batchItem.rawSha256,
+              batchItem.writes,
+            );
+          }
+        });
+        for (const batchItem of preparedBatch) {
+          this.commitPreparedMarketLineState(
+            batchItem.writes,
+            batchItem.tsMs,
+            batchItem.isClosing,
+            batchItem.state,
+            batchItem.liveState,
           );
         }
-      });
+      }
     }
 
     // Unsubscribe once hydrated so we don't re-stream 2.8k+ static wagerType objects
@@ -1169,14 +1278,15 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         matchingEvents.push(ev);
         liveNow.add(ev.eventId);
         const prev = this.eventState.get(ev.eventId);
-        this.eventState.set(ev.eventId, {
-          home: prev?.home ?? null,
-          away: prev?.away ?? null,
-          isBlocked: ev.isBlocked,
-          sportId: ev.sportId,
-          leagueId: ev.leagueId,
-          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
-        });
+        this.eventState.set(
+          ev.eventId,
+          this.makeEventState(prev, {
+            isBlocked: ev.isBlocked,
+            sportId: ev.sportId,
+            leagueId: ev.leagueId,
+            startTimeUnix: ev.startTimeUnix,
+          }),
+        );
       }
 
       const targetEvents = selectTargetSubscriptionEvents(liveEvents, {
@@ -1303,6 +1413,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       const maxSub = this.getMaxSubscribedEvents();
       const newSubs: string[] = [];
       let changedRows = 0;
+      const patchEventTsMs = resolvePpmFrameTsMs(nowMs, true, decoded.ti?.t);
 
       for (const op of decoded.patch) {
         if (op.op !== "add" && op.op !== "replace") continue;
@@ -1330,7 +1441,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
                 // Snapshot final prematch coefficients as authoritative closing lines before unsubscribing.
                 this.snapshotClosingLines(
                   eid,
-                  decoded.ti?.t ?? nowMs,
+                  patchEventTsMs,
                   liveCoefficientsTopic(eid, this.getLineSet(), this.flavor),
                   decoded.rawSha256,
                 );
@@ -1342,30 +1453,42 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
           if (field === "l") {
             const isBlocked = op.value === true || op.value === 1;
-            const prev = this.eventState.get(eid) ?? {
-              home: null,
-              away: null,
-              isBlocked: false,
-              sportId,
-              leagueId,
-              startTimeUnix: null,
-            };
-            prev.isBlocked = isBlocked;
-            this.eventState.set(eid, prev);
-            this.insertTick({
-              event_id: eid,
-              ts_ms: decoded.ti?.t ?? nowMs,
-              sport_id: prev.sportId,
-              league_id: prev.leagueId,
-              home_score: prev.home,
-              away_score: prev.away,
-              period: null,
-              clock_sec: null,
-              is_blocked: isBlocked ? 1 : 0,
-              score_changed: 0,
-              source_topic: topic,
-              raw_sha256: decoded.rawSha256,
+            const existing = this.eventState.get(eid);
+            const prev = this.makeEventState(existing, {
+              isBlocked,
+              sportId: existing?.sportId ?? sportId,
+              leagueId: existing?.leagueId ?? leagueId,
             });
+            if (existing === undefined || existing.isBlocked !== isBlocked) {
+              const lockTsMs =
+                prev.lastTickTsMs !== null &&
+                patchEventTsMs <= prev.lastTickTsMs
+                  ? prev.lastTickTsMs + 1
+                  : patchEventTsMs;
+              this.insertTick({
+                event_id: eid,
+                ts_ms: lockTsMs,
+                sport_id: prev.sportId,
+                league_id: prev.leagueId,
+                home_score: prev.home,
+                away_score: prev.away,
+                period: null,
+                clock_sec: null,
+                is_blocked: isBlocked ? 1 : 0,
+                score_changed: 0,
+                source_topic: topic,
+                raw_sha256: decoded.rawSha256,
+              });
+              prev.lastTickTsMs = lockTsMs;
+              prev.lastTickStateSig = PpmLiveTicksCollectorDO.buildTickStateSig(
+                prev.home,
+                prev.away,
+                null,
+                null,
+                isBlocked,
+              );
+            }
+            this.eventState.set(eid, prev);
           }
         }
 
@@ -1379,7 +1502,6 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         }
       }
 
-      const patchEventTsMs = decoded.ti?.t ?? nowMs;
       const patchEventSec = Math.floor(patchEventTsMs / 1_000);
       const retainRemovedEventIds = new Set<number>();
       if (this.flavor === "prematch") {
@@ -1493,14 +1615,15 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       }
       for (const ev of upserts.values()) {
         const prev = this.eventState.get(ev.eventId);
-        this.eventState.set(ev.eventId, {
-          home: prev?.home ?? null,
-          away: prev?.away ?? null,
-          isBlocked: ev.isBlocked,
-          sportId: ev.sportId,
-          leagueId: ev.leagueId,
-          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
-        });
+        this.eventState.set(
+          ev.eventId,
+          this.makeEventState(prev, {
+            isBlocked: ev.isBlocked,
+            sportId: ev.sportId,
+            leagueId: ev.leagueId,
+            startTimeUnix: ev.startTimeUnix,
+          }),
+        );
         if (
           !this.subscribedIds.has(ev.eventId) &&
           this.subscribedIds.size < maxSub
@@ -1560,14 +1683,15 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     for (const ev of targetEvents) {
       if (!this.subscribedIds.has(ev.eventId)) {
         const prev = this.eventState.get(ev.eventId);
-        this.eventState.set(ev.eventId, {
-          home: prev?.home ?? null,
-          away: prev?.away ?? null,
-          isBlocked: ev.isBlocked,
-          sportId: ev.sportId,
-          leagueId: ev.leagueId,
-          startTimeUnix: ev.startTimeUnix ?? prev?.startTimeUnix ?? null,
-        });
+        this.eventState.set(
+          ev.eventId,
+          this.makeEventState(prev, {
+            isBlocked: ev.isBlocked,
+            sportId: ev.sportId,
+            leagueId: ev.leagueId,
+            startTimeUnix: ev.startTimeUnix,
+          }),
+        );
         this.subscribedIds.add(ev.eventId);
         newSubs.push(
           liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
@@ -1591,24 +1715,24 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     nowMs: number,
   ): void {
     let doc = this.coeffDocs.get(eventId);
+    let patchScope: ReturnType<typeof inspectCoefficientsPatch> | null = null;
     if (!decoded.isDiff && decoded.payload) {
       doc = decoded.payload;
       this.coeffDocs.set(eventId, doc);
     } else if (decoded.isDiff && decoded.patch && doc) {
+      patchScope = inspectCoefficientsPatch(decoded.patch);
       applyJsonPatchInPlace(doc, decoded.patch);
     } else {
       return;
     }
 
     const snap = extractScoreSnapshot(doc);
-    const prev = this.eventState.get(eventId) ?? {
-      home: null,
-      away: null,
-      isBlocked: false,
-      sportId: 0,
-      leagueId: 0,
-      startTimeUnix: null,
-    };
+    const existingState = this.eventState.get(eventId);
+    const prev = this.makeEventState(existingState, {
+      isBlocked: existingState?.isBlocked ?? false,
+      sportId: existingState?.sportId ?? 0,
+      leagueId: existingState?.leagueId ?? 0,
+    });
 
     const scoreChanged =
       prev.home !== null &&
@@ -1619,32 +1743,75 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
     if (snap.homeScore !== null) prev.home = snap.homeScore;
     if (snap.awayScore !== null) prev.away = snap.awayScore;
+
+    const scoreboardTouched =
+      !decoded.isDiff || (patchScope?.scoreboardTouched ?? false);
+    const rawTickTsMs = resolvePpmScoreTickTsMs(
+      nowMs,
+      decoded.isDiff,
+      decoded.ti?.t,
+      snap.updatedAtMs,
+      scoreboardTouched || scoreChanged,
+    );
+    const tickStateSig = PpmLiveTicksCollectorDO.buildTickStateSig(
+      snap.homeScore,
+      snap.awayScore,
+      snap.period,
+      snap.clockSec,
+      prev.isBlocked,
+    );
+    const stateChanged = scoreChanged || prev.lastTickStateSig !== tickStateSig;
+    const heartbeatDue =
+      this.flavor === "live" &&
+      (prev.lastTickTsMs === null ||
+        rawTickTsMs - prev.lastTickTsMs >= LIVE_TICK_HEARTBEAT_MS);
+
+    if (stateChanged || heartbeatDue) {
+      const tickTsMs =
+        prev.lastTickTsMs !== null && rawTickTsMs <= prev.lastTickTsMs
+          ? prev.lastTickTsMs + 1
+          : rawTickTsMs;
+      this.insertTick({
+        event_id: eventId,
+        ts_ms: tickTsMs,
+        sport_id: prev.sportId,
+        league_id: prev.leagueId,
+        home_score: snap.homeScore,
+        away_score: snap.awayScore,
+        period: snap.period,
+        clock_sec: snap.clockSec,
+        is_blocked: prev.isBlocked ? 1 : 0,
+        score_changed: scoreChanged ? 1 : 0,
+        source_topic: topic,
+        raw_sha256: decoded.rawSha256,
+      });
+      prev.lastTickTsMs = tickTsMs;
+      prev.lastTickStateSig = tickStateSig;
+    }
+
     this.eventState.set(eventId, prev);
 
-    const tickTsMs = snap.updatedAtMs ?? decoded.ti?.t ?? nowMs;
-    this.insertTick({
-      event_id: eventId,
-      ts_ms: tickTsMs,
-      sport_id: prev.sportId,
-      league_id: prev.leagueId,
-      home_score: snap.homeScore,
-      away_score: snap.awayScore,
-      period: snap.period,
-      clock_sec: snap.clockSec,
-      is_blocked: prev.isBlocked ? 1 : 0,
-      score_changed: scoreChanged ? 1 : 0,
-      source_topic: topic,
-      raw_sha256: decoded.rawSha256,
-    });
-    this.persistChangedMarketLines(
-      eventId,
-      doc,
-      tickTsMs,
-      prev,
-      topic,
-      decoded.rawSha256,
-      false,
-    );
+    if (!decoded.isDiff || (patchScope?.coeffTouched ?? false)) {
+      const lineTsMs = resolvePpmFrameTsMs(
+        nowMs,
+        decoded.isDiff,
+        decoded.ti?.t,
+      );
+      const touchedMarketsByPeriod =
+        decoded.isDiff && patchScope !== null && !patchScope.coeffFullScan
+          ? patchScope.touchedMarketsByPeriod
+          : undefined;
+      this.persistChangedMarketLines(
+        eventId,
+        doc,
+        lineTsMs,
+        prev,
+        topic,
+        decoded.rawSha256,
+        false,
+        touchedMarketsByPeriod,
+      );
+    }
   }
 
   private clearEventLineSignatures(eventId: number): void {
@@ -1662,14 +1829,12 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   ): void {
     const doc = this.coeffDocs.get(eventId);
     if (!doc) return;
-    const prev = this.eventState.get(eventId) ?? {
-      home: null,
-      away: null,
-      isBlocked: false,
-      sportId: 0,
-      leagueId: 0,
-      startTimeUnix: null,
-    };
+    const existingState = this.eventState.get(eventId);
+    const prev = this.makeEventState(existingState, {
+      isBlocked: existingState?.isBlocked ?? false,
+      sportId: existingState?.sportId ?? 0,
+      leagueId: existingState?.leagueId ?? 0,
+    });
     this.persistChangedMarketLines(
       eventId,
       doc,
@@ -1689,6 +1854,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     topic: string,
     rawSha256: string,
     isClosing: boolean,
+    touchedMarketsByPeriod?: ReadonlyMap<string, ReadonlySet<string> | null>,
   ): void {
     const topicFlavor = topicFlavorFromPpmTopic(topic);
     if (
@@ -1709,30 +1875,57 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       });
       return;
     }
+    const prepared = this.prepareChangedMarketLines(
+      eventId,
+      doc,
+      tsMs,
+      state,
+      topic,
+      isClosing,
+      touchedMarketsByPeriod,
+    );
+    if (prepared === null) return;
     this.ctx.storage.transactionSync(() => {
-      this.insertChangedMarketLinesRows(
+      this.writePreparedMarketLineRows(
         eventId,
-        doc,
-        tsMs,
-        state,
+        prepared.effectiveTsMs,
+        prepared.lineSet,
+        prepared.liveState,
+        isClosing,
         topic,
         rawSha256,
-        isClosing,
+        prepared.writes,
       );
     });
+    this.commitPreparedMarketLineState(
+      prepared.writes,
+      prepared.effectiveTsMs,
+      isClosing,
+      state,
+      prepared.liveState,
+    );
   }
 
-  private insertChangedMarketLinesRows(
+  private prepareChangedMarketLines(
     eventId: number,
     doc: Record<string, unknown>,
     tsMs: number,
     state: ScoreState,
     topic: string,
-    rawSha256: string,
     isClosing: boolean,
-  ): void {
+    touchedMarketsByPeriod?: ReadonlyMap<string, ReadonlySet<string> | null>,
+    minLineTsOverride?: number,
+  ): {
+    readonly effectiveTsMs: number;
+    readonly lineSet: string;
+    readonly liveState: ScoreState;
+    readonly writes: PreparedMarketLineWrite[];
+  } | null {
+    const liveState = this.eventState.get(eventId) ?? state;
     const wagerTypes = this.wagerTypeStore.catalogForTopic(topic);
     const lines = extractMarketLinesFromCoefficients(doc, wagerTypes, {
+      sportId: liveState.sportId > 0 ? liveState.sportId : undefined,
+      touchedMarketsByPeriod,
       onLog: (entry) => this.logShapeEvent(entry),
       onMetrics: (counters) => {
         const prev = this.lastShapeCounters;
@@ -1753,15 +1946,59 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         };
       },
     });
-    if (lines.length === 0) return;
-    const lineSet = this.getLineSet();
+    if (lines.length === 0) return null;
+
+    const writes: PreparedMarketLineWrite[] = [];
     for (const m of lines) {
       const sigKey = `${eventId}:${m.marketId}:${m.periodKind}`;
       const sigVal = `${m.line ?? "null"}|${m.oddsA ?? "null"}|${m.oddsB ?? "null"}`;
       if (!isClosing && this.lastLineSignature.get(sigKey) === sigVal) {
         continue;
       }
-      this.lastLineSignature.set(sigKey, sigVal);
+      writes.push({
+        sigKey,
+        sigVal,
+        marketId: m.marketId,
+        marketKind: m.marketKind,
+        periodKind: m.periodKind,
+        line: m.line,
+        oddsA: m.oddsA,
+        oddsB: m.oddsB,
+      });
+    }
+    if (writes.length === 0) return null;
+
+    const prevLineTsMs =
+      minLineTsOverride !== undefined
+        ? minLineTsOverride
+        : liveState.lastLineTsMs;
+    const effectiveTsMs = !isClosing
+      ? prevLineTsMs !== null && tsMs <= prevLineTsMs
+        ? prevLineTsMs + 1
+        : tsMs
+      : prevLineTsMs !== null && tsMs < prevLineTsMs
+        ? prevLineTsMs
+        : tsMs;
+
+    return {
+      effectiveTsMs,
+      lineSet: this.getLineSet(),
+      liveState,
+      writes,
+    };
+  }
+
+  private writePreparedMarketLineRows(
+    eventId: number,
+    tsMs: number,
+    lineSet: string,
+    state: ScoreState,
+    isClosing: boolean,
+    topic: string,
+    rawSha256: string,
+    writes: readonly PreparedMarketLineWrite[],
+  ): void {
+    for (const w of writes) {
       this.ctx.storage.sql.exec(
         `INSERT OR REPLACE INTO ppm_line_ticks
          (event_id, ts_ms, line_set, flavor, sport_id, league_id, market_id, market_kind, period_kind, line, odds_a, odds_b, is_closing, source_topic, raw_sha256, flushed)
@@ -1772,16 +2009,32 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.flavor,
         state.sportId,
         state.leagueId,
-        m.marketId,
-        m.marketKind,
-        m.periodKind,
-        m.line,
-        m.oddsA,
-        m.oddsB,
+        w.marketId,
+        w.marketKind,
+        w.periodKind,
+        w.line,
+        w.oddsA,
+        w.oddsB,
         isClosing ? 1 : 0,
         topic,
         rawSha256,
       );
+    }
+  }
+
+  private commitPreparedMarketLineState(
+    writes: readonly PreparedMarketLineWrite[],
+    effectiveTsMs: number,
+    isClosing: boolean,
+    state: ScoreState,
+    liveState: ScoreState,
+  ): void {
+    for (const w of writes) {
+      this.lastLineSignature.set(w.sigKey, w.sigVal);
+    }
+    if (!isClosing) {
+      liveState.lastLineTsMs = effectiveTsMs;
+      state.lastLineTsMs = effectiveTsMs;
     }
   }
 
@@ -1806,7 +2059,11 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   private pruneExpiredTicks(): void {
-    const cutoffMs = defaultWallClock.nowMs() - this.getRetentionMs();
+    const nowMs = defaultWallClock.nowMs();
+    const retentionMs = this.getRetentionMs();
+    const cutoffMs = nowMs - retentionMs;
+    const closingCutoffMs =
+      nowMs - Math.max(retentionMs, CLOSING_LINE_MIN_RETENTION_MS);
     this.ctx.storage.sql.exec(
       "DELETE FROM ppm_live_ticks WHERE flushed = 1 AND ts_ms < ?",
       cutoffMs,
@@ -1814,6 +2071,10 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.ctx.storage.sql.exec(
       "DELETE FROM ppm_line_ticks WHERE flushed = 1 AND is_closing = 0 AND ts_ms < ?",
       cutoffMs,
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM ppm_line_ticks WHERE flushed = 1 AND is_closing = 1 AND ts_ms < ?",
+      closingCutoffMs,
     );
     const cutoffSec = Math.floor(cutoffMs / 1_000);
     const delCur = this.ctx.storage.sql.exec(
@@ -1990,7 +2251,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
                     period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
              FROM ppm_live_ticks
              WHERE flushed = 0
-             ORDER BY ts_ms ASC, event_id ASC
+             ORDER BY ts_ms ASC
              LIMIT ?`,
             MAX_FLUSH_BATCH,
           )
@@ -1998,6 +2259,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         if (batch > 0 && rows.length === 0) {
           break;
         }
+        rows.sort((a, b) => a.ts_ms - b.ts_ms || a.event_id - b.event_id);
 
         const batchResult = await flushTicksBatchToR2(
           this.env.REPORTS_BUCKET,
@@ -2067,7 +2329,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
                     is_closing, source_topic, raw_sha256
              FROM ppm_line_ticks
              WHERE flushed = 0
-             ORDER BY ts_ms ASC, event_id ASC, market_id ASC, period_kind ASC, is_closing ASC
+             ORDER BY ts_ms ASC
              LIMIT ?`,
             MAX_FLUSH_BATCH,
           )
@@ -2075,6 +2337,14 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         if (lineRows.length === 0) {
           break;
         }
+        lineRows.sort(
+          (a, b) =>
+            a.ts_ms - b.ts_ms ||
+            a.event_id - b.event_id ||
+            a.market_id - b.market_id ||
+            a.period_kind.localeCompare(b.period_kind) ||
+            a.is_closing - b.is_closing,
+        );
 
         const lineResult = await flushLineTicksBatchToR2(
           this.env.REPORTS_BUCKET,
