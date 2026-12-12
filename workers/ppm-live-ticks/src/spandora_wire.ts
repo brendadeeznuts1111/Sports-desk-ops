@@ -511,21 +511,16 @@ export function mapPpmMarketKind(
     ) {
       return "TEAM_TOTAL";
     }
+    if (
+      (marketId === 1 || marketId === 2 || marketId === 3) &&
+      resolved.codec === "figureLess" &&
+      (wagerType.tp === undefined || wagerType.tp === marketId)
+    ) {
+      return "MONEYLINE";
+    }
+    return "OTHER";
   }
-  const tp =
-    wagerType !== null &&
-    wagerType !== undefined &&
-    typeof wagerType.tp === "number" &&
-    Number.isFinite(wagerType.tp)
-      ? wagerType.tp
-      : undefined;
-  if (tp === 6) return "SPREAD";
-  if (tp === 5) return "TOTAL";
-  if (tp === 7 || tp === 8) return "TEAM_TOTAL";
-  if (
-    (marketId === 1 || marketId === 2 || marketId === 3) &&
-    (tp === undefined || tp === marketId)
-  ) {
+  if (marketId === 1 || marketId === 2 || marketId === 3) {
     return "MONEYLINE";
   }
   return "OTHER";
@@ -556,7 +551,7 @@ export interface ExtractMarketLinesOptions {
 /**
  * Extract primary reference market lines & decimal odds from an `eventCoefficients.<eID>` document
  * (`doc.c[periodKey][marketId] = { o: { [lineOrSel]: number | [a, b] }, r?: refLine }`).
- * Classifies line-keyed markets strictly via `PpmMarketShapeTracker` (`classifyPpmMarket`).
+ * Classifies line-keyed markets via `resolvePpmMarketCodec` + `PpmMarketShapeTracker`.
  * Handles absent/empty line-keyed nodes and all-placeholder pairs without falling back to `OTHER`.
  */
 export function extractMarketLinesFromCoefficients(
@@ -572,24 +567,31 @@ export function extractMarketLinesFromCoefficients(
     return [];
   }
 
+  const catalogNonEmpty = wagerTypes.size > 0;
   const out: PpmExtractedMarketLine[] = [];
   for (const [periodKey, periodMarkets] of Object.entries(coeffRoot)) {
     if (!isRecord(periodMarkets)) continue;
     const periodKind = mapPpmPeriodKind(periodKey);
     for (const [marketKey, node] of Object.entries(periodMarkets)) {
+      if (!/^[1-9]\d*$/.test(marketKey)) continue;
       const marketId = Number(marketKey);
-      if (!Number.isInteger(marketId) || marketId <= 0) {
+      if (!Number.isSafeInteger(marketId) || marketId <= 0) {
         continue;
       }
       const wagerType = wagerTypes.get(marketId);
-      const shape = tracker.classify(marketId, wagerType);
       const resolvedCodec =
         wagerType !== undefined
           ? resolvePpmMarketCodec(marketId, wagerType)
           : null;
-      const lineKeyed =
-        shape.kind === "line-keyed" ||
-        (resolvedCodec?.isStandardLineMarket ?? false);
+      const lineKeyed = resolvedCodec?.isStandardLineMarket ?? false;
+      const suppressMissingTp =
+        catalogNonEmpty &&
+        wagerType === undefined &&
+        PPM_HARDCODED_MARKET_CODECS.get(marketId) === "figureLess";
+      tracker.classify(marketId, wagerType, {
+        lineKeyedOverride: lineKeyed,
+        suppressMissingTp,
+      });
       const marketKind = mapPpmMarketKind(marketId, wagerType);
       const refLine =
         isRecord(node) && typeof node.r === "number" && Number.isFinite(node.r)

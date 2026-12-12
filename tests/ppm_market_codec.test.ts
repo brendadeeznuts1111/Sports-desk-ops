@@ -271,4 +271,61 @@ describe("ppm_market_codec (9-codec Ganchrow resolver + binary key unpackers)", 
       playerId: 3742,
     });
   });
+
+  test("handles zero-line props/bands, rejects non-packed contest false positives, and enforces 32-bit bounds", () => {
+    // Zero-line player props & zero-lower-bound yardage bands must decode cleanly
+    expect(decodePpmBinaryKey(218, "4696")).toEqual({
+      kind: "player-prop",
+      line: 0,
+      playerId: 4696,
+      scale: 100,
+    });
+    expect(decodePpmBinaryKey(87, "4696")).toEqual({
+      kind: "player-prop",
+      line: 0,
+      playerId: 4696,
+      scale: 10,
+    });
+    expect(decodePpmBinaryKey(2965, "4650.9", { tp: 61 })).toEqual({
+      kind: "player-band",
+      lowerBound: 0,
+      upperBound: 9,
+      playerId: 4650,
+    });
+
+    // Outright / SGP / non-count contest markets must NOT decode team/selection IDs >= 65536 as player-count
+    expect(decodePpmBinaryKey(30, "242113")).toBeNull();
+    expect(decodePpmBinaryKey(525, "70000", { tp: 329 })).toBeNull();
+    expect(decodePpmBinaryKey(61, "134814")).toBeNull();
+
+    // > 0xFFFFFFFF keys and degenerate inputs must fail closed instead of wrapping mod 2^32
+    expect(decodePpmBinaryKey(74, "4295032833")).toBeNull();
+    expect(decodePpmBinaryKey(16, "4294967296")).toBeNull();
+    expect(decodePpmBinaryKey(60, "-4295032833")).toBeNull();
+    expect(decodePpmBinaryKey(60, "0")).toBeNull();
+    expect(decodePpmBinaryKey(21, "4294967296")).toBeNull();
+    expect(decodePpmBinaryKey(23, "4294967296")).toBeNull();
+    expect(decodePpmBinaryKey(2965, "4295032833.159", { tp: 61 })).toBeNull();
+    expect(decodePpmBinaryKey(709, "4295032833", { tp: 61 })).toBeNull();
+    expect(decodePpmBinaryKey(74, "")).toBeNull();
+    expect(decodePpmBinaryKey(74, "not-a-number")).toBeNull();
+
+    // Direct unpackPpmBinaryKey boundary guards
+    expect(() => unpackPpmBinaryKey(Number.NaN)).toThrow(RangeError);
+    expect(() => unpackPpmBinaryKey(-1)).toThrow(RangeError);
+    expect(() => unpackPpmBinaryKey(0x1_0000_0000)).toThrow(RangeError);
+    expect(() => unpackPpmBinaryKey(65_537, 0, 1)).toThrow(RangeError);
+    expect(() => unpackPpmBinaryKey(65_537, 1, -5)).toThrow(RangeError);
+
+    // Explicit {5,6,7,8} reassignment honors tp, and explicit malformed catalog entry fails closed
+    const reassigned = resolvePpmMarketCodec(5, { tp: 6 });
+    expect(reassigned.codec).toBe("figureSpread");
+    expect(reassigned.lineSubtype).toBe("spread");
+    expect(reassigned.isStandardLineMarket).toBe(true);
+
+    const malformed = resolvePpmMarketCodec(5, {});
+    expect(malformed.codec).toBe("unknown");
+    expect(malformed.source).toBe("unknown");
+    expect(malformed.isStandardLineMarket).toBe(false);
+  });
 });

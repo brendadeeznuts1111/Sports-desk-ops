@@ -123,14 +123,23 @@ export class PpmMarketShapeTracker {
   classify(
     marketId: number,
     wagerType: PpmWagerTypeRef | null | undefined,
+    options?: {
+      readonly lineKeyedOverride?: boolean | undefined;
+      readonly suppressMissingTp?: boolean | undefined;
+    },
   ): PpmMarketShape {
-    if (!hasValidNumericTp(wagerType)) {
+    if (!hasValidNumericTp(wagerType) && !options?.suppressMissingTp) {
       this.tpMissingCount += 1;
       if (this.missingTpIds.size < MAX_MISSING_SAMPLE_IDS) {
         this.missingTpIds.add(marketId);
       }
     }
-    const shape = classifyPpmMarket(wagerType);
+    const shape =
+      options?.lineKeyedOverride !== undefined
+        ? options.lineKeyedOverride
+          ? SHAPE_LINE_KEYED
+          : SHAPE_OTHER
+        : classifyPpmMarket(wagerType);
     if (shape.kind === "line-keyed") {
       this.lineKeyedCount += 1;
     } else {

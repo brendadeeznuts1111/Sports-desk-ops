@@ -663,6 +663,8 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(mapPpmMarketKind(2819, wagerTypes.get(2819))).toBe("TEAM_TOTAL");
     expect(mapPpmMarketKind(2820, wagerTypes.get(2820))).toBe("TEAM_TOTAL");
 
+    const logs: PpmMarketShapeLogEvent[] = [];
+    let counters: PpmMarketShapeCounters | null = null;
     const lines = extractMarketLinesFromCoefficients(
       {
         c: {
@@ -679,7 +681,49 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
         },
       },
       wagerTypes,
+      {
+        onLog: (entry) => logs.push(entry),
+        onMetrics: (snapshot) => {
+          counters = snapshot;
+        },
+      },
     );
+    expect(logs).toEqual([]);
+    expect(counters).not.toBeNull();
+    expect(counters!).toEqual({
+      [PPM_MARKET_SHAPE_METRIC_NAMES.lineKeyed]: 7,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.other]: 1,
+      [PPM_MARKET_SHAPE_METRIC_NAMES.tpMissing]: 0,
+    });
+
+    // Edge consistency across overrides/malformed/reassignments:
+    const edgeCatalog = parsePpmWagerTypeCatalog({
+      "5": { n: "Broken Total", tp: null },
+      "6": { n: "Reassigned Spread-to-Total", tp: 5 },
+      "33": { n: "To Qualify", tp: 5 },
+    });
+    expect(mapPpmMarketKind(5, edgeCatalog.get(5))).toBe("OTHER");
+    expect(mapPpmMarketKind(6, edgeCatalog.get(6))).toBe("TOTAL");
+    expect(mapPpmMarketKind(33, edgeCatalog.get(33))).toBe("OTHER");
+    const edgeLogs: PpmMarketShapeLogEvent[] = [];
+    const edgeLines = extractMarketLinesFromCoefficients(
+      {
+        c: {
+          m: {
+            "5": { o: { "2.5": [1.85, 1.95] }, r: 2.5 },
+            "6": { o: { "2.5": [1.88, 1.92] }, r: 2.5 },
+            "33": { o: { "2.5": [1.85, 1.95] }, r: 2.5 },
+          },
+        },
+      },
+      edgeCatalog,
+      { onLog: (entry) => edgeLogs.push(entry) },
+    );
+    expect(edgeLines.map((l) => [l.marketId, l.marketKind])).toEqual([
+      [6, "TOTAL"],
+    ]);
+    expect(edgeLogs).toHaveLength(1);
+    expect(edgeLogs[0]?.marketIds).toEqual([5]);
 
     expect(lines).toEqual([
       {
@@ -915,8 +959,8 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
       catalog,
       { onLog: (e) => silentLogs.push(e) },
     );
-    // Market 1 (soccer 1x2 moneyline) is absent from wire catalog -> triggers single missing-tp notice
-    expect(silentLogs).toHaveLength(1);
+    // Uncataloged base Market 1 (1x2 moneyline, hardcoded figureLess) must not emit per-frame missing-tp noise
+    expect(silentLogs).toHaveLength(0);
 
     const byId = new Map(lines.map((entry) => [entry.marketId, entry]));
     expect(byId.get(1)).toMatchObject({

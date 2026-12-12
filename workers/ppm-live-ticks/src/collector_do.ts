@@ -164,6 +164,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       MAX_PENDING_LINE_EXTRACTIONS,
     );
   private lastShapeCounters: PpmMarketShapeCounters | null = null;
+  private loggedMissingTpMarketIds = new Set<number>();
   private lastLineSignature = new Map<string, string>();
   private subscribedIds = new Set<number>();
   private eventState = new Map<number, ScoreState>();
@@ -447,6 +448,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       this.lastError = null;
       this.subscribedIds.clear();
       this.coeffDocs.clear();
+      this.loggedMissingTpMarketIds.clear();
       this.pendingLineExtractions.clearNonClosing();
 
       sock.addEventListener("message", (evt: MessageEvent) => {
@@ -610,6 +612,25 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   private logShapeEvent(entry: PpmMarketShapeLogEvent): void {
+    if (
+      entry.event === "ppm_market_tp_missing" &&
+      entry.marketIds &&
+      entry.marketIds.length > 0
+    ) {
+      const unseen = entry.marketIds.filter(
+        (id) => !this.loggedMissingTpMarketIds.has(id),
+      );
+      if (unseen.length === 0) return;
+      for (const id of unseen) {
+        this.loggedMissingTpMarketIds.add(id);
+      }
+      this.logStructured("info", entry.message, {
+        ...entry,
+        marketIds: unseen,
+        count: unseen.length,
+      });
+      return;
+    }
     this.logStructured("info", entry.message, { ...entry });
   }
 
@@ -973,7 +994,22 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const lines = extractMarketLinesFromCoefficients(doc, wagerTypes, {
       onLog: (entry) => this.logShapeEvent(entry),
       onMetrics: (counters) => {
-        this.lastShapeCounters = counters;
+        const prev = this.lastShapeCounters;
+        if (prev === null) {
+          this.lastShapeCounters = counters;
+          return;
+        }
+        this.lastShapeCounters = {
+          ppm_market_shape_classified_line_keyed_total:
+            prev.ppm_market_shape_classified_line_keyed_total +
+            counters.ppm_market_shape_classified_line_keyed_total,
+          ppm_market_shape_classified_other_total:
+            prev.ppm_market_shape_classified_other_total +
+            counters.ppm_market_shape_classified_other_total,
+          ppm_market_shape_tp_missing_total:
+            prev.ppm_market_shape_tp_missing_total +
+            counters.ppm_market_shape_tp_missing_total,
+        };
       },
     });
     if (lines.length === 0) return;
