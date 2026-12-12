@@ -96,6 +96,27 @@ export interface LeagueCatalogEntry {
   readonly slug: string | null;
 }
 
+export interface SportCatalogEntry {
+  readonly sportId: number;
+  readonly name: string;
+  readonly sortOrder: number | null;
+  readonly periodOrder: string | null;
+}
+
+export interface MarketCatalogEntry {
+  readonly marketId: number;
+  readonly name: string | null;
+  readonly shortName: string | null;
+  readonly tp: number | null;
+  readonly mcId: number | null;
+  readonly mcName: PpmMarketCategoryName | null;
+  readonly codec: PpmMarketCodec;
+  readonly lineSubtype: PpmLineKeyedSubtype;
+  readonly isStandardLine: boolean;
+  readonly isBinaryPacked: boolean;
+  readonly isDestroyed: boolean;
+}
+
 export type PpmMarketKind =
   "SPREAD" | "TOTAL" | "TEAM_TOTAL" | "MONEYLINE" | "OTHER";
 
@@ -136,6 +157,11 @@ export interface LiveEventMeta {
   readonly isBlocked: boolean;
   readonly halfTime: boolean;
   readonly stateCode: number;
+  readonly homeTeam: string | null;
+  readonly awayTeam: string | null;
+  readonly homeTeamId: number | null;
+  readonly awayTeamId: number | null;
+  readonly startTimeUnix: number | null;
 }
 
 export interface ScoreSnapshot {
@@ -372,7 +398,26 @@ export function applyJsonPatchInPlace(
   }
 }
 
-/** Extract live event metadata entries from a decoded `eventData` snapshot payload. */
+function extractTeamTuple(raw: unknown): {
+  readonly name: string | null;
+  readonly teamId: number | null;
+} {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return { name: null, teamId: null };
+  }
+  const name =
+    typeof raw[0] === "string" && raw[0].trim() !== "" ? raw[0].trim() : null;
+  const teamId =
+    raw.length > 3 &&
+    typeof raw[3] === "number" &&
+    Number.isSafeInteger(raw[3]) &&
+    raw[3] > 0
+      ? raw[3]
+      : null;
+  return { name, teamId };
+}
+
+/** Extract live event metadata entries (scores slot12 plus team tuples & start time) from a decoded `eventData` snapshot payload. */
 export function extractLiveEventsFromEventData(
   payload: Record<string, unknown>,
 ): LiveEventMeta[] {
@@ -405,6 +450,15 @@ export function extractLiveEventsFromEventData(
           const isBlocked = slot12.l === true || slot12.l === 1;
           const halfTime = slot12.ht === true || slot12.ht === 1;
           const stateCode = typeof slot12.s === "number" ? slot12.s : 0;
+          const home = extractTeamTuple(row[0]);
+          const away = extractTeamTuple(row[1]);
+          const startTimeUnix =
+            row.length > 2 &&
+            typeof row[2] === "number" &&
+            Number.isSafeInteger(row[2]) &&
+            row[2] > 0
+              ? row[2]
+              : null;
           out.push({
             eventId,
             sportId: Number.isFinite(sportId) ? sportId : 0,
@@ -413,6 +467,11 @@ export function extractLiveEventsFromEventData(
             isBlocked,
             halfTime,
             stateCode,
+            homeTeam: home.name,
+            awayTeam: away.name,
+            homeTeamId: home.teamId,
+            awayTeamId: away.teamId,
+            startTimeUnix,
           });
         }
       }
@@ -471,6 +530,90 @@ export function extractLeagueCatalog(
       slug: rawSlug !== "" ? rawSlug : null,
     });
   }
+  return out;
+}
+
+/**
+ * Extract named `(sportId, name, sortOrder, periodOrder)` entries from a decoded
+ * `live.sports` or `prematch.sports` snapshot payload, skipping unnamed placeholders like `323: {}`.
+ */
+export function extractSportCatalog(
+  payload: Record<string, unknown>,
+): SportCatalogEntry[] {
+  const out: SportCatalogEntry[] = [];
+  for (const [key, val] of Object.entries(payload)) {
+    const sportId = Number(key);
+    if (!Number.isInteger(sportId) || sportId <= 0 || !isRecord(val)) {
+      continue;
+    }
+    const rawName = typeof val.n === "string" ? val.n.trim() : "";
+    if (rawName === "") continue;
+    const sortOrder =
+      typeof val.o === "number" && Number.isFinite(val.o) ? val.o : null;
+    const rawPo = typeof val.po === "string" ? val.po.trim() : "";
+    const periodOrder = rawPo !== "" ? rawPo : null;
+    out.push({
+      sportId,
+      name: rawName,
+      sortOrder,
+      periodOrder,
+    });
+  }
+  out.sort((a, b) => a.sportId - b.sportId);
+  return out;
+}
+
+const CATEGORY_NAME_BY_MC_ID: ReadonlyMap<number, PpmMarketCategoryName> =
+  new Map(
+    Object.entries(PPM_MARKET_CATEGORY_NAMES).map(([id, label]) => [
+      Number(id),
+      label,
+    ]),
+  );
+
+/**
+ * Extract sorted, codec-resolved market catalog rows from a decoded `live.wagerTypes`
+ * or `prematch.wagerTypes` snapshot payload.
+ */
+export function extractMarketCatalogFromWagerTypes(
+  payload: Record<string, unknown>,
+): MarketCatalogEntry[] {
+  const parsed = parsePpmWagerTypeCatalog(payload);
+  const out: MarketCatalogEntry[] = [];
+  for (const [marketId, entry] of parsed.entries()) {
+    const rawEntry = payload[String(marketId)];
+    const shortName =
+      isRecord(rawEntry) &&
+      typeof rawEntry.sn === "string" &&
+      rawEntry.sn.trim() !== ""
+        ? rawEntry.sn.trim()
+        : null;
+    const rawName = entry.name !== undefined ? entry.name.trim() : "";
+    const name = rawName !== "" ? rawName : null;
+    const tp =
+      entry.tp !== undefined && Number.isFinite(entry.tp) ? entry.tp : null;
+    const mcId =
+      entry.mcId !== undefined && Number.isInteger(entry.mcId)
+        ? entry.mcId
+        : null;
+    const mcName =
+      mcId !== null ? (CATEGORY_NAME_BY_MC_ID.get(mcId) ?? null) : null;
+    const resolved = resolvePpmMarketCodec(marketId, entry);
+    out.push({
+      marketId,
+      name,
+      shortName,
+      tp,
+      mcId,
+      mcName,
+      codec: resolved.codec,
+      lineSubtype: resolved.lineSubtype,
+      isStandardLine: resolved.isStandardLineMarket,
+      isBinaryPacked: resolved.isBinaryPacked,
+      isDestroyed: resolved.isDestroyed,
+    });
+  }
+  out.sort((a, b) => a.marketId - b.marketId);
   return out;
 }
 

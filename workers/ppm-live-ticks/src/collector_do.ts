@@ -28,9 +28,17 @@ import {
   parseCronStamp,
 } from "./clocks.ts";
 import {
+  flushCatalogSnapshotToR2,
   flushLineTicksBatchToR2,
   flushTicksBatchToR2,
+  PPM_CATALOG_PREMATCH_MANIFEST_KEY,
+  type FlushCatalogResult,
   type FlushTicksResult,
+  type PpmCatalogEventItem,
+  type PpmCatalogLeagueItem,
+  type PpmCatalogMarketItem,
+  type PpmCatalogSnapshot,
+  type PpmCatalogSportItem,
   type PpmLineTickRecord,
   type PpmTickRecord,
   type PpmTicksTaxonomy,
@@ -43,8 +51,10 @@ import {
   eventDataTopicForFlavor,
   extractLeagueCatalog,
   extractLiveEventsFromEventData,
+  extractMarketCatalogFromWagerTypes,
   extractMarketLinesFromCoefficients,
   extractScoreSnapshot,
+  extractSportCatalog,
   liveCoefficientsTopic,
   PPM_DEFAULT_LINE_SET,
   PpmPendingCatalogQueue,
@@ -70,9 +80,48 @@ export type PpmLeagueRow = {
   readonly updated_at_ms: number;
 };
 
+export type PpmSportRow = {
+  readonly sport_id: number;
+  readonly name: string;
+  readonly sort_order: number | null;
+  readonly period_order: string | null;
+  readonly updated_at_ms: number;
+};
+
+export type PpmWagerTypeRow = {
+  readonly market_id: number;
+  readonly name: string | null;
+  readonly short_name: string | null;
+  readonly tp: number | null;
+  readonly mc_id: number | null;
+  readonly mc_name: string | null;
+  readonly codec: string;
+  readonly line_subtype: string | null;
+  readonly is_standard_line: number;
+  readonly is_binary_packed: number;
+  readonly is_destroyed: number;
+  readonly updated_at_ms: number;
+};
+
+export type PpmEventRow = {
+  readonly event_id: number;
+  readonly sport_id: number;
+  readonly league_id: number;
+  readonly home_team: string | null;
+  readonly away_team: string | null;
+  readonly home_team_id: number | null;
+  readonly away_team_id: number | null;
+  readonly start_time_unix: number | null;
+  readonly in_play: number;
+  readonly updated_at_ms: number;
+};
+
 export type PpmEnrichedTickRecord = PpmTickRecord & {
   readonly league_name: string | null;
   readonly league_slug: string | null;
+  readonly sport_name: string | null;
+  readonly home_team: string | null;
+  readonly away_team: string | null;
 };
 
 export interface BetAnomalyEvaluationInput {
@@ -102,6 +151,9 @@ export interface CollectorStatus {
   readonly connected: boolean;
   readonly running: boolean;
   readonly leaguesCount: number;
+  readonly sportsCount: number;
+  readonly marketsCount: number;
+  readonly eventsCount: number;
   readonly subscribedEvents: number;
   readonly unsubscribedCount: number;
   readonly textFramesReceived: number;
@@ -121,6 +173,7 @@ export interface CollectorStatus {
   readonly lastTickTsMs: number | null;
   readonly lastFlush: FlushTicksResult | null;
   readonly lastLineFlush: FlushTicksResult | null;
+  readonly lastCatalogFlush: FlushCatalogResult | null;
   readonly lastError: string | null;
 }
 
@@ -179,6 +232,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private reconnectAttempts = 0;
   private lastFlush: FlushTicksResult | null = null;
   private lastLineFlush: FlushTicksResult | null = null;
+  private lastCatalogFlush: FlushCatalogResult | null = null;
+  private catalogDirty = false;
   private lastError: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -234,6 +289,41 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           slug TEXT,
           updated_at_ms INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS ppm_sports (
+          sport_id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          sort_order INTEGER,
+          period_order TEXT,
+          updated_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ppm_wager_types (
+          market_id INTEGER PRIMARY KEY,
+          name TEXT,
+          short_name TEXT,
+          tp INTEGER,
+          mc_id INTEGER,
+          mc_name TEXT,
+          codec TEXT NOT NULL,
+          line_subtype TEXT,
+          is_standard_line INTEGER NOT NULL DEFAULT 0,
+          is_binary_packed INTEGER NOT NULL DEFAULT 0,
+          is_destroyed INTEGER NOT NULL DEFAULT 0,
+          updated_at_ms INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ppm_events (
+          event_id INTEGER PRIMARY KEY,
+          sport_id INTEGER NOT NULL,
+          league_id INTEGER NOT NULL,
+          home_team TEXT,
+          away_team TEXT,
+          home_team_id INTEGER,
+          away_team_id INTEGER,
+          start_time_unix INTEGER,
+          in_play INTEGER NOT NULL DEFAULT 0,
+          updated_at_ms INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_ppm_events_sport_start
+          ON ppm_events (sport_id, start_time_unix);
         CREATE TABLE IF NOT EXISTS collector_meta (
           k TEXT PRIMARY KEY,
           v TEXT NOT NULL
@@ -554,6 +644,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           eventDataTopic,
           "live.leagues",
           "prematch.leagues",
+          "live.sports",
+          "prematch.sports",
         ])}]`,
       );
       return;
@@ -586,11 +678,15 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const coeffPrefix = `${this.flavor}.main.${lineSet}.eventCoefficients.`;
 
     if (topic === "live.wagerTypes" || topic === "prematch.wagerTypes") {
-      this.processWagerTypesFrame(decoded, topic);
+      this.processWagerTypesFrame(decoded, topic, nowMs);
       return;
     }
     if (topic === "live.leagues" || topic === "prematch.leagues") {
       this.processLeaguesFrame(decoded, topic, nowMs);
+      return;
+    }
+    if (topic === "live.sports" || topic === "prematch.sports") {
+      this.processSportsFrame(decoded, topic, nowMs);
       return;
     }
     if (topic === eventDataTopic) {
@@ -612,6 +708,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private processWagerTypesFrame(
     decoded: Awaited<ReturnType<typeof decodeSpandoraFrame>>,
     topic: string,
+    nowMs: number,
   ): void {
     if (decoded.isDiff || !decoded.payload) return;
     const catalog = parsePpmWagerTypeCatalog(decoded.payload);
@@ -621,6 +718,45 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.wagerTypeStore.updateTopic(flavor, catalog, (entry) =>
       this.logShapeEvent(entry),
     );
+    this.catalogDirty = true;
+    if (flavor === this.flavor) {
+      const resolvedRows = extractMarketCatalogFromWagerTypes(decoded.payload);
+      if (resolvedRows.length > 0) {
+        this.ctx.storage.transactionSync(() => {
+          for (const row of resolvedRows) {
+            this.ctx.storage.sql.exec(
+              `INSERT INTO ppm_wager_types
+               (market_id, name, short_name, tp, mc_id, mc_name, codec, line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(market_id) DO UPDATE SET
+                 name = COALESCE(excluded.name, ppm_wager_types.name),
+                 short_name = COALESCE(excluded.short_name, ppm_wager_types.short_name),
+                 tp = excluded.tp,
+                 mc_id = excluded.mc_id,
+                 mc_name = excluded.mc_name,
+                 codec = excluded.codec,
+                 line_subtype = excluded.line_subtype,
+                 is_standard_line = excluded.is_standard_line,
+                 is_binary_packed = excluded.is_binary_packed,
+                 is_destroyed = excluded.is_destroyed,
+                 updated_at_ms = excluded.updated_at_ms`,
+              row.marketId,
+              row.name,
+              row.shortName,
+              row.tp,
+              row.mcId,
+              row.mcName,
+              row.codec,
+              row.lineSubtype,
+              row.isStandardLine ? 1 : 0,
+              row.isBinaryPacked ? 1 : 0,
+              row.isDestroyed ? 1 : 0,
+              nowMs,
+            );
+          }
+        });
+      }
+    }
     const pending = this.pendingLineExtractions.drain(flavor);
     for (const item of pending) {
       this.persistChangedMarketLines(
@@ -669,10 +805,48 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         );
       }
     });
+    this.catalogDirty = true;
 
     // Unsubscribe once hydrated so we don't re-stream 9k+ static league objects
     this.sendText(`42["unsubscribe",${JSON.stringify([topic])}]`);
     this.logStructured("info", "hydrated ppm_leagues catalog", {
+      topic,
+      entries: entries.length,
+    });
+  }
+
+  private processSportsFrame(
+    decoded: Awaited<ReturnType<typeof decodeSpandoraFrame>>,
+    topic: string,
+    nowMs: number,
+  ): void {
+    if (decoded.isDiff || !decoded.payload) return;
+    const entries = extractSportCatalog(decoded.payload);
+    if (entries.length === 0) return;
+
+    this.ctx.storage.transactionSync(() => {
+      for (const entry of entries) {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO ppm_sports (sport_id, name, sort_order, period_order, updated_at_ms)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(sport_id) DO UPDATE SET
+             name = excluded.name,
+             sort_order = COALESCE(excluded.sort_order, ppm_sports.sort_order),
+             period_order = COALESCE(excluded.period_order, ppm_sports.period_order),
+             updated_at_ms = excluded.updated_at_ms`,
+          entry.sportId,
+          entry.name,
+          entry.sortOrder,
+          entry.periodOrder,
+          nowMs,
+        );
+      }
+    });
+    this.catalogDirty = true;
+
+    // Unsubscribe once hydrated so static sport dictionaries are fetched once per connect
+    this.sendText(`42["unsubscribe",${JSON.stringify([topic])}]`);
+    this.logStructured("info", "hydrated ppm_sports catalog", {
       topic,
       entries: entries.length,
     });
@@ -691,11 +865,13 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       const liveNow = new Set<number>();
       const maxSub = this.getMaxSubscribedEvents();
       const newSubs: string[] = [];
+      const matchingEvents: typeof liveEvents = [];
 
       for (const ev of liveEvents) {
         const matchesFlavor =
           this.flavor === "prematch" ? !ev.inPlay : ev.inPlay;
         if (!matchesFlavor) continue;
+        matchingEvents.push(ev);
         liveNow.add(ev.eventId);
         const prev = this.eventState.get(ev.eventId);
         this.eventState.set(ev.eventId, {
@@ -714,6 +890,39 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
             liveCoefficientsTopic(ev.eventId, this.getLineSet(), this.flavor),
           );
         }
+      }
+
+      if (matchingEvents.length > 0) {
+        this.ctx.storage.transactionSync(() => {
+          for (const ev of matchingEvents) {
+            this.ctx.storage.sql.exec(
+              `INSERT INTO ppm_events
+               (event_id, sport_id, league_id, home_team, away_team, home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(event_id) DO UPDATE SET
+                 sport_id = excluded.sport_id,
+                 league_id = excluded.league_id,
+                 home_team = COALESCE(excluded.home_team, ppm_events.home_team),
+                 away_team = COALESCE(excluded.away_team, ppm_events.away_team),
+                 home_team_id = COALESCE(excluded.home_team_id, ppm_events.home_team_id),
+                 away_team_id = COALESCE(excluded.away_team_id, ppm_events.away_team_id),
+                 start_time_unix = COALESCE(excluded.start_time_unix, ppm_events.start_time_unix),
+                 in_play = excluded.in_play,
+                 updated_at_ms = excluded.updated_at_ms`,
+              ev.eventId,
+              ev.sportId,
+              ev.leagueId,
+              ev.homeTeam,
+              ev.awayTeam,
+              ev.homeTeamId,
+              ev.awayTeamId,
+              ev.startTimeUnix,
+              ev.inPlay ? 1 : 0,
+              nowMs,
+            );
+          }
+        });
+        this.catalogDirty = true;
       }
 
       for (const existingId of this.subscribedIds) {
@@ -737,6 +946,12 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           const rmMatch = EVENT_DATA_REMOVE_RE.exec(op.path);
           if (rmMatch) {
             const eid = Number(rmMatch[4]);
+            this.ctx.storage.sql.exec(
+              "UPDATE ppm_events SET in_play = 0, updated_at_ms = ? WHERE event_id = ?",
+              nowMs,
+              eid,
+            );
+            this.catalogDirty = true;
             if (this.subscribedIds.delete(eid)) {
               this.coeffDocs.delete(eid);
               this.eventState.delete(eid);
@@ -770,6 +985,13 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
               decoded.rawSha256,
             );
           }
+          this.ctx.storage.sql.exec(
+            "UPDATE ppm_events SET in_play = ?, updated_at_ms = ? WHERE event_id = ?",
+            op.value === true ? 1 : 0,
+            nowMs,
+            eid,
+          );
+          this.catalogDirty = true;
           if (this.subscribedIds.delete(eid)) {
             this.coeffDocs.delete(eid);
             this.clearEventLineSignatures(eid);
@@ -1005,9 +1227,136 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       "DELETE FROM ppm_line_ticks WHERE flushed = 1 AND is_closing = 0 AND ts_ms < ?",
       cutoffMs,
     );
+    const prevEventCount = Number(
+      this.ctx.storage.sql
+        .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_events")
+        .one().cnt ?? 0,
+    );
+    this.ctx.storage.sql.exec(
+      "DELETE FROM ppm_events WHERE updated_at_ms < ?",
+      cutoffMs,
+    );
+    const nextEventCount = Number(
+      this.ctx.storage.sql
+        .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_events")
+        .one().cnt ?? 0,
+    );
+    if (nextEventCount !== prevEventCount) {
+      this.catalogDirty = true;
+    }
   }
 
-  /** Flush pending unflushed ticks to R2 using immutable chunk `If-None-Match: *` + manifest CAS. */
+  private async flushCatalogNow(): Promise<FlushCatalogResult | null> {
+    const sportsRows = this.ctx.storage.sql
+      .exec<PpmSportRow>(
+        `SELECT sport_id, name, sort_order, period_order, updated_at_ms
+         FROM ppm_sports
+         ORDER BY sport_id ASC`,
+      )
+      .toArray();
+    const leagueRows = this.ctx.storage.sql
+      .exec<PpmLeagueRow>(
+        `SELECT league_id, name, slug, updated_at_ms
+         FROM ppm_leagues
+         ORDER BY league_id ASC`,
+      )
+      .toArray();
+    const marketRows = this.ctx.storage.sql
+      .exec<PpmWagerTypeRow>(
+        `SELECT market_id, name, short_name, tp, mc_id, mc_name, codec,
+                line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms
+         FROM ppm_wager_types
+         ORDER BY market_id ASC`,
+      )
+      .toArray();
+    const eventRows = this.ctx.storage.sql
+      .exec<PpmEventRow>(
+        `SELECT event_id, sport_id, league_id, home_team, away_team,
+                home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms
+         FROM ppm_events
+         ORDER BY event_id ASC`,
+      )
+      .toArray();
+
+    if (
+      sportsRows.length === 0 &&
+      leagueRows.length === 0 &&
+      marketRows.length === 0 &&
+      eventRows.length === 0
+    ) {
+      return null;
+    }
+
+    const divergentSet = new Set(this.wagerTypeStore.getDivergentMarketIds());
+    const sports: PpmCatalogSportItem[] = sportsRows.map((s) => ({
+      sport_id: s.sport_id,
+      name: s.name,
+      sort_order: s.sort_order,
+      period_order: s.period_order,
+    }));
+    const leagues: PpmCatalogLeagueItem[] = leagueRows.map((l) => ({
+      league_id: l.league_id,
+      name: l.name,
+      slug: l.slug,
+    }));
+    const markets: PpmCatalogMarketItem[] = marketRows.map((m) => ({
+      market_id: m.market_id,
+      name: m.name,
+      short_name: m.short_name,
+      tp: m.tp,
+      mc_id: m.mc_id,
+      mc_name: m.mc_name,
+      codec: m.codec,
+      line_subtype: m.line_subtype,
+      is_standard_line: m.is_standard_line === 1,
+      is_binary_packed: m.is_binary_packed === 1,
+      is_destroyed: m.is_destroyed === 1,
+      flavor_divergent: divergentSet.has(m.market_id),
+    }));
+    const events: PpmCatalogEventItem[] = eventRows.map((e) => ({
+      event_id: e.event_id,
+      sport_id: e.sport_id,
+      league_id: e.league_id,
+      home_team: e.home_team,
+      away_team: e.away_team,
+      home_team_id: e.home_team_id,
+      away_team_id: e.away_team_id,
+      start_time_unix: e.start_time_unix,
+      in_play: e.in_play === 1,
+    }));
+
+    const snapshot: PpmCatalogSnapshot = {
+      schema_version: 1,
+      flavor: this.flavor,
+      line_set: this.getLineSet(),
+      taxonomy: this.getTaxonomy(),
+      counts: {
+        sports: sports.length,
+        leagues: leagues.length,
+        markets: markets.length,
+        events: events.length,
+      },
+      sports,
+      leagues,
+      markets,
+      events,
+    };
+
+    return flushCatalogSnapshotToR2(
+      this.env.REPORTS_BUCKET,
+      snapshot,
+      defaultWallClock,
+      this.flavor === "prematch"
+        ? {
+            manifestKey: PPM_CATALOG_PREMATCH_MANIFEST_KEY,
+            snapshotPrefix: "ppm-catalog-prematch/snapshots",
+            sinkId: "ppm-catalog-prematch",
+          }
+        : undefined,
+    );
+  }
+
+  /** Flush pending unflushed ticks and dirty reference catalogs to R2 via immutable chunks + ETag CAS. */
   async flushNow(): Promise<FlushTicksResult> {
     const rows = this.ctx.storage.sql
       .exec<PpmTickRecord>(
@@ -1091,6 +1440,30 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         generationU32: lineResult.generationU32,
       });
     }
+
+    if (this.catalogDirty || this.lastCatalogFlush === null) {
+      try {
+        const catalogResult = await this.flushCatalogNow();
+        if (catalogResult !== null) {
+          this.lastCatalogFlush = catalogResult;
+          this.catalogDirty = false;
+          if (!catalogResult.skippedUnchanged) {
+            this.logStructured("info", "flushed ppm reference catalog to R2", {
+              manifestKey: catalogResult.manifestKey,
+              snapshotKey: catalogResult.snapshotKey,
+              generationU32: catalogResult.generationU32,
+              counts: catalogResult.counts,
+            });
+          }
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.logStructured("error", "ppm catalog r2 cas flush failed", {
+          error: message,
+        });
+      }
+    }
+
     this.lastFlushNs = defaultMonotonicClock.nowNs();
     return result;
   }
@@ -1217,7 +1590,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       .toArray();
   }
 
-  /** Query stored ticks for one or more Partner 118 `eID`s within a `[fromMs, toMs]` window, joined with `ppm_leagues`. */
+  /** Query stored ticks for one or more Partner 118 `eID`s within a `[fromMs, toMs]` window, joined with leagues, sports, and events. */
   queryTicks(
     eventIds: readonly number[],
     fromMs = 0,
@@ -1234,9 +1607,12 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       .exec<PpmEnrichedTickRecord>(
         `SELECT t.event_id, t.ts_ms, t.sport_id, t.league_id, t.home_score, t.away_score,
                 t.period, t.clock_sec, t.is_blocked, t.score_changed, t.source_topic, t.raw_sha256,
-                l.name AS league_name, l.slug AS league_slug
+                l.name AS league_name, l.slug AS league_slug,
+                s.name AS sport_name, e.home_team, e.away_team
          FROM ppm_live_ticks t
          LEFT JOIN ppm_leagues l ON l.league_id = t.league_id
+         LEFT JOIN ppm_sports s ON s.sport_id = t.sport_id
+         LEFT JOIN ppm_events e ON e.event_id = t.event_id
          WHERE t.event_id IN (${placeholders}) AND t.ts_ms >= ? AND t.ts_ms <= ?
          ORDER BY t.event_id ASC, t.ts_ms ASC
          LIMIT ?`,
@@ -1276,6 +1652,135 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
          ORDER BY league_id ASC
          LIMIT ?`,
         safeLimit,
+      )
+      .toArray();
+  }
+
+  /** Query hydrated Pandora sports (`live.sports` + `prematch.sports`). */
+  querySports(sportIds?: readonly number[], limit = 300): PpmSportRow[] {
+    const safeLimit = Math.max(1, Math.min(1_000, Math.trunc(limit)));
+    if (sportIds && sportIds.length > 0) {
+      const cleanIds = sportIds
+        .filter((id) => Number.isInteger(id) && id > 0)
+        .slice(0, 200);
+      if (cleanIds.length === 0) return [];
+      const placeholders = cleanIds.map(() => "?").join(",");
+      return this.ctx.storage.sql
+        .exec<PpmSportRow>(
+          `SELECT sport_id, name, sort_order, period_order, updated_at_ms
+           FROM ppm_sports
+           WHERE sport_id IN (${placeholders})
+           ORDER BY sport_id ASC
+           LIMIT ?`,
+          ...cleanIds,
+          safeLimit,
+        )
+        .toArray();
+    }
+    return this.ctx.storage.sql
+      .exec<PpmSportRow>(
+        `SELECT sport_id, name, sort_order, period_order, updated_at_ms
+         FROM ppm_sports
+         ORDER BY sport_id ASC
+         LIMIT ?`,
+        safeLimit,
+      )
+      .toArray();
+  }
+
+  /** Query codec-resolved Pandora wager types stored in SQLite (`ppm_wager_types`). */
+  queryMarkets(
+    options: {
+      readonly marketIds?: readonly number[] | undefined;
+      readonly standardOnly?: boolean | undefined;
+      readonly codec?: string | null | undefined;
+      readonly limit?: number | undefined;
+    } = {},
+  ): PpmWagerTypeRow[] {
+    const safeLimit = Math.max(
+      1,
+      Math.min(5_000, Math.trunc(options.limit ?? 3_000)),
+    );
+    const clauses: string[] = [];
+    const params: Array<number | string> = [];
+    if (options.marketIds && options.marketIds.length > 0) {
+      const cleanIds = options.marketIds
+        .filter((id) => Number.isInteger(id) && id > 0)
+        .slice(0, 200);
+      if (cleanIds.length === 0) return [];
+      const placeholders = cleanIds.map(() => "?").join(",");
+      clauses.push(`market_id IN (${placeholders})`);
+      params.push(...cleanIds);
+    }
+    if (options.standardOnly) {
+      clauses.push("is_standard_line = 1");
+    }
+    if (options.codec && options.codec.trim() !== "") {
+      clauses.push("codec = ?");
+      params.push(options.codec.trim());
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    params.push(safeLimit);
+    return this.ctx.storage.sql
+      .exec<PpmWagerTypeRow>(
+        `SELECT market_id, name, short_name, tp, mc_id, mc_name, codec,
+                line_subtype, is_standard_line, is_binary_packed, is_destroyed, updated_at_ms
+         FROM ppm_wager_types
+         ${whereSql}
+         ORDER BY market_id ASC
+         LIMIT ?`,
+        ...params,
+      )
+      .toArray();
+  }
+
+  /** Query hydrated event/team tuples (`ppm_events`) for R2 tick/wager team-pair joins. */
+  queryEvents(
+    options: {
+      readonly eventIds?: readonly number[] | undefined;
+      readonly sportId?: number | null | undefined;
+      readonly inPlayOnly?: boolean | undefined;
+      readonly limit?: number | undefined;
+    } = {},
+  ): PpmEventRow[] {
+    const safeLimit = Math.max(
+      1,
+      Math.min(5_000, Math.trunc(options.limit ?? 500)),
+    );
+    const clauses: string[] = [];
+    const params: Array<number | string> = [];
+    if (options.eventIds && options.eventIds.length > 0) {
+      const cleanIds = options.eventIds
+        .filter((id) => Number.isInteger(id) && id > 0)
+        .slice(0, 200);
+      if (cleanIds.length === 0) return [];
+      const placeholders = cleanIds.map(() => "?").join(",");
+      clauses.push(`event_id IN (${placeholders})`);
+      params.push(...cleanIds);
+    }
+    if (
+      options.sportId !== null &&
+      options.sportId !== undefined &&
+      Number.isInteger(options.sportId) &&
+      options.sportId > 0
+    ) {
+      clauses.push("sport_id = ?");
+      params.push(options.sportId);
+    }
+    if (options.inPlayOnly) {
+      clauses.push("in_play = 1");
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    params.push(safeLimit);
+    return this.ctx.storage.sql
+      .exec<PpmEventRow>(
+        `SELECT event_id, sport_id, league_id, home_team, away_team,
+                home_team_id, away_team_id, start_time_unix, in_play, updated_at_ms
+         FROM ppm_events
+         ${whereSql}
+         ORDER BY COALESCE(start_time_unix, 0) ASC, event_id ASC
+         LIMIT ?`,
+        ...params,
       )
       .toArray();
   }
@@ -1380,6 +1885,15 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const leaguesRow = this.ctx.storage.sql
       .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_leagues")
       .one();
+    const sportsRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_sports")
+      .one();
+    const marketsRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_wager_types")
+      .one();
+    const eventsRow = this.ctx.storage.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM ppm_events")
+      .one();
 
     const nowNs = defaultMonotonicClock.nowNs();
     // Fresh-DO stamp: every degenerate shape (no row, garbage, throwing
@@ -1399,6 +1913,9 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       connected: this.connected,
       running: this.running,
       leaguesCount: Number(leaguesRow.cnt ?? 0),
+      sportsCount: Number(sportsRow.cnt ?? 0),
+      marketsCount: Number(marketsRow.cnt ?? 0),
+      eventsCount: Number(eventsRow.cnt ?? 0),
       subscribedEvents: this.subscribedIds.size,
       unsubscribedCount: this.unsubscribedCount,
       textFramesReceived: this.textFramesReceived,
@@ -1420,6 +1937,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       lastTickTsMs: stats.max_ts === null ? null : Number(stats.max_ts),
       lastFlush: this.lastFlush,
       lastLineFlush: this.lastLineFlush,
+      lastCatalogFlush: this.lastCatalogFlush,
       lastError: this.lastError,
     };
   }

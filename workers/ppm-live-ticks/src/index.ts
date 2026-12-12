@@ -4,6 +4,11 @@
  * Routes:
  *  - `GET  /health`                          — safe non-PII collector status (unauthenticated)
  *  - `GET  /ticks?eids=1,2&from=...&to=...`  — query Partner 118 live ticks (bearer-authenticated)
+ *  - `GET  /lines?eids=1,2&closingOnly=1`    — query standard/closing market lines (bearer)
+ *  - `GET  /leagues?ids=...`                 — query hydrated leagues (bearer)
+ *  - `GET  /sports?ids=...`                  — query hydrated sports catalog (bearer)
+ *  - `GET  /markets?standardOnly=1&codec=...` — query 9-codec wagerTypes catalog (bearer)
+ *  - `GET  /events?sportId=...&inPlayOnly=1` — query event/team tuples (bearer)
  *  - `POST /evaluate`                        — evaluate a bet timing window against ticks (bearer)
  *  - `POST /flush`                           — trigger immediate R2 ETag CAS flush (bearer)
  *  - `POST /start`                           — start/ensure collector & alarm watchdog (bearer)
@@ -251,6 +256,53 @@ export default {
         Number.isFinite(limit) ? limit : 200,
       );
       return jsonResponse({ ok: true, flavor, count: leagues.length, leagues });
+    }
+
+    if (request.method === "GET" && url.pathname === "/sports") {
+      const ids = parseEventIdsParam(url.searchParams.get("ids"));
+      const limit = Number(url.searchParams.get("limit") ?? "300");
+      const sports = await stub.querySports(
+        ids.length > 0 ? ids : undefined,
+        Number.isFinite(limit) ? limit : 300,
+      );
+      return jsonResponse({ ok: true, flavor, count: sports.length, sports });
+    }
+
+    if (request.method === "GET" && url.pathname === "/markets") {
+      const ids = parseEventIdsParam(url.searchParams.get("ids"));
+      const limit = Number(url.searchParams.get("limit") ?? "3000");
+      const standardOnly =
+        url.searchParams.get("standardOnly") === "1" ||
+        url.searchParams.get("standardOnly")?.toLowerCase() === "true";
+      const codec = url.searchParams.get("codec");
+      const markets = await stub.queryMarkets({
+        ...(ids.length > 0 ? { marketIds: ids } : {}),
+        standardOnly,
+        codec,
+        limit: Number.isFinite(limit) ? limit : 3000,
+      });
+      return jsonResponse({ ok: true, flavor, count: markets.length, markets });
+    }
+
+    if (request.method === "GET" && url.pathname === "/events") {
+      const eids = parseEventIdsParam(url.searchParams.get("eids"));
+      const rawSportId = url.searchParams.get("sportId");
+      const parsedSportId = rawSportId !== null ? Number(rawSportId) : NaN;
+      const sportId =
+        Number.isInteger(parsedSportId) && parsedSportId > 0
+          ? parsedSportId
+          : null;
+      const inPlayOnly =
+        url.searchParams.get("inPlayOnly") === "1" ||
+        url.searchParams.get("inPlayOnly")?.toLowerCase() === "true";
+      const limit = Number(url.searchParams.get("limit") ?? "500");
+      const events = await stub.queryEvents({
+        ...(eids.length > 0 ? { eventIds: eids } : {}),
+        sportId,
+        inPlayOnly,
+        limit: Number.isFinite(limit) ? limit : 500,
+      });
+      return jsonResponse({ ok: true, flavor, count: events.length, events });
     }
 
     if (request.method === "POST" && url.pathname === "/flush") {

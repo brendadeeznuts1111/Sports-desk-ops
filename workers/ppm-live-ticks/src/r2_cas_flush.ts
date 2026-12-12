@@ -62,7 +62,7 @@ export interface PpmTicksTaxonomy {
 
 export interface PpmTicksManifest {
   readonly schema_version: 1;
-  readonly sink_id: "ppm-live-ticks";
+  readonly sink_id: "ppm-live-ticks" | "ppm-prematch-ticks";
   readonly generation_u32: number;
   readonly taxonomy: PpmTicksTaxonomy;
   readonly latest_chunk_key: string;
@@ -265,7 +265,7 @@ export async function flushTicksBatchToR2(
 
     const nextManifest: PpmTicksManifest = {
       schema_version: 1,
-      sink_id: "ppm-live-ticks",
+      sink_id: sinkId,
       generation_u32: nextGen,
       taxonomy,
       latest_chunk_key: chunkKey,
@@ -542,6 +542,335 @@ export async function flushLineTicksBatchToR2(
         newEtag: normalizeStrongEtag(manifestPut.httpEtag ?? manifestPut.etag),
         dataWindowMaxEpochMs: nextManifest.data_window_max_epoch_ms,
         r2PublishedAtEpochMs: nextManifest.r2_published_at_epoch_ms,
+      };
+    }
+  }
+
+  throw new Error(
+    `R2 CAS conflict updating ${manifestKey} after ${MAX_CAS_RETRIES} attempts`,
+  );
+}
+
+export const PPM_CATALOG_MANIFEST_KEY = "manifests/ppm-catalog/latest";
+export const PPM_CATALOG_PREMATCH_MANIFEST_KEY =
+  "manifests/ppm-catalog-prematch/latest";
+
+export interface PpmCatalogSportItem {
+  readonly sport_id: number;
+  readonly name: string;
+  readonly sort_order: number | null;
+  readonly period_order: string | null;
+}
+
+export interface PpmCatalogLeagueItem {
+  readonly league_id: number;
+  readonly name: string | null;
+  readonly slug: string | null;
+}
+
+export interface PpmCatalogMarketItem {
+  readonly market_id: number;
+  readonly name: string | null;
+  readonly short_name: string | null;
+  readonly tp: number | null;
+  readonly mc_id: number | null;
+  readonly mc_name: string | null;
+  readonly codec: string;
+  readonly line_subtype: string | null;
+  readonly is_standard_line: boolean;
+  readonly is_binary_packed: boolean;
+  readonly is_destroyed: boolean;
+  readonly flavor_divergent: boolean;
+}
+
+export interface PpmCatalogEventItem {
+  readonly event_id: number;
+  readonly sport_id: number;
+  readonly league_id: number;
+  readonly home_team: string | null;
+  readonly away_team: string | null;
+  readonly home_team_id: number | null;
+  readonly away_team_id: number | null;
+  readonly start_time_unix: number | null;
+  readonly in_play: boolean;
+}
+
+export interface PpmCatalogCounts {
+  readonly sports: number;
+  readonly leagues: number;
+  readonly markets: number;
+  readonly events: number;
+}
+
+export interface PpmCatalogSnapshot {
+  readonly schema_version: 1;
+  readonly flavor: "live" | "prematch";
+  readonly line_set: string;
+  readonly taxonomy: PpmTicksTaxonomy;
+  readonly counts: PpmCatalogCounts;
+  readonly sports: readonly PpmCatalogSportItem[];
+  readonly leagues: readonly PpmCatalogLeagueItem[];
+  readonly markets: readonly PpmCatalogMarketItem[];
+  readonly events: readonly PpmCatalogEventItem[];
+}
+
+export interface PpmCatalogManifest {
+  readonly schema_version: 1;
+  readonly sink_id: "ppm-catalog" | "ppm-catalog-prematch";
+  readonly generation_u32: number;
+  readonly taxonomy: PpmTicksTaxonomy;
+  readonly flavor: "live" | "prematch";
+  readonly line_set: string;
+  readonly latest_snapshot_key: string;
+  readonly latest_snapshot_sha256: string;
+  readonly counts: PpmCatalogCounts;
+  readonly r2_published_at_epoch_ms: number;
+  readonly recent_snapshots: readonly {
+    readonly key: string;
+    readonly sha256: string;
+    readonly counts: PpmCatalogCounts;
+    readonly published_at_ms: number;
+  }[];
+}
+
+export interface FlushCatalogOptions {
+  readonly manifestKey?: string | undefined;
+  readonly snapshotPrefix?: string | undefined;
+  readonly sinkId?: "ppm-catalog" | "ppm-catalog-prematch" | undefined;
+}
+
+export interface FlushCatalogResult {
+  readonly skippedUnchanged: boolean;
+  readonly snapshotKey: string | null;
+  readonly snapshotSha256: string | null;
+  readonly snapshotAlreadyExisted: boolean;
+  readonly manifestKey: string;
+  readonly generationU32: number;
+  readonly prevEtag: string | null;
+  readonly newEtag: string | null;
+  readonly r2PublishedAtEpochMs: number;
+  readonly counts: PpmCatalogCounts;
+}
+
+/**
+ * Flush a canonicalized reference catalog (`sports`, `leagues`, `markets`, `events`) to an
+ * immutable content-addressed R2 JSON snapshot (`If-None-Match: *`) and advance the manifest
+ * via strong-ETag CAS. Skips R2 writes when the canonical SHA-256 matches the latest manifest.
+ */
+export async function flushCatalogSnapshotToR2(
+  bucket: R2BucketLike,
+  snapshot: PpmCatalogSnapshot,
+  wallClock: WallClock = defaultWallClock,
+  options: FlushCatalogOptions = {},
+): Promise<FlushCatalogResult> {
+  const manifestKey = options.manifestKey ?? PPM_CATALOG_MANIFEST_KEY;
+  const snapshotPrefix = options.snapshotPrefix ?? "ppm-catalog/snapshots";
+  const sinkId = options.sinkId ?? "ppm-catalog";
+  const publishedAtMs = wallClock.nowMs();
+
+  if (
+    snapshot.sports.length === 0 &&
+    snapshot.leagues.length === 0 &&
+    snapshot.markets.length === 0 &&
+    snapshot.events.length === 0
+  ) {
+    return {
+      skippedUnchanged: true,
+      snapshotKey: null,
+      snapshotSha256: null,
+      snapshotAlreadyExisted: false,
+      manifestKey,
+      generationU32: 0,
+      prevEtag: null,
+      newEtag: null,
+      r2PublishedAtEpochMs: publishedAtMs,
+      counts: { sports: 0, leagues: 0, markets: 0, events: 0 },
+    };
+  }
+
+  const sports = [...snapshot.sports].sort((a, b) => a.sport_id - b.sport_id);
+  const leagues = [...snapshot.leagues].sort(
+    (a, b) => a.league_id - b.league_id,
+  );
+  const markets = [...snapshot.markets].sort(
+    (a, b) => a.market_id - b.market_id,
+  );
+  const events = [...snapshot.events].sort((a, b) => a.event_id - b.event_id);
+  const counts: PpmCatalogCounts = {
+    sports: sports.length,
+    leagues: leagues.length,
+    markets: markets.length,
+    events: events.length,
+  };
+
+  // Exclude volatile publish timestamps so identical catalog state hashes identically.
+  const canonicalSnapshot: PpmCatalogSnapshot = {
+    schema_version: 1,
+    flavor: snapshot.flavor,
+    line_set: snapshot.line_set,
+    taxonomy: snapshot.taxonomy,
+    counts,
+    sports,
+    leagues,
+    markets,
+    events,
+  };
+  const snapshotBody = `${JSON.stringify(canonicalSnapshot, null, 2)}\n`;
+  const snapshotSha256 = await sha256Hex(snapshotBody);
+
+  const initialExisting = await bucket.get(manifestKey);
+  if (initialExisting !== null) {
+    const initialEtag = normalizeStrongEtag(
+      initialExisting.httpEtag ?? initialExisting.etag,
+    );
+    let initialManifest: PpmCatalogManifest | null = null;
+    try {
+      initialManifest = JSON.parse(
+        await initialExisting.text(),
+      ) as PpmCatalogManifest;
+    } catch {
+      initialManifest = null;
+    }
+    if (initialManifest?.latest_snapshot_sha256 === snapshotSha256) {
+      return {
+        skippedUnchanged: true,
+        snapshotKey: initialManifest.latest_snapshot_key,
+        snapshotSha256,
+        snapshotAlreadyExisted: true,
+        manifestKey,
+        generationU32: initialManifest.generation_u32,
+        prevEtag: initialEtag,
+        newEtag: initialEtag,
+        r2PublishedAtEpochMs: initialManifest.r2_published_at_epoch_ms,
+        counts,
+      };
+    }
+  }
+
+  const deskDate = deskDateUtc(publishedAtMs);
+  const snapshotKey = `${snapshotPrefix}/${deskDate}/${snapshotSha256}.json`;
+  const snapshotPut = await bucket.put(snapshotKey, snapshotBody, {
+    onlyIf: { etagDoesNotMatch: "*" },
+    httpMetadata: {
+      contentType: "application/json; charset=utf-8",
+      cacheControl: "public, max-age=31536000, immutable",
+    },
+    customMetadata: {
+      "sink-id": sinkId,
+      office: snapshot.taxonomy.office,
+      supplier: snapshot.taxonomy.supplier,
+      "partner-id": String(snapshot.taxonomy.partnerId),
+      flavor: snapshot.flavor,
+      "line-set": snapshot.line_set,
+      "r2-published-at-epoch-ms": String(publishedAtMs),
+      sha256: snapshotSha256,
+      "sports-count": String(counts.sports),
+      "leagues-count": String(counts.leagues),
+      "markets-count": String(counts.markets),
+      "events-count": String(counts.events),
+      pii: "none",
+    },
+  });
+  const snapshotAlreadyExisted = snapshotPut === null;
+
+  for (let attempt = 0; attempt < MAX_CAS_RETRIES; attempt += 1) {
+    const existingObj =
+      attempt === 0 ? initialExisting : await bucket.get(manifestKey);
+    let prevManifest: PpmCatalogManifest | null = null;
+    let prevEtag: string | null = null;
+
+    if (existingObj !== null) {
+      prevEtag = normalizeStrongEtag(existingObj.httpEtag ?? existingObj.etag);
+      try {
+        prevManifest = JSON.parse(
+          await existingObj.text(),
+        ) as PpmCatalogManifest;
+      } catch {
+        prevManifest = null;
+      }
+      if (
+        attempt > 0 &&
+        prevManifest?.latest_snapshot_sha256 === snapshotSha256
+      ) {
+        return {
+          skippedUnchanged: true,
+          snapshotKey: prevManifest.latest_snapshot_key,
+          snapshotSha256,
+          snapshotAlreadyExisted: true,
+          manifestKey,
+          generationU32: prevManifest.generation_u32,
+          prevEtag,
+          newEtag: prevEtag,
+          r2PublishedAtEpochMs: prevManifest.r2_published_at_epoch_ms,
+          counts,
+        };
+      }
+    }
+
+    const nextGen = (prevManifest?.generation_u32 ?? 0) + 1;
+    const prevSnapshots = Array.isArray(prevManifest?.recent_snapshots)
+      ? prevManifest.recent_snapshots
+      : [];
+    const manifestPublishedAtMs = wallClock.nowMs();
+    const dedupedSnapshots = [
+      {
+        key: snapshotKey,
+        sha256: snapshotSha256,
+        counts,
+        published_at_ms: manifestPublishedAtMs,
+      },
+      ...prevSnapshots.filter((s) => s.key !== snapshotKey),
+    ].slice(0, MAX_RECENT_CHUNKS);
+
+    const nextManifest: PpmCatalogManifest = {
+      schema_version: 1,
+      sink_id: sinkId,
+      generation_u32: nextGen,
+      taxonomy: snapshot.taxonomy,
+      flavor: snapshot.flavor,
+      line_set: snapshot.line_set,
+      latest_snapshot_key: snapshotKey,
+      latest_snapshot_sha256: snapshotSha256,
+      counts,
+      r2_published_at_epoch_ms: manifestPublishedAtMs,
+      recent_snapshots: dedupedSnapshots,
+    };
+
+    const manifestPut = await bucket.put(
+      manifestKey,
+      `${JSON.stringify(nextManifest, null, 2)}\n`,
+      {
+        onlyIf: prevEtag
+          ? { etagMatches: prevEtag }
+          : { etagDoesNotMatch: "*" },
+        httpMetadata: {
+          contentType: "application/json; charset=utf-8",
+          cacheControl: "no-store",
+        },
+        customMetadata: {
+          "sink-id": sinkId,
+          "generation-u32": String(nextGen),
+          flavor: snapshot.flavor,
+          "line-set": snapshot.line_set,
+          "r2-published-at-epoch-ms": String(manifestPublishedAtMs),
+          "latest-snapshot-sha256": snapshotSha256,
+          pii: "none",
+        },
+      },
+    );
+
+    if (manifestPut !== null) {
+      return {
+        skippedUnchanged: false,
+        snapshotKey,
+        snapshotSha256,
+        snapshotAlreadyExisted,
+        manifestKey,
+        generationU32: nextGen,
+        prevEtag,
+        newEtag: normalizeStrongEtag(manifestPut.httpEtag ?? manifestPut.etag),
+        r2PublishedAtEpochMs: manifestPublishedAtMs,
+        counts,
       };
     }
   }

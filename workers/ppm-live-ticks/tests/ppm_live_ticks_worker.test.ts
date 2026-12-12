@@ -14,13 +14,19 @@ import {
   timingSafeBearerMatch,
 } from "../src/clocks.ts";
 import {
+  flushCatalogSnapshotToR2,
   flushLineTicksBatchToR2,
   flushTicksBatchToR2,
   normalizeStrongEtag,
+  PPM_CATALOG_MANIFEST_KEY,
+  PPM_CATALOG_PREMATCH_MANIFEST_KEY,
   PPM_LINE_TICKS_MANIFEST_KEY,
   PPM_TICKS_MANIFEST_KEY,
+  type PpmCatalogManifest,
+  type PpmCatalogSnapshot,
   type PpmLineTickRecord,
   type PpmTickRecord,
+  type PpmTicksManifest,
   type PpmTicksTaxonomy,
   type R2BucketLike,
   type R2ObjectBodyLike,
@@ -33,8 +39,10 @@ import {
   EVENT_DATA_LOCK_RE,
   extractLeagueCatalog,
   extractLiveEventsFromEventData,
+  extractMarketCatalogFromWagerTypes,
   extractMarketLinesFromCoefficients,
   extractScoreSnapshot,
+  extractSportCatalog,
   mapPpmMarketKind,
   PPM_DEFAULT_LINE_SET,
   PPM_MARKET_SHAPE_METRIC_NAMES,
@@ -85,7 +93,7 @@ class InMemoryCasR2Bucket implements R2BucketLike {
       return null;
     }
     if (options?.onlyIf?.etagMatches !== undefined) {
-      if (this.forceConflictOnce && key === PPM_TICKS_MANIFEST_KEY) {
+      if (this.forceConflictOnce && key.startsWith("manifests/")) {
         this.forceConflictOnce = false;
         // Simulate concurrent writer advancing ETag before our put landed
         this.seq += 1;
@@ -279,6 +287,11 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
         isBlocked: false,
         halfTime: false,
         stateCode: 1,
+        homeTeam: null,
+        awayTeam: null,
+        homeTeamId: null,
+        awayTeamId: null,
+        startTimeUnix: null,
       },
     ]);
 
@@ -317,8 +330,47 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
         isBlocked: true,
         halfTime: false,
         stateCode: 0,
+        homeTeam: "Winnipeg Jets",
+        awayTeam: "Boston Bruins",
+        homeTeamId: null,
+        awayTeamId: null,
+        startTimeUnix: 1795651200,
       },
     ]);
+
+    // Offline eventData crop fixture carries full team tuples [name, ..., teamId] and start unix
+    const eventDataRaw = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "..",
+        "..",
+        "tests",
+        "fixtures",
+        "ppm",
+        "eventdata.crop.gz",
+      ),
+    );
+    const eventDataDecoded = JSON.parse(
+      new TextDecoder().decode(Bun.gunzipSync(eventDataRaw)),
+    ) as { payload: Record<string, unknown> };
+    const cropEvents = extractLiveEventsFromEventData(eventDataDecoded.payload);
+    const ev51579173 = cropEvents.find((e) => e.eventId === 51579173);
+    expect(ev51579173).toEqual({
+      eventId: 51579173,
+      sportId: 1,
+      leagueId: 552,
+      inPlay: true,
+      isBlocked: false,
+      halfTime: false,
+      stateCode: 2,
+      homeTeam: "Away Runs",
+      awayTeam: "Home Runs",
+      homeTeamId: 722,
+      awayTeamId: 723,
+      startTimeUnix: 1788906900,
+    });
+
     const lockMatch = EVENT_DATA_LOCK_RE.exec("/s/5/4/297/207803491/12/l");
     expect(Number(lockMatch?.[1])).toBe(5);
     expect(Number(lockMatch?.[3])).toBe(297);
@@ -357,6 +409,105 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
       { leagueId: 4, name: "NFL", slug: "nfl" },
       { leagueId: 5, name: null, slug: "ncaa" },
     ]);
+
+    // Sport catalog extraction from live.sports / prematch.sports (skips unnamed placeholders like 323)
+    const sports = extractSportCatalog({
+      "218": { n: "Padel", o: -959, po: false },
+      "2": { n: "Basketball", o: -1050, po: "m,bb,p,h1,h2" },
+      "87": { n: "Cricket", po: false },
+      "88": { n: "Volleyball", o: -850, po: false },
+      "93": { n: "Table Tennis", o: -835, po: false },
+      "102": { n: "College Basketball", o: -1050, po: "m,bb" },
+      "323": {},
+      "0": { n: "Invalid Zero" },
+    });
+    expect(sports).toEqual([
+      {
+        sportId: 2,
+        name: "Basketball",
+        sortOrder: -1050,
+        periodOrder: "m,bb,p,h1,h2",
+      },
+      { sportId: 87, name: "Cricket", sortOrder: null, periodOrder: null },
+      {
+        sportId: 88,
+        name: "Volleyball",
+        sortOrder: -850,
+        periodOrder: null,
+      },
+      {
+        sportId: 93,
+        name: "Table Tennis",
+        sortOrder: -835,
+        periodOrder: null,
+      },
+      {
+        sportId: 102,
+        name: "College Basketball",
+        sortOrder: -1050,
+        periodOrder: "m,bb",
+      },
+      { sportId: 218, name: "Padel", sortOrder: -959, periodOrder: null },
+    ]);
+
+    // Codec-resolved market catalog extraction across checked-in 2,820-market census fixture
+    const censusGz = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "..",
+        "..",
+        "tests",
+        "fixtures",
+        "ppm",
+        "wager-types.census.2026-12-11.json.gz",
+      ),
+    );
+    const censusJson = JSON.parse(
+      new TextDecoder().decode(Bun.gunzipSync(censusGz)),
+    ) as {
+      liveWagerTypes: Record<string, unknown>;
+      prematchWagerTypes: Record<string, unknown>;
+    };
+    const liveMarkets = extractMarketCatalogFromWagerTypes(
+      censusJson.liveWagerTypes,
+    );
+    const pmMarkets = extractMarketCatalogFromWagerTypes(
+      censusJson.prematchWagerTypes,
+    );
+    expect(liveMarkets).toHaveLength(2819);
+    expect(pmMarkets).toHaveLength(2815);
+    const byIdLive = new Map(liveMarkets.map((m) => [m.marketId, m]));
+    expect(byIdLive.get(2373)).toMatchObject({
+      marketId: 2373,
+      shortName: "TOTAL_TACKLES",
+      tp: 5,
+      mcId: 3,
+      mcName: "GAME_PROPS",
+      codec: "figureTotal",
+      lineSubtype: "total",
+      isStandardLine: true,
+    });
+    expect(byIdLive.get(97)).toMatchObject({
+      marketId: 97,
+      tp: 3,
+      codec: "figureTotal",
+      lineSubtype: "total",
+      isStandardLine: true,
+    });
+    expect(byIdLive.get(2425)).toMatchObject({
+      marketId: 2425,
+      tp: -1,
+      codec: "unknown",
+      isDestroyed: true,
+    });
+    expect(byIdLive.get(488)).toMatchObject({
+      marketId: 488,
+      tp: 74,
+      codec: "figureBinaryStore",
+      isBinaryPacked: true,
+      isStandardLine: false,
+    });
   });
 });
 
@@ -412,6 +563,28 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(res2.generationU32).toBe(2);
     expect(res2.r2PublishedAtEpochMs).toBe(1_795_624_020_000);
     expect(res2.dataWindowMaxEpochMs).toBe(1_795_624_000_000);
+
+    const liveManifest = JSON.parse(
+      bucket.objects.get(PPM_TICKS_MANIFEST_KEY)!.body,
+    ) as PpmTicksManifest;
+    expect(liveManifest.sink_id).toBe("ppm-live-ticks");
+
+    // Regression: prematch ticks manifest must preserve sink_id="ppm-prematch-ticks"
+    await flushTicksBatchToR2(
+      bucket,
+      [tick1],
+      TAXONOMY,
+      { nowMs: () => 1_795_624_030_000 },
+      {
+        manifestKey: "manifests/ppm-prematch-ticks/latest",
+        chunkPrefix: "ppm-prematch-ticks/chunks",
+        sinkId: "ppm-prematch-ticks",
+      },
+    );
+    const pmManifest = JSON.parse(
+      bucket.objects.get("manifests/ppm-prematch-ticks/latest")!.body,
+    ) as PpmTicksManifest;
+    expect(pmManifest.sink_id).toBe("ppm-prematch-ticks");
   });
 
   test("extractMarketLinesFromCoefficients parses spread/total/team-total/moneyline and flushes closing line ticks via CAS", async () => {
@@ -977,19 +1150,33 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(byId.has(1865)).toBe(false);
   });
 
-  test("collector_do.ts subscribes to wagerTypes catalogs and threads per-topic catalog into line extraction", () => {
+  test("collector_do.ts & index.ts subscribe to sports/wagerTypes/events, hydrate SQLite catalog tables, flush catalog R2, and expose HTTP query routes", () => {
     const src = readFileSync(
       join(import.meta.dir, "..", "src", "collector_do.ts"),
       "utf8",
     );
     expect(src).toContain('"live.wagerTypes"');
     expect(src).toContain('"prematch.wagerTypes"');
+    expect(src).toContain('"live.sports"');
+    expect(src).toContain('"prematch.sports"');
     expect(src).toContain("this.wagerTypeStore.updateTopic(");
     expect(src).toContain("this.wagerTypeStore.catalogForTopic(topic)");
     expect(src).toContain("topicFlavorFromPpmTopic(topic)");
     expect(src).toContain("this.pendingLineExtractions.enqueue(");
     expect(src).toContain("this.pendingLineExtractions.drain(");
     expect(src).toContain("extractMarketLinesFromCoefficients(doc, wagerTypes");
+    expect(src).toContain("CREATE TABLE IF NOT EXISTS ppm_sports");
+    expect(src).toContain("CREATE TABLE IF NOT EXISTS ppm_wager_types");
+    expect(src).toContain("CREATE TABLE IF NOT EXISTS ppm_events");
+    expect(src).toContain("flushCatalogSnapshotToR2(");
+
+    const indexSrc = readFileSync(
+      join(import.meta.dir, "..", "src", "index.ts"),
+      "utf8",
+    );
+    expect(indexSrc).toContain('url.pathname === "/sports"');
+    expect(indexSrc).toContain('url.pathname === "/markets"');
+    expect(indexSrc).toContain('url.pathname === "/events"');
   });
 
   test("PpmPendingCatalogQueue buffers cold-start snapshots across patches and preserves closing updates under saturation", () => {
@@ -1082,6 +1269,182 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     small.enqueue("prematch", { id: 3, isClosing: false });
     expect(small.sizeFor("prematch")).toBe(2);
     expect(small.drain("prematch").map((x) => x.id)).toEqual([2, 3]);
+  });
+
+  test("flushCatalogSnapshotToR2 writes immutable snapshots, skips unchanged SHA-256, strips weak ETags, and retries CAS conflicts", async () => {
+    const bucket = new InMemoryCasR2Bucket();
+    const emptySnapshot: PpmCatalogSnapshot = {
+      schema_version: 1,
+      flavor: "live",
+      line_set: PPM_DEFAULT_LINE_SET,
+      taxonomy: TAXONOMY,
+      counts: { sports: 0, leagues: 0, markets: 0, events: 0 },
+      sports: [],
+      leagues: [],
+      markets: [],
+      events: [],
+    };
+    const emptyRes = await flushCatalogSnapshotToR2(bucket, emptySnapshot, {
+      nowMs: () => 1_795_625_000_000,
+    });
+    expect(emptyRes).toMatchObject({
+      skippedUnchanged: true,
+      snapshotKey: null,
+      generationU32: 0,
+    });
+    expect(bucket.objects.size).toBe(0);
+
+    const snapshot1: PpmCatalogSnapshot = {
+      schema_version: 1,
+      flavor: "live",
+      line_set: PPM_DEFAULT_LINE_SET,
+      taxonomy: TAXONOMY,
+      counts: { sports: 2, leagues: 1, markets: 2, events: 1 },
+      sports: [
+        { sport_id: 218, name: "Padel", sort_order: -959, period_order: null },
+        {
+          sport_id: 2,
+          name: "Basketball",
+          sort_order: -1050,
+          period_order: "m,bb",
+        },
+      ],
+      leagues: [{ league_id: 4, name: "NFL", slug: "nfl" }],
+      markets: [
+        {
+          market_id: 2373,
+          name: "Total Tackles",
+          short_name: "TOTAL_TACKLES",
+          tp: 5,
+          mc_id: 3,
+          mc_name: "GAME_PROPS",
+          codec: "figureTotal",
+          line_subtype: "total",
+          is_standard_line: true,
+          is_binary_packed: false,
+          is_destroyed: false,
+          flavor_divergent: false,
+        },
+        {
+          market_id: 97,
+          name: "Longest Field Goal",
+          short_name: "LONGEST_FG",
+          tp: 3,
+          mc_id: 3,
+          mc_name: "GAME_PROPS",
+          codec: "figureTotal",
+          line_subtype: "total",
+          is_standard_line: true,
+          is_binary_packed: false,
+          is_destroyed: false,
+          flavor_divergent: false,
+        },
+      ],
+      events: [
+        {
+          event_id: 210767261,
+          sport_id: 5,
+          league_id: 170,
+          home_team: "Leeds United",
+          away_team: "Liverpool",
+          home_team_id: 1001,
+          away_team_id: 1002,
+          start_time_unix: 1_795_620_000,
+          in_play: true,
+        },
+      ],
+    };
+
+    const res1 = await flushCatalogSnapshotToR2(bucket, snapshot1, {
+      nowMs: () => 1_795_625_000_000,
+    });
+    expect(res1.skippedUnchanged).toBe(false);
+    expect(res1.generationU32).toBe(1);
+    expect(res1.manifestKey).toBe(PPM_CATALOG_MANIFEST_KEY);
+    expect(res1.snapshotKey).toMatch(
+      /^ppm-catalog\/snapshots\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{64}\.json$/,
+    );
+    expect(res1.counts).toEqual({
+      sports: 2,
+      leagues: 1,
+      markets: 2,
+      events: 1,
+    });
+
+    // Stored snapshot canonicalizes ordering by ID ASC
+    const storedSnap1 = JSON.parse(
+      bucket.objects.get(res1.snapshotKey!)!.body,
+    ) as PpmCatalogSnapshot;
+    expect(storedSnap1.sports.map((s) => s.sport_id)).toEqual([2, 218]);
+    expect(storedSnap1.markets.map((m) => m.market_id)).toEqual([97, 2373]);
+
+    // Unchanged catalog with reversed input order hashes identically and performs zero writes
+    const sizeBeforeSkip = bucket.objects.size;
+    const permutedSnapshot1: PpmCatalogSnapshot = {
+      ...snapshot1,
+      sports: [...snapshot1.sports].reverse(),
+      markets: [...snapshot1.markets].reverse(),
+    };
+    const skipRes = await flushCatalogSnapshotToR2(bucket, permutedSnapshot1, {
+      nowMs: () => 1_795_625_060_000,
+    });
+    expect(skipRes.skippedUnchanged).toBe(true);
+    expect(skipRes.generationU32).toBe(1);
+    expect(skipRes.snapshotSha256).toBe(res1.snapshotSha256);
+    expect(bucket.objects.size).toBe(sizeBeforeSkip);
+
+    // Inject weak ETag + CAS conflict and publish updated event tuple -> advances to generation 2
+    bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.weak = true;
+    bucket.forceConflictOnce = true;
+    const snapshot2: PpmCatalogSnapshot = {
+      ...snapshot1,
+      events: [
+        ...snapshot1.events,
+        {
+          event_id: 210767999,
+          sport_id: 2,
+          league_id: 6,
+          home_team: "Boston Celtics",
+          away_team: "New York Knicks",
+          home_team_id: 2001,
+          away_team_id: 2002,
+          start_time_unix: 1_795_629_000,
+          in_play: true,
+        },
+      ],
+    };
+    const res2 = await flushCatalogSnapshotToR2(bucket, snapshot2, {
+      nowMs: () => 1_795_625_120_000,
+    });
+    expect(res2.skippedUnchanged).toBe(false);
+    expect(res2.generationU32).toBe(2);
+    expect(res2.snapshotSha256).not.toBe(res1.snapshotSha256);
+    expect(res2.counts.events).toBe(2);
+
+    const latestLiveCatalog = JSON.parse(
+      bucket.objects.get(PPM_CATALOG_MANIFEST_KEY)!.body,
+    ) as PpmCatalogManifest;
+    expect(latestLiveCatalog.sink_id).toBe("ppm-catalog");
+    expect(latestLiveCatalog.recent_snapshots).toHaveLength(2);
+
+    // Prematch catalog writes to isolated manifest with sink_id="ppm-catalog-prematch"
+    const pmRes = await flushCatalogSnapshotToR2(
+      bucket,
+      { ...snapshot2, flavor: "prematch" },
+      { nowMs: () => 1_795_625_180_000 },
+      {
+        manifestKey: PPM_CATALOG_PREMATCH_MANIFEST_KEY,
+        snapshotPrefix: "ppm-catalog-prematch/snapshots",
+        sinkId: "ppm-catalog-prematch",
+      },
+    );
+    expect(pmRes.manifestKey).toBe(PPM_CATALOG_PREMATCH_MANIFEST_KEY);
+    expect(pmRes.generationU32).toBe(1);
+    const pmCatalogManifest = JSON.parse(
+      bucket.objects.get(PPM_CATALOG_PREMATCH_MANIFEST_KEY)!.body,
+    ) as PpmCatalogManifest;
+    expect(pmCatalogManifest.sink_id).toBe("ppm-catalog-prematch");
+    expect(pmCatalogManifest.flavor).toBe("prematch");
   });
 });
 
