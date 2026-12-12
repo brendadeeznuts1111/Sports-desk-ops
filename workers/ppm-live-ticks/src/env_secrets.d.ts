@@ -5,6 +5,7 @@
 declare global {
   interface Env {
     readonly TICKS_API_TOKEN?: string;
+    readonly CATALOG_EVENT_FLUSH_INTERVAL_SEC?: string;
   }
 }
 

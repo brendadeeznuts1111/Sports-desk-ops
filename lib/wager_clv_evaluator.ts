@@ -53,6 +53,14 @@ export type ClvMarketKind = "MONEYLINE" | "SPREAD" | "TOTAL";
 export type ClvSelectionSide = "side_a" | "side_b";
 export type ClvSnapshotSource = "is_closing" | "latest_tick_fallback";
 
+export const PPM_CANONICAL_MAIN_MARKET_ID: Readonly<
+  Record<ClvMarketKind, number>
+> = Object.freeze({
+  MONEYLINE: 3,
+  TOTAL: 5,
+  SPREAD: 6,
+});
+
 export type WagerLegClvStatus =
   | "evaluated_exact"
   | "evaluated_line_moved"
@@ -118,6 +126,9 @@ export interface WagerLegClvEntry {
 export interface WagerClvEvaluateOptions {
   readonly allowLatestTickFallback?: boolean;
   readonly spikeBps?: number;
+  readonly allowedMarketIdsByKind?: Partial<
+    Readonly<Record<ClvMarketKind, readonly number[]>>
+  >;
 }
 
 export interface WagerClvExactSummary {
@@ -443,8 +454,14 @@ function selectClosingTick(
   marketKind: ClvMarketKind,
   side: ClvSelectionSide,
   takenLine: number | null,
+  allowedMarketIds?: readonly number[],
 ): PpmR2LineTickRow | null {
-  const latestPerMarket = latestTickPerMarket(pool);
+  const filteredPool =
+    allowedMarketIds !== undefined
+      ? pool.filter((tick) => allowedMarketIds.includes(tick.market_id))
+      : pool;
+  if (filteredPool.length === 0) return null;
+  const latestPerMarket = latestTickPerMarket(filteredPool);
   const priced = latestPerMarket.filter((tick) => {
     const selected = side === "side_a" ? tick.odds_a : tick.odds_b;
     return (
@@ -933,12 +950,21 @@ export class WagerClosingLineClv {
       return true;
     };
 
-    const eligibleClosing = latestTickPerMarket(
+    const allowedIds = options.allowedMarketIdsByKind?.[spec.marketKind] ?? [
+      PPM_CANONICAL_MAIN_MARKET_ID[spec.marketKind],
+    ];
+    const isAllowedMarket = (tick: PpmR2LineTickRow): boolean =>
+      allowedIds.includes(tick.market_id);
+
+    const eligibleClosingAll = latestTickPerMarket(
       lookupEntry.closingTicks.filter(isEligibleTick),
     );
-    const eligibleAll = allowFallback
+    const eligibleAllAll = allowFallback
       ? latestTickPerMarket(lookupEntry.allTicks.filter(isEligibleTick))
       : [];
+
+    const eligibleClosing = eligibleClosingAll.filter(isAllowedMarket);
+    const eligibleAll = eligibleAllAll.filter(isAllowedMarket);
 
     let pool: readonly PpmR2LineTickRow[];
     let snapshotSource: ClvSnapshotSource;
@@ -949,6 +975,9 @@ export class WagerClosingLineClv {
       pool = eligibleAll;
       snapshotSource = "latest_tick_fallback";
     } else {
+      const excludedByMarketFilter =
+        eligibleClosingAll.length > 0 ||
+        (allowFallback && eligibleAllAll.length > 0);
       const skipDetails: string[] = [];
       if (excludedPrematchForLive) {
         skipDetails.push("prematch snapshot excluded for in-play leg");
@@ -956,8 +985,9 @@ export class WagerClosingLineClv {
       if (excludedBeforePlacement) {
         skipDetails.push("snapshot precedes wager placement");
       }
-      const skipReason =
-        skipDetails.length > 0
+      const skipReason = excludedByMarketFilter
+        ? `No canonical market_id closing tick available for ${key} (allowed: [${allowedIds.join(", ")}])`
+        : skipDetails.length > 0
           ? `No eligible tick found for ${key} (${skipDetails.join("; ")})`
           : `No is_closing tick found for ${key}`;
       return makeSkippedEntry(
@@ -981,7 +1011,13 @@ export class WagerClosingLineClv {
       );
     }
 
-    const tick = selectClosingTick(pool, spec.marketKind, spec.side, spec.line);
+    const tick = selectClosingTick(
+      pool,
+      spec.marketKind,
+      spec.side,
+      spec.line,
+      allowedIds,
+    );
     if (tick === null) {
       return makeSkippedEntry(
         wagerIndex,

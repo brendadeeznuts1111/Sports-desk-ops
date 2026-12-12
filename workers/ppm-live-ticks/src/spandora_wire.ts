@@ -501,6 +501,98 @@ export function extractLiveEventsFromEventData(
   return out;
 }
 
+export interface SelectTargetSubscriptionOptions {
+  readonly flavor: PpmFeedFlavor;
+  readonly maxSubscribed: number;
+  readonly nowSec: number;
+  readonly currentlySubscribed?: ReadonlySet<number>;
+  readonly hysteresisSec?: number;
+}
+
+/**
+ * Select up to `maxSubscribed` event metadata entries to subscribe for `eventCoefficients`.
+ *
+ * For `prematch`, prioritizes soonest upcoming kickoffs across all sports (instead of
+ * ascending `sport_id` insertion order, which starves non-Basketball sports under heavy
+ * NBA/NCAA boards), with bounded hysteresis for already-subscribed events to avoid churn.
+ */
+export function selectTargetSubscriptionEvents(
+  events: readonly LiveEventMeta[],
+  options: SelectTargetSubscriptionOptions,
+): LiveEventMeta[] {
+  const maxSub =
+    Number.isFinite(options.maxSubscribed) && options.maxSubscribed > 0
+      ? Math.trunc(options.maxSubscribed)
+      : 0;
+  if (maxSub <= 0) return [];
+
+  const matching = events.filter((ev) =>
+    options.flavor === "prematch" ? !ev.inPlay : ev.inPlay,
+  );
+  if (matching.length === 0) return [];
+
+  const current = options.currentlySubscribed;
+
+  if (options.flavor === "live") {
+    return [...matching]
+      .sort((a, b) => {
+        const aSub = current?.has(a.eventId) === true ? 0 : 1;
+        const bSub = current?.has(b.eventId) === true ? 0 : 1;
+        if (aSub !== bSub) return aSub - bSub;
+        return a.eventId - b.eventId;
+      })
+      .slice(0, maxSub);
+  }
+
+  const hysteresisSec =
+    options.hysteresisSec !== undefined &&
+    Number.isFinite(options.hysteresisSec) &&
+    options.hysteresisSec >= 0
+      ? options.hysteresisSec
+      : 1_800;
+  const staleCutoffSec = options.nowSec - 900;
+
+  const rankFor = (
+    ev: LiveEventMeta,
+  ): {
+    readonly tier: number;
+    readonly primary: number;
+    readonly secondary: number;
+  } => {
+    if (ev.startTimeUnix !== null && ev.startTimeUnix >= staleCutoffSec) {
+      const bonus = current?.has(ev.eventId) === true ? hysteresisSec : 0;
+      return {
+        tier: 0,
+        primary: ev.startTimeUnix - bonus,
+        secondary: ev.startTimeUnix,
+      };
+    }
+    if (ev.startTimeUnix !== null) {
+      return {
+        tier: 1,
+        primary: -ev.startTimeUnix,
+        secondary: ev.startTimeUnix,
+      };
+    }
+    return {
+      tier: 2,
+      primary: ev.eventId,
+      secondary: ev.eventId,
+    };
+  };
+
+  return [...matching]
+    .sort((a, b) => {
+      const ra = rankFor(a);
+      const rb = rankFor(b);
+      if (ra.tier !== rb.tier) return ra.tier - rb.tier;
+      if (ra.primary !== rb.primary) return ra.primary - rb.primary;
+      if (ra.secondary !== rb.secondary) return ra.secondary - rb.secondary;
+      return a.eventId - b.eventId;
+    })
+    .slice(0, maxSub);
+}
+
 /** Extract live score, period, clock, and upstream timestamp from an `eventCoefficients.<eID>` object. */
 export function extractScoreSnapshot(
   doc: Record<string, unknown>,
@@ -633,6 +725,21 @@ export function extractMarketCatalogFromWagerTypes(
       isDestroyed: resolved.isDestroyed,
     });
   }
+  if (out.length > 0 && !parsed.has(1)) {
+    out.push({
+      marketId: 1,
+      name: "1X2",
+      shortName: "1X2",
+      tp: 1,
+      mcId: 1,
+      mcName: "MAIN_LINES",
+      codec: "figureLess",
+      lineSubtype: null,
+      isStandardLine: false,
+      isBinaryPacked: false,
+      isDestroyed: false,
+    });
+  }
   out.sort((a, b) => a.marketId - b.marketId);
   return out;
 }
@@ -656,8 +763,9 @@ function pairPricesLikeBook(a: number | null, b: number | null): boolean {
 /**
  * Map a Pandora market entry to canonical market kind via the 9-codec resolver
  * (covering `tp ∈ {5, 6, 7, 8}` plus all 36 legacy/override O/U & Spread
- * markets such as `97/98/101/103/104/108/152/173/174`) while preserving
- * `MONEYLINE` strictly for root `marketId ∈ {1, 2, 3}`. Never falls back to a
+ * markets such as `97/98/101/103/104/108/152/173/174`) while restricting
+ * 2-way `MONEYLINE` strictly to `marketId === 3` (`marketId === 1` 1X2 and
+ * `marketId === 2` Double Chance stay `OTHER`). Never falls back to a
  * `marketId` allowlist for line-keyed markets when the catalog omits an entry.
  */
 export function mapPpmMarketKind(
@@ -675,15 +783,15 @@ export function mapPpmMarketKind(
       return "TEAM_TOTAL";
     }
     if (
-      (marketId === 1 || marketId === 2 || marketId === 3) &&
+      marketId === 3 &&
       resolved.codec === "figureLess" &&
-      (wagerType.tp === undefined || wagerType.tp === marketId)
+      (wagerType.tp === undefined || wagerType.tp === 3)
     ) {
       return "MONEYLINE";
     }
     return "OTHER";
   }
-  if (marketId === 1 || marketId === 2 || marketId === 3) {
+  if (marketId === 3) {
     return "MONEYLINE";
   }
   return "OTHER";
@@ -836,22 +944,14 @@ export function extractMarketLinesFromCoefficients(
         isRecord(node) &&
         isRecord(node.o)
       ) {
-        const entries = Object.entries(node.o);
-        let oddsA: number | null = null;
-        let oddsB: number | null = null;
-        for (const [key, raw] of entries) {
-          const dec = Array.isArray(raw)
-            ? asPpmDecimal(raw[0])
-            : asPpmDecimal(raw);
-          if (dec === null) continue;
-          if (key === "1" || oddsA === null) {
-            if (key === "1") oddsA = dec;
-            else if (oddsA === null) oddsA = dec;
-            else if (oddsB === null) oddsB = dec;
-          } else if (key === "2" || oddsB === null) {
-            oddsB = dec;
-          }
-        }
+        const rawA = Object.hasOwn(node.o, "1") ? node.o["1"] : undefined;
+        const rawB = Object.hasOwn(node.o, "2") ? node.o["2"] : undefined;
+        const oddsA = Array.isArray(rawA)
+          ? asPpmDecimal(rawA[0])
+          : asPpmDecimal(rawA);
+        const oddsB = Array.isArray(rawB)
+          ? asPpmDecimal(rawB[0])
+          : asPpmDecimal(rawB);
         if (oddsA !== null || oddsB !== null) {
           out.push({
             marketId,

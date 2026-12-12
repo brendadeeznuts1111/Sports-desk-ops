@@ -51,7 +51,9 @@ import {
   PpmTopicWagerTypeStore,
   parseBinaryAttachmentTopic,
   parsePpmWagerTypeCatalog,
+  selectTargetSubscriptionEvents,
   topicFlavorFromPpmTopic,
+  type LiveEventMeta,
   type PpmMarketShapeCounters,
   type PpmMarketShapeLogEvent,
 } from "../src/spandora_wire.ts";
@@ -577,9 +579,19 @@ describe("Web-standard DecompressionStream Spandora wire decoder", () => {
     const pmMarkets = extractMarketCatalogFromWagerTypes(
       censusJson.prematchWagerTypes,
     );
-    expect(liveMarkets).toHaveLength(2819);
-    expect(pmMarkets).toHaveLength(2815);
+    expect(liveMarkets).toHaveLength(2820);
+    expect(pmMarkets).toHaveLength(2816);
     const byIdLive = new Map(liveMarkets.map((m) => [m.marketId, m]));
+    expect(byIdLive.get(1)).toMatchObject({
+      marketId: 1,
+      name: "1X2",
+      shortName: "1X2",
+      tp: 1,
+      mcId: 1,
+      mcName: "MAIN_LINES",
+      codec: "figureLess",
+      isStandardLine: false,
+    });
     expect(byIdLive.get(2373)).toMatchObject({
       marketId: 2373,
       shortName: "TOTAL_TACKLES",
@@ -731,7 +743,7 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
             r: 24.5,
             o: { "24.5": [1.86, 1.98] },
           },
-          "1": {
+          "3": {
             o: { "1": 1.68, "2": 2.24 },
           },
         },
@@ -745,7 +757,7 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     };
 
     const wagerTypes = parsePpmWagerTypeCatalog({
-      "1": { n: "Money Line" },
+      "3": { n: "Money Line" },
       "5": { n: "Total" },
       "6": { n: "Spread" },
       "7": { n: "Team Total 1" },
@@ -768,7 +780,12 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     );
     expect(q1Spread).toMatchObject({ line: -0.5, oddsA: 1.75, oddsB: 2.15 });
     const fgMl = extracted.find((m) => m.marketKind === "MONEYLINE");
-    expect(fgMl).toMatchObject({ oddsA: 1.68, oddsB: 2.24, twoSided: true });
+    expect(fgMl).toMatchObject({
+      marketId: 3,
+      oddsA: 1.68,
+      oddsB: 2.24,
+      twoSided: true,
+    });
 
     const bucket = new InMemoryCasR2Bucket();
     const closingTick: PpmLineTickRecord = {
@@ -884,10 +901,13 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
     expect(mapPpmMarketKind(412, wagerTypes.get(412))).toBe("OTHER");
     expect(mapPpmMarketKind(500, wagerTypes.get(500))).toBe("OTHER");
 
-    // Root moneylines stay MONEYLINE while derivative tp ∈ {1,2,3} markets stay OTHER
-    expect(mapPpmMarketKind(1, undefined)).toBe("MONEYLINE");
-    expect(mapPpmMarketKind(2, { tp: 2 })).toBe("MONEYLINE");
+    // Strictly restrict 2-way MONEYLINE to marketId === 3 (1X2 market 1, Double Chance market 2, and derivatives stay OTHER)
+    expect(mapPpmMarketKind(1, undefined)).toBe("OTHER");
+    expect(mapPpmMarketKind(1, { tp: 1 })).toBe("OTHER");
+    expect(mapPpmMarketKind(2, { tp: 2 })).toBe("OTHER");
+    expect(mapPpmMarketKind(2, undefined)).toBe("OTHER");
     expect(mapPpmMarketKind(3, { tp: 3 })).toBe("MONEYLINE");
+    expect(mapPpmMarketKind(3, undefined)).toBe("MONEYLINE");
     expect(mapPpmMarketKind(207, { tp: 1 })).toBe("OTHER");
     expect(mapPpmMarketKind(593, { tp: 2 })).toBe("OTHER");
     expect(mapPpmMarketKind(2950, { tp: 3 })).toBe("OTHER");
@@ -1256,16 +1276,12 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
       catalog,
       { onLog: (e) => silentLogs.push(e) },
     );
-    // Uncataloged base Market 1 (1x2 moneyline, hardcoded figureLess) must not emit per-frame missing-tp noise
+    // Uncataloged base Market 1 (1x2 three-way, hardcoded figureLess) stays OTHER without missing-tp noise and is excluded from 2-way line ticks
     expect(silentLogs).toHaveLength(0);
 
     const byId = new Map(lines.map((entry) => [entry.marketId, entry]));
-    expect(byId.get(1)).toMatchObject({
-      marketId: 1,
-      marketKind: "MONEYLINE",
-      oddsA: 3.71,
-      oddsB: 1.909091,
-    });
+    expect(byId.get(1)).toBeUndefined();
+    expect(byId.get(2)).toBeUndefined();
     expect(byId.get(5)).toMatchObject({
       marketId: 5,
       marketKind: "TOTAL",
@@ -2501,8 +2517,211 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
     expect(published.counts).toEqual({
       sports: 1,
       leagues: 1,
-      markets: 6,
+      markets: 7,
       events: 0,
     });
+    expect(markets[0]).toMatchObject({
+      marketId: 1,
+      name: "1X2",
+      codec: "figureLess",
+    });
+  });
+
+  test("extractMarketLinesFromCoefficients excludes 1 (1X2) & 2 (DC), extracts 3 strictly, and avoids side-inversion on suspended side 1", () => {
+    const wagerTypes = parsePpmWagerTypeCatalog({
+      "2": { n: "Double Chance", tp: 2, mcId: 1 },
+      "3": { n: "Money Line", tp: 3, mcId: 1 },
+      "4": { n: "Draw No Bet", tp: 4, mcId: 1 },
+    });
+    const doc = {
+      c: {
+        m: {
+          "1": { o: { "1": 5.11, "2": 1.591716, "3": 3.6 } },
+          "2": { o: { "1": 2.112055, "2": 1.103716, "3": 1.21367 } },
+          "3": { o: { "1": 1.85, "2": 1.95, "3": 4.2 } },
+        },
+        h1: {
+          "3": { o: { "1": 1, "2": 1.85 } },
+        },
+        h2: {
+          "3": { o: { "2": 2.15, "3": 3.4 } },
+        },
+      },
+    };
+
+    const extracted = extractMarketLinesFromCoefficients(doc, wagerTypes);
+    expect(extracted).toEqual([
+      {
+        marketId: 3,
+        marketKind: "MONEYLINE",
+        periodKey: "m",
+        periodKind: "FG",
+        line: null,
+        oddsA: 1.85,
+        oddsB: 1.95,
+        twoSided: true,
+      },
+      {
+        marketId: 3,
+        marketKind: "MONEYLINE",
+        periodKey: "h1",
+        periodKind: "H1",
+        line: null,
+        oddsA: null,
+        oddsB: 1.85,
+        twoSided: false,
+      },
+      {
+        marketId: 3,
+        marketKind: "MONEYLINE",
+        periodKey: "h2",
+        periodKind: "H2",
+        line: null,
+        oddsA: null,
+        oddsB: 2.15,
+        twoSided: false,
+      },
+    ]);
+  });
+
+  test("extractMarketCatalogFromWagerTypes synthesizes market_id 1 (1X2) when omitted, preserves explicit 1, and skips empty payloads", () => {
+    expect(extractMarketCatalogFromWagerTypes({})).toEqual([]);
+
+    const synthesized = extractMarketCatalogFromWagerTypes({
+      "2": { n: "Double Chance", sn: "DC", tp: 2, mcId: 1 },
+      "3": { n: "Money Line", sn: "ML", tp: 3, mcId: 1 },
+    });
+    expect(synthesized.map((m) => m.marketId)).toEqual([1, 2, 3]);
+    expect(synthesized[0]).toEqual({
+      marketId: 1,
+      name: "1X2",
+      shortName: "1X2",
+      tp: 1,
+      mcId: 1,
+      mcName: "MAIN_LINES",
+      codec: "figureLess",
+      lineSubtype: null,
+      isStandardLine: false,
+      isBinaryPacked: false,
+      isDestroyed: false,
+    });
+
+    const explicit = extractMarketCatalogFromWagerTypes({
+      "1": { n: "Match Result 1X2", sn: "1X2", tp: 1, mcId: 1 },
+      "3": { n: "Money Line", sn: "ML", tp: 3, mcId: 1 },
+    });
+    expect(explicit.map((m) => [m.marketId, m.name])).toEqual([
+      [1, "Match Result 1X2"],
+      [3, "Money Line"],
+    ]);
+  });
+
+  test("selectTargetSubscriptionEvents prioritizes soonest prematch kickoffs across all sports with hysteresis & stale/undated demotion", () => {
+    const nowSec = 1_800_000_000;
+    const mk = (
+      eventId: number,
+      sportId: number,
+      startTimeUnix: number | null,
+      inPlay = false,
+    ): LiveEventMeta => ({
+      eventId,
+      sportId,
+      leagueId: sportId * 10,
+      inPlay,
+      isBlocked: false,
+      halfTime: false,
+      stateCode: 0,
+      team1: `Home ${eventId}`,
+      team2: `Away ${eventId}`,
+      team1Id: eventId * 10 + 1,
+      team2Id: eventId * 10 + 2,
+      startTimeUnix,
+    });
+
+    const events: LiveEventMeta[] = [
+      mk(101, 2, nowSec + 172_800), // Basketball 2 days out
+      mk(102, 2, nowSec + 86_400), // Basketball 1 day out
+      mk(103, 3, nowSec + 1_200), // Football 20m out
+      mk(104, 4, nowSec + 900), // Hockey 15m out
+      mk(105, 5, nowSec + 2_400), // Soccer 40m out
+      mk(106, 102, nowSec + 1_800), // NCAAB 30m out
+      mk(107, 93, nowSec - 600), // Table Tennis started 10m ago (within 900s grace -> Tier 0)
+      mk(108, 3, nowSec - 3_600), // Stale Football >15m past -> Tier 1
+      mk(109, 33, null), // Undated Futures -> Tier 2
+      mk(110, 5, nowSec - 120, true), // Already inPlay -> excluded for prematch
+    ];
+
+    expect(
+      selectTargetSubscriptionEvents(events, {
+        flavor: "prematch",
+        maxSubscribed: 0,
+        nowSec,
+      }),
+    ).toEqual([]);
+
+    const top5 = selectTargetSubscriptionEvents(events, {
+      flavor: "prematch",
+      maxSubscribed: 5,
+      nowSec,
+    });
+    expect(top5.map((e) => [e.eventId, e.sportId])).toEqual([
+      [107, 93],
+      [104, 4],
+      [103, 3],
+      [106, 102],
+      [105, 5],
+    ]);
+
+    // Stale (108) and undated futures (109) only enter after all Tier 0 upcoming events
+    const allPrematch = selectTargetSubscriptionEvents(events, {
+      flavor: "prematch",
+      maxSubscribed: 20,
+      nowSec,
+    });
+    expect(allPrematch.map((e) => e.eventId)).toEqual([
+      107, 104, 103, 106, 105, 102, 101, 108, 109,
+    ]);
+
+    // Hysteresis keeps subscribed event starting in 45m ahead of newcomer starting in 30m (effective 45-30=15m < 30m),
+    // but newcomer in 10m DOES evict already-subscribed event starting in 45m (10m < 15m).
+    const hystEvents = [
+      mk(201, 2, nowSec + 2_700), // +45m subscribed -> effective +15m
+      mk(202, 4, nowSec + 1_800), // +30m newcomer -> loses to 201
+      mk(203, 5, nowSec + 600), // +10m newcomer -> beats 201
+    ];
+    expect(
+      selectTargetSubscriptionEvents([hystEvents[0]!, hystEvents[1]!], {
+        flavor: "prematch",
+        maxSubscribed: 1,
+        nowSec,
+        currentlySubscribed: new Set([201]),
+        hysteresisSec: 1_800,
+      }).map((e) => e.eventId),
+    ).toEqual([201]);
+    expect(
+      selectTargetSubscriptionEvents(hystEvents, {
+        flavor: "prematch",
+        maxSubscribed: 1,
+        nowSec,
+        currentlySubscribed: new Set([201]),
+        hysteresisSec: 1_800,
+      }).map((e) => e.eventId),
+    ).toEqual([203]);
+
+    // Live flavor prefers currentlySubscribed IDs first, then ascending eventId
+    const liveSelected = selectTargetSubscriptionEvents(
+      [
+        mk(301, 5, nowSec, true),
+        mk(302, 5, nowSec, true),
+        mk(303, 2, nowSec, false),
+      ],
+      {
+        flavor: "live",
+        maxSubscribed: 1,
+        nowSec,
+        currentlySubscribed: new Set([302]),
+      },
+    );
+    expect(liveSelected.map((e) => e.eventId)).toEqual([302]);
   });
 });
