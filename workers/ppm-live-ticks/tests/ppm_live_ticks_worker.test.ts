@@ -1,3 +1,4 @@
+import { scheduleCollectors } from "../src/collector_watchdog.ts";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -204,25 +205,111 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     ).toBe("never_run");
   });
 
-  test("scheduled() stamps the cron run before ensuring the collector (negative: stamp loss)", () => {
-    // Source-level pin (same style as the wrangler guardrails below): the
-    // entrypoint cannot be imported under Bun (cloudflare:workers), so the
-    // ordering invariant is asserted on the handler body. If scheduled()
-    // ever drops the stamp — or reorders it after ensureRunning() — the
-    // /health freshness signal silently dies while cronFreshness stays green.
-    const src = readFileSync(
-      join(import.meta.dir, "..", "src", "index.ts"),
-      "utf8",
+  for (const prior of [null, "current", "older", "read-error", "write-error"]) {
+    test("watchdog runs both flavors with version stamp " + prior, async () => {
+      const calls: string[] = [];
+      const waits: Promise<void>[] = [];
+      let generation = 0;
+      scheduleCollectors(
+        {
+          CF_VERSION_METADATA: { id: "current" },
+          OPS_STATE: {
+            async get(key) {
+              expect(key).toBe("ppm_code_version");
+              if (prior === "read-error") throw new Error("offline");
+              return prior;
+            },
+            async put(key, value) {
+              calls.push(key + "=" + value);
+              if (prior === "write-error") throw new Error("offline");
+            },
+          },
+          PPM_TICKS_COLLECTOR: {
+            getByName(name) {
+              const instance = name + "-" + generation;
+              return {
+                async resetIsolate() {
+                  calls.push("reset " + instance);
+                  generation++;
+                  throw new Error("aborted");
+                },
+                async noteCronRun() {
+                  calls.push("stamp " + instance);
+                },
+                async ensureRunning(flavor) {
+                  expect(name).toBe("partner-118-" + flavor);
+                  expect(calls).toContain("stamp " + instance);
+                  calls.push("start " + instance);
+                  return { connected: true, subscribedEvents: 1 };
+                },
+                async analyzeIfStale() {
+                  calls.push("maintain " + name);
+                  return { analyzed: false, error: null, stat1Rows: null };
+                },
+              };
+            },
+          },
+        },
+        {
+          waitUntil(task) {
+            waits.push(task);
+          },
+        },
+      );
+      expect(waits).toHaveLength(2);
+      await Promise.all(waits);
+      const changed = prior === "older" || prior === "write-error";
+      expect(calls.filter((c) => c.startsWith("reset"))).toEqual(
+        changed ? ["reset partner-118-live-0"] : [],
+      );
+      expect(calls.includes("ppm_code_version=current")).toBe(
+        changed || prior === null,
+      );
+      expect(calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+        "start partner-118-live-" + Number(changed),
+        "start partner-118-prematch-0",
+      ]);
+      expect(calls.filter((c) => c.startsWith("maintain"))).toHaveLength(2);
+    });
+  }
+  test("RPC errors stay visible without cancelling the other flavor", async () => {
+    const waits: Promise<void>[] = [];
+    const started: string[] = [];
+    scheduleCollectors(
+      {
+        PPM_TICKS_COLLECTOR: {
+          getByName() {
+            return {
+              async noteCronRun() {
+                throw new Error("stamp");
+              },
+              async resetIsolate() {
+                throw new Error("unexpected reset");
+              },
+              async analyzeIfStale() {
+                throw new Error("maintenance");
+              },
+              async ensureRunning(flavor) {
+                started.push(flavor);
+                if (flavor === "prematch") throw new Error("private error");
+                return { connected: true, subscribedEvents: 2 };
+              },
+            };
+          },
+        },
+      },
+      {
+        waitUntil(task) {
+          waits.push(task);
+        },
+      },
     );
-    const scheduledAt = src.indexOf("async scheduled(");
-    expect(scheduledAt).toBeGreaterThan(-1);
-    const body = src.slice(scheduledAt);
-    // Statement-anchored: a commented-out stamp must not satisfy the pin.
-    const stampAt = body.search(/^\s*(void\s+)?stub\.noteCronRun\(\);/m);
-    const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
-    expect(stampAt).toBeGreaterThan(-1);
-    expect(ensureAt).toBeGreaterThan(-1);
-    expect(stampAt).toBeLessThan(ensureAt);
+    const results = await Promise.allSettled(waits);
+    expect(started.sort()).toEqual(["live", "prematch"]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(results[1]).toMatchObject({
+      reason: new Error("ERR_PPM_COLLECTOR_START_PREMATCH"),
+    });
   });
 });
 
@@ -1338,6 +1425,7 @@ describe("wrangler.jsonc production guardrails", () => {
     expect(tsFiles).toEqual([
       "clocks.ts",
       "collector_do.ts",
+      "collector_watchdog.ts",
       "index.ts",
       "r2_cas_flush.ts",
       "spandora_wire.ts",

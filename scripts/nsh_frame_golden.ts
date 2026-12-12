@@ -81,10 +81,6 @@ export const GOLDEN_VECTORS: readonly GoldenVector[] = [
   },
 ];
 
-export function hexOf(bytes: Uint8Array): string {
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export function sha256Of(bytes: Uint8Array): string {
   return Bun.SHA256.hash(bytes, "hex");
 }
@@ -102,7 +98,7 @@ async function writeFixtures(): Promise<void> {
   const lock: Record<string, LockEntry> = {};
   for (const vector of GOLDEN_VECTORS) {
     const bytes = packNshBinaryFrame(vector.input);
-    const hex = hexOf(bytes);
+    const hex = bytes.toHex();
     lock[vector.name] = {
       bytes: bytes.byteLength,
       sha256: sha256Of(bytes),
@@ -128,7 +124,7 @@ async function verifyFixtures(): Promise<number> {
       failures += 1;
       continue;
     }
-    const actualHex = hexOf(bytes);
+    const actualHex = bytes.toHex();
     const actualSha = sha256Of(bytes);
     const fileHex = (
       await Bun.file(new URL(`${vector.name}.hex`, FIXTURE_DIR)).text()

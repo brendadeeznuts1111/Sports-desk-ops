@@ -5,6 +5,8 @@
  * `--list-different` prints only the offending names.
  */
 
+// @bun-behavior: bun-fmt
+
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

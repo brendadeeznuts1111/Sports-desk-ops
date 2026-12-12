@@ -79,10 +79,6 @@ const makeDefaultFactory =
     };
   };
 
-function defaultSleep(ms: number): Promise<void> {
-  return Bun.sleep(ms);
-}
-
 /** Methods the capture core is allowed to put on the wire. */
 const ALLOWED_METHODS: ReadonlySet<HttpMethod> = new Set(["GET", "POST"]);
 
@@ -155,7 +151,7 @@ export class HttpSession {
     this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS;
     this.maxResponseBytes =
       options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-    this.sleep = options.sleep ?? defaultSleep;
+    this.sleep = options.sleep ?? Bun.sleep;
     this.sessionFactory =
       options.sessionFactory ?? makeDefaultFactory(options.proxy);
   }

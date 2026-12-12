@@ -65,7 +65,7 @@ if (import.meta.main) {
   const frames = buildCorpus(FRAME_COUNT);
   const hexLines = frames.map((f) => {
     const bytes = packNshBinaryFrame(f);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return bytes.toHex();
   });
 
   const decoder = Bun.fileURLToPath(
