@@ -398,7 +398,7 @@ export function buildPairwiseStoreFromLiveTickerDoc(
   };
 }
 
-function buildSanitizedSummaryArtifact(
+export function buildSanitizedSummaryArtifact(
   summaryPath: string,
   nowMs: number,
 ): {

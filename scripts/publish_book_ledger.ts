@@ -24,12 +24,13 @@
  * Usage:
  *   bun scripts/publish_book_ledger.ts [--dry-run] [--window-days=7]
  *   bun scripts/publish_book_ledger.ts --wagers-only --window-days=1   (incremental tick)
+ *   Add --refresh-grading to fetch the agent reports and publish their own ticket table.
  *   bun scripts/publish_book_ledger.ts --full --window-days=7          (roster + backfill)
  * Wagers are windowed to the most recent N days of the stream (default 7;
  * 1 with --wagers-only); the full stream is 1.3M+ wagers since October.
- * Pending capture rows are always included. --wagers-only skips the roster
- * and pattern-snapshot loads entirely (tail-reads the stream), so a tick
- * only upserts recent wagers.
+ * Pending capture rows are always included. --wagers-only skips customer
+ * upserts and pattern snapshots. With --refresh-grading it reads the roster
+ * for agent attribution and publishes independent graded ticket updates.
  * Token: env LEDGER_WRITE_TOKEN, else Bun.secrets
  * bookdeskops-mcp/LEDGER_WRITE_TOKEN. Never printed.
  */
@@ -48,7 +49,17 @@ import {
   archiveGradedPair,
   type GradedPair,
 } from "../lib/graded_archive.ts";
+import { normalizeGradingReport } from "../lib/ledger_grading.ts";
+import {
+  buildGradingReceipt,
+  readVerifiedReports,
+  refreshLedgerReports,
+  retainLedgerReports,
+  verifyGradingReceipt,
+  type GradingReceipt,
+} from "../lib/ledger_report.ts";
 import { parseBetMarket } from "../lib/bet_market_parse.ts";
+import { SPORT_CATEGORIES } from "../lib/sport_taxonomy.ts";
 import { resolveF402BetsJsonlPath } from "../lib/f402_bets_corpus_path.ts";
 import { normalizeCanonicalPeriod } from "../lib/leg_taxonomy.ts";
 import { splitWireLegs } from "../lib/wager_composition.ts";
@@ -117,6 +128,15 @@ export interface LedgerWagerRow {
   readonly rotNum: number | null;
   /** Normalized selection identity for copy-pair detection (lowercased tail). */
   readonly selectionKey: string | null;
+  /** Fine market breakdown beyond the wire type letter and raw segment. */
+  readonly marketType: string | null;
+  readonly subjectKind: string | null;
+  readonly statLabel: string | null;
+  readonly sideKind: string | null;
+  /** Competition label from the structured sport prefix ("Top Soccer"); null when absent. */
+  readonly leagueLabel: string | null;
+  /** Matchup/pick names ("Slovan Bratislava vs Shakhtar Donetsk (Ukr)"); null when unknown. */
+  readonly eventLabel: string | null;
   readonly venue: string | null;
   /** Graded outcome when a verified grading source joins by wager id. */
   readonly status: string;
@@ -334,6 +354,232 @@ export function selectionKeyFromDescription(
   return (m ? m[1]! : clean).slice(0, 240);
 }
 
+export interface WagerMarketBreakdown {
+  /** moneyline|spread|total|team_total|player_prop|prop|multi, or null when unclassified. */
+  readonly marketType: string | null;
+  /** player|team|event, or null when unclassified/multi. */
+  readonly subjectKind: string | null;
+  /** Normalized stat phrase ("tackles", "throw-ins", "points"); null for game totals/spreads/ML. */
+  readonly statLabel: string | null;
+  /** over|under|pick, or null when unclassified/multi. */
+  readonly sideKind: string | null;
+  /** Parser event label: "Team A vs Team B" matchup, or pick team on compact rows. */
+  readonly eventLabel: string | null;
+}
+
+const EMPTY_BREAKDOWN: WagerMarketBreakdown = {
+  marketType: null,
+  subjectKind: null,
+  statLabel: null,
+  sideKind: null,
+  eventLabel: null,
+};
+
+function subjectKindForMarketType(marketType: string): string | null {
+  switch (marketType) {
+    case "player_prop":
+      return "player";
+    case "team_total":
+    case "spread":
+    case "moneyline":
+      return "team";
+    case "total":
+    case "prop":
+      return "event";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Break a wager past the wire type letter (S/M/L/P) and the raw market
+ * segment into marketType × subjectKind × statLabel × sideKind.
+ *
+ * The shared parser mislabels structured GSBUILDER stat props: a team stat
+ * total ("Slovan Bratislava total tackles / Over 16.5") reads as a plain
+ * "total", and a player stat prop ("Total Points / Collin Sexton Over 13.5")
+ * reads as "team_total". For structured rows this classifier re-derives the
+ * subject from the market/selection segments: a market segment prefixed by
+ * one of the event teams is a team total, a named non-team subject on an
+ * O/U stat market is a player prop, and a bare stat market is an event
+ * total. Unclassified rows stay all-null (never guessed).
+ */
+export function classifyWagerMarket(
+  descriptionRaw: string | null,
+  wagerTypeRaw: string | null,
+  legCount: number | null = null,
+): WagerMarketBreakdown {
+  if (descriptionRaw === null || descriptionRaw.trim() === "") {
+    return EMPTY_BREAKDOWN;
+  }
+  if (
+    (wagerTypeRaw ?? "").trim().toUpperCase() === "P" ||
+    (legCount !== null && legCount > 1)
+  ) {
+    return { ...EMPTY_BREAKDOWN, marketType: "multi" };
+  }
+  let parsed: ReturnType<typeof parseBetMarket>;
+  try {
+    parsed = parseBetMarket(descriptionRaw);
+  } catch {
+    // ignore: an unparseable market retains an explicitly empty breakdown, never inferred pricing.
+    return EMPTY_BREAKDOWN;
+  }
+  if (parsed.marketType === "other") return EMPTY_BREAKDOWN;
+
+  const sideKind =
+    parsed.side === "over" || parsed.side === "under"
+      ? parsed.side
+      : parsed.side !== null
+        ? "pick"
+        : null;
+
+  const clean = cleanDescription(descriptionRaw) ?? "";
+  // Structured segments are joined with " / "; a bare "/" also appears inside
+  // team names ("Bodo/Glimt"), so split on the spaced separator only.
+  const segments = clean
+    .split(" / ")
+    .map((s) => s.trim())
+    .filter((s) => s !== "");
+  const structured = segments.length >= 3;
+
+  let statLabel: string | null = null;
+  if (structured) {
+    const marketSeg = segments[2]!;
+    const selectionSeg = segments.slice(3).join(" / ");
+    const marketLower = marketSeg.toLowerCase();
+    const genericMarket =
+      /spread|handicap|winner|money\s*line|run\s*line|puck\s*line/.test(
+        marketLower,
+      );
+    const teamPrefix = (parsed.teams ?? []).find((t) =>
+      marketLower.startsWith(`${t.toLowerCase()} `),
+    );
+    let statRaw = marketSeg;
+    if (teamPrefix !== undefined) {
+      statRaw = marketSeg.slice(teamPrefix.length).trim();
+    }
+    statRaw = statRaw
+      .replace(/^total(?:\s+|$)/i, "")
+      .replace(/^player(?:\s+|$)/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const teamWord = /^team\s+/i.test(statRaw);
+    if (teamWord) statRaw = statRaw.replace(/^team\s+/i, "");
+    statRaw = statRaw.replace(/\s+/g, " ").trim().toLowerCase();
+    statLabel =
+      statRaw === "" || statRaw === "total" || genericMarket ? null : statRaw;
+
+    const selSubject = selectionSeg
+      .replace(/^(?:over|under)\s+.*$/i, "")
+      .replace(/\s+(?:over|under)\s+.*$/i, "")
+      .replace(/[-+]\d+(?:\.\d+)?\s*$/, "")
+      .trim();
+    const selIsNonTeamSubject =
+      selSubject !== "" &&
+      !(parsed.teams ?? []).some(
+        (t) => t.toLowerCase() === selSubject.toLowerCase(),
+      ) &&
+      /(?:over|under)\s+[-+]?[\d.]/i.test(selectionSeg);
+
+    let marketType = parsed.marketType;
+    let subjectKind = subjectKindForMarketType(parsed.marketType);
+    if (/\bplayer\b/i.test(marketSeg) || parsed.playerName !== null) {
+      marketType = "player_prop";
+      subjectKind = "player";
+    } else if (
+      (teamPrefix !== undefined || teamWord) &&
+      (sideKind === "over" || sideKind === "under")
+    ) {
+      marketType = "team_total";
+      subjectKind = "team";
+    } else if (selIsNonTeamSubject && statLabel !== null && !genericMarket) {
+      marketType = "player_prop";
+      subjectKind = "player";
+    } else if (
+      statLabel !== null &&
+      (sideKind === "over" || sideKind === "under")
+    ) {
+      marketType = "total";
+      subjectKind = "event";
+    }
+    if (marketType === "spread" || marketType === "moneyline") {
+      statLabel = null;
+    }
+    return {
+      marketType,
+      subjectKind,
+      statLabel,
+      sideKind,
+      eventLabel: parsed.eventLabel !== "" ? parsed.eventLabel : null,
+    };
+  }
+
+  // Compact rows: only player props carry a stat, as "Player/Stat O|U <line>".
+  // Anchored on the parser's player name so game-total slash picks
+  // ("Bulls/Magic O 108") and spread slashes never leak in as fake stats.
+  if (parsed.marketType === "player_prop" && parsed.playerName !== null) {
+    const idx = clean
+      .toLowerCase()
+      .indexOf(`${parsed.playerName.toLowerCase()}/`);
+    if (idx >= 0) {
+      const rest = clean.slice(idx + parsed.playerName.length + 1);
+      const m = rest.match(/^([^/]*?)\s+(?:O|U|Over|Under)\b/i);
+      if (m) {
+        const s = m[1]!
+          .replace(/^total(?:\s+|$)/i, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .toLowerCase();
+        statLabel = s === "" || s === "total" ? null : s;
+      }
+    }
+  }
+  return {
+    marketType: parsed.marketType,
+    subjectKind: subjectKindForMarketType(parsed.marketType),
+    statLabel,
+    sideKind,
+    eventLabel: parsed.eventLabel !== "" ? parsed.eventLabel : null,
+  };
+}
+
+/**
+ * Competition label carried by structured descriptions: the sport prefix
+ * before " - " in the "A vs B" head segment ("Top Soccer", "Football",
+ * "C:FOOTBALL" -> "Football"). This is the finest league-like label the
+ * wager stream carries — there are no league ids/names in wager rows (true
+ * leagueIds exist only in ppm prematch payloads, in a different identity
+ * space). "Top Soccer" is a virtual grouping over Soccer competitions, kept
+ * verbatim because it is the book's own label. Compact rows and anything
+ * that does not validate as a short alphabetic prefix stay null.
+ */
+export function leagueLabelFromDescription(
+  descriptionRaw: string | null,
+): string | null {
+  if (descriptionRaw === null || descriptionRaw.trim() === "") return null;
+  const clean = cleanDescription(descriptionRaw) ?? "";
+  const firstSeg = clean.split(" / ")[0] ?? "";
+  if (!/\s+vs\.?\s+/i.test(firstSeg)) return null;
+  const dash = firstSeg.indexOf(" - ");
+  if (dash <= 0) return null;
+  let head = firstSeg.slice(0, dash).trim();
+  head = head
+    .replace(/^[A-Z]\.(?:[A-Z]?\d+)?\s+/i, "")
+    .replace(/^[A-Z]:/i, "")
+    .replace(/^G\d+\s+/i, "")
+    .trim();
+  if (head === "" || head.length > 40) return null;
+  if (/[#\d()+]/.test(head)) return null;
+  if (!/^[\p{L}][\p{L} '\-.]*$/u.test(head)) return null;
+  const lower = head.toLowerCase();
+  const exact = SPORT_CATEGORIES.find((c) => c.toLowerCase() === lower);
+  if (exact !== undefined) return exact;
+  const words = head.split(/\s+/).filter((w) => w !== "");
+  if (words.length > 4) return null;
+  return head;
+}
+
 /** Map one raw f402-bets.jsonl / LIST row. Login fields are never copied. */
 export function mapStreamWager(
   row: Record<string, unknown>,
@@ -349,6 +595,11 @@ export function mapStreamWager(
     str(row["ShortDesc"] ?? row["shortDesc"]),
     str(row["WagerType"] ?? row["wagerType"]),
     { writer: str(row["TicketWriter"] ?? row["ticketWriter"]) },
+  );
+  const breakdown = classifyWagerMarket(
+    str(row["ShortDesc"] ?? row["shortDesc"]),
+    str(row["WagerType"] ?? row["wagerType"]),
+    ticketFields.legCount,
   );
   const segments = (description ?? "")
     .split("/")
@@ -395,6 +646,14 @@ export function mapStreamWager(
     selectionKey: selectionKeyFromDescription(
       str(row["ShortDesc"] ?? row["shortDesc"]),
     ),
+    marketType: breakdown.marketType,
+    subjectKind: breakdown.subjectKind,
+    statLabel: breakdown.statLabel,
+    sideKind: breakdown.sideKind,
+    leagueLabel: leagueLabelFromDescription(
+      str(row["ShortDesc"] ?? row["shortDesc"]),
+    ),
+    eventLabel: breakdown.eventLabel,
     venue: "FANTASY_402",
     status: "PENDING",
     netUsd: null,
@@ -426,6 +685,11 @@ export function mapPendingWagerRow(
       writer: str(row["writer"] ?? row["TicketWriter"]),
     },
   );
+  const breakdown = classifyWagerMarket(
+    str(row["description"] ?? row["ShortDesc"]),
+    str(row["wagerType"] ?? row["WagerType"]),
+    ticketFields.legCount,
+  );
   const stakeUsd =
     usd(row["riskUsd"]) ?? cents(row["wagered"] ?? row["AmountWagered"]);
   const toWinUsd =
@@ -456,6 +720,14 @@ export function mapPendingWagerRow(
     selectionKey: selectionKeyFromDescription(
       str(row["description"] ?? row["ShortDesc"]),
     ),
+    marketType: breakdown.marketType,
+    subjectKind: breakdown.subjectKind,
+    statLabel: breakdown.statLabel,
+    sideKind: breakdown.sideKind,
+    leagueLabel: leagueLabelFromDescription(
+      str(row["description"] ?? row["ShortDesc"]),
+    ),
+    eventLabel: breakdown.eventLabel,
     venue: "FANTASY_402",
     status: "PENDING",
     netUsd: null,
@@ -533,6 +805,12 @@ export interface LedgerGradedRow {
   readonly sport: string | null;
   readonly subSport: string | null;
   readonly market: string | null;
+  readonly marketType: string | null;
+  readonly subjectKind: string | null;
+  readonly statLabel: string | null;
+  readonly sideKind: string | null;
+  readonly leagueLabel: string | null;
+  readonly eventLabel: string | null;
   readonly period: string | null;
   readonly wagerType: string | null;
   readonly status: string;
@@ -587,7 +865,7 @@ export function mergeGradedRows(
 /** Build BookLedgerDO graded_wagers rows from merged raw graded rows. */
 export function buildGradedWagers(
   mergedRows: readonly Record<string, unknown>[],
-  agentByCustomerId: ReadonlyMap<string, string | null>,
+  agentByCustomerId: Pick<ReadonlyMap<string, string | null>, "get">,
 ): LedgerGradedRow[] {
   const byTicket = new Map<string, Record<string, unknown>[]>();
   for (const rec of mergedRows) {
@@ -628,6 +906,7 @@ export function buildGradedWagers(
       ?.split("/")
       .map((s) => s.trim())
       .filter((s) => s !== "");
+    const breakdown = classifyWagerMarket(descRaw, wagerType, legs.length);
     const outcome = outcomes.get(ticket);
     const stakeCents = legs.reduce(
       (acc, l) => acc + gradedAmount(l["AmountWagered"]),
@@ -651,6 +930,12 @@ export function buildGradedWagers(
           ? segments[1]!
           : null,
       market: wagerType,
+      marketType: breakdown.marketType,
+      subjectKind: breakdown.subjectKind,
+      statLabel: breakdown.statLabel,
+      sideKind: breakdown.sideKind,
+      leagueLabel: leagueLabelFromDescription(descRaw),
+      eventLabel: breakdown.eventLabel,
       period: fields.period,
       wagerType,
       status: outcome?.status ?? "PENDING",
@@ -719,6 +1004,33 @@ export function dedupeLedgerWagers(
 export interface RosterEntry {
   readonly customerId: LedgerCustomerId;
   readonly agentId: string | null;
+}
+
+/** Stable ordering keeps the last roster entry for duplicate customer IDs. */
+export function indexRosterAgents(roster: readonly RosterEntry[]) {
+  const keys = roster.map((entry) => entry.customerId.toUpperCase());
+  const order = new Uint32Array(roster.length);
+  for (let i = 0; i < order.length; i++) order[i] = i;
+  order.sort((i, j) => {
+    const a = keys[i]!;
+    const b = keys[j]!;
+    return a === b ? 0 : a < b ? -1 : 1;
+  });
+  return {
+    get(customerId: string) {
+      let low = 0;
+      let high = order.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (keys[order[mid]!]! <= customerId) low = mid + 1;
+        else high = mid;
+      }
+      const index = order[low - 1];
+      return index !== undefined && keys[index] === customerId
+        ? roster[index]!.agentId
+        : undefined;
+    },
+  };
 }
 
 export function buildLedgerCustomers(opts: {
@@ -977,6 +1289,8 @@ export async function buildLedgerPayload(
     /** Graded-table backfill only: skip stream loads. */
     readonly gradedOnly?: boolean;
     readonly captures?: GradedPair;
+    /** Report ticket numbers have no proven correspondence with stream IDs. */
+    readonly independentGrading?: boolean;
   } = {},
 ): Promise<{
   readonly customers: LedgerCustomerRow[];
@@ -991,9 +1305,7 @@ export async function buildLedgerPayload(
   if (opts.gradedOnly === true) {
     const mergedRows = mergedRowsFor(captures);
     const roster = await loadRoster();
-    const agentById = new Map(
-      roster.map((r) => [r.customerId.toUpperCase(), r.agentId]),
-    );
+    const agentById = indexRosterAgents(roster);
     return {
       customers: [],
       subnets: [],
@@ -1010,10 +1322,9 @@ export async function buildLedgerPayload(
       loadPendingWagers(),
     ]);
     const deduped = dedupeLedgerWagers(streamWagers, pendingWagers);
-    const { wagers, matched } = applyGradedOutcomes(
-      deduped,
-      parseGradedOutcomes(captures.today.rows),
-    );
+    const { wagers, matched } = opts.independentGrading
+      ? { wagers: deduped, matched: 0 }
+      : applyGradedOutcomes(deduped, parseGradedOutcomes(captures.today.rows));
     return {
       // Stub rows so brand-new wager customers are searchable by id/agent
       // within one tick; enrichment arrives with the next full run.
@@ -1048,9 +1359,7 @@ export async function buildLedgerPayload(
     deduped,
     pairOutcomes(captures),
   );
-  const agentById = new Map(
-    roster.map((r) => [r.customerId.toUpperCase(), r.agentId]),
-  );
+  const agentById = indexRosterAgents(roster);
   const gradedWagers = buildGradedWagers(mergedRowsFor(captures), agentById);
   return {
     customers,
@@ -1169,6 +1478,57 @@ export function parseIntFlag(
   return fallback;
 }
 
+/** Both arrays are in buildGradedWagers ticket order. A lost checkpoint
+ * replays the upserts, while a failed acknowledgement never moves it. */
+export function changedGradedTickets(
+  current: readonly LedgerGradedRow[],
+  prior: readonly LedgerGradedRow[],
+  priorEventLabelsPublished = true,
+) {
+  let index = 0;
+  return current.filter((ticket) => {
+    while (
+      index < prior.length &&
+      prior[index]!.ticketNumber.localeCompare(ticket.ticketNumber) < 0
+    )
+      index++;
+    const before = prior[index];
+    // Re-parsing old source files with today's parser invents a previous
+    // label even when that field was never sent to the ledger.
+    return (
+      (!priorEventLabelsPublished && ticket.eventLabel !== null) ||
+      !before ||
+      before.ticketNumber !== ticket.ticketNumber ||
+      JSON.stringify(before) !== JSON.stringify(ticket)
+    );
+  });
+}
+
+export async function publishGradedTickets(
+  batchId: string,
+  rows: readonly LedgerGradedRow[],
+  receipt: GradingReceipt | undefined,
+  post: (body: Record<string, unknown>) => Promise<Record<string, unknown>>,
+) {
+  const batches = Math.max(
+    Math.ceil(rows.length / BATCH_SIZE),
+    receipt ? 1 : 0,
+  );
+  for (let i = 0; i < batches; i++) {
+    const final = i === batches - 1 && receipt !== undefined;
+    const reply = await post({
+      batchId,
+      customers: [],
+      subnets: [],
+      wagers: [],
+      gradedWagers: rows.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE),
+      ...(final ? { gradingReceipt: receipt } : {}),
+    });
+    if (final) verifyGradingReceipt(receipt, batchId, reply.gradingReceipt);
+  }
+  return batches;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dryRun = args.includes("--dry-run");
@@ -1181,6 +1541,13 @@ async function main(): Promise<void> {
   }
   const pruneOnly = args.includes("--prune-only");
   const gradedOnly = args.includes("--graded-only");
+  const refreshGrading = args.includes("--refresh-grading");
+  if (refreshGrading && (!wagersOnly || full || pruneOnly || gradedOnly)) {
+    console.error(
+      "error: --refresh-grading requires an incremental wagers-only tick",
+    );
+    process.exit(2);
+  }
   if (gradedOnly && (wagersOnly || pruneOnly)) {
     console.error(
       "error: --graded-only cannot combine with --wagers-only/--prune-only",
@@ -1257,19 +1624,62 @@ async function main(): Promise<void> {
       );
       return;
     }
-    const captures = await readGradedPair(REPO_ROOT);
+    const live = refreshGrading
+      ? await refreshLedgerReports().catch((error: unknown) => {
+          const code =
+            error instanceof Error &&
+            /^ERR_LEDGER_GRADING_[A-Z0-9_]+$/.test(error.message)
+              ? error.message
+              : "ERR_LEDGER_GRADING_CAPTURE";
+          if (dryRun) throw new Error(code);
+          console.error(
+            JSON.stringify({ event: "grading_refresh_failed", code }),
+          );
+          return null;
+        })
+      : null;
+    const captures =
+      live?.captures ??
+      (refreshGrading
+        ? await readVerifiedReports(REPO_ROOT)
+        : await readGradedPair(REPO_ROOT));
     const payload = await buildLedgerPayload({
       captures,
+      independentGrading: refreshGrading,
       windowDays,
       wagersOnly: wagersOnly && !full,
       gradedOnly,
     });
+    let gradingReceipt: GradingReceipt | undefined;
+    let gradedTickets = payload.gradedWagers;
+    if (live) {
+      const roster = await loadRoster();
+      const agents = indexRosterAgents(roster);
+      const current = buildGradedWagers(live.report.rows, agents);
+      gradingReceipt = buildGradingReceipt(live, current.length);
+      const previous = await readVerifiedReports(REPO_ROOT).catch(() => null);
+      const prior = previous
+        ? normalizeGradingReport(
+            previous.today.rows.concat(previous.scheduled.rows),
+          )
+        : null;
+      gradedTickets = prior
+        ? changedGradedTickets(
+            current,
+            buildGradedWagers(prior.rows, agents),
+            previous?.eventLabelsPublished === true,
+          )
+        : current;
+    }
     const summary = {
       mode: dryRun ? "dry-run" : "publish",
       wagersOnly: wagersOnly && !full,
       gradedOnly,
       windowDays,
-      gradedRows: payload.gradedWagers.length,
+      gradedRows: gradedTickets.length,
+      ...(refreshGrading
+        ? { gradingReceipt: gradingReceipt ?? null, gradingDegraded: !live }
+        : {}),
       customers: payload.customers.length,
       subnets: payload.subnets.length,
       wagers: payload.wagers.length,
@@ -1359,21 +1769,22 @@ async function main(): Promise<void> {
       });
       wagerBatches += 1;
     }
-    let gradedBatches = 0;
-    for (let i = 0; i < payload.gradedWagers.length; i += BATCH_SIZE) {
-      await postLedgerBatch(token, {
+    const gradedBatches = await publishGradedTickets(
+      batchId,
+      gradedTickets,
+      gradingReceipt,
+      (body) => postLedgerBatch(token, body),
+    );
+    if (live && gradingReceipt)
+      await retainLedgerReports(REPO_ROOT, captures, {
         batchId,
-        customers: [],
-        subnets: [],
-        wagers: [],
-        gradedWagers: payload.gradedWagers.slice(i, i + BATCH_SIZE),
+        receipt: gradingReceipt,
       });
-      gradedBatches += 1;
-    }
+    if (refreshGrading && !live) process.exitCode = 1;
     // Retention pruning rides along on full runs only (the 15-minute
     // wagers-only tick never prunes). Fail-soft: upserts already landed.
     let prune: Record<string, unknown> | null = null;
-    if (!wagersOnly || full) {
+    if (!gradedOnly && (!wagersOnly || full)) {
       try {
         const pruneResult = await postLedgerBatch(
           token,

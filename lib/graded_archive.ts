@@ -40,7 +40,10 @@ async function fingerprint(path: string) {
 }
 
 async function capture(path: string, name: FileName) {
-  const bytes = await readFile(path);
+  return describeGradedCapture(await readFile(path), name);
+}
+
+export function describeGradedCapture(bytes: Uint8Array, name: FileName) {
   let rows: unknown;
   try {
     rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -65,8 +68,11 @@ async function capture(path: string, name: FileName) {
 }
 
 /** Detect capture rewrites during either read. Payload and archive share these bytes. */
-export async function readGradedPair(root: string) {
-  const paths = names.map((name) => resolve(root, "Scratch/graded", name));
+export async function readGradedPair(
+  root: string,
+  directory = "Scratch/graded",
+) {
+  const paths = names.map((name) => resolve(root, directory, name));
   const stamps = () => Promise.all(paths.map(fingerprint));
   const before = await stamps();
   const [today, scheduled] = await Promise.all([

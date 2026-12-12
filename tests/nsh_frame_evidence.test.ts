@@ -65,9 +65,6 @@ const BASE: NshMatchFrameInput = {
   timestampMs: 1_700_000_000_000,
 };
 
-const hexOf = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-
 const sha256Of = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -97,7 +94,7 @@ describe("golden vectors", () => {
         ...decoded,
         timestampMs: decoded.timestampMs,
       });
-      expect(hexOf(reencoded)).toBe(fileHex);
+      expect(reencoded.toHex()).toBe(fileHex);
     }
   });
 });

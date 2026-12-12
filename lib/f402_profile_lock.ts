@@ -139,14 +139,6 @@ function readLockRecord(lockPath: string): ProfileLockRecord | null {
   }
 }
 
-function sleepSync(ms: number): void {
-  if (typeof Bun.sleepSync === "function") {
-    Bun.sleepSync(ms);
-    return;
-  }
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
 /**
  * Read the record, retrying briefly: another process may have created the path a moment ago
  * and its bytes may still be landing (an older writer used a plain `wx` write for this).
@@ -156,7 +148,7 @@ function readLockRecordWithRetry(lockPath: string): ProfileLockRecord | null {
     const record = readLockRecord(lockPath);
     if (record !== null) return record;
     if (attempt >= RECORD_READ_ATTEMPTS) return null;
-    sleepSync(RECORD_READ_RETRY_MS);
+    Bun.sleepSync(RECORD_READ_RETRY_MS);
   }
 }
 
@@ -238,7 +230,7 @@ function withRemovalMutex(lockPath: string, fn: () => void): boolean {
       continue;
     }
     if (Date.now() >= deadline) return false;
-    sleepSync(1);
+    Bun.sleepSync(1);
   }
   try {
     fn();

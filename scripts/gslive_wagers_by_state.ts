@@ -144,7 +144,13 @@ const TIME_FIELD_CANDIDATES = [
   "date",
 ] as const;
 
-const RISK_FIELD_CANDIDATES = ["Risk", "risk", "riskAmount", "amount"] as const;
+const RISK_FIELD_CANDIDATES = [
+  "Risk",
+  "risk",
+  "riskAmount",
+  "amount",
+  "bet",
+] as const;
 
 /** Live response state fields: the observed request body uses lowercase, exports use `State`. */
 const LIVE_STATE_FIELD_CANDIDATES = [
@@ -164,6 +170,7 @@ const TO_WIN_FIELD_CANDIDATES = [
   "toWin",
   "toWinAmount",
   "payout",
+  "betGroupToWin",
 ] as const;
 
 const RESULT_FIELD_CANDIDATES = ["Result", "result", "resultAmount"] as const;
