@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import * as ts from "typescript";
 
 /**
  * GitHub Actions workflows through `Bun.YAML` (YAML 1.2).
@@ -114,4 +115,85 @@ test("dev pushes run changed verification against a valid main baseline", async 
   );
   const cdnRuns = (cdnJob?.steps ?? []).map((s) => s.run ?? "").join("\n");
   expect(cdnRuns).toContain("bun run pin:cdn");
+});
+
+const RELEASE_BEHAVIOR_MODULE = "lib/bun_release_behaviors.ts";
+
+function repoPolicyTestFiles(script: string): string[] {
+  return script
+    .split(/\s+/)
+    .filter((token) => token.startsWith("tests/") && token.endsWith(".ts"));
+}
+
+function importsReleaseBehaviors(source: string, fileName: string): boolean {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text.endsWith(RELEASE_BEHAVIOR_MODULE)
+    ) {
+      found = true;
+      return;
+    }
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteral(node.arguments[0]) &&
+      node.arguments[0].text.endsWith(RELEASE_BEHAVIOR_MODULE)
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
+}
+
+test("test:repo-policies lists every on-disk policy test and behavior-tag reader", async () => {
+  const pkg = (await Bun.file("package.json").json()) as {
+    scripts?: Record<string, string>;
+  };
+  const script = pkg.scripts?.["test:repo-policies"];
+  expect(script).toBeString();
+  const listed = repoPolicyTestFiles(script ?? "");
+  const listedSet = new Set(listed);
+
+  const policyFiles = [
+    ...new Bun.Glob("tests/*_policy.test.ts").scanSync({
+      cwd: process.cwd(),
+      onlyFiles: true,
+    }),
+  ].sort();
+  expect(policyFiles.length).toBeGreaterThan(0);
+  expect(policyFiles.filter((file) => !listedSet.has(file))).toEqual([]);
+
+  const behaviorReaders: string[] = [];
+  for (const file of new Bun.Glob("tests/**/*.test.{ts,tsx}").scanSync({
+    cwd: process.cwd(),
+    onlyFiles: true,
+  })) {
+    if (importsReleaseBehaviors(await Bun.file(file).text(), file)) {
+      behaviorReaders.push(file);
+    }
+  }
+  behaviorReaders.sort();
+  expect(behaviorReaders).toContain("tests/bun_release_behaviors.test.ts");
+  expect(behaviorReaders).toContain("tests/bun_upstream_reference.test.ts");
+  expect(behaviorReaders.filter((file) => !listedSet.has(file))).toEqual([]);
+
+  for (const file of listed) {
+    expect(await Bun.file(file).exists(), file).toBe(true);
+  }
 });
