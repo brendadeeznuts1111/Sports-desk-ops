@@ -3,7 +3,13 @@
  * @description Mechanical rules that used to live as AGENTS.md prose. Each rule is a pure scan
  * over `{ path, text }` so `tests/agent_guards.test.ts` can prove it bites; the CLI is
  * `scripts/check_agent_guards.ts` (`bun run check:agent-guards`).
+ *
+ * TypeScript and TSX rules match the compiler AST, so a comment, a string literal, or a
+ * local helper with the same name cannot trip them. Shell, YAML, Markdown, and package.json
+ * commands stay text scans: they are not TypeScript.
  */
+
+import ts from "typescript";
 
 export type AgentGuardRule =
   | "semver-range-floor"
@@ -43,18 +49,6 @@ export const AGENT_GUARD_ALLOWLIST: readonly AgentGuardAllowance[] = [
     path: "tests/nsh_desk_contract.test.ts",
     reason:
       "Asserts the stable-only NSH baseline that nsh_desk_cli.ts enforces.",
-  },
-  {
-    rule: "semver-range-floor",
-    path: "tests/bun_semver_policy.test.ts",
-    reason:
-      "Policy test containing literal fixture snippets for findThirdPartySemverUsages.",
-  },
-  {
-    rule: "npm-semver-import",
-    path: "tests/bun_semver_policy.test.ts",
-    reason:
-      "Policy test containing literal fixture snippets for findThirdPartySemverUsages.",
   },
   {
     rule: "npm-semver-import",
@@ -246,6 +240,331 @@ function entryIndex(tokens: readonly string[]): number {
   return -1;
 }
 
+const KEYCHAIN_METHODS = new Set(["get", "set", "delete"]);
+const SPAWN_CALLEES = new Set([
+  "spawn",
+  "spawnSync",
+  "execFile",
+  "execFileSync",
+  "exec",
+  "execSync",
+]);
+const OP_ARRAY_SUBCOMMANDS = new Set([
+  "read",
+  "run",
+  "inject",
+  "item",
+  "document",
+  "signin",
+  "whoami",
+]);
+const ASSERTION_CALLEES = new Set(["toBe", "toEqual", "toStrictEqual"]);
+
+function scriptKindFor(file: string): ts.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+const PARSED = new WeakMap<AgentGuardFile, ts.SourceFile>();
+
+function parsedSource(file: AgentGuardFile): ts.SourceFile {
+  const cached = PARSED.get(file);
+  if (cached !== undefined) return cached;
+  const sf = ts.createSourceFile(
+    file.path,
+    file.text,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKindFor(file.path),
+  );
+  PARSED.set(file, sf);
+  return sf;
+}
+
+function unwrapAst(expr: ts.Expression): ts.Expression {
+  let current = expr;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isAwaitExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function violationAt(
+  file: AgentGuardFile,
+  sf: ts.SourceFile,
+  node: ts.Node,
+  rule: AgentGuardRule,
+  fix: string,
+): AgentGuardViolation {
+  const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+  const start = sf.getPositionOfLineAndCharacter(pos.line, 0);
+  const endIdx = sf.text.indexOf("\n", start);
+  return {
+    rule,
+    path: file.path,
+    line: pos.line + 1,
+    excerpt: sf.text
+      .slice(start, endIdx === -1 ? undefined : endIdx)
+      .trim()
+      .slice(0, 160),
+    fix,
+  };
+}
+
+function propertyName(name: ts.PropertyName): string | null {
+  if (
+    ts.isIdentifier(name) ||
+    ts.isStringLiteral(name) ||
+    ts.isNumericLiteral(name) ||
+    ts.isNoSubstitutionTemplateLiteral(name)
+  ) {
+    return name.text;
+  }
+  if (
+    ts.isComputedPropertyName(name) &&
+    ts.isStringLiteralLike(name.expression)
+  ) {
+    return name.expression.text;
+  }
+  return null;
+}
+
+function calleeName(expr: ts.Expression): string | null {
+  const inner = unwrapAst(expr);
+  if (ts.isIdentifier(inner)) return inner.text;
+  if (ts.isPropertyAccessExpression(inner)) return inner.name.text;
+  return null;
+}
+
+function isSemverSpecifier(text: string): boolean {
+  return text === "semver" || text.startsWith("semver/");
+}
+
+function isRequireLikeCallee(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  if (inner.kind === ts.SyntaxKind.ImportKeyword) return true;
+  return ts.isIdentifier(inner) && /[rR]eq(?:uire)?$/.test(inner.text);
+}
+
+function isSemverSatisfies(expr: ts.Expression): boolean {
+  if (!ts.isPropertyAccessExpression(expr) || expr.name.text !== "satisfies") {
+    return false;
+  }
+  const receiver = unwrapAst(expr.expression);
+  if (ts.isIdentifier(receiver)) return receiver.text === "semver";
+  if (ts.isPropertyAccessExpression(receiver)) {
+    return receiver.name.text === "semver";
+  }
+  return false;
+}
+
+function rangeIsFloor(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  if (ts.isStringLiteralLike(inner)) return inner.text.startsWith(">=");
+  if (ts.isTemplateExpression(inner)) return inner.head.text.startsWith(">=");
+  return false;
+}
+
+function isVerboseFetchTarget(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  if (ts.isIdentifier(inner)) return inner.text === "BUN_CONFIG_VERBOSE_FETCH";
+  if (ts.isPropertyAccessExpression(inner)) {
+    return inner.name.text === "BUN_CONFIG_VERBOSE_FETCH";
+  }
+  if (
+    ts.isElementAccessExpression(inner) &&
+    ts.isStringLiteralLike(inner.argumentExpression)
+  ) {
+    return inner.argumentExpression.text === "BUN_CONFIG_VERBOSE_FETCH";
+  }
+  return false;
+}
+
+function globPatternText(expr: ts.Expression): string | null {
+  const inner = unwrapAst(expr);
+  if (ts.isStringLiteralLike(inner)) return inner.text;
+  if (!ts.isTemplateExpression(inner)) return null;
+  let pattern = inner.head.text;
+  for (const span of inner.templateSpans) pattern += span.literal.text;
+  return pattern;
+}
+
+function braceAlternativeHasSlash(pattern: string): boolean {
+  const braces = pattern.replace(/\$\{[^}]*\}/g, "").match(/\{[^{}]*\}/g);
+  return braces?.some((brace) => brace.includes("/")) === true;
+}
+
+function isGlobConstructor(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  if (ts.isIdentifier(inner)) return inner.text === "Glob";
+  return (
+    ts.isPropertyAccessExpression(inner) &&
+    inner.name.text === "Glob" &&
+    ts.isIdentifier(inner.expression) &&
+    inner.expression.text === "Bun"
+  );
+}
+
+function isBunRoot(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  if (ts.isIdentifier(inner)) return inner.text === "Bun";
+  return (
+    ts.isPropertyAccessExpression(inner) &&
+    inner.name.text === "Bun" &&
+    ts.isIdentifier(inner.expression) &&
+    inner.expression.text === "globalThis"
+  );
+}
+
+function isBunSecretsValue(expr: ts.Expression): boolean {
+  const inner = unwrapAst(expr);
+  return (
+    ts.isPropertyAccessExpression(inner) &&
+    inner.name.text === "secrets" &&
+    isBunRoot(inner.expression)
+  );
+}
+
+function stringText(expr: ts.Expression): string | null {
+  const inner = unwrapAst(expr);
+  return ts.isStringLiteralLike(inner) ? inner.text : null;
+}
+
+function isSecurityCommand(text: string): boolean {
+  return /^(?:\/usr\/bin\/)?security$/.test(text);
+}
+
+function isOpBinary(text: string): boolean {
+  return /^(?:[\w./-]*\/)?op$/.test(text);
+}
+
+function commandList(expr: ts.Expression): readonly string[] | null {
+  const inner = unwrapAst(expr);
+  if (!ts.isArrayLiteralExpression(inner)) return null;
+  const parts: string[] = [];
+  for (const element of inner.elements) {
+    if (ts.isSpreadElement(element)) return null;
+    parts.push(stringText(element) ?? "");
+  }
+  return parts;
+}
+
+function commandListIsKeychain(parts: readonly string[]): boolean {
+  const first = parts[0] ?? "";
+  if (isSecurityCommand(first)) return true;
+  const second = parts[1] ?? "";
+  return isOpBinary(first) && OP_ARRAY_SUBCOMMANDS.has(second);
+}
+
+function joinedScript(expr: ts.Expression): string | null {
+  const literal = stringText(expr);
+  if (literal !== null) return literal;
+  const inner = unwrapAst(expr);
+  if (
+    !ts.isCallExpression(inner) ||
+    !ts.isPropertyAccessExpression(inner.expression) ||
+    inner.expression.name.text !== "join"
+  ) {
+    return null;
+  }
+  const array = unwrapAst(inner.expression.expression);
+  if (!ts.isArrayLiteralExpression(array)) return null;
+  const parts: string[] = [];
+  for (const element of array.elements) {
+    if (ts.isSpreadElement(element)) return null;
+    const part = stringText(element);
+    if (part === null) return null;
+    parts.push(part);
+  }
+  return parts.join("\n");
+}
+
+function scriptBindings(sf: ts.SourceFile): Map<string, string> {
+  const bindings = new Map<string, string>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined
+    ) {
+      const script = joinedScript(node.initializer);
+      if (script !== null) bindings.set(node.name.text, script);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return bindings;
+}
+
+function executedScripts(
+  node: ts.CallExpression,
+  bindings: ReadonlyMap<string, string>,
+): string[] {
+  const scripts: string[] = [];
+  if (calleeName(node.expression) === "probe" && node.arguments.length >= 2) {
+    const flag = stringText(node.arguments[0]!);
+    const source = stringText(node.arguments[1]!);
+    if ((flag === "-e" || flag === "-p") && source !== null) {
+      scripts.push(source);
+    }
+  }
+  for (const arg of node.arguments) {
+    const array = unwrapAst(arg);
+    if (!ts.isArrayLiteralExpression(array)) continue;
+    const elements = array.elements;
+    for (let i = 0; i < elements.length; i++) {
+      const element = elements[i]!;
+      if (ts.isSpreadElement(element)) continue;
+      const flag = stringText(element);
+      if (flag !== "-e" && flag !== "-p") continue;
+      const next = elements[i + 1];
+      if (next === undefined || ts.isSpreadElement(next)) continue;
+      const literal = stringText(next);
+      if (literal !== null) {
+        scripts.push(literal);
+        continue;
+      }
+      const ident = unwrapAst(next);
+      if (ts.isIdentifier(ident)) {
+        const bound = bindings.get(ident.text);
+        if (bound !== undefined) scripts.push(bound);
+      }
+    }
+  }
+  return scripts;
+}
+
+function importedSecretLocals(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "bun" &&
+      node.importClause?.namedBindings !== undefined &&
+      ts.isNamedImports(node.importClause.namedBindings)
+    ) {
+      for (const element of node.importClause.namedBindings.elements) {
+        const imported = (element.propertyName ?? element.name).text;
+        if (imported === "secrets") names.add(element.name.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
 export class AgentGuards {
   /**
    * `Bun.semver.satisfies(v, ">=X")` excludes every prerelease of a later tuple
@@ -253,36 +572,52 @@ export class AgentGuards {
    * (`1.4.5-canary.1` fails `>=1.4.4-0`). A floor is `Bun.semver.order(v, X) >= 0`.
    */
   static semverRangeFloor(file: AgentGuardFile): AgentGuardViolation[] {
-    if (!isCode(file.path)) return [];
+    if (!isCode(file.path) || !file.text.includes("satisfies")) return [];
+    const sf = parsedSource(file);
+    const fix =
+      "compare a floor with Bun.semver.order(version, floor) >= 0 after validating the version";
     const out: AgentGuardViolation[] = [];
-    const re =
-      /semver\.satisfies\(\s*[^,()]+(?:\([^()]*\))?[^,()]*,\s*[`"']>=/g;
-    for (const m of file.text.matchAll(re)) {
-      out.push({
-        rule: "semver-range-floor",
-        path: file.path,
-        line: lineOf(file.text, m.index),
-        excerpt: excerptAt(file.text, m.index),
-        fix: "compare a floor with Bun.semver.order(version, floor) >= 0 after validating the version",
-      });
-    }
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isCallExpression(node) &&
+        isSemverSatisfies(node.expression) &&
+        node.arguments[1] !== undefined &&
+        rangeIsFloor(node.arguments[1])
+      ) {
+        out.push(violationAt(file, sf, node, "semver-range-floor", fix));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
     return out;
   }
 
   static npmSemverImport(file: AgentGuardFile): AgentGuardViolation[] {
-    if (!isCode(file.path)) return [];
+    if (!isCode(file.path) || !file.text.includes("semver")) return [];
+    const sf = parsedSource(file);
+    const fix = "use Bun.semver.order / Bun.semver.satisfies";
     const out: AgentGuardViolation[] = [];
-    const re =
-      /(?:from\s+|\b\w*[rR]eq(?:uire)?\(\s*|import\(\s*)["']semver(?:\/[^"']*)?["']/g;
-    for (const m of file.text.matchAll(re)) {
-      out.push({
-        rule: "npm-semver-import",
-        path: file.path,
-        line: lineOf(file.text, m.index),
-        excerpt: excerptAt(file.text, m.index),
-        fix: "use Bun.semver.order / Bun.semver.satisfies",
-      });
-    }
+    const visit = (node: ts.Node): void => {
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier !== undefined &&
+        ts.isStringLiteral(node.moduleSpecifier) &&
+        isSemverSpecifier(node.moduleSpecifier.text)
+      ) {
+        out.push(violationAt(file, sf, node, "npm-semver-import", fix));
+      } else if (
+        ts.isCallExpression(node) &&
+        isRequireLikeCallee(node.expression) &&
+        node.arguments[0] !== undefined
+      ) {
+        const specifier = stringText(node.arguments[0]);
+        if (specifier !== null && isSemverSpecifier(specifier)) {
+          out.push(violationAt(file, sf, node, "npm-semver-import", fix));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
     return out;
   }
 
@@ -291,19 +626,46 @@ export class AgentGuards {
     if (TEST_PATH.test(file.path)) return [];
     const code = isCode(file.path);
     if (!code && !isExecutedScriptSurface(file.path)) return [];
-    const re = code
-      ? /BUN_CONFIG_VERBOSE_FETCH["'\]]?\s*(?:=(?!=)|:)/g
-      : /(?:^|[\s;&(])(?:export\s+)?BUN_CONFIG_VERBOSE_FETCH=|BUN_CONFIG_VERBOSE_FETCH:\s/gm;
-    const out: AgentGuardViolation[] = [];
-    for (const m of file.text.matchAll(re)) {
-      out.push({
-        rule: "verbose-fetch-assignment",
-        path: file.path,
-        line: lineOf(file.text, m.index),
-        excerpt: excerptAt(file.text, m.index),
-        fix: "use --dry-run output or capture fixtures; verbose fetch prints credential headers",
-      });
+    const fix =
+      "use --dry-run output or capture fixtures; verbose fetch prints credential headers";
+    if (!code) {
+      const re =
+        /(?:^|[\s;&(])(?:export\s+)?BUN_CONFIG_VERBOSE_FETCH=|BUN_CONFIG_VERBOSE_FETCH:\s/gm;
+      const out: AgentGuardViolation[] = [];
+      for (const m of file.text.matchAll(re)) {
+        out.push({
+          rule: "verbose-fetch-assignment",
+          path: file.path,
+          line: lineOf(file.text, m.index),
+          excerpt: excerptAt(file.text, m.index),
+          fix,
+        });
+      }
+      return out;
     }
+    if (!file.text.includes("BUN_CONFIG_VERBOSE_FETCH")) return [];
+    const sf = parsedSource(file);
+    const out: AgentGuardViolation[] = [];
+    const visit = (node: ts.Node): void => {
+      const writes =
+        (ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          isVerboseFetchTarget(node.left)) ||
+        (ts.isPropertyAssignment(node) &&
+          propertyName(node.name) === "BUN_CONFIG_VERBOSE_FETCH") ||
+        ((ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
+          node.initializer !== undefined &&
+          ts.isIdentifier(node.name) &&
+          node.name.text === "BUN_CONFIG_VERBOSE_FETCH") ||
+        (ts.isPropertyDeclaration(node) &&
+          node.initializer !== undefined &&
+          propertyName(node.name) === "BUN_CONFIG_VERBOSE_FETCH");
+      if (writes) {
+        out.push(violationAt(file, sf, node, "verbose-fetch-assignment", fix));
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
     return out;
   }
 
@@ -441,21 +803,22 @@ export class AgentGuards {
    * the same pattern, so a gate built on it passes vacuously.
    */
   static bunGlobBraceSlash(file: AgentGuardFile): AgentGuardViolation[] {
-    if (!isCode(file.path)) return [];
+    if (!isCode(file.path) || !file.text.includes("Glob")) return [];
+    const sf = parsedSource(file);
+    const fix =
+      "scan one Glob per root (`for (const root of roots) new Bun.Glob(`${root}/**`)`); keep `/` out of brace alternatives";
     const out: AgentGuardViolation[] = [];
-    const re = /new\s+(?:Bun\.)?Glob\(\s*([`"'])((?:(?!\1).)*)\1/g;
-    for (const m of file.text.matchAll(re)) {
-      const pattern = m[2] ?? "";
-      const braces = pattern.replace(/\$\{[^}]*\}/g, "").match(/\{[^{}]*\}/g);
-      if (!braces?.some((b) => b.includes("/"))) continue;
-      out.push({
-        rule: "bun-glob-brace-slash",
-        path: file.path,
-        line: lineOf(file.text, m.index),
-        excerpt: excerptAt(file.text, m.index),
-        fix: "scan one Glob per root (`for (const root of roots) new Bun.Glob(`${root}/**`)`); keep `/` out of brace alternatives",
-      });
-    }
+    const visit = (node: ts.Node): void => {
+      if (ts.isNewExpression(node) && isGlobConstructor(node.expression)) {
+        const arg = node.arguments?.[0];
+        const pattern = arg === undefined ? null : globPatternText(arg);
+        if (pattern !== null && braceAlternativeHasSlash(pattern)) {
+          out.push(violationAt(file, sf, node, "bun-glob-brace-slash", fix));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
     return out;
   }
 
@@ -467,32 +830,140 @@ export class AgentGuards {
   static testRealKeychain(file: AgentGuardFile): AgentGuardViolation[] {
     if (!isCode(file.path) || !TEST_PATH.test(file.path)) return [];
     if (file.path.startsWith("tests/support/keychain_guard")) return [];
-    const patterns: RegExp[] = [
-      /\bBun\.secrets\.(?:get|set|delete)\s*\(/g,
-      /(?<!\bto(?:Be|Equal|StrictEqual)\()(?<=[(,]\s*)Bun\.secrets(?=\s*[,)])/g,
-      /=\s*Bun\.secrets\s*[;,)\n]/g,
-      /(?:\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync)\s*\(\s*\[?|\bcmd:\s*\[)\s*["'`](?:\/usr\/bin\/)?security\b/g,
-      /(?:\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(\s*\[?|\bcmd:\s*\[)\s*["'`](?:[\w./-]*\/)?op["'`]\s*,\s*\[?\s*["'`](?:read|run|inject|item|document|signin|whoami)["'`]/g,
-      /\b(?:exec|execSync)\s*\(\s*["'`]op\s+(?:read|run|inject|item)\b/g,
-      /\$`\s*(?:\/usr\/bin\/)?(?:security\s+[a-z]|op\s+(?:read|run|inject|item)\b)/g,
-    ];
     if (
-      /import\s*\{[^}]*\bsecrets\b[^}]*\}\s*from\s*["']bun["']/.test(file.text)
+      !file.text.includes("secrets") &&
+      !file.text.includes("security") &&
+      !file.text.includes("$`") &&
+      !file.text.includes('"op"') &&
+      !file.text.includes("'op'") &&
+      !file.text.includes("op ")
     ) {
-      patterns.push(/(?<![.\w])secrets\.(?:get|set|delete)\s*\(/g);
+      return [];
     }
+    const sf = parsedSource(file);
+    const fix =
+      "inject a fake provider (`{ get: async () => … }`) or a fake runner; the real keychain throws ERR_TEST_REAL_KEYCHAIN under bun test";
     const out: AgentGuardViolation[] = [];
-    for (const re of patterns) {
-      for (const m of file.text.matchAll(re)) {
-        out.push({
-          rule: "test-real-keychain",
-          path: file.path,
-          line: lineOf(file.text, m.index),
-          excerpt: excerptAt(file.text, m.index),
-          fix: "inject a fake provider (`{ get: async () => … }`) or a fake runner; the real keychain throws ERR_TEST_REAL_KEYCHAIN under bun test",
-        });
-      }
-    }
+    const seen = new Set<string>();
+    const push = (node: ts.Node): void => {
+      const hit = violationAt(file, sf, node, "test-real-keychain", fix);
+      const key = `${hit.line}:${hit.excerpt}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(hit);
+    };
+    const collect = (source: ts.SourceFile, nested: boolean): void => {
+      const imported = importedSecretLocals(source);
+      const bindings = nested
+        ? new Map<string, string>()
+        : scriptBindings(source);
+      const visit = (node: ts.Node): void => {
+        if (ts.isCallExpression(node)) {
+          const name = calleeName(node.expression);
+          if (
+            ts.isPropertyAccessExpression(node.expression) &&
+            KEYCHAIN_METHODS.has(node.expression.name.text)
+          ) {
+            const receiver = unwrapAst(node.expression.expression);
+            if (
+              isBunSecretsValue(node.expression.expression) ||
+              (ts.isIdentifier(receiver) && imported.has(receiver.text))
+            ) {
+              push(node);
+            }
+          }
+          if (name === null || !ASSERTION_CALLEES.has(name)) {
+            for (const arg of node.arguments) {
+              if (isBunSecretsValue(arg)) push(node);
+            }
+          }
+          if (name !== null && SPAWN_CALLEES.has(name)) {
+            const first = node.arguments[0];
+            if (first !== undefined) {
+              const literal = stringText(first);
+              const execString =
+                (name === "exec" || name === "execSync") &&
+                literal !== null &&
+                /^op\s+(?:read|run|inject|item)\b/.test(literal);
+              if (
+                (literal !== null && isSecurityCommand(literal)) ||
+                execString
+              ) {
+                push(node);
+              }
+              const list = commandList(first);
+              if (list !== null && commandListIsKeychain(list)) push(node);
+              const init = unwrapAst(first);
+              if (ts.isObjectLiteralExpression(init)) {
+                for (const prop of init.properties) {
+                  if (
+                    ts.isPropertyAssignment(prop) &&
+                    propertyName(prop.name) === "cmd"
+                  ) {
+                    const cmd = commandList(prop.initializer);
+                    if (cmd !== null && commandListIsKeychain(cmd)) push(node);
+                  }
+                }
+              }
+            }
+          }
+          if (!nested) {
+            for (const script of executedScripts(node, bindings)) {
+              const nestedFile = ts.createSourceFile(
+                file.path,
+                script,
+                ts.ScriptTarget.Latest,
+                true,
+                ts.ScriptKind.TS,
+              );
+              const before = out.length;
+              collect(nestedFile, true);
+              if (out.length > before) push(node);
+            }
+          }
+        } else if (
+          ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          isBunSecretsValue(node.right)
+        ) {
+          push(node);
+        } else if (
+          (ts.isVariableDeclaration(node) ||
+            ts.isPropertyDeclaration(node) ||
+            ts.isParameter(node)) &&
+          node.initializer !== undefined &&
+          isBunSecretsValue(node.initializer)
+        ) {
+          push(node);
+        } else if (
+          ts.isPropertyAssignment(node) &&
+          propertyName(node.name) === "cmd"
+        ) {
+          const cmd = commandList(node.initializer);
+          if (cmd !== null && commandListIsKeychain(cmd)) push(node);
+        } else if (
+          ts.isTaggedTemplateExpression(node) &&
+          ts.isIdentifier(node.tag) &&
+          node.tag.text === "$"
+        ) {
+          const raw = ts.isNoSubstitutionTemplateLiteral(node.template)
+            ? node.template.text
+            : node.template.head.text +
+              node.template.templateSpans
+                .map((span) => span.literal.text)
+                .join("");
+          if (
+            /(?:\/usr\/bin\/)?security\s+[a-z]/.test(raw) ||
+            /(?:\/usr\/bin\/)?op\s+(?:read|run|inject|item)\b/.test(raw)
+          ) {
+            push(node);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    };
+    collect(sf, false);
     return out.sort((a, b) => a.line - b.line);
   }
 

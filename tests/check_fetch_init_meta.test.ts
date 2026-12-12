@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { auditContent } from "../bin/check-fetch-init.ts";
 
 /**
  * Gate Integrity Meta-Test:
@@ -418,6 +419,29 @@ export async function badR2Calls(r2Endpoint: string) {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  test("a comment, a string, and a local fetch helper are not request inits", () => {
+    const source = `
+      // method: "post"
+      // body: new Uint8Array([1])
+      // fetch("s3://bucket/key")
+      const note = 'method: "post"; body: { unstringified: true }; fetch("s3://bucket/key")';
+      function fetch(input: string): string {
+        return input;
+      }
+      export async function ok(url: string): Promise<Response> {
+        return globalThis.fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ok: true }),
+        });
+      }
+    `;
+    const result = auditContent(source, "lib/not_a_request.ts");
+    expect(result.violations).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.fetchCount).toBe(1);
   });
 
   test("detects weak ETags in If-Match and virtualHostedStyle: true on Bun.S3Client", async () => {

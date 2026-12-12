@@ -6,7 +6,7 @@ import { join } from "node:path";
 /**
  * The flags CLI's `--source file` path: a recorded getBetTicker capture is parsed into the same
  * wide records the rules evaluate, and the HTML table is refused because it carries no account
- * identity. Also pins the `kalshi` arming report: unarmed is the normal state in this checkout,
+ * identity. Also pins the `kalshi` arming report with an empty credential provider,
  * and no order path is reachable from the CLI.
  */
 
@@ -20,6 +20,20 @@ const HTML_FIXTURE = join(import.meta.dir, "fixtures/bet-ticker.html");
 const TMP = mkdtempSync(join(tmpdir(), "bet-flags-file-"));
 afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
+// Use the production provider seam in the child; the real keychain guard stays installed.
+const EMPTY_KEYCHAIN_PRELOAD = join(TMP, "empty-keychain.ts");
+writeFileSync(
+  EMPTY_KEYCHAIN_PRELOAD,
+  `import { setSecretsProviderForTests } from ${JSON.stringify(join(ROOT, "lib/secrets.ts"))};
+setSecretsProviderForTests({ get: async ({ service, name }) => {
+  if (service !== "com.bookdeskops.sportsdesk" || name !== "kalshi-api-key-id") {
+    throw new Error("unexpected fixture credential lookup");
+  }
+  process.stderr.write("fixture: empty Kalshi keychain read\\n");
+  return null;
+} });`,
+);
+
 interface Run {
   readonly code: number;
   readonly stdout: string;
@@ -27,11 +41,19 @@ interface Run {
 }
 
 async function run(args: string[]): Promise<Run> {
-  const proc = Bun.spawn(["bun", CLI, ...args], {
+  const preload =
+    args[0] === "kalshi" ? ["--preload", EMPTY_KEYCHAIN_PRELOAD] : [];
+  const proc = Bun.spawn(["bun", "--no-env-file", ...preload, CLI, ...args], {
     stdout: "pipe",
     stderr: "pipe",
     cwd: ROOT,
-    env: { ...Bun.env, EXECUTION_LIVE: "", EXECUTION_MODE: "" },
+    env: {
+      ...Bun.env,
+      EXECUTION_LIVE: "",
+      EXECUTION_MODE: "",
+      KALSHI_API_KEY_ID: "",
+      KALSHI_PRIVATE_KEY_PATH: "",
+    },
   });
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,
@@ -154,7 +176,7 @@ describe("alert from a capture file", () => {
 });
 
 describe("kalshi arming report", () => {
-  test("is unarmed in a checkout with no credentials or live env, with exact reasons", async () => {
+  test("is unarmed with an empty credential provider and no live env, with exact reasons", async () => {
     const result = await run(["kalshi", "--json"]);
     expect(result.code).toBe(3);
     const payload = json(result);
@@ -166,7 +188,16 @@ describe("kalshi arming report", () => {
     ] as Record<string, unknown>;
     expect(arming["armed"]).toBe(false);
     expect(arming["mode"]).toBe("paper");
-    expect(Array.isArray(arming["blockingReasons"])).toBe(true);
+    expect(arming["credentialsReady"]).toBe(false);
+    expect(arming["readiness"]).toBe("api_key_id_missing");
+    expect(arming["blockingReasons"]).toEqual([
+      "credentials: api_key_id_missing",
+      "EXECUTION_LIVE is not 1",
+      "EXECUTION_MODE is paper",
+    ]);
+    expect(result.stderr.split("\n")[0]).toBe(
+      "fixture: empty Kalshi keychain read",
+    );
     expect(JSON.stringify(arming)).not.toContain("PRIVATE KEY");
   });
 

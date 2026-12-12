@@ -48,6 +48,15 @@ describe("secret manifest invariants", () => {
     );
   });
 
+  test("ledger writes stay outside shared keychain lookup and child injection", () => {
+    const token = getSecretsForGroup("ledger").find(
+      (entry) => entry.envName === "LEDGER_WRITE_TOKEN",
+    );
+    expect(token?.keychainName).toBeNull();
+    expect(token?.inject).toBe(false);
+    expect(SECRET_ENV_NAMES).not.toContain("LEDGER_WRITE_TOKEN");
+  });
+
   test("an alias never shadows another entry", () => {
     const names = SECRET_MANIFEST.map((secret) => secret.envName as string);
     for (const secret of SECRET_MANIFEST) {

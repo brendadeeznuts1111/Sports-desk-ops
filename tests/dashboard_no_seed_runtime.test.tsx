@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import React from "react";
+import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App, PROFILES_UNAVAILABLE_REASON } from "../packages/ui/src/App.tsx";
 import {
@@ -31,8 +32,52 @@ const RUNTIME_GLOBS = [
   "cli/**/*.ts",
   "bin/**/*.ts",
 ];
-const IMPORT_SPECIFIER =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+/** Import, export, dynamic `import()`, and `require()` specifiers. Comments and strings are not imports. */
+export function moduleSpecifiers(source: string, file: string): string[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+  const specs: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specs.push(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) && node.arguments[0] !== undefined) {
+      const callee = node.expression;
+      const dynamic =
+        callee.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(callee) && callee.text === "require");
+      const arg = node.arguments[0];
+      if (dynamic && ts.isStringLiteralLike(arg)) specs.push(arg.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return specs;
+}
+
+function isForbiddenRuntimeSpecifier(specifier: string): boolean {
+  return (
+    /(^|\/)tests\//.test(specifier) ||
+    /showcase[_-]data|dashboard_ui_fixtures/.test(specifier)
+  );
+}
 
 async function runtimeSources(): Promise<Map<string, string>> {
   const sources = new Map<string, string>();
@@ -88,17 +133,32 @@ describe("runtime and UI code never carry seed or fixture data", () => {
   test("no runtime module imports from tests/ or the removed showcase module", async () => {
     const offenders: string[] = [];
     for (const [rel, text] of await runtimeSources()) {
-      for (const match of text.matchAll(IMPORT_SPECIFIER)) {
-        const specifier = match[1] ?? "";
-        if (
-          /(^|\/)tests\//.test(specifier) ||
-          /showcase[_-]data|dashboard_ui_fixtures/.test(specifier)
-        ) {
+      for (const specifier of moduleSpecifiers(text, rel)) {
+        if (isForbiddenRuntimeSpecifier(specifier)) {
           offenders.push(`${rel} -> ${specifier}`);
         }
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  test("a comment, a string, and a local helper are not imports of test fixtures", () => {
+    const source = [
+      '// import "../tests/fixtures/dashboard_ui_fixtures.ts"',
+      "const note = 'from \"tests/showcase_data\"';",
+      "function tests(): string { return note; }",
+      "export const value = tests();",
+    ].join("\n");
+    expect(
+      moduleSpecifiers(source, "lib/ok.ts").filter(isForbiddenRuntimeSpecifier),
+    ).toEqual([]);
+    const imported =
+      'import { row } from "../tests/fixtures/dashboard_ui_fixtures.ts";\nexport const rowCopy = row;\n';
+    expect(
+      moduleSpecifiers(imported, "lib/bad.ts").some(
+        isForbiddenRuntimeSpecifier,
+      ),
+    ).toBe(true);
   });
 
   test("UI and backend sources contain none of the synthetic fixture rows", async () => {

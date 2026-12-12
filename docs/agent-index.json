@@ -3,7 +3,7 @@
     "doc": 121,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 24,
+    "runbook": 26,
     "script": 419,
     "skill": 11
   },
@@ -6081,6 +6081,40 @@
       "surface": "runbook"
     },
     {
+      "id": "runbook:docs/runbooks/graded_archive.md",
+      "keywords": [
+        "any",
+        "archive",
+        "archivepreview",
+        "archives",
+        "before",
+        "bookledger",
+        "both",
+        "bypasses",
+        "captures",
+        "changing",
+        "collector",
+        "configuration",
+        "dashboard",
+        "docs",
+        "dry",
+        "feeds",
+        "graded",
+        "graded_archive",
+        "hashes",
+        "inputs",
+        "ledger",
+        "only",
+        "post",
+        "prune"
+      ],
+      "kind": "runbook",
+      "name": "Recover the graded inputs for a BookLedger publish",
+      "path": "docs/runbooks/graded_archive.md",
+      "summary": "Recover the graded inputs for a BookLedger publish — The publisher archives both captures before any ledger POST. Prune-only bypasses the archive. A dry run reports hashes under `archivePreview` without changing R2, t...",
+      "surface": "runbook"
+    },
+    {
       "id": "runbook:docs/runbooks/live_desk_reads_runbook.md",
       "keywords": [
         "activating",
@@ -6194,6 +6228,7 @@
         "every",
         "four",
         "github",
+        "gslive",
         "heads",
         "keys",
         "min",
@@ -6201,12 +6236,11 @@
         "r2",
         "r2-staleness-alert",
         "r2_staleness_alert",
-        "repo",
-        "required",
+        "recover",
+        "reports",
         "runbook",
         "runbooks",
         "runs",
-        "secrets",
         "set",
         "staleness"
       ],
@@ -6248,6 +6282,36 @@
       "name": "Refresh retained customer history on the collector schedule",
       "path": "docs/runbooks/refresh_customer_history.md",
       "summary": "Refresh retained customer history on the collector schedule — The webview daemon owns `sched_customer_history_15m`, at :12, :27, :42 and :57",
+      "surface": "runbook"
+    },
+    {
+      "id": "runbook:docs/runbooks/session_health_service.md",
+      "keywords": [
+        "--no-env-file",
+        "bun",
+        "checkout",
+        "docs",
+        "env",
+        "file",
+        "health",
+        "listener",
+        "loopback",
+        "no",
+        "run",
+        "runbook",
+        "runbooks",
+        "scripts",
+        "serve",
+        "serve_session_health",
+        "service",
+        "session",
+        "session_health_service",
+        "ts"
+      ],
+      "kind": "runbook",
+      "name": "Loopback session health",
+      "path": "docs/runbooks/session_health_service.md",
+      "summary": "Loopback session health — Run `bun --no-env-file scripts/serve_session_health.ts` from the checkout. The listener",
       "surface": "runbook"
     },
     {
@@ -15217,5 +15281,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 669
+  "totalEntries": 671
 }

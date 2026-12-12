@@ -15,9 +15,9 @@
  * 11. Warn on `Connection: close` (and `keepalive: false` outside R2 endpoints) in RequestInit
  * 12. Forbid weak ETags (`W/"..."`) in `If-Match`/`If-None-Match` and `virtualHostedStyle: true` on `Bun.S3Client`
  *
- * Also counts and surfaces dynamic `fetch()` init call sites (`fetch(url, initVar)`,
- * `fetch(url, makeInit())`, `fetch(url, cond ? a : b)`, `{ ...spread }`) so blind spots are
- * visible rather than silent.
+ * Call sites and object-literal properties are read from the TypeScript AST. A comment, a string
+ * literal, or a local helper named `fetch` is not a request. Dynamic and spread inits stay
+ * visible as skipped blind spots; their own literal properties are still inspected.
  *
  * Allowlist:
  * - Test files (*.test.ts, *.test.js, test/**, tests/**) are exempt.
@@ -27,6 +27,7 @@
 
 import path from "node:path";
 import { parseArgs } from "node:util";
+import ts from "typescript";
 import { listSourceFiles } from "../lib/source_files.ts";
 
 const { values, positionals } = parseArgs({
@@ -36,30 +37,34 @@ const { values, positionals } = parseArgs({
 const ROOT = path.resolve(positionals[0] ?? path.join(import.meta.dir, ".."));
 const isVerbose = values.verbose;
 
-const FETCH_CALL_RE = /\bfetch\s*\(/g;
-const METHOD_LOWERCASE_RE =
-  /\bmethod\s*:\s*["'](delete|get|head|options|post|put|patch)["']/;
+const LOWERCASE_METHODS = new Set([
+  "delete",
+  "get",
+  "head",
+  "options",
+  "post",
+  "put",
+  "patch",
+]);
+const BUFFER_CTORS = new Set([
+  "Uint8Array",
+  "Uint8ClampedArray",
+  "Int8Array",
+  "Uint16Array",
+  "Int16Array",
+  "Uint32Array",
+  "Int32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "ArrayBuffer",
+  "DataView",
+]);
 const URL_CREDENTIALS_RE = /https?:\/\/[^"'\s/:]+:[^"'\s/@]+@[^"'\s/]+/;
-const OBJECT_BODY_PROPERTY_RE =
-  /(?<!let\s)(?<!const\s)(?<!var\s)(?<!interface\s)(?<!type\s)\bbody\s*:\s*\{[^}]*\}/;
-// A `--body` flag declared in a util.parseArgs options table, not a RequestInit body.
-const PARSE_ARGS_OPTION_RE =
-  /\bbody\s*:\s*\{\s*type\s*:\s*["'](?:string|boolean)["']/;
-const BUFFER_BODY_RE =
-  /\bbody\s*:\s*(?:new\s+(?:Uint8Array|Uint8ClampedArray|Int8Array|Uint16Array|Int16Array|Uint32Array|Int32Array|Float32Array|Float64Array|BigInt64Array|BigUint64Array|ArrayBuffer|DataView)|Buffer\.(?:from|alloc))/;
-const BLOB_BODY_RE = /\bbody\s*:\s*new\s+Blob\s*\(/;
-const FORMDATA_BODY_RE = /\bbody\s*:\s*(?:new\s+FormData\s*\(|formData\b|fd\b)/;
-const STRING_BODY_RE = /(?<!\.)\bbody\s*:\s*(?:JSON\.stringify\s*\(|["'`])/;
-const STREAM_BODY_RE =
-  /(?<!\.)\bbody\s*:\s*(?:new\s+ReadableStream\b|[^\n,}]+\.stream\s*\(|[^\n,}]+\.body\b)/;
 const R2_ENDPOINT_RE =
   /r2\.cloudflarestorage\.com|\$\{endpoint\.origin\}|\br2endpoint\b|\br2url\b|\br2_endpoint\b/;
-const R2_FETCH_CALL_RE = /\b(?:fetch|doFetch)\s*\(/;
-const S3_URL_FETCH_RE = /\bfetch\s*\(\s*["'`]s3:\/\//;
-const CONNECTION_CLOSE_OR_KEEPALIVE_RE =
-  /["']?connection["']?\s*:\s*["']close["']|\bkeepalive\s*:\s*false\b/i;
-const DYNAMIC_FETCH_INIT_RE = /\bfetch\s*\(\s*[^,)]+,\s*(?![{\s])/;
-const SPREAD_INIT_RE = /\bfetch\s*\(\s*[^,)]+,\s*\{\s*\.\.\./;
+const REQUEST_SHAPE = new Set(["method", "headers", "keepalive", "proxy"]);
 
 function isTestOrDoc(relPath: string): boolean {
   const norm = relPath.replace(/\\/g, "/");
@@ -83,42 +88,413 @@ interface AuditResult {
   readonly skippedDynamicInit: number;
 }
 
-/**
- * Extract the lowercased non-comment lines belonging to the enclosing RequestInit object around
- * `idx`, stopping at prior statement boundaries (`});` or `fetch(`/`new Request(`) so adjacent
- * requests never bleed headers into each other.
- */
-function extractRequestInitWindow(
-  lines: readonly string[],
-  idx: number,
-): string {
-  let start = idx;
-  for (let i = idx - 1; i >= Math.max(0, idx - 10); i--) {
-    const trimmed = lines[i]!.trim();
-    if (/^\}\s*\)\s*;?$/.test(trimmed)) break;
-    start = i;
-    if (/\bfetch\s*\(|\bnew\s+Request\s*\(/.test(trimmed)) break;
+function scriptKind(filePath: string): ts.ScriptKind {
+  if (filePath.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (filePath.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (
+    filePath.endsWith(".ts") ||
+    filePath.endsWith(".mts") ||
+    filePath.endsWith(".cts")
+  ) {
+    return ts.ScriptKind.TS;
   }
-  let end = idx + 1;
-  for (let i = idx + 1; i < Math.min(lines.length, idx + 6); i++) {
-    const trimmed = lines[i]!.trim();
-    end = i + 1;
-    if (/^\}\s*\)\s*;?$/.test(trimmed)) break;
-  }
-  return lines
-    .slice(start, end)
-    .filter(
-      (candidate) =>
-        !candidate.trim().startsWith("//") && !candidate.trim().startsWith("*"),
-    )
-    .join("\n")
-    .toLowerCase();
+  return ts.ScriptKind.JS;
 }
 
-function auditContent(content: string, relPath: string): AuditResult {
-  const fetchMatches = content.match(FETCH_CALL_RE) || [];
-  const fetchCount = fetchMatches.length;
+function unwrap(expr: ts.Expression): ts.Expression {
+  let current = expr;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isAwaitExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
 
+function propName(name: ts.PropertyName): string | null {
+  if (
+    ts.isIdentifier(name) ||
+    ts.isStringLiteral(name) ||
+    ts.isNumericLiteral(name) ||
+    ts.isNoSubstitutionTemplateLiteral(name)
+  ) {
+    return name.text;
+  }
+  if (
+    ts.isComputedPropertyName(name) &&
+    ts.isStringLiteralLike(name.expression)
+  ) {
+    return name.expression.text;
+  }
+  return null;
+}
+
+function calleeName(expr: ts.Expression): string | null {
+  const inner = unwrap(expr);
+  if (ts.isIdentifier(inner)) return inner.text;
+  if (ts.isPropertyAccessExpression(inner)) return inner.name.text;
+  if (
+    ts.isElementAccessExpression(inner) &&
+    ts.isStringLiteralLike(inner.argumentExpression)
+  ) {
+    return inner.argumentExpression.text;
+  }
+  return null;
+}
+
+function lineOf(sf: ts.SourceFile, node: ts.Node): number {
+  return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+}
+
+function isContentTypeName(name: string): boolean {
+  return name.toLowerCase().replaceAll("-", "") === "contenttype";
+}
+
+function isFetchCall(expr: ts.Expression): boolean {
+  return calleeName(expr) === "fetch";
+}
+
+function isFetchOrDoFetch(expr: ts.Expression): boolean {
+  const name = calleeName(expr);
+  return name === "fetch" || name === "doFetch";
+}
+
+function isRequestConstructor(expr: ts.Expression): boolean {
+  return calleeName(expr) === "Request";
+}
+
+function objectLiteral(expr: ts.Expression): ts.ObjectLiteralExpression | null {
+  const inner = unwrap(expr);
+  return ts.isObjectLiteralExpression(inner) ? inner : null;
+}
+
+function propertyInit(
+  obj: ts.ObjectLiteralExpression,
+  name: string,
+): ts.Expression | null {
+  for (const prop of obj.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    if (propName(prop.name) === name) return prop.initializer;
+  }
+  return null;
+}
+
+function identName(expr: ts.Expression): string | null {
+  const inner = unwrap(expr);
+  return ts.isIdentifier(inner) ? inner.text : null;
+}
+
+function isJsonStringify(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  return (
+    ts.isCallExpression(inner) &&
+    ts.isPropertyAccessExpression(inner.expression) &&
+    inner.expression.name.text === "stringify" &&
+    identName(inner.expression.expression) === "JSON"
+  );
+}
+
+function isStringLikeBody(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  return (
+    ts.isStringLiteralLike(inner) ||
+    ts.isTemplateExpression(inner) ||
+    isJsonStringify(expr)
+  );
+}
+
+function isBufferBody(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  if (ts.isNewExpression(inner)) {
+    const name = identName(inner.expression);
+    return name !== null && BUFFER_CTORS.has(name);
+  }
+  if (
+    ts.isCallExpression(inner) &&
+    ts.isPropertyAccessExpression(inner.expression)
+  ) {
+    const name = inner.expression.name.text;
+    return (
+      (name === "from" || name === "alloc") &&
+      identName(inner.expression.expression) === "Buffer"
+    );
+  }
+  return false;
+}
+
+function isBlobBody(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  return ts.isNewExpression(inner) && calleeName(inner.expression) === "Blob";
+}
+
+function isStreamBody(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  if (
+    ts.isNewExpression(inner) &&
+    calleeName(inner.expression) === "ReadableStream"
+  ) {
+    return true;
+  }
+  if (
+    ts.isCallExpression(inner) &&
+    ts.isPropertyAccessExpression(inner.expression) &&
+    inner.expression.name.text === "stream"
+  ) {
+    return true;
+  }
+  return ts.isPropertyAccessExpression(inner) && inner.name.text === "body";
+}
+
+function isFormDataConstruction(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  return (
+    ts.isNewExpression(inner) && calleeName(inner.expression) === "FormData"
+  );
+}
+
+function formDataNames(sf: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer !== undefined &&
+      isFormDataConstruction(node.initializer)
+    ) {
+      names.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return names;
+}
+
+function isFormDataBody(
+  expr: ts.Expression,
+  formData: ReadonlySet<string>,
+): boolean {
+  if (isFormDataConstruction(expr)) return true;
+  const inner = unwrap(expr);
+  if (!ts.isIdentifier(inner)) return false;
+  return inner.text === "formData" || formData.has(inner.text);
+}
+
+function objectHasContentType(obj: ts.ObjectLiteralExpression): boolean {
+  for (const prop of obj.properties) {
+    if (ts.isSpreadAssignment(prop)) continue;
+    if (ts.isPropertyAssignment(prop)) {
+      const name = propName(prop.name);
+      if (name !== null && isContentTypeName(name)) return true;
+    }
+  }
+  return false;
+}
+
+interface HeaderFacts {
+  readonly external: boolean;
+  readonly hasContentType: boolean;
+}
+
+function headerFacts(obj: ts.ObjectLiteralExpression): HeaderFacts {
+  let external = false;
+  let hasContentType = objectHasContentType(obj);
+  for (const prop of obj.properties) {
+    if (ts.isSpreadAssignment(prop)) continue;
+    if (
+      ts.isShorthandPropertyAssignment(prop) &&
+      prop.name.text === "headers"
+    ) {
+      external = true;
+      continue;
+    }
+    if (!ts.isPropertyAssignment(prop) || propName(prop.name) !== "headers") {
+      continue;
+    }
+    const init = unwrap(prop.initializer);
+    if (ts.isObjectLiteralExpression(init)) {
+      if (objectHasContentType(init)) hasContentType = true;
+      continue;
+    }
+    if (ts.isNewExpression(init) && calleeName(init.expression) === "Headers") {
+      const arg = init.arguments?.[0];
+      const literal = arg === undefined ? null : objectLiteral(arg);
+      if (literal !== null && objectHasContentType(literal)) {
+        hasContentType = true;
+      } else {
+        external = true;
+      }
+      continue;
+    }
+    external = true;
+  }
+  return { external, hasContentType };
+}
+
+function hasUnsignedPayload(obj: ts.ObjectLiteralExpression): boolean {
+  const seen = (value: string): boolean =>
+    value.toLowerCase().includes("unsigned-payload");
+  for (const prop of obj.properties) {
+    if (!ts.isPropertyAssignment(prop)) continue;
+    const name = propName(prop.name);
+    if (name !== null && seen(name)) return true;
+    const init = unwrap(prop.initializer);
+    if (ts.isStringLiteralLike(init) && seen(init.text)) return true;
+    if (ts.isObjectLiteralExpression(init) && hasUnsignedPayload(init)) {
+      return true;
+    }
+    if (
+      ts.isNewExpression(init) &&
+      calleeName(init.expression) === "Headers" &&
+      init.arguments?.[0] !== undefined
+    ) {
+      const literal = objectLiteral(init.arguments[0]);
+      if (literal !== null && hasUnsignedPayload(literal)) return true;
+    }
+  }
+  return false;
+}
+
+function methodLiteral(obj: ts.ObjectLiteralExpression): string | null {
+  const init = propertyInit(obj, "method");
+  if (init === null) return null;
+  const inner = unwrap(init);
+  return ts.isStringLiteralLike(inner) ? inner.text : null;
+}
+
+function hasProxyFalse(obj: ts.ObjectLiteralExpression): boolean {
+  const init = propertyInit(obj, "proxy");
+  if (init === null) return false;
+  return unwrap(init).kind === ts.SyntaxKind.FalseKeyword;
+}
+
+function isR2Text(text: string): boolean {
+  return R2_ENDPOINT_RE.test(text.toLowerCase());
+}
+
+function fileBuildsRequests(sf: ts.SourceFile): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isCallExpression(node) && isFetchCall(node.expression)) found = true;
+    if (ts.isNewExpression(node) && isRequestConstructor(node.expression)) {
+      found = true;
+    }
+    if (ts.isIdentifier(node) && node.text === "RequestInit") found = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+function usesR2S3Client(sf: ts.SourceFile): boolean {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text.includes("r2_s3_client")
+    ) {
+      found = true;
+    }
+    if (ts.isStringLiteralLike(node) && node.text.includes("r2_s3_client")) {
+      found = true;
+    }
+    if (ts.isIdentifier(node) && node.text.includes("r2_s3_client"))
+      found = true;
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+function isDirectInit(node: ts.ObjectLiteralExpression): boolean {
+  let current: ts.Node = node;
+  while (
+    ts.isAsExpression(current.parent) ||
+    ts.isSatisfiesExpression(current.parent) ||
+    ts.isParenthesizedExpression(current.parent) ||
+    ts.isNonNullExpression(current.parent)
+  ) {
+    current = current.parent;
+  }
+  const parent = current.parent;
+  if (ts.isNewExpression(parent) && isRequestConstructor(parent.expression)) {
+    return parent.arguments?.[1] === current;
+  }
+  if (ts.isCallExpression(parent) && isFetchOrDoFetch(parent.expression)) {
+    return parent.arguments[1] === current;
+  }
+  return false;
+}
+
+function isRequestInitObject(node: ts.ObjectLiteralExpression): boolean {
+  if (isDirectInit(node)) return true;
+  for (const prop of node.properties) {
+    if (ts.isPropertyAssignment(prop)) {
+      const name = propName(prop.name);
+      if (name !== null && REQUEST_SHAPE.has(name)) return true;
+    }
+    if (
+      ts.isShorthandPropertyAssignment(prop) &&
+      REQUEST_SHAPE.has(prop.name.text)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function leadingSpread(obj: ts.ObjectLiteralExpression): boolean {
+  const first = obj.properties[0];
+  return first !== undefined && ts.isSpreadAssignment(first);
+}
+
+function callTextIsR2(node: ts.Node, sf: ts.SourceFile): boolean {
+  let current: ts.Node | undefined = node;
+  while (current !== undefined) {
+    if (
+      (ts.isCallExpression(current) && isFetchOrDoFetch(current.expression)) ||
+      (ts.isNewExpression(current) && isRequestConstructor(current.expression))
+    ) {
+      return isR2Text(current.getText(sf));
+    }
+    current = current.parent;
+  }
+  return isR2Text(node.getText(sf));
+}
+
+function stringParts(node: ts.Node): string[] {
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (!ts.isTemplateExpression(node)) return [];
+  const parts = [node.head.text];
+  for (const span of node.templateSpans) parts.push(span.literal.text);
+  return parts;
+}
+
+/**
+ * AST audit of one source file. Test and doc paths still count `fetch()` calls and
+ * report no violations, matching the historical gate.
+ */
+export function auditContent(content: string, relPath: string): AuditResult {
+  const sf = ts.createSourceFile(
+    relPath,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(relPath),
+  );
+  let fetchCount = 0;
+  const countVisit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && isFetchCall(node.expression)) fetchCount++;
+    ts.forEachChild(node, countVisit);
+  };
+  countVisit(sf);
   if (isTestOrDoc(relPath)) {
     return { violations: [], warnings: [], fetchCount, skippedDynamicInit: 0 };
   }
@@ -126,238 +502,190 @@ function auditContent(content: string, relPath: string): AuditResult {
   const violations: string[] = [];
   const warnings: string[] = [];
   let skippedDynamicInit = 0;
-  const usesR2S3Client = content.includes("r2_s3_client");
-  const lines = content.split("\n");
-  // `body: {...}` is only a request body where requests are built; elsewhere it is any object
-  // key, e.g. a `parseArgs` option spec `body: { type: "string" }`.
-  const buildsRequests =
-    fetchCount > 0 || /\bnew\s+Request\s*\(|\bRequestInit\b/.test(content);
+  const buildsRequests = fileBuildsRequests(sf);
+  const formData = formDataNames(sf);
+  const r2Client = usesR2S3Client(sf);
+  const push = (node: ts.Node, message: string): void => {
+    violations.push(`Line ${lineOf(sf, node)}: ${message}`);
+  };
+  const warn = (node: ts.Node, message: string): void => {
+    warnings.push(`Line ${lineOf(sf, node)}: ${message}`);
+  };
 
-  for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx]!;
-    const stripped = line.trim();
-    if (
-      stripped.startsWith("//") ||
-      stripped.startsWith("*") ||
-      stripped.startsWith("/*")
-    ) {
-      continue;
-    }
-
-    // Track dynamic/spread fetch init blind spots explicitly so skips are never silent
-    if (DYNAMIC_FETCH_INIT_RE.test(line) || SPREAD_INIT_RE.test(line)) {
-      skippedDynamicInit++;
-    }
-
-    // 1. Lowercase method literal in request options
-    const methodMatch = line.match(METHOD_LOWERCASE_RE);
-    if (methodMatch) {
-      violations.push(
-        `Line ${idx + 1}: Lowercase HTTP method '${methodMatch[1]}' in request options. Use explicit uppercase.`,
-      );
-    }
-
-    // 2. URL credentials in production code
-    const credMatch = line.match(URL_CREDENTIALS_RE);
-    if (credMatch) {
-      violations.push(
-        `Line ${idx + 1}: URL-embedded credentials found ('${credMatch[0]}'). Use explicit Authorization headers.`,
-      );
-    }
-
-    // 3. BufferSource without Content-Type
-    if (BUFFER_BODY_RE.test(line)) {
-      const start = Math.max(0, idx - 4);
-      const end = Math.min(lines.length, idx + 4);
-      const block = lines
-        .slice(start, end)
-        .filter(
-          (candidate) =>
-            !candidate.trim().startsWith("//") &&
-            !candidate.trim().startsWith("*"),
-        )
-        .join("\n")
-        .toLowerCase();
-      if (!block.includes("content-type")) {
-        violations.push(
-          `Line ${idx + 1}: BufferSource body without explicit Content-Type in request init.`,
+  const visit = (node: ts.Node): void => {
+    for (const part of stringParts(node)) {
+      const cred = URL_CREDENTIALS_RE.exec(part);
+      if (cred !== null) {
+        push(
+          node,
+          `URL-embedded credentials found ('${cred[0]}'). Use explicit Authorization headers.`,
         );
+        break;
       }
     }
 
-    // 4. Plain object body in fetch init
+    if (ts.isCallExpression(node) && isFetchCall(node.expression)) {
+      const init = node.arguments[1];
+      if (init !== undefined) {
+        const literal = objectLiteral(init);
+        if (literal === null || leadingSpread(literal)) skippedDynamicInit++;
+      }
+      if (r2Client) {
+        const url = node.arguments[0];
+        const urlText = url === undefined ? "" : stringParts(url).join("");
+        if (urlText.startsWith("s3://")) {
+          push(
+            node,
+            'fetch("s3:" + "//...") is forbidden in modules using r2_s3_client.ts (use R2S3Client methods instead).',
+          );
+        }
+      }
+    }
+
     if (
       buildsRequests &&
-      OBJECT_BODY_PROPERTY_RE.test(line) &&
-      !PARSE_ARGS_OPTION_RE.test(line)
+      ts.isCallExpression(node) &&
+      isFetchOrDoFetch(node.expression)
     ) {
-      // `body:` is a request body only when it sits in a RequestInit: a sibling `method`/
-      // `headers`, a `RequestInit` annotation, or the `fetch(`/`new Request(` call itself. A
-      // result object such as `{ status: 502, body: {...} }` in a file that also makes requests
-      // is not one, and flagging it turns a handler return type into a false positive
-      // (services/sportsdesk_webview_server.ts: xmlOddsSoaHttpResult).
-      const context = lines
-        .slice(Math.max(0, idx - 6), idx + 1)
-        .filter(
-          (candidate) =>
-            !candidate.trim().startsWith("//") &&
-            !candidate.trim().startsWith("*"),
-        )
-        .join("\n")
-        .toLowerCase();
-      const inRequestInit =
-        /\bmethod\s*:|\bheaders\s*:|\brequestinit\b|\bfetch\s*\(|\bnew\s+request\s*\(/.test(
-          context,
-        );
+      const init = node.arguments[1];
+      const literal = init === undefined ? null : objectLiteral(init);
       if (
-        inRequestInit &&
-        !stripped.endsWith(";") &&
-        !line.toLowerCase().includes("json.stringify") &&
-        !line.includes("type ") &&
-        !line.includes("let ")
+        literal !== null &&
+        isR2Text(node.getText(sf)) &&
+        !hasProxyFalse(literal)
       ) {
-        violations.push(
-          `Line ${idx + 1}: Plain object literal passed to body (WebIDL coerces to [object Object]).`,
+        push(
+          node,
+          "R2 fetch/doFetch call missing `proxy: false` (ambient HTTP_PROXY/HTTPS_PROXY can hijack or fail SigV4).",
         );
       }
     }
 
-    // 5. Blob body on PUT (breaks SigV4 via Bun charset normalization) or without Content-Type
-    if (buildsRequests && BLOB_BODY_RE.test(line)) {
-      const block = extractRequestInitWindow(lines, idx);
-      if (/\bmethod\s*:\s*["']put["']/.test(block)) {
-        violations.push(
-          `Line ${idx + 1}: Blob passed directly to PUT body (pre-read to Uint8Array with explicit Content-Type).`,
-        );
-      } else if (!block.includes("content-type")) {
-        violations.push(
-          `Line ${idx + 1}: Blob body without explicit Content-Type in request init.`,
-        );
-      }
+    if (ts.isObjectLiteralExpression(node)) {
+      inspectObject(node);
     }
+    ts.forEachChild(node, visit);
+  };
 
-    // 6. FormData request with manual Content-Type header (drops multipart boundary)
-    if (buildsRequests && FORMDATA_BODY_RE.test(line)) {
-      const initBlock = extractRequestInitWindow(lines, idx);
-      const declBlock = lines
-        .slice(Math.max(0, idx - 10), idx + 1)
-        .filter(
-          (candidate) =>
-            !candidate.trim().startsWith("//") &&
-            !candidate.trim().startsWith("*"),
-        )
-        .join("\n")
-        .toLowerCase();
-      const usesFormData =
-        /new\s+formdata\s*\(/.test(declBlock) ||
-        /\bbody\s*:\s*formdata\b/.test(line.toLowerCase());
-      if (usesFormData && initBlock.includes("content-type")) {
-        violations.push(
-          `Line ${idx + 1}: Manual Content-Type header on FormData request (omit it so runtime sets boundary).`,
-        );
-      }
-    }
+  const inspectObject = (obj: ts.ObjectLiteralExpression): void => {
+    const request = buildsRequests && isRequestInitObject(obj);
+    const headers = headerFacts(obj);
+    const contentTypeKnown = headers.hasContentType || headers.external;
+    const method = methodLiteral(obj);
 
-    // 7. String / JSON.stringify body in RequestInit without Content-Type (Bun omits Content-Type for strings)
-    if (
-      buildsRequests &&
-      STRING_BODY_RE.test(line) &&
-      !/\?[^:]*\bbody\s*:/.test(line)
-    ) {
-      const context = extractRequestInitWindow(lines, idx);
-      const inRequestInit =
-        /\bmethod\s*:|\bheaders\s*:|\brequestinit\b|\bfetch\s*\(|\bnew\s+request\s*\(/.test(
-          context,
-        );
-      // Skip if headers are supplied via a non-literal identifier (e.g. `headers: reqHeaders` or shorthand `headers,`)
-      const hasExternalHeaders =
-        /\bheaders\s*:\s*(?!\{|\[)[a-z_$]/.test(context) ||
-        /(?:^|[{,\s])headers\s*(?:,|})/.test(context);
-      if (
-        inRequestInit &&
-        !hasExternalHeaders &&
-        !context.includes("content-type") &&
-        !context.includes("contenttype")
-      ) {
-        violations.push(
-          `Line ${idx + 1}: String/JSON body without explicit Content-Type (Bun omits Content-Type for string bodies).`,
-        );
-      }
-    }
-
-    // 8. Stream body on an R2 endpoint without UNSIGNED-PAYLOAD (streams default to chunked TE)
-    if (buildsRequests && STREAM_BODY_RE.test(line)) {
-      const context = extractRequestInitWindow(lines, idx);
-      if (
-        R2_ENDPOINT_RE.test(context) &&
-        !context.includes("unsigned-payload")
-      ) {
-        violations.push(
-          `Line ${idx + 1}: Streaming body on R2 request without UNSIGNED-PAYLOAD (buffer to Uint8Array or sign STREAMING/UNSIGNED-PAYLOAD).`,
-        );
-      }
-    }
-
-    // 9. Enforce `proxy: false` on explicit R2 fetch/doFetch calls
-    if (buildsRequests && R2_FETCH_CALL_RE.test(line)) {
-      const callBlock = lines
-        .slice(idx, Math.min(lines.length, idx + 8))
-        .filter(
-          (candidate) =>
-            !candidate.trim().startsWith("//") &&
-            !candidate.trim().startsWith("*"),
-        )
-        .join("\n")
-        .toLowerCase();
-      if (
-        R2_ENDPOINT_RE.test(callBlock) &&
-        callBlock.includes("{") &&
-        !/\bproxy\s*:\s*false\b/.test(callBlock)
-      ) {
-        violations.push(
-          `Line ${idx + 1}: R2 fetch/doFetch call missing \`proxy: false\` (ambient HTTP_PROXY/HTTPS_PROXY can hijack or fail SigV4).`,
-        );
-      }
-    }
-
-    // 10. Forbid s3:// fetch in modules that use r2_s3_client.ts
-    if (usesR2S3Client && S3_URL_FETCH_RE.test(line)) {
-      violations.push(
-        `Line ${idx + 1}: fetch("s3:" + "//...") is forbidden in modules using r2_s3_client.ts (use R2S3Client methods instead).`,
+    if (method !== null && LOWERCASE_METHODS.has(method)) {
+      push(
+        obj,
+        `Lowercase HTTP method '${method}' in request options. Use explicit uppercase.`,
       );
     }
 
-    // 11. Warn on Connection close (always) or keepalive false on non-R2 requests
-    if (buildsRequests && CONNECTION_CLOSE_OR_KEEPALIVE_RE.test(line)) {
-      const context = extractRequestInitWindow(lines, idx);
-      const isR2KeepaliveFalse =
-        /\bkeepalive\s*:\s*false\b/.test(line) &&
-        !/connection/i.test(line) &&
-        R2_ENDPOINT_RE.test(context);
-      if (!isR2KeepaliveFalse) {
-        warnings.push(
-          `Line ${idx + 1}: Connection close / keepalive false is not a reliable keep-alive or ECONNRESET mitigation in Bun.`,
+    for (const prop of obj.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const name = propName(prop.name);
+      if (
+        name === "virtualHostedStyle" &&
+        unwrap(prop.initializer).kind === ts.SyntaxKind.TrueKeyword
+      ) {
+        push(
+          prop,
+          "virtualHostedStyle: true makes Bun.S3Client ignore bucket when endpoint is set; use false.",
+        );
+      }
+      if (
+        name !== null &&
+        (/^if-?(?:none-)?match$/i.test(name) || /^if(?:None)?Match$/.test(name))
+      ) {
+        const value = unwrap(prop.initializer);
+        if (ts.isStringLiteralLike(value) && value.text.startsWith("W/")) {
+          push(
+            prop,
+            'Weak ETag (W/"...") forbidden in If-Match/If-None-Match on R2 CAS writes.',
+          );
+        }
+      }
+      if (
+        buildsRequests &&
+        name !== null &&
+        name.toLowerCase() === "connection"
+      ) {
+        const value = unwrap(prop.initializer);
+        if (
+          ts.isStringLiteralLike(value) &&
+          value.text.toLowerCase() === "close"
+        ) {
+          warn(
+            prop,
+            "Connection close / keepalive false is not a reliable keep-alive or ECONNRESET mitigation in Bun.",
+          );
+        }
+      }
+      if (
+        buildsRequests &&
+        name === "keepalive" &&
+        unwrap(prop.initializer).kind === ts.SyntaxKind.FalseKeyword
+      ) {
+        if (!callTextIsR2(obj, sf)) {
+          warn(
+            prop,
+            "Connection close / keepalive false is not a reliable keep-alive or ECONNRESET mitigation in Bun.",
+          );
+        }
+      }
+      if (name !== "body") continue;
+      const body = prop.initializer;
+      if (isBufferBody(body) && !contentTypeKnown) {
+        push(
+          prop,
+          "BufferSource body without explicit Content-Type in request init.",
+        );
+      }
+      if (!request) continue;
+      if (ts.isObjectLiteralExpression(unwrap(body))) {
+        push(
+          prop,
+          "Plain object literal passed to body (WebIDL coerces to [object Object]).",
+        );
+      }
+      if (isBlobBody(body)) {
+        if (method !== null && method.toLowerCase() === "put") {
+          push(
+            prop,
+            "Blob passed directly to PUT body (pre-read to Uint8Array with explicit Content-Type).",
+          );
+        } else if (!contentTypeKnown) {
+          push(
+            prop,
+            "Blob body without explicit Content-Type in request init.",
+          );
+        }
+      }
+      if (isFormDataBody(body, formData) && headers.hasContentType) {
+        push(
+          prop,
+          "Manual Content-Type header on FormData request (omit it so runtime sets boundary).",
+        );
+      }
+      if (isStringLikeBody(body) && !contentTypeKnown) {
+        push(
+          prop,
+          "String/JSON body without explicit Content-Type (Bun omits Content-Type for string bodies).",
+        );
+      }
+      if (
+        isStreamBody(body) &&
+        callTextIsR2(obj, sf) &&
+        !hasUnsignedPayload(obj)
+      ) {
+        push(
+          prop,
+          "Streaming body on R2 request without UNSIGNED-PAYLOAD (buffer to Uint8Array or sign STREAMING/UNSIGNED-PAYLOAD).",
         );
       }
     }
+  };
 
-    // 12. S3-write-API guards: forbid weak ETags in If-Match/If-None-Match and virtualHostedStyle: true
-    if (
-      /["']?if-(?:none-)?match["']?\s*:\s*["']W\//i.test(line) ||
-      /\bif(?:None)?Match\s*:\s*["']W\//i.test(line)
-    ) {
-      violations.push(
-        `Line ${idx + 1}: Weak ETag (W/"...") forbidden in If-Match/If-None-Match on R2 CAS writes.`,
-      );
-    }
-    if (/\bvirtualHostedStyle\s*:\s*true\b/.test(line)) {
-      violations.push(
-        `Line ${idx + 1}: virtualHostedStyle` +
-          ": true makes Bun.S3Client ignore bucket when endpoint is set; use false.",
-      );
-    }
-  }
-
+  visit(sf);
   return { violations, warnings, fetchCount, skippedDynamicInit };
 }
 
@@ -426,4 +754,6 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+if (import.meta.main) {
+  await main();
+}

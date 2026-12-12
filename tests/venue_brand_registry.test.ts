@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 import {
   EXPOSURE_VENDOR_ID,
   ExposurePositionsSoA,
@@ -33,6 +34,56 @@ import {
 } from "../scripts/compute_brand_asset_hashes.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
+
+const BRAND_SPECIFIER =
+  /venue_brand_(?:registry|render_mirror)(?:\.ts)?(?:$|["'])/;
+
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+function specifierText(node: ts.Node): string | null {
+  return ts.isStringLiteralLike(node) ? node.text : null;
+}
+
+/** True when the file imports or re-exports a brand table. Comments and ordinary strings do not. */
+export function importsBrandTable(source: string, file: string): boolean {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+  let found = false;
+  const matches = (spec: string): boolean => BRAND_SPECIFIER.test(spec);
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined
+    ) {
+      const spec = specifierText(node.moduleSpecifier);
+      if (spec !== null && matches(spec)) found = true;
+    } else if (ts.isCallExpression(node) && node.arguments[0] !== undefined) {
+      const callee = node.expression;
+      const dynamic =
+        callee.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(callee) &&
+          (callee.text === "require" || callee.text === "req"));
+      const spec = specifierText(node.arguments[0]);
+      if (dynamic && spec !== null && matches(spec)) found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
 
 function stripComments(src: string): string {
   return src
@@ -221,8 +272,6 @@ describe("hot-path & UI-only branding isolation guards", () => {
   test("only UI/render modules (packages/ui/src/**) and tests import the brand table or render mirror", () => {
     const glob = new Bun.Glob("**/*.{ts,tsx,js,mjs}");
     const violations: string[] = [];
-    const importRe =
-      /\bfrom\s+["'][^"']*venue_brand_(?:registry|render_mirror)(?:\.ts)?["']|\bimport\s*\(\s*["'][^"']*venue_brand_(?:registry|render_mirror)(?:\.ts)?["']\s*\)/u;
 
     for (const rel of glob.scanSync(REPO_ROOT)) {
       if (
@@ -233,11 +282,26 @@ describe("hot-path & UI-only branding isolation guards", () => {
       ) {
         continue;
       }
-      const src = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
-      if (importRe.test(src)) {
-        violations.push(rel);
-      }
+      const src = readFileSync(join(REPO_ROOT, rel), "utf8");
+      if (!src.includes("venue_brand_")) continue;
+      if (importsBrandTable(src, rel)) violations.push(rel);
     }
     expect(violations).toEqual([]);
+  });
+
+  test("a comment, a string, and a local helper do not import the brand table", () => {
+    const source = [
+      '// from "./venue_brand_registry.ts"',
+      "const note = 'import(\"./venue_brand_render_mirror\")';",
+      "function venue_brand_registry(): string { return note; }",
+      "export const label = venue_brand_registry();",
+    ].join("\n");
+    expect(importsBrandTable(source, "lib/ok.ts")).toBe(false);
+    expect(
+      importsBrandTable(
+        'import { brand } from "./venue_brand_registry.ts";\nexport const name = brand;\n',
+        "lib/bad.ts",
+      ),
+    ).toBe(true);
   });
 });

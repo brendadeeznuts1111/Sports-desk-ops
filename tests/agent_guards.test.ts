@@ -190,6 +190,19 @@ describe("AgentGuards", () => {
     ).toEqual([]);
   });
 
+  test("comments, string literals, and local helpers are not TypeScript rule hits", () => {
+    const text = [
+      '// Bun.semver.satisfies(v, ">=1.0.0")',
+      `const note = 'import semver from "semver";';`,
+      "function satisfies(v: string): boolean { return v.length > 0; }",
+      'const label = "BUN_CONFIG_VERBOSE_FETCH = 1";',
+      "function Glob(pattern: string): string { return pattern; }",
+      "const documented = 'new Bun.Glob(\"{skills,.agents/skills}/*.md\")';",
+      'export const ok = Bun.semver.order(v, "1.4.4-0") >= 0;',
+    ].join("\n");
+    expect(rules([{ path: "lib/a.ts", text }])).toEqual([]);
+  });
+
   test("an allowance suppresses only its rule/file and goes stale when the hit disappears", () => {
     const allow = [
       { rule: "npm-semver-import" as const, path: "lib/a.ts", reason: "t" },
@@ -234,6 +247,16 @@ describe("test-real-keychain static rule", () => {
     ]) {
       expect(scan(text).map((v) => v.rule)).toContain("test-real-keychain");
     }
+  });
+
+  test("comments, strings, and a local helper are not keychain reads", () => {
+    const text = [
+      '// await Bun.secrets.get({ service: "s", name: "n" });',
+      "const note = \"await Bun.secrets.get({ service: 's', name: 'n' });\";",
+      "function secrets(): null { return null; }",
+      'const cmd = "Bun.spawnSync([\\"security\\", \\"find-generic-password\\"]);";',
+    ].join("\n");
+    expect(scan(text)).toEqual([]);
   });
 
   test("passes fakes, identity assertions, argv expectations and non-test files", () => {

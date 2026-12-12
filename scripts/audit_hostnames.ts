@@ -191,6 +191,15 @@ export function classifyHostname(host: string): HostClassification {
     };
   }
 
+  if (h === "mcp.bookdeskops.com" || h === "search.bookdeskops.com") {
+    return {
+      role: "sink",
+      originDomainId: null,
+      venueId: null,
+      category: "BookDeskOps Ledger / Search Graph",
+    };
+  }
+
   if (
     h === "api.cloudflare.com" ||
     h === "api.telegram.org" ||

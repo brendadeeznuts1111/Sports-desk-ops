@@ -1,12 +1,46 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import ts from "typescript";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
-const RAW_DATABASE_RE = /\bnew\s+Database\s*\(/;
-
 /** Sole production site for `new Database(` — all callers use openSportsdeskSqlite*. */
 const ALLOWED_RAW_DATABASE = new Set(["lib/sportsdesk_sqlite.ts"]);
+
+/** `new Database(...)` lines. A comment, a string, or `function Database` is not a constructor. */
+export function databaseConstructorLines(
+  source: string,
+  file: string,
+): number[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isNewExpression(node)) {
+      let callee: ts.Expression = node.expression;
+      while (
+        ts.isParenthesizedExpression(callee) ||
+        ts.isAsExpression(callee) ||
+        ts.isNonNullExpression(callee)
+      ) {
+        callee = callee.expression;
+      }
+      if (ts.isIdentifier(callee) && callee.text === "Database") {
+        lines.push(
+          sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return lines;
+}
 
 function listTsFilesUnder(dirRel: string): string[] {
   const abs = join(REPO_ROOT, dirRel);
@@ -32,15 +66,8 @@ function listCliSportsdeskEntrypoints(): string[] {
 function findRawDatabaseOpens(relPath: string): number[] {
   if (ALLOWED_RAW_DATABASE.has(relPath)) return [];
   const content = readFileSync(join(REPO_ROOT, relPath), "utf8");
-  const lines = content.split("\n");
-  const hits: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const trimmed = line.trim();
-    if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
-    if (RAW_DATABASE_RE.test(line)) hits.push(i + 1);
-  }
-  return hits;
+  if (!content.includes("Database")) return [];
+  return databaseConstructorLines(content, relPath);
 }
 
 describe("schema_sqlite_hygiene", () => {
@@ -60,5 +87,21 @@ describe("schema_sqlite_hygiene", () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  test("a comment, a string, and a local Database helper are not constructors", () => {
+    const source = [
+      '// new Database(":memory:")',
+      'const note = "new Database(";',
+      "function Database(name: string): string { return name; }",
+      'export const label = Database("new Database(");',
+    ].join("\n");
+    expect(databaseConstructorLines(source, "lib/ok.ts")).toEqual([]);
+    expect(
+      databaseConstructorLines(
+        'export const db = new Database(":memory:");\n',
+        "lib/bad.ts",
+      ),
+    ).toEqual([1]);
   });
 });

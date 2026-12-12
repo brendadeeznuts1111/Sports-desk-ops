@@ -8,12 +8,71 @@
 import { describe, expect, test } from "bun:test";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..");
 const FILE = fileURLToPath(import.meta.url);
 const SOURCE_ROOTS = ["lib", "scripts", "services", "tests", "bin"];
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"];
-const NODE_PATH_GLOBALS = /\b__(?:dirname|filename)\b/;
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+function isPropertyOrDeclarationName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent) && parent.name === node)
+    return true;
+  if (ts.isPropertyAssignment(parent) && parent.name === node) return true;
+  if (ts.isPropertySignature(parent) && parent.name === node) return true;
+  if (ts.isPropertyDeclaration(parent) && parent.name === node) return true;
+  if (ts.isMethodDeclaration(parent) && parent.name === node) return true;
+  if (ts.isMethodSignature(parent) && parent.name === node) return true;
+  if (
+    (ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent) ||
+      ts.isBindingElement(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Bare `__dirname` / `__filename` references. Property names, declarations,
+ * comments, and string literals are not the Node path globals.
+ */
+export function nodePathGlobalLines(source: string, file: string): number[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+  const lines: number[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isIdentifier(node) &&
+      (node.text === "__dirname" || node.text === "__filename") &&
+      !isPropertyOrDeclarationName(node)
+    ) {
+      const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+      lines.push(line);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return lines;
+}
 
 function trackedSourceFiles(): string[] {
   const result = Bun.spawnSync({
@@ -144,9 +203,44 @@ describe("import.meta contract", () => {
     for (const path of trackedSourceFiles()) {
       if (allowedInventoryFiles.has(path)) continue;
       const text = await Bun.file(join(ROOT, path)).text();
-      if (NODE_PATH_GLOBALS.test(text)) offenders.push(path);
+      if (
+        (text.includes("__dirname") || text.includes("__filename")) &&
+        nodePathGlobalLines(text, path).length > 0
+      ) {
+        offenders.push(path);
+      }
     }
     expect(offenders).toEqual([]);
+  });
+
+  test("a comment, a string, a property, and a local declaration are not Node path globals", () => {
+    const source = [
+      "// use __dirname and __filename",
+      'const note = "__dirname __filename";',
+      "const record = { __dirname: 1, __filename: 2 };",
+      "function __dirname(): number { return record.__dirname; }",
+      "const __filename = note;",
+      "export const label = __filename;",
+    ].join("\n");
+    // The binding use on the last line is a reference, so the declaration-only
+    // fixture below is the one that must stay silent.
+    const silent = [
+      "// __dirname",
+      'const note = "__filename";',
+      "const record = { __dirname: note.length };",
+      "function __dirname(): number { return 0; }",
+      "export const label = note;",
+    ].join("\n");
+    expect(nodePathGlobalLines(silent, "lib/ok.ts")).toEqual([]);
+    expect(nodePathGlobalLines(source, "lib/uses.ts").length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      nodePathGlobalLines(
+        'import { join } from "node:path";\nexport const root = join(__dirname, "x");\n',
+        "lib/bad.ts",
+      ),
+    ).toEqual([2]);
   });
 
   test("glob and hot are absent at runtime on 1.4.4", () => {

@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 
 import {
   F402_BROWSER_HEADER,
@@ -18,6 +19,50 @@ import { createF402ReplayTransport } from "../lib/f402_replay_transport.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
+function propertyName(name: ts.PropertyName): string | null {
+  if (
+    ts.isIdentifier(name) ||
+    ts.isStringLiteral(name) ||
+    ts.isNumericLiteral(name) ||
+    ts.isNoSubstitutionTemplateLiteral(name)
+  ) {
+    return name.text;
+  }
+  return null;
+}
+
+/** Object-literal `"x-requested-with"` values that are not the shared constant. */
+export function disagreeingBrowserHeaderLiterals(
+  source: string,
+  file: string,
+): string[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const wrong: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node)) {
+      const name = propertyName(node.name);
+      const init = node.initializer;
+      if (
+        name !== null &&
+        name.toLowerCase() === "x-requested-with" &&
+        ts.isStringLiteralLike(init) &&
+        init.text !== F402_BROWSER_HEADER_VALUE
+      ) {
+        wrong.push(init.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return wrong;
+}
+
 describe("the header constant", () => {
   test("is the jQuery same-origin value", () => {
     expect(F402_BROWSER_HEADER).toBe("x-requested-with");
@@ -28,21 +73,35 @@ describe("the header constant", () => {
   });
 
   test("no lib/ literal disagrees with it", () => {
-    // Only a stray hand-written literal can drift; the shared builders serialize the constant.
-    const pattern = /["']x-requested-with["']\s*:\s*["']([^"']+)["']/gi;
+    // Only a stray hand-written property literal can drift; the shared builders serialize the constant.
     const files = [
       ...new Bun.Glob("lib/**/*.ts").scanSync({ cwd: ROOT }),
     ].filter((file) => !file.endsWith(".test.ts"));
     const wrong: string[] = [];
     for (const relative of files) {
       const text = readFileSync(join(ROOT, relative), "utf8");
-      for (const match of text.matchAll(pattern)) {
-        if (match[1] !== F402_BROWSER_HEADER_VALUE) {
-          wrong.push(`${relative}: ${match[1]}`);
-        }
+      if (!text.toLowerCase().includes("x-requested-with")) continue;
+      for (const value of disagreeingBrowserHeaderLiterals(text, relative)) {
+        wrong.push(`${relative}: ${value}`);
       }
     }
     expect(wrong).toEqual([]);
+  });
+
+  test("a comment or a string that spells a different header value is not a property literal", () => {
+    const source = [
+      '// "x-requested-with": "nope"',
+      'const note = \'"x-requested-with": "nope"\';',
+      "function xRequestedWith(): string { return note; }",
+      'export const headers = { "x-requested-with": "XMLHttpRequest" };',
+    ].join("\n");
+    expect(disagreeingBrowserHeaderLiterals(source, "lib/ok.ts")).toEqual([]);
+    expect(
+      disagreeingBrowserHeaderLiterals(
+        'export const headers = { "X-Requested-With": "nope" };\n',
+        "lib/bad.ts",
+      ),
+    ).toEqual(["nope"]);
   });
 });
 

@@ -739,7 +739,7 @@ export function runGetChannelProvenanceTool(
       originDomains: Object.values(ORIGIN_DOMAIN_REGISTRY).map(
         serializeOriginDomainEntry,
       ),
-    };
+    } satisfies z.infer<z.ZodObject<typeof GET_CHANNEL_PROVENANCE_OUTPUT>>;
 
     return {
       structuredContent: payload,
@@ -1707,7 +1707,7 @@ export function runDecodeNshFrameTool(
           { offset: spec.offset, size: spec.size },
         ]),
       ),
-    };
+    } satisfies z.infer<z.ZodObject<typeof DECODE_NSH_FRAME_OUTPUT>>;
 
     return {
       structuredContent: payload,
@@ -2166,7 +2166,9 @@ export function runGetTradingDeskKpisAndSportTreeTool(
       },
       sportTree: sportBuckets,
       supportedCategories: [...SPORT_CATEGORIES],
-    };
+    } satisfies z.infer<
+      z.ZodObject<typeof GET_TRADING_DESK_KPIS_AND_SPORT_TREE_OUTPUT>
+    >;
 
     return {
       structuredContent: payload,
@@ -2684,7 +2686,7 @@ export function runGetLiveLineTradingBoardTool(
       },
       selectedMatch,
       liveCards: evaluatedCards,
-    };
+    } satisfies z.infer<z.ZodObject<typeof GET_LIVE_LINE_TRADING_BOARD_OUTPUT>>;
 
     return {
       structuredContent: payload,
@@ -3148,7 +3150,7 @@ export function runGetActiveBetBlotterTool(
       },
       rows: returnedRows,
       otcSnapshots,
-    };
+    } satisfies z.infer<z.ZodObject<typeof GET_ACTIVE_BET_BLOTTER_OUTPUT>>;
 
     return {
       structuredContent: payload,
@@ -3495,7 +3497,9 @@ export function runGetLiabilityAndPolymarketLiquidityTool(
         overallCoveragePct,
       },
       rows,
-    };
+    } satisfies z.infer<
+      z.ZodObject<typeof GET_LIABILITY_AND_POLYMARKET_LIQUIDITY_OUTPUT>
+    >;
 
     return {
       structuredContent: payload,
@@ -3828,7 +3832,6 @@ export function createSportsdeskMcpServer(
       description:
         "Resolve 4-bit routing channelOrdinal (0..15), optional bridgeOrdinal (0..9), or 16-entry ExtendedSignalChannelCode values into their precomputed 24-bit RGB provenance palette entry, neuron token SLAs, writer-lane aliases, and permitted/resolved upstream origin domains.",
       inputSchema: GET_CHANNEL_PROVENANCE_INPUT,
-      outputSchema: GET_CHANNEL_PROVENANCE_OUTPUT,
       annotations: {
         title: "Get Channel Provenance",
         ...readOnlyAnnotations,
@@ -3844,7 +3847,6 @@ export function createSportsdeskMcpServer(
       description:
         "Inspect the 10 transport ingestion bridges and 16 signal channels, verify bridge-to-channel bitmask permissions, decode 32-bit BridgeChannelPackedWord32 route handles, or demultiplex a raw wire ingest envelope.",
       inputSchema: GET_BRIDGE_CHANNEL_CATALOG_INPUT,
-      outputSchema: GET_BRIDGE_CHANNEL_CATALOG_OUTPUT,
       annotations: {
         title: "Get Bridge & Channel Catalog",
         ...readOnlyAnnotations,
@@ -3860,7 +3862,6 @@ export function createSportsdeskMcpServer(
       description:
         "Evaluate proposed execution slippage or walk an ask ladder against the 25 bps default soft-limit warning (PASS/WARN/REJECT), per-sport execution tiers, global EXECUTION_MAX_SLIPPAGE_BPS policy, the 200 bps SOR-1 ceiling, and the 64-byte NSH frame u8 slippage slot.",
       inputSchema: CHECK_SOR_SLIPPAGE_INPUT,
-      outputSchema: CHECK_SOR_SLIPPAGE_OUTPUT,
       annotations: {
         title: "Check SOR-1 Slippage",
         ...readOnlyAnnotations,
@@ -3876,7 +3877,6 @@ export function createSportsdeskMcpServer(
       description:
         "Decode and validate a 64-byte little-endian NSH binary frame (hex or base64) into unpacked channel/SLA/row handles, resolved routing channel code and RGB provenance hex, 64-bit betGroupId, financial floats, origin-domain and writer-lane brand metadata, flags, and SOR-1 slippage.",
       inputSchema: DECODE_NSH_FRAME_INPUT,
-      outputSchema: DECODE_NSH_FRAME_OUTPUT,
       annotations: {
         title: "Decode 64B NSH Frame",
         ...readOnlyAnnotations,
@@ -3892,7 +3892,6 @@ export function createSportsdeskMcpServer(
       description:
         "Read-only snapshot of top-bar Trading Terminal KPIs (Margin, GGR, Held %, Active Bets, Polymarket Available Liquidity with null-honest unmeasured fields) and the hierarchical Sport View live sport/league tree.",
       inputSchema: GET_TRADING_DESK_KPIS_AND_SPORT_TREE_INPUT,
-      outputSchema: GET_TRADING_DESK_KPIS_AND_SPORT_TREE_OUTPUT,
       annotations: {
         title: "Get Trading Desk KPIs & Sport Tree",
         ...readOnlyAnnotations,
@@ -3908,7 +3907,6 @@ export function createSportsdeskMcpServer(
       description:
         "Read-only snapshot for the Line-Trading Dashboard and Live Trading Dashboard multi-match cards: evaluates 1X2, Spread, and Over-Under ladders, opener movement deltas, key-number crossings, SHARP_STILL_BETTER layoff risk alerts, and historic odds/score trajectories.",
       inputSchema: GET_LIVE_LINE_TRADING_BOARD_INPUT,
-      outputSchema: GET_LIVE_LINE_TRADING_BOARD_OUTPUT,
       annotations: {
         title: "Get Live Line-Trading Board",
         ...readOnlyAnnotations,
@@ -3924,7 +3922,6 @@ export function createSportsdeskMcpServer(
       description:
         "Read-only snapshot of Active Bet Logs & Risk Triggers plus Telegram OTC quote-request advisories: attaches 24-bit RGB provenance channels, excludes ALERT/BLOCKED noise from canonical volume/liability, supports Show Unhedged Only filtering, and exposes zero approval or hedge mutation actions.",
       inputSchema: GET_ACTIVE_BET_BLOTTER_INPUT,
-      outputSchema: GET_ACTIVE_BET_BLOTTER_OUTPUT,
       annotations: {
         title: "Get Active Bet Blotter",
         ...readOnlyAnnotations,
@@ -3940,7 +3937,6 @@ export function createSportsdeskMcpServer(
       description:
         "Read-only snapshot of Book Liability vs Polymarket CLOB Available Liquidity, the Liability Monitor (Total / Hold / Net Risk) matrix, Show Unhedged Only filtering, and SOR-1 200 bps ask-ladder coverage without hedge-execution side effects.",
       inputSchema: GET_LIABILITY_AND_POLYMARKET_LIQUIDITY_INPUT,
-      outputSchema: GET_LIABILITY_AND_POLYMARKET_LIQUIDITY_OUTPUT,
       annotations: {
         title: "Get Liability & Polymarket Liquidity",
         ...readOnlyAnnotations,

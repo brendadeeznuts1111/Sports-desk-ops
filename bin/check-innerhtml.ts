@@ -27,12 +27,13 @@
 
 import path from "node:path";
 import { parseArgs } from "node:util";
+import ts from "typescript";
 import { listSourceFiles } from "../lib/source_files.ts";
 import { loadCdnManifest } from "../lib/f402_cdn_pin.ts";
 import type { CdnManifest } from "../lib/f402_cdn_pin.ts";
 import { findSriIssues } from "../lib/f402_sri.ts";
 import { BunModuleBindings } from "../lib/bun_module_bindings.ts";
-import { escapeRegExp as escapeRegexIdent } from "../lib/shared_primitives.ts";
+import type { BunBindingSet } from "../lib/bun_module_bindings.ts";
 
 const { values, positionals } = parseArgs({
   options: { verbose: { type: "boolean", default: false } },
@@ -41,62 +42,69 @@ const { values, positionals } = parseArgs({
 const ROOT = path.resolve(positionals[0] ?? path.join(import.meta.dir, ".."));
 const isVerbose = values.verbose;
 
-const INNER_HTML_ASSIGN_RE = /\.innerHTML\s*=\s*(.+?);?$/;
 const EXTERNAL_ASSET_TAG_RE =
   /<(?:script|link)\b[^>]*\b(?:src|href)\s*=\s*["']https?:\/\//i;
-// A backslash run escapes the next character: client JS emitted from a TS template literal
-// carries its quotes double-escaped (`\\"`). Any bare quote in the middle still fails the match.
-const SAFE_STATIC_LITERAL_RE = /^(['"])(?:\\+.|(?!\1)[^\\])*\1$/;
-const MARKDOWN_SINK_RE =
+const HTML_INNER_RE = /\.innerHTML\s*=\s*(.+?);?$/;
+const HTML_MARKDOWN_RE =
   /\b(?:(?:globalThis\.)?Bun\.markdown)\.(?:html|render)\s*\(/;
 
-/**
- * Sink patterns for this file: `Bun.markdown.*` plus every local the file binds to the same
- * renderer through the `"bun"` module (`import { markdown as md } from "bun"`, `import * as ns`,
- * `import B from "bun"`, `await import("bun")`, `require("bun")`) or a `Bun` destructure.
- */
-function buildMarkdownSinkRegexes(
-  content: string,
-  file: string,
-): readonly RegExp[] {
-  const regexes: RegExp[] = [MARKDOWN_SINK_RE];
-  // Only a file naming the renderer can alias it; skip the parse everywhere else.
-  if (!content.includes("markdown")) return regexes;
-  const bindings = BunModuleBindings.collect(content, file);
-  for (const alias of BunModuleBindings.aliasesFor(bindings, "markdown")) {
-    const esc = escapeRegexIdent(alias);
-    regexes.push(new RegExp(`(?<!\\.)\\b${esc}\\.(?:html|render)\\s*\\(`));
+function unwrap(expr: ts.Expression): ts.Expression {
+  let current = expr;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isAwaitExpression(current)
+  ) {
+    current = current.expression;
   }
-  for (const ns of bindings.namespaces) {
-    if (ns === BunModuleBindings.GLOBAL) continue;
-    const esc = escapeRegexIdent(ns);
-    regexes.push(
-      new RegExp(`(?<!\\.)\\b${esc}\\.markdown\\.(?:html|render)\\s*\\(`),
-    );
-  }
-  return regexes;
+  return current;
 }
 
-/**
- * Help text can name the renderer (`--html   Bun.markdown.html() + options`), and only a call is a
- * sink. A call starts the statement, or follows `=`, `(`, `:` or `,`, or a `return`.
- */
-function isMarkdownSinkCall(
-  line: string,
-  sinkRegexes: readonly RegExp[],
+function lineOf(sf: ts.SourceFile, node: ts.Node): number {
+  return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+}
+
+function lineText(sf: ts.SourceFile, line: number): string {
+  const start = sf.getPositionOfLineAndCharacter(line, 0);
+  const end = sf.text.indexOf("\n", start);
+  return sf.text.slice(start, end === -1 ? undefined : end);
+}
+
+function isStaticMarkup(expr: ts.Expression): boolean {
+  return ts.isStringLiteralLike(unwrap(expr));
+}
+
+function isInnerHtmlAccess(expr: ts.Expression): boolean {
+  const inner = unwrap(expr);
+  return (
+    ts.isPropertyAccessExpression(inner) && inner.name.text === "innerHTML"
+  );
+}
+
+function isMarkdownRenderCall(
+  node: ts.CallExpression,
+  bindings: BunBindingSet,
 ): boolean {
-  for (const re of sinkRegexes) {
-    const match = re.exec(line);
-    if (match === null) continue;
-    const before = line.slice(0, match.index).trimEnd();
-    if (before === "") return true;
-    const last = before.at(-1);
-    if (last === "=" || last === "(" || last === ":" || last === ",") {
-      return true;
-    }
-    if (/\breturn$/.test(before)) return true;
+  const expr = unwrap(node.expression);
+  if (!ts.isPropertyAccessExpression(expr)) return false;
+  const method = expr.name.text;
+  if (method !== "html" && method !== "render") return false;
+  const target = unwrap(expr.expression);
+  if (ts.isIdentifier(target)) {
+    return BunModuleBindings.aliasesFor(bindings, "markdown").includes(
+      target.text,
+    );
   }
-  return false;
+  return (
+    ts.isPropertyAccessExpression(target) &&
+    target.name.text === "markdown" &&
+    BunModuleBindings.isNamespaceExpression(
+      target.expression,
+      bindings.namespaces,
+    )
+  );
 }
 
 function isTestFile(relPath: string): boolean {
@@ -111,31 +119,20 @@ function isTestFile(relPath: string): boolean {
   );
 }
 
-function auditFile(content: string, relPath: string): string[] {
-  if (isTestFile(relPath)) {
-    return [];
-  }
-
+function auditHtmlText(content: string): string[] {
   const violations: string[] = [];
   const lines = content.split("\n");
-  const sinkRegexes = buildMarkdownSinkRegexes(content, relPath);
-
   for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx]!;
-    const stripped = line.trim();
-
-    if (stripped.startsWith("//") || stripped.startsWith("*")) {
-      continue;
-    }
+    const stripped = lines[idx]!.trim();
+    if (stripped.startsWith("//") || stripped.startsWith("*")) continue;
     if (
       stripped.includes("// sanitized:") ||
       stripped.includes("/* sanitized:")
     ) {
       continue;
     }
-
     if (
-      isMarkdownSinkCall(stripped, sinkRegexes) &&
+      HTML_MARKDOWN_RE.test(stripped) &&
       !stripped.includes("// trusted-markdown:") &&
       !(lines[idx - 1] ?? "").includes("// trusted-markdown:")
     ) {
@@ -143,20 +140,93 @@ function auditFile(content: string, relPath: string): string[] {
         `Line ${idx + 1}: Unsafe Bun.markdown render sink '${stripped.slice(0, 60)}'. The native renderer passes raw HTML through; annotate with "// trusted-markdown: <reason>" or sanitize the output.`,
       );
     }
-
-    const match = stripped.match(INNER_HTML_ASSIGN_RE);
-    if (match) {
-      const rhs = match[1]!.trim().replace(/;$/, "");
-      if (SAFE_STATIC_LITERAL_RE.test(rhs)) {
-        continue;
-      }
-      violations.push(
-        `Line ${idx + 1}: Unsafe innerHTML assignment with dynamic expression '${rhs}'. Use textContent or DOM creation.`,
-      );
-    }
+    const match = stripped.match(HTML_INNER_RE);
+    if (match === null) continue;
+    const rhs = match[1]!.trim().replace(/;$/, "");
+    if (/^(['"])(?:\\+.|(?!\1)[^\\])*\1$/.test(rhs)) continue;
+    violations.push(
+      `Line ${idx + 1}: Unsafe innerHTML assignment with dynamic expression '${rhs}'. Use textContent or DOM creation.`,
+    );
   }
-
   return violations;
+}
+
+function auditScript(content: string, relPath: string): string[] {
+  const sf = ts.createSourceFile(
+    relPath,
+    content,
+    ts.ScriptTarget.Latest,
+    true,
+    BunModuleBindings.scriptKind(relPath),
+  );
+  const bindings = BunModuleBindings.collectFromSourceFile(sf);
+  const violations: string[] = [];
+  const sanitized = (line: string): boolean =>
+    line.includes("// sanitized:") || line.includes("/* sanitized:");
+  const trusted = (lineNumber: number): boolean => {
+    const current = lineText(sf, lineNumber);
+    const previous = lineNumber === 0 ? "" : lineText(sf, lineNumber - 1);
+    return (
+      current.includes("// trusted-markdown:") ||
+      previous.includes("// trusted-markdown:")
+    );
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isBinaryExpression(node) &&
+      (node.operatorToken.kind === ts.SyntaxKind.EqualsToken ||
+        node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken) &&
+      isInnerHtmlAccess(node.left)
+    ) {
+      const line = lineText(sf, lineOf(sf, node) - 1);
+      if (!sanitized(line) && !isStaticMarkup(node.right)) {
+        const rhs = node.right.getText(sf).trim().replace(/;$/, "");
+        violations.push(
+          `Line ${lineOf(sf, node)}: Unsafe innerHTML assignment with dynamic expression '${rhs}'. Use textContent or DOM creation.`,
+        );
+      }
+    } else if (
+      ts.isJsxAttribute(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "innerHTML"
+    ) {
+      const line = lineText(sf, lineOf(sf, node) - 1);
+      const init = node.initializer;
+      const dynamic =
+        init === undefined || ts.isJsxExpression(init)
+          ? init === undefined ||
+            init.expression === undefined ||
+            !isStaticMarkup(init.expression)
+          : !ts.isStringLiteral(init);
+      if (!sanitized(line) && dynamic) {
+        const rhs = init === undefined ? "innerHTML" : init.getText(sf);
+        violations.push(
+          `Line ${lineOf(sf, node)}: Unsafe innerHTML assignment with dynamic expression '${rhs}'. Use textContent or DOM creation.`,
+        );
+      }
+    } else if (
+      ts.isCallExpression(node) &&
+      isMarkdownRenderCall(node, bindings)
+    ) {
+      const lineNumber = lineOf(sf, node) - 1;
+      if (!trusted(lineNumber)) {
+        const stripped = lineText(sf, lineNumber).trim();
+        violations.push(
+          `Line ${lineNumber + 1}: Unsafe Bun.markdown render sink '${stripped.slice(0, 60)}'. The native renderer passes raw HTML through; annotate with "// trusted-markdown: <reason>" or sanitize the output.`,
+        );
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return violations;
+}
+
+function auditFile(content: string, relPath: string): string[] {
+  if (isTestFile(relPath)) return [];
+  if (relPath.endsWith(".html")) return auditHtmlText(content);
+  return auditScript(content, relPath);
 }
 
 async function main(): Promise<void> {

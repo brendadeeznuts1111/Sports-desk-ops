@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Customer-patterns publisher LaunchAgent (template).
+
+  Runs `scripts/publish_customer_patterns.ts` with graph sync every 15 minutes:
+  the R2 CAS publish of customer-patterns/latest.json first (fail-soft graph
+  sync second), so both the bookdeskops-mcp customer_pattern_search tool and
+  the bookdeskops-search-graph edge index stay fresh.
+
+  Credentials come from a materialized 0600 env file passed via Bun's
+  env-file flag (the f402-session.env pattern): the runtime never invokes the
+  interactive `op` CLI and never touches the Keychain. Regenerate that file
+  interactively when any credential rotates, exactly like f402-session.env.
+
+  Substitute these placeholders before loading (see
+  scripts/install_session_refresh_agent.sh for the house pattern):
+    __OPERATOR_HOME__  absolute path to $HOME on the target machine
+    __REPO_PATH__      absolute path to the sportsdesk-ops working copy
+    __BUN_BIN__        absolute path to `bun` (`$(which bun)`)
+    __BUN_BIN_DIR__    directory containing `__BUN_BIN__`
+    __ENV_FILE__       absolute path to the 0600 runtime env file
+                       (__OPERATOR_HOME__/.local/state/sportsdesk/customer-patterns.env)
+
+  Validate with `plutil -lint`, then load with
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`.
+  Bounded execution: per-call 30s fetch timeouts in the graph sync client,
+  ThrottleInterval backoff, and StartInterval supervision (one-shot per tick,
+  no KeepAlive). Logs append under ~/.local/state/sportsdesk/; rotate them
+  with the same housekeeping as the other state-dir logs.
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.sportsdesk.customer-patterns-publish</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__BUN_BIN__</string>
+      <string>--no-orphans</string>
+      <string>--env-file=__ENV_FILE__</string>
+      <string>run</string>
+      <string>scripts/publish_customer_patterns.ts</string>
+      <string>--sync-graph</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO_PATH__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>HOME</key>
+      <string>__OPERATOR_HOME__</string>
+      <key>PATH</key>
+      <string>__BUN_BIN_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+      <key>NO_PROXY</key>
+      <string>127.0.0.1,localhost,::1</string>
+    </dict>
+
+    <!-- Fire every 15 minutes. StartInterval is wall-clock seconds. -->
+    <key>StartInterval</key>
+    <integer>900</integer>
+
+    <!-- Also run once immediately after loading so the first tick is not 15 min away. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Rate-limit retries if R2 or the graph endpoint is failing. -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/customer-patterns.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/customer-patterns.stderr.log</string>
+
+    <key>Nice</key>
+    <integer>5</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+  </dict>
+</plist>

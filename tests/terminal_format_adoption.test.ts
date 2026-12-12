@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import ts from "typescript";
 
 /**
  * Terminal formatting goes through `lib/terminal_format.ts`.
@@ -19,6 +20,37 @@ const NATIVE_CALLS = [
   "Bun.wrapAnsi(",
   "Bun.stripANSI(",
 ] as const;
+
+const NATIVE_NAMES = new Set(["stringWidth", "wrapAnsi", "stripANSI"]);
+
+/** `Bun.stringWidth` / `wrapAnsi` / `stripANSI` calls. Comments, strings, and local helpers are not calls. */
+export function directTerminalNativeCalls(
+  source: string,
+  file: string,
+): string[] {
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const hits: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ts.isIdentifier(node.expression.expression) &&
+      node.expression.expression.text === "Bun" &&
+      NATIVE_NAMES.has(node.expression.name.text)
+    ) {
+      hits.push(`Bun.${node.expression.name.text}(`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hits;
+}
 
 const ALLOWED = new Set([
   "lib/terminal_format.ts",
@@ -58,20 +90,15 @@ describe("terminal formatting adoption", () => {
         // A fixture that vanished between the glob and the read is not a source file.
         continue;
       }
-      // Comments that name the native (a doc line, a rationale) are not calls.
-      const executable = text
-        .split("\n")
-        .filter((line) => {
-          const trimmed = line.trimStart();
-          return !(
-            trimmed.startsWith("//") ||
-            trimmed.startsWith("*") ||
-            trimmed.startsWith("/*")
-          );
-        })
-        .join("\n");
-      for (const call of NATIVE_CALLS) {
-        if (executable.includes(call)) offenders.push(`${path}: ${call}`);
+      if (
+        !text.includes("stringWidth") &&
+        !text.includes("wrapAnsi") &&
+        !text.includes("stripANSI")
+      ) {
+        continue;
+      }
+      for (const call of directTerminalNativeCalls(text, path)) {
+        offenders.push(`${path}: ${call}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -82,5 +109,18 @@ describe("terminal formatting adoption", () => {
     // small on purpose.
     expect(NATIVE_CALLS.every((call) => call.endsWith("("))).toBe(true);
     expect(ALLOWED.size).toBe(3);
+    const silent = [
+      "// Bun.stringWidth(",
+      'const note = "Bun.wrapAnsi(";',
+      "function stringWidth(value: string): number { return value.length; }",
+      'export const width = stringWidth("Bun.stripANSI(");',
+    ].join("\n");
+    expect(directTerminalNativeCalls(silent, "lib/local.ts")).toEqual([]);
+    expect(
+      directTerminalNativeCalls(
+        "export const width = Bun.stringWidth(label);\n",
+        "lib/direct.ts",
+      ),
+    ).toEqual(["Bun.stringWidth("]);
   });
 });

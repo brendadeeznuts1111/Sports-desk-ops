@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import ts from "typescript";
 import {
   contractCount,
   contractPriceCents,
@@ -52,10 +53,130 @@ const VALID_VENUE_TYPES: ReadonlySet<VenueType> = new Set([
   "internal",
 ]);
 
-function stripComments(src: string): string {
-  return src
-    .replace(/\/\*[\s\S]*?\*\//gu, "")
-    .replace(/(^|[^:])\/\/.*$/gmu, "$1");
+const FORBIDDEN_IDENTS = [
+  "venue_cold_registry",
+  "COLD_VENUE_REGISTRY",
+  "ColdVenueRecord",
+  "coldVenueByNumericId",
+  "coldVenueByDomainId",
+  "maxUnhedgedCents",
+  "thinBookRejects",
+  "THIN_BOOK_REJECT_TRIP_THRESHOLD",
+] as const;
+const FORBIDDEN_IDENT_SET = new Set<string>(FORBIDDEN_IDENTS);
+
+function scriptKind(file: string): ts.ScriptKind {
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
+  if (file.endsWith(".jsx")) return ts.ScriptKind.JSX;
+  if (file.endsWith(".ts") || file.endsWith(".mts") || file.endsWith(".cts")) {
+    return ts.ScriptKind.TS;
+  }
+  return ts.ScriptKind.JS;
+}
+
+function isLocalHelperName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (
+    (ts.isFunctionDeclaration(parent) ||
+      ts.isFunctionExpression(parent) ||
+      ts.isClassDeclaration(parent) ||
+      ts.isClassExpression(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isParameter(parent)) &&
+    parent.name === node
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function parse(source: string, file: string): ts.SourceFile {
+  return ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+}
+
+/**
+ * Module specifiers and value/type identifiers from the cold-registry surface.
+ * A string literal, a comment, or a same-named local helper is not a reference.
+ */
+export function referencesColdRegistry(source: string, file: string): boolean {
+  const sf = parse(source, file);
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text.includes("venue_cold_registry")
+    ) {
+      found = true;
+    } else if (ts.isCallExpression(node) && node.arguments[0] !== undefined) {
+      const callee = node.expression;
+      const dynamic =
+        callee.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(callee) && callee.text === "require");
+      const arg = node.arguments[0];
+      if (
+        dynamic &&
+        ts.isStringLiteralLike(arg) &&
+        arg.text.includes("venue_cold_registry")
+      ) {
+        found = true;
+      }
+    } else if (
+      ts.isIdentifier(node) &&
+      FORBIDDEN_IDENT_SET.has(node.text) &&
+      !isLocalHelperName(node)
+    ) {
+      found = true;
+    } else if (
+      ts.isPropertyAccessExpression(node) ||
+      ts.isPropertyAssignment(node) ||
+      ts.isPropertySignature(node) ||
+      ts.isPropertyDeclaration(node)
+    ) {
+      const name = node.name;
+      if (
+        name !== undefined &&
+        ts.isIdentifier(name) &&
+        FORBIDDEN_IDENT_SET.has(name.text)
+      ) {
+        found = true;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+/**
+ * A `circuitState` identifier, property, or type name. String literals and a
+ * local helper's own declaration name are not reads of the registry field.
+ */
+export function referencesCircuitState(source: string, file: string): boolean {
+  const sf = parse(source, file);
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      ts.isIdentifier(node) &&
+      node.text === "circuitState" &&
+      !isLocalHelperName(node)
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 describe("venue-type registry and union guards", () => {
@@ -112,9 +233,6 @@ describe("venue-type registry and union guards", () => {
     const glob = new Bun.Glob("**/*.{ts,tsx,js,mjs}");
     const importViolations: string[] = [];
     const executionCircuitViolations: string[] = [];
-    const forbiddenAnywhere =
-      /\b(?:venue_cold_registry|COLD_VENUE_REGISTRY|ColdVenueRecord|coldVenueByNumericId|coldVenueByDomainId|maxUnhedgedCents|thinBookRejects|THIN_BOOK_REJECT_TRIP_THRESHOLD)\b/u;
-    const circuitRe = /\bcircuitState\b/u;
     const executionPathRe =
       /^(?:lib\/(?:execution_|kalshi_|polymarket_|rebet_|live_|weight_tier_|book_walk_fees|venue_book_soa|f402_)|cli\/|services\/)/u;
 
@@ -129,16 +247,59 @@ describe("venue-type registry and union guards", () => {
       ) {
         continue;
       }
-      const src = stripComments(readFileSync(join(REPO_ROOT, rel), "utf8"));
-      if (forbiddenAnywhere.test(src)) {
+      const src = readFileSync(join(REPO_ROOT, rel), "utf8");
+      if (
+        FORBIDDEN_IDENTS.some((name) => src.includes(name)) &&
+        referencesColdRegistry(src, rel)
+      ) {
         importViolations.push(rel);
       }
-      if (executionPathRe.test(rel) && circuitRe.test(src)) {
+      if (
+        executionPathRe.test(rel) &&
+        src.includes("circuitState") &&
+        referencesCircuitState(src, rel)
+      ) {
         executionCircuitViolations.push(rel);
       }
     }
     expect(importViolations).toEqual([]);
     expect(executionCircuitViolations).toEqual([]);
+  });
+
+  test("a comment, a string, and a local helper do not read circuitState or the cold registry", () => {
+    const source = [
+      "// circuitState venue_cold_registry COLD_VENUE_REGISTRY maxUnhedgedCents",
+      'const note = "circuitState thinBookRejects coldVenueByDomainId";',
+      "function circuitState(): number { return 0; }",
+      "function coldVenueByNumericId(): number { return circuitState(); }",
+      "export const label = note;",
+    ].join("\n");
+    expect(referencesColdRegistry(source, "lib/execution_local.ts")).toBe(
+      false,
+    );
+    // The call `circuitState()` is a read of that name, so the helper above
+    // stays a declaration-only false positive in the assertion that follows.
+    const declarationOnly = [
+      "// circuitState",
+      'const note = "circuitState";',
+      "function circuitState(): number { return 0; }",
+      "export const label = note;",
+    ].join("\n");
+    expect(
+      referencesCircuitState(declarationOnly, "lib/execution_local.ts"),
+    ).toBe(false);
+    expect(
+      referencesCircuitState(
+        "export const state = book.circuitState;\n",
+        "lib/execution_book.ts",
+      ),
+    ).toBe(true);
+    expect(
+      referencesColdRegistry(
+        'import { COLD_VENUE_REGISTRY } from "./venue_cold_registry.ts";\nexport const rows = COLD_VENUE_REGISTRY;\n',
+        "lib/execution_import.ts",
+      ),
+    ).toBe(true);
   });
 
   test("lib/execution_decision.ts does not define or export walkBookWithFees", () => {

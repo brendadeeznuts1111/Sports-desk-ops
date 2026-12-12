@@ -159,6 +159,22 @@ describe("check-innerhtml Bun.markdown sink coverage", () => {
     expect(res.exitCode).toBe(0);
   });
 
+  test("a comment, a string, and a local helper are not innerHTML writes", async () => {
+    const res = await runSource(
+      [
+        "export function render(container: HTMLElement, untrusted: string) {",
+        "// container.innerHTML = untrusted;",
+        'const note = "container.innerHTML = untrusted; Bun.markdown.html(note)";',
+        "function innerHTML(value: string): string { return value; }",
+        "const renderer = Bun.markdown.html;",
+        'container.innerHTML = "<p>static</p>";',
+        "return note.length + innerHTML(untrusted).length + (renderer ? 1 : 0);",
+        "}",
+      ].join("\n"),
+    );
+    expect(res.exitCode).toBe(0);
+  });
+
   test("help text that names the renderer is not a sink", async () => {
     const res = await runSource(
       wrap('  return "--html   Bun.markdown.html() + DOCS_RENDER_OPTIONS";'),

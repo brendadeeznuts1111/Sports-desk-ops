@@ -95,6 +95,11 @@ declare module "bun" {
     /** Optional Google Analytics cookie fragment appended to the GSID cookie header */
     readonly GA?: string;
 
+    /** Ledger writers also support the dedicated bookdeskops-mcp keychain service. */
+    readonly LEDGER_WRITE_TOKEN?: string;
+    /** Graph sync reads its dedicated bookdeskops-search-graph service when unset. */
+    readonly SEARCH_MCP_TOKEN?: string;
+
     // Cloudflare API & R2 Storage
     readonly CLOUDFLARE_ACCOUNT_ID?: string;
     readonly CLOUDFLARE_API_TOKEN?: string;

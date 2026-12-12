@@ -8,26 +8,29 @@
  *  - `POST /flush`                           — trigger immediate R2 ETag CAS flush (bearer)
  *  - `POST /start`                           — start/ensure collector & alarm watchdog (bearer)
  *  - `POST /stop`                            — stop collector & clear alarm watchdog (bearer)
+ *  - `POST /_internal/sqlite-inspect`        — read-only SQLite schema/stat1/EXPLAIN via DO
+ *                                              (service-binding `internal` host, else bearer)
  *  - `scheduled()`                           — cron watchdog keeping singleton DO alive
  *
  * @file workers/ppm-live-ticks/src/index.ts
  */
 
+import {
+  collectorNameForFlavor,
+  scheduleCollectors,
+} from "./collector_watchdog.ts";
 import { timingSafeBearerMatch } from "./clocks.ts";
 import {
   PpmLiveTicksCollectorDO,
   type BetAnomalyEvaluationInput,
 } from "./collector_do.ts";
 import type { PpmFeedFlavor } from "./spandora_wire.ts";
+import type { SqliteInspectRequest } from "./sqlite_inspect.ts";
 
 export { PpmLiveTicksCollectorDO };
 
 function parseFlavor(raw: string | null): PpmFeedFlavor {
   return raw?.trim().toLowerCase() === "prematch" ? "prematch" : "live";
-}
-
-function collectorNameForFlavor(flavor: PpmFeedFlavor): string {
-  return flavor === "prematch" ? "partner-118-prematch" : "partner-118-live";
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -62,6 +65,50 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") {
       const status = await stub.getStatus();
       return jsonResponse({ ok: true, status });
+    }
+
+    if (url.pathname === "/_internal/sqlite-inspect") {
+      if (request.method !== "POST") {
+        return new Response("Method Not Allowed", {
+          status: 405,
+          headers: { Allow: "POST" },
+        });
+      }
+      // Service-binding calls from bookdeskops-mcp arrive with hostname
+      // "internal"; public ticks.bookdeskops.com calls require
+      // TICKS_API_TOKEN (existing SHA-256 constant-time helper, as below).
+      const isInternalBinding = url.hostname === "internal";
+      if (
+        !isInternalBinding &&
+        !(await timingSafeBearerMatch(
+          request.headers.get("authorization"),
+          env.TICKS_API_TOKEN,
+        ))
+      ) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+
+      let body: SqliteInspectRequest;
+      try {
+        body = (await request.json()) as SqliteInspectRequest;
+      } catch {
+        return jsonResponse({ ok: false, error: "invalid JSON body" }, 400);
+      }
+      if (
+        body.flavor !== undefined &&
+        body.flavor !== "live" &&
+        body.flavor !== "prematch"
+      ) {
+        return jsonResponse({ ok: false, error: "invalid flavor" }, 400);
+      }
+      const inspectStub = env.PPM_TICKS_COLLECTOR.getByName(
+        collectorNameForFlavor(body.flavor ?? "live"),
+      );
+      return inspectStub.fetch("http://do/_internal/sqlite-inspect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
     }
 
     // All operational & query routes fail closed unless TICKS_API_TOKEN matches in constant time.
@@ -238,22 +285,6 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
-    const stub = env.PPM_TICKS_COLLECTOR.getByName(
-      collectorNameForFlavor("live"),
-    );
-    void stub.noteCronRun();
-    ctx.waitUntil(
-      stub.ensureRunning("live").then((status) => {
-        console.log(
-          JSON.stringify({
-            service: "ppm-live-ticks",
-            message: "cron watchdog ensured collector running",
-            connected: status.connected,
-            subscribedEvents: status.subscribedEvents,
-            ticksUnflushed: status.ticksUnflushed,
-          }),
-        );
-      }),
-    );
+    scheduleCollectors(env, ctx);
   },
 } satisfies ExportedHandler<Env>;

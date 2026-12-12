@@ -1,3 +1,4 @@
+import { scheduleCollectors } from "../src/collector_watchdog.ts";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +39,12 @@ import {
   PPM_DEFAULT_LINE_SET,
   parseBinaryAttachmentTopic,
 } from "../src/spandora_wire.ts";
+import {
+  ANALYZE_INTERVAL_MS,
+  constantTimeBearerMatch,
+  inspectSqliteReadOnly,
+  shouldAnalyze,
+} from "../src/sqlite_inspect.ts";
 
 class InMemoryCasR2Bucket implements R2BucketLike {
   readonly objects = new Map<
@@ -190,25 +197,111 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     ).toBe("never_run");
   });
 
-  test("scheduled() stamps the cron run before ensuring the collector (negative: stamp loss)", () => {
-    // Source-level pin (same style as the wrangler guardrails below): the
-    // entrypoint cannot be imported under Bun (cloudflare:workers), so the
-    // ordering invariant is asserted on the handler body. If scheduled()
-    // ever drops the stamp — or reorders it after ensureRunning() — the
-    // /health freshness signal silently dies while cronFreshness stays green.
-    const src = readFileSync(
-      join(import.meta.dir, "..", "src", "index.ts"),
-      "utf8",
+  for (const prior of [null, "current", "older", "read-error", "write-error"]) {
+    test("watchdog runs both flavors with version stamp " + prior, async () => {
+      const calls: string[] = [];
+      const waits: Promise<void>[] = [];
+      let generation = 0;
+      scheduleCollectors(
+        {
+          CF_VERSION_METADATA: { id: "current" },
+          OPS_STATE: {
+            async get(key) {
+              expect(key).toBe("ppm_code_version");
+              if (prior === "read-error") throw new Error("offline");
+              return prior;
+            },
+            async put(key, value) {
+              calls.push(key + "=" + value);
+              if (prior === "write-error") throw new Error("offline");
+            },
+          },
+          PPM_TICKS_COLLECTOR: {
+            getByName(name) {
+              const instance = name + "-" + generation;
+              return {
+                async resetIsolate() {
+                  calls.push("reset " + instance);
+                  generation++;
+                  throw new Error("aborted");
+                },
+                async noteCronRun() {
+                  calls.push("stamp " + instance);
+                },
+                async ensureRunning(flavor) {
+                  expect(name).toBe("partner-118-" + flavor);
+                  expect(calls).toContain("stamp " + instance);
+                  calls.push("start " + instance);
+                  return { connected: true, subscribedEvents: 1 };
+                },
+                async analyzeIfStale() {
+                  calls.push("maintain " + name);
+                  return { analyzed: false, error: null, stat1Rows: null };
+                },
+              };
+            },
+          },
+        },
+        {
+          waitUntil(task) {
+            waits.push(task);
+          },
+        },
+      );
+      expect(waits).toHaveLength(2);
+      await Promise.all(waits);
+      const changed = prior === "older" || prior === "write-error";
+      expect(calls.filter((c) => c.startsWith("reset"))).toEqual(
+        changed ? ["reset partner-118-live-0"] : [],
+      );
+      expect(calls.includes("ppm_code_version=current")).toBe(
+        changed || prior === null,
+      );
+      expect(calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+        "start partner-118-live-" + Number(changed),
+        "start partner-118-prematch-0",
+      ]);
+      expect(calls.filter((c) => c.startsWith("maintain"))).toHaveLength(2);
+    });
+  }
+  test("RPC errors stay visible without cancelling the other flavor", async () => {
+    const waits: Promise<void>[] = [];
+    const started: string[] = [];
+    scheduleCollectors(
+      {
+        PPM_TICKS_COLLECTOR: {
+          getByName() {
+            return {
+              async noteCronRun() {
+                throw new Error("stamp");
+              },
+              async resetIsolate() {
+                throw new Error("unexpected reset");
+              },
+              async analyzeIfStale() {
+                throw new Error("maintenance");
+              },
+              async ensureRunning(flavor) {
+                started.push(flavor);
+                if (flavor === "prematch") throw new Error("private error");
+                return { connected: true, subscribedEvents: 2 };
+              },
+            };
+          },
+        },
+      },
+      {
+        waitUntil(task) {
+          waits.push(task);
+        },
+      },
     );
-    const scheduledAt = src.indexOf("async scheduled(");
-    expect(scheduledAt).toBeGreaterThan(-1);
-    const body = src.slice(scheduledAt);
-    // Statement-anchored: a commented-out stamp must not satisfy the pin.
-    const stampAt = body.search(/^\s*(void\s+)?stub\.noteCronRun\(\);/m);
-    const ensureAt = body.search(/^\s*stub\.ensureRunning\(/m);
-    expect(stampAt).toBeGreaterThan(-1);
-    expect(ensureAt).toBeGreaterThan(-1);
-    expect(stampAt).toBeLessThan(ensureAt);
+    const results = await Promise.allSettled(waits);
+    expect(started.sort()).toEqual(["live", "prematch"]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect(results[1]).toMatchObject({
+      reason: new Error("ERR_PPM_COLLECTOR_START_PREMATCH"),
+    });
   });
 });
 
@@ -496,6 +589,153 @@ describe("R2 content-addressed NDJSON chunk + strong-ETag CAS manifest flush", (
   });
 });
 
+describe("read-only sqlite_inspect helper", () => {
+  function fakeSql(
+    handler: (query: string) => Record<string, SqlStorageValue>[],
+  ): SqlStorage {
+    return {
+      exec(query: string) {
+        return { toArray: () => handler(query) };
+      },
+    } as unknown as SqlStorage;
+  }
+
+  test("schema and stat1 modes serve fixed queries only", () => {
+    const schemaSql = fakeSql((q) =>
+      q.includes("sqlite_master")
+        ? [
+            {
+              type: "table",
+              name: "ppm_live_ticks",
+              tbl_name: "ppm_live_ticks",
+              sql: "CREATE TABLE ...",
+            },
+          ]
+        : [],
+    );
+    expect(inspectSqliteReadOnly(schemaSql, "schema")).toMatchObject({
+      mode: "schema",
+      objects: [{ name: "ppm_live_ticks" }],
+    });
+
+    const stat1Sql = fakeSql((q) => {
+      if (q.includes("name = 'sqlite_stat1'")) return [{ "1": 1 }];
+      if (q.includes("FROM sqlite_stat1"))
+        return [{ tbl: "ppm_live_ticks", idx: "idx_x", stat: "100 10 1" }];
+      return [];
+    });
+    expect(inspectSqliteReadOnly(stat1Sql, "stat1")).toEqual({
+      mode: "stat1",
+      stat1Present: true,
+      rows: [{ tbl: "ppm_live_ticks", idx: "idx_x", stat: "100 10 1" }],
+    });
+
+    const noStat1Sql = fakeSql(() => []);
+    expect(inspectSqliteReadOnly(noStat1Sql, "stat1")).toEqual({
+      mode: "stat1",
+      stat1Present: false,
+      rows: [],
+    });
+  });
+
+  test("explain rejects non-SELECT, writes, multi-statements and bad params before exec", () => {
+    let execCalls = 0;
+    const sql = fakeSql(() => {
+      execCalls += 1;
+      return [];
+    });
+    for (const bad of [
+      "",
+      "DELETE FROM ppm_live_ticks",
+      "SELECT 1; SELECT 2",
+      "INSERT INTO t VALUES (1)",
+      "WITH x AS (SELECT 1) DELETE FROM t",
+      "SELECT create FROM t",
+      `SELECT ${"1".repeat(5000)}`,
+    ]) {
+      expect(() => inspectSqliteReadOnly(sql, "explain", bad)).toThrow(
+        /ERR_SQL_/,
+      );
+    }
+    expect(() =>
+      inspectSqliteReadOnly(sql, "explain", "SELECT ?", [{ evil: true }]),
+    ).toThrow("ERR_SQL_INVALID_PARAMS");
+    expect(execCalls).toBe(0);
+  });
+
+  test("explain detects SCAN without covering index and passes params through", () => {
+    const seen: string[] = [];
+    const scanSql = fakeSql((q) => {
+      seen.push(q);
+      return [{ id: 0, parent: 0, detail: "SCAN ppm_live_ticks" }];
+    });
+    const scanResult = inspectSqliteReadOnly(
+      scanSql,
+      "explain",
+      "SELECT * FROM ppm_live_ticks WHERE event_id = ?;",
+      [42],
+    );
+    expect(seen[0]).toBe(
+      "EXPLAIN QUERY PLAN SELECT * FROM ppm_live_ticks WHERE event_id = ?",
+    );
+    expect(scanResult).toMatchObject({ mode: "explain", hasFullScan: true });
+
+    const coveringSql = fakeSql(() => [
+      { detail: "SCAN ppm_live_ticks USING COVERING INDEX idx_x" },
+    ]);
+    expect(
+      inspectSqliteReadOnly(
+        coveringSql,
+        "explain",
+        "SELECT event_id FROM ppm_live_ticks",
+      ),
+    ).toMatchObject({ hasFullScan: false });
+
+    const searchSql = fakeSql(() => [
+      { detail: "SEARCH ppm_live_ticks USING INDEX idx_x (event_id=?)" },
+    ]);
+    expect(
+      inspectSqliteReadOnly(
+        searchSql,
+        "explain",
+        "SELECT * FROM ppm_live_ticks WHERE event_id = 1",
+      ),
+    ).toMatchObject({ hasFullScan: false });
+  });
+
+  test("ANALYZE is not an inspect mode: the read-only route can never trigger it", () => {
+    const sql = fakeSql(() => []);
+    expect(() =>
+      inspectSqliteReadOnly(sql, "analyze" as never, undefined),
+    ).toThrow("ERR_SQL_INVALID_MODE");
+  });
+
+  test("shouldAnalyze gates to once per 24h via persisted timestamp", () => {
+    const now = 1_800_000_000_000;
+    expect(ANALYZE_INTERVAL_MS).toBe(24 * 60 * 60 * 1000);
+    expect(shouldAnalyze(null, now)).toBe(true);
+    expect(shouldAnalyze(Number.NaN, now)).toBe(true);
+    expect(shouldAnalyze(now - 1000, now)).toBe(false);
+    expect(shouldAnalyze(now - ANALYZE_INTERVAL_MS + 1, now)).toBe(false);
+    expect(shouldAnalyze(now - ANALYZE_INTERVAL_MS, now)).toBe(true);
+    expect(shouldAnalyze(now - ANALYZE_INTERVAL_MS - 1, now)).toBe(true);
+    // Custom interval override still honored.
+    expect(shouldAnalyze(now - 500, now, 1000)).toBe(false);
+    expect(shouldAnalyze(now - 1500, now, 1000)).toBe(true);
+  });
+
+  test("constantTimeBearerMatch is exact and fail-closed", () => {
+    expect(constantTimeBearerMatch("Bearer s3cret", "s3cret")).toBe(true);
+    expect(constantTimeBearerMatch("Bearer s3creX", "s3cret")).toBe(false);
+    expect(constantTimeBearerMatch("Bearer s3cret", "s3cret-longer")).toBe(
+      false,
+    );
+    expect(constantTimeBearerMatch("bearer s3cret", "s3cret")).toBe(false);
+    expect(constantTimeBearerMatch(null, "s3cret")).toBe(false);
+    expect(constantTimeBearerMatch("Bearer s3cret", undefined)).toBe(false);
+  });
+});
+
 describe("wrangler.jsonc production guardrails", () => {
   test("enforces compatibility_date, SQLite DO migration, full observability, custom domain, and zero workers.dev", () => {
     const raw = readFileSync(
@@ -531,9 +771,11 @@ describe("wrangler.jsonc production guardrails", () => {
     expect(tsFiles).toEqual([
       "clocks.ts",
       "collector_do.ts",
+      "collector_watchdog.ts",
       "index.ts",
       "r2_cas_flush.ts",
       "spandora_wire.ts",
+      "sqlite_inspect.ts",
     ]);
 
     const forbiddenSpecifiers = [

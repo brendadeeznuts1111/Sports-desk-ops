@@ -198,6 +198,18 @@ describe("scripts/audit_hostnames", () => {
     );
   });
 
+  test("only the exact ledger and search endpoints are publisher sinks", () => {
+    for (const host of ["mcp.bookdeskops.com", "search.bookdeskops.com"]) {
+      expect(classifyHostname(host)).toEqual({
+        role: "sink",
+        originDomainId: null,
+        venueId: null,
+        category: "BookDeskOps Ledger / Search Graph",
+      });
+    }
+    expect(classifyHostname("other.bookdeskops.com").role).toBe("unclassified");
+  });
+
   test("auditRepositoryHostnames discovers and classifies real repo sources", async () => {
     const root = resolve(import.meta.dir, "..");
     const rows = await auditRepositoryHostnames({ root });
