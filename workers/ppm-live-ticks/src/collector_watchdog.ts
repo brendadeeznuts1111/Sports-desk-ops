@@ -57,12 +57,7 @@ async function refreshCollectorIsolate(
       prior === null &&
       liveVersionSnapshot !== null
     ) {
-      let livePrior: string | null = null;
-      try {
-        livePrior = await liveVersionSnapshot;
-      } catch {
-        livePrior = null;
-      }
+      const livePrior = await liveVersionSnapshot;
       if (livePrior !== null && livePrior !== "") {
         shouldRecycle = true;
       }

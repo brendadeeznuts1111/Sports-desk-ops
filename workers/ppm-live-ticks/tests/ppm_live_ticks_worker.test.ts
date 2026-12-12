@@ -442,6 +442,88 @@ describe("ppm-live-ticks clocks, lazy entropy & constant-time auth", () => {
     expect(
       partialKvFailure.calls.filter((c) => c.startsWith("start")).sort(),
     ).toEqual(["start partner-118-live-1", "start partner-118-prematch-0"]);
+
+    // Two-pass recovery: live KV failure during prematch null migration leaves
+    // ppm_code_version:prematch unset so the next cron retries and recycles both.
+    const kv = new Map<string, string>([["ppm_code_version", "v25"]]);
+    let failLiveGet = true;
+    const passGeneration: Record<string, number> = {
+      "partner-118-live": 0,
+      "partner-118-prematch": 0,
+    };
+    const runPass = async () => {
+      const calls: string[] = [];
+      const waits: Promise<void>[] = [];
+      scheduleCollectors(
+        {
+          CF_VERSION_METADATA: { id: "v26" },
+          OPS_STATE: {
+            async get(key) {
+              if (failLiveGet && key === versionStampKeyForFlavor("live")) {
+                throw new Error("live kv timeout");
+              }
+              return kv.get(key) ?? null;
+            },
+            async put(key, value) {
+              kv.set(key, value);
+              calls.push(key + "=" + value);
+            },
+          },
+          PPM_TICKS_COLLECTOR: {
+            getByName(name) {
+              const instance = name + "-" + String(passGeneration[name] ?? 0);
+              return {
+                async resetIsolate() {
+                  calls.push("reset " + instance);
+                  passGeneration[name] = (passGeneration[name] ?? 0) + 1;
+                  throw new Error("aborted");
+                },
+                async noteCronRun() {
+                  calls.push("stamp " + instance);
+                },
+                async ensureRunning(flavor) {
+                  expect(name).toBe("partner-118-" + flavor);
+                  calls.push("start " + instance);
+                  return { connected: true, subscribedEvents: 1 };
+                },
+                async analyzeIfStale() {
+                  return { analyzed: false, error: null, stat1Rows: null };
+                },
+              };
+            },
+          },
+        },
+        {
+          waitUntil(task) {
+            waits.push(task);
+          },
+        },
+      );
+      await Promise.all(waits);
+      return calls;
+    };
+
+    const pass1Calls = await runPass();
+    expect(pass1Calls.filter((c) => c.startsWith("reset"))).toEqual([]);
+    expect(kv.get("ppm_code_version")).toBe("v25");
+    expect(kv.has("ppm_code_version:prematch")).toBe(false);
+    expect(pass1Calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+      "start partner-118-live-0",
+      "start partner-118-prematch-0",
+    ]);
+
+    failLiveGet = false;
+    const pass2Calls = await runPass();
+    expect(pass2Calls.filter((c) => c.startsWith("reset")).sort()).toEqual([
+      "reset partner-118-live-0",
+      "reset partner-118-prematch-0",
+    ]);
+    expect(kv.get("ppm_code_version")).toBe("v26");
+    expect(kv.get("ppm_code_version:prematch")).toBe("v26");
+    expect(pass2Calls.filter((c) => c.startsWith("start")).sort()).toEqual([
+      "start partner-118-live-1",
+      "start partner-118-prematch-1",
+    ]);
   });
 
   test("decodeSpandoraFrame preserves UTF-8 and BOM rawSha256 and hashes Uint8Array slices", async () => {
