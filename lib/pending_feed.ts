@@ -15,6 +15,37 @@ const deskDate = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
+// Busy slates exceed 32 MiB before projection. Bound decoded input separately
+// from the 64 KiB sanitized publication and the row count limit.
+const MAX_PENDING_INPUT_BYTES = 64 * 1024 * 1024;
+async function readPendingReport(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) return PendingFeed.reject();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  const parts: string[] = [];
+  try {
+    if (
+      Number(response.headers.get("content-length")) > MAX_PENDING_INPUT_BYTES
+    )
+      return PendingFeed.reject();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_PENDING_INPUT_BYTES) return PendingFeed.reject();
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    parts.push(decoder.decode());
+    return JSON.parse(parts.join(""));
+  } finally {
+    await reader.cancel().catch(() => {
+      // ignore: preserve the validation failure when the upstream stream already failed.
+    });
+    reader.releaseLock();
+  }
+}
+
 class PendingFeed {
   static reject(): never {
     throw new Error("ERR_PENDING_FEED_INVALID");
@@ -98,6 +129,7 @@ export async function capturePendingFeed(
   owner: string,
   fetchReport: (body: string) => Promise<Response>,
   now = Date.now(),
+  observeValidatedRows?: (rows: readonly unknown[]) => void,
 ): Promise<{
   body: string;
   observedAt: string;
@@ -130,9 +162,7 @@ export async function capturePendingFeed(
       return PendingFeed.reject();
     if ((response.headers.get("content-type") ?? "").includes("text/html"))
       return PendingFeed.reject();
-    const text = await response.text();
-    if (text.length > 32 * 1024 * 1024) return PendingFeed.reject();
-    const payload: unknown = JSON.parse(text);
+    const payload = await readPendingReport(response);
     const rawRows: unknown = Array.isArray(payload)
       ? payload
       : payload !== null && typeof payload === "object"
@@ -168,6 +198,8 @@ export async function capturePendingFeed(
     });
     if (new TextEncoder().encode(body).byteLength > F402_PENDING_MAX_BYTES)
       return PendingFeed.reject();
+    // Private, in-process report indexing only. Never serialize source rows into the receipt.
+    observeValidatedRows?.(rawRows);
     return {
       body,
       observedAt,

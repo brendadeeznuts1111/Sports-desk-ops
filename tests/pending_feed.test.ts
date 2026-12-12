@@ -149,3 +149,100 @@ test("rejects missing scope before fetching", async () => {
   ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
   expect(calls).toBe(0);
 });
+
+test("large pending reports stay bounded and the private observer sees only validated input", async () => {
+  let seen = 0;
+  const observe = (rows: readonly unknown[]) => {
+    seen += rows.length;
+  };
+  const result = await capturePendingFeed(
+    "A",
+    "A",
+    async () =>
+      new Response(" ".repeat(32 * 1024 * 1024) + JSON.stringify([row])),
+    now,
+    observe,
+  );
+  expect(seen).toBe(1);
+  expect(result.body.length).toBeLessThan(65536);
+  expect(JSON.stringify(result)).not.toContain("SYNTHETIC");
+  const block = new Uint8Array(1024 * 1024).fill(32);
+  let sent = 0;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent++ < 65) controller.enqueue(block);
+      else {
+        controller.enqueue(new TextEncoder().encode(JSON.stringify([row])));
+        controller.close();
+      }
+    },
+  });
+  await expect(
+    capturePendingFeed("A", "A", async () => new Response(body), now, observe),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+  await expect(
+    capturePendingFeed(
+      "A",
+      "A",
+      async () => Response.json([null]),
+      now,
+      observe,
+    ),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+  expect(seen).toBe(1);
+});
+
+test("pending input enforces decoded byte boundaries and cancels rejected streams", async () => {
+  let canceled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      canceled = true;
+    },
+  });
+  await expect(
+    capturePendingFeed(
+      "A",
+      "A",
+      async () =>
+        new Response(stream, {
+          headers: { "content-length": String(64 * 1024 * 1024 + 1) },
+        }),
+      now,
+    ),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+  expect(canceled).toBe(true);
+  await expect(
+    capturePendingFeed(
+      "A",
+      "A",
+      async () => new Response(new Uint8Array([0xff])),
+      now,
+    ),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+  const json = JSON.stringify([row]);
+  const exact =
+    " ".repeat(
+      Math.max(0, 64 * 1024 * 1024 - new TextEncoder().encode(json).byteLength),
+    ) + json;
+  expect(
+    (await capturePendingFeed("A", "A", async () => new Response(exact), now))
+      .rowCount,
+  ).toBe(1);
+  await expect(
+    capturePendingFeed("A", "A", async () => new Response(exact + " "), now),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+});
+
+test("private observer failures fail capture without leaking their message", async () => {
+  await expect(
+    capturePendingFeed(
+      "A",
+      "A",
+      async () => Response.json([row]),
+      now,
+      () => {
+        throw new Error("private observation");
+      },
+    ),
+  ).rejects.toThrow("ERR_PENDING_FEED_INVALID");
+});

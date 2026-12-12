@@ -109,7 +109,7 @@ export async function refreshGsliveRollups(
     const payload = buildBetReportPayload({
       fromEpochSec: to - days * day,
       toEpochSec: to,
-      dateFilterBy: "calcTime",
+      dateFilterBy: "logTime",
     });
     const rows = await query(payload);
     if (
@@ -135,14 +135,33 @@ export async function refreshGsliveRollups(
       type: normalizeReportInteger(row.type),
     }));
   if (
-    !open.length ||
-    !open.some((row) => {
+    !recent.some((row) => {
       const stamp = parseGsliveTimestampMs(row.logTime);
       return stamp != null && stamp >= (to - day) * 1000 && stamp <= Date.now();
     })
   )
     rejectRollup("OPEN_WINDOW");
+  const inDay = (row: Record<string, unknown>) => {
+    const stamp = parseGsliveTimestampMs(row.logTime);
+    return (
+      stamp !== null && stamp >= (to - day) * 1000 && stamp <= (to + 1) * 1000
+    );
+  };
+  if (open.some((row) => !inDay(row))) rejectRollup("OPEN_WINDOW");
   const rows = await capture(7);
+  // Open wagers have no grade time. Confirm a quiet placement window independently
+  // against the wider report. An empty, stale or contradictory response is not zero.
+  if (!open.length) {
+    const current = (row: Record<string, unknown>) =>
+      inDay(row) &&
+      (parseGsliveTimestampMs(row.logTime) ?? 0) >= (to - 3600) * 1000;
+    if (
+      !recent.some(current) ||
+      !rows.some(current) ||
+      rows.some((row) => isOpenState(row.state) && inDay(row))
+    )
+      rejectRollup("UNCONFIRMED_ZERO");
+  }
   const capturedAt = new Date().toISOString();
   const report = buildLiveWagerReport(
     sortLiveWagersByState(toLiveWagers(rows)),
@@ -150,7 +169,7 @@ export async function refreshGsliveRollups(
       capturedAt,
       fromEpochSec: to - 7 * day,
       toEpochSec: to,
-      dateFilterBy: "calcTime",
+      dateFilterBy: "logTime",
     },
   );
   const end = Date.parse(report.window.observedEnd ?? "");
