@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Manager session and private reports only. See docs/runbooks/r2_staleness_alert.md. -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.sportsdesk.gslive-session-refresh</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>__BUN_BIN__</string>
+      <string>--no-orphans</string>
+      <string>--no-env-file</string>
+      <string>run</string>
+      <string>scripts/refresh_gslive_session.ts</string>
+      <string>--scheduled</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>__REPO_PATH__</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>HOME</key>
+      <string>__OPERATOR_HOME__</string>
+      <key>PATH</key>
+      <string>__BUN_BIN_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+      <key>NO_PROXY</key>
+      <string>127.0.0.1,localhost,::1</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <key>Umask</key>
+    <integer>63</integer>
+    <key>StandardOutPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/gslive-session.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/gslive-session.stderr.log</string>
+    <key>Nice</key>
+    <integer>5</integer>
+  </dict>
+</plist>
