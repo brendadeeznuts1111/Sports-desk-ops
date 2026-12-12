@@ -27,14 +27,13 @@ class MockDurableObject<E = unknown> {
   }
 }
 
-mock.module("cloudflare:workers", () => ({
-  DurableObject: MockDurableObject,
-}));
-
 let PpmLiveTicksCollectorDO!: typeof import("../src/collector_do.ts").PpmLiveTicksCollectorDO;
 let worker!: typeof import("../src/index.ts").default;
 
 beforeAll(async () => {
+  await mock.module("cloudflare:workers", () => ({
+    DurableObject: MockDurableObject,
+  }));
   const doMod = await import("../src/collector_do.ts");
   const idxMod = await import("../src/index.ts");
   PpmLiveTicksCollectorDO = doMod.PpmLiveTicksCollectorDO;
