@@ -182,10 +182,6 @@ const DEFAULT_CONSOLE_LIMIT = 200;
 const MAX_CONSOLE_TEXT = 500;
 const MAX_VIEWPORT_DIMENSION = 16_384;
 
-function defaultSleep(ms: number): Promise<void> {
-  return Bun.sleep(ms);
-}
-
 function isSettledUrl(
   url: string,
   allowDataUrl: boolean,
@@ -207,7 +203,7 @@ function isSettledUrl(
 export async function waitForLoadState(
   read: () => LoadState,
   options: LoadWaitOptions = {},
-  sleep: (ms: number) => Promise<void> = defaultSleep,
+  sleep: (ms: number) => Promise<void> = Bun.sleep,
   now: () => number = Date.now,
 ): Promise<{ url: string; title: string }> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_NAVIGATE_TIMEOUT_MS;

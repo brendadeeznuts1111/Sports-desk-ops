@@ -125,10 +125,6 @@ function timestampSlug(isoTimestamp: string): string {
   return isoTimestamp.replace(/[:.]/g, "-");
 }
 
-function sleep(milliseconds: number): Promise<void> {
-  return Bun.sleep(milliseconds);
-}
-
 function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
@@ -721,7 +717,7 @@ async function waitForTitle(
     if ((await readDocumentTitle(view)) !== "" && view.url.trim() !== "") {
       return true;
     }
-    await sleep(CONTENT_POLL_INTERVAL_MS);
+    await Bun.sleep(CONTENT_POLL_INTERVAL_MS);
   }
   return (await readDocumentTitle(view)) !== "";
 }
@@ -747,7 +743,7 @@ async function waitForSnapshot(
     if (lastSnapshot !== undefined && predicate(lastSnapshot)) {
       return lastSnapshot;
     }
-    await sleep(CONTENT_POLL_INTERVAL_MS);
+    await Bun.sleep(CONTENT_POLL_INTERVAL_MS);
   }
   return lastSnapshot;
 }
@@ -1032,7 +1028,7 @@ async function auditWebView(
     // the rendered DOM before asserting markers.
     try {
       await view.evaluate(EXPAND_SIDEBAR_EXPRESSION);
-      await sleep(750);
+      await Bun.sleep(750);
     } catch (error) {
       issues.push({
         severity: "MEDIUM",
