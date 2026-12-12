@@ -422,6 +422,7 @@ export function classifyWagerMarket(
   try {
     parsed = parseBetMarket(descriptionRaw);
   } catch {
+    // ignore: an unparseable market retains an explicitly empty breakdown, never inferred pricing.
     return EMPTY_BREAKDOWN;
   }
   if (parsed.marketType === "other") return EMPTY_BREAKDOWN;

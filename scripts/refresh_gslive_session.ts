@@ -150,6 +150,7 @@ export async function refreshManagerReports(
           session = await ops.readSession();
           if (!(await verify(session))) return denied();
         } catch {
+          // ignore: failed sign-in stays paused and reports login_required without exposing credentials.
           return denied();
         }
       }

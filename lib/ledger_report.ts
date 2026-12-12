@@ -179,7 +179,10 @@ export function verifyGradingReceipt(
 export async function retainLedgerReports(
   root: string,
   pair: GradedPair,
-  acknowledgement?: { batchId: string; receipt: GradingReceipt },
+  acknowledgement?: {
+    batchId: ReturnType<typeof crypto.randomUUID>;
+    receipt: GradingReceipt;
+  },
 ) {
   if (acknowledgement && acknowledgement.receipt.capturedAt !== pair.capturedAt)
     throw new Error("ERR_LEDGER_GRADING_CHECKPOINT");
