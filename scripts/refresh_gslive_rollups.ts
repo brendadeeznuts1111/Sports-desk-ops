@@ -1,12 +1,10 @@
 #!/usr/bin/env bun
 /** One private, live-only recovery. No automatic login, messaging or historical fallback. */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { parseGsliveTimestampMs } from "../lib/gslive_bet_event_log.ts";
 import {
   assertSanitizedGsliveTallyArtifact,
   buildGsliveTallyRollup,
+  isOpenGsliveBet,
   DodGateFailureError,
 } from "../lib/gslive_tally_rollup.ts";
 import {
@@ -23,7 +21,7 @@ import {
   GSLIVE_STATES,
   requireManagerSession,
 } from "./fetch-bet-tally.ts";
-import { isOpenState } from "./gslive_tally_bridge3c.ts";
+import { selectOpenBetGroups } from "./gslive_tally_bridge3c.ts";
 import {
   buildLiveWagerReport,
   sortLiveWagersByState,
@@ -125,15 +123,19 @@ export async function refreshGsliveRollups(
     return rows as readonly Record<string, unknown>[];
   }
   const recent = await capture(1);
-  const open: Record<string, unknown>[] = recent
-    .filter((row) => isOpenState(row.state))
-    .map((row) => ({
-      ...row,
-      state: "0",
-      betGroupId: normalizeReportInteger(row.betGroupId),
-      ticketNumber: normalizeReportInteger(row.ticketNumber),
-      type: normalizeReportInteger(row.type),
-    }));
+  // Reject malformed pending keys before the selector can drop them as absent.
+  for (const row of recent) {
+    if (!isOpenGsliveBet(row)) continue;
+    const gid = Number(row.betGroupId);
+    if (!Number.isSafeInteger(gid) || gid < 1 || gid > 0xffffffff)
+      rejectRollup("TALLY");
+  }
+  const open = selectOpenBetGroups(recent).map((row) => ({
+    ...row,
+    betGroupId: normalizeReportInteger(row.betGroupId),
+    ticketNumber: normalizeReportInteger(row.ticketNumber),
+    type: normalizeReportInteger(row.type),
+  }));
   if (
     !recent.some((row) => {
       const stamp = parseGsliveTimestampMs(row.logTime);
@@ -158,7 +160,7 @@ export async function refreshGsliveRollups(
     if (
       !recent.some(current) ||
       !rows.some(current) ||
-      rows.some((row) => isOpenState(row.state) && inDay(row))
+      rows.some((row) => isOpenGsliveBet(row) && inDay(row))
     )
       rejectRollup("UNCONFIRMED_ZERO");
   }
@@ -180,129 +182,116 @@ export async function refreshGsliveRollups(
   ))
     rejectRollup("STATE_WINDOW");
 
-  const dir = await mkdtemp(join(tmpdir(), "sportsdesk-rollups-"));
-  try {
-    const summaryFile = join(dir, "states.json");
-    const tallyFile = join(dir, "open.json");
-    await writeFile(summaryFile, JSON.stringify(report), {
-      flag: "wx",
-      mode: 0o600,
-    });
-    await writeFile(
-      tallyFile,
-      JSON.stringify({ r: { bets: open }, from: to - day, to }),
-      { flag: "wx", mode: 0o600 },
-    );
-    const summary = buildSanitizedSummaryArtifact(summaryFile, Date.now());
-    const tally = await buildGsliveTallyRollup(tallyFile, {
+  const summary = buildSanitizedSummaryArtifact({ ...report }, Date.now());
+  const tally = await buildGsliveTallyRollup(
+    { from: to - day, to, bets: open },
+    {
       generatedAt: capturedAt,
-    });
-    assertSanitizedGsliveTallyArtifact(tally);
-    if (
-      tally.rowCount !== open.length ||
-      tally.malformedRowCount !== 0 ||
-      tally.window.toEpochSec !== to ||
-      tally.window.fromEpochSec !== to - day ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(tally.deskDate)
-    )
-      rejectRollup("TALLY");
-    const dailyKey = GSLIVE_TALLY_PREFIX + tally.deskDate + "/rollup.json";
-    const priorDaily = await readPredecessor(store, dailyKey, true);
-    if (
-      priorDaily &&
-      (priorDaily.data.kind !== tally.kind ||
-        priorPointer.data.key !== dailyKey ||
-        priorDaily.data.sourceSha256 !== priorPointer.data.sha256)
-    )
-      rejectRollup("DAILY_CONFLICT");
-    const pointer = {
-      schemaVersion: 1,
-      deskDate: tally.deskDate,
-      key: dailyKey,
-      sha256: tally.sourceSha256,
-      generatedAt: capturedAt,
-    };
-    const writeId = crypto.randomUUID();
-    async function promote(
-      key: string,
-      body: Uint8Array,
-      previous: Awaited<ReturnType<typeof readPredecessor>>,
-      source: string,
-      deskDate: string,
-      sourceHash: string,
-      generatedAt: string,
-      version: number,
-    ) {
-      const sha256 = sha256Hex(body);
-      if (publish) {
-        if (Date.now() - to * 1000 > 300000) rejectRollup("TIMEOUT");
-        await store.writeWithMetadata(key, body, {
-          type: "application/json",
-          cacheControl: "no-store",
-          retry: 0,
-          ...(previous ? { ifMatch: previous.etag } : { ifNoneMatch: "*" }),
-          metadata: {
-            "write-id": writeId,
-            pii: "none",
-            "schema-version": String(version),
-            "desk-date": deskDate,
-            "generated-at": generatedAt,
-            source,
-            sha256: sourceHash,
-            "body-sha256": sha256,
-          },
-        });
-        const check = await store.getObject(key);
-        if (
-          check.status !== 200 ||
-          check.body.byteLength !== body.byteLength ||
-          sha256Hex(check.body) !== sha256
-        )
-          rejectRollup("READBACK");
-      }
-      return { key, sha256, bytes: body.byteLength, verified: publish };
+    },
+  );
+  assertSanitizedGsliveTallyArtifact(tally);
+  if (
+    tally.rowCount !== open.length ||
+    tally.malformedRowCount !== 0 ||
+    tally.window.toEpochSec !== to ||
+    tally.window.fromEpochSec !== to - day ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(tally.deskDate)
+  )
+    rejectRollup("TALLY");
+  const dailyKey = GSLIVE_TALLY_PREFIX + tally.deskDate + "/rollup.json";
+  const priorDaily = await readPredecessor(store, dailyKey, true);
+  if (
+    priorDaily &&
+    (priorDaily.data.kind !== tally.kind ||
+      priorPointer.data.key !== dailyKey ||
+      priorDaily.data.sourceSha256 !== priorPointer.data.sha256)
+  )
+    rejectRollup("DAILY_CONFLICT");
+  const pointer = {
+    schemaVersion: 1,
+    deskDate: tally.deskDate,
+    key: dailyKey,
+    sha256: tally.sourceSha256,
+    generatedAt: capturedAt,
+  };
+  const writeId = crypto.randomUUID();
+  async function promote(
+    key: string,
+    body: Uint8Array,
+    previous: Awaited<ReturnType<typeof readPredecessor>>,
+    source: string,
+    deskDate: string,
+    sourceHash: string,
+    generatedAt: string,
+    version: number,
+  ) {
+    const sha256 = sha256Hex(body);
+    if (publish) {
+      if (Date.now() - to * 1000 > 300000) rejectRollup("TIMEOUT");
+      await store.writeWithMetadata(key, body, {
+        type: "application/json",
+        cacheControl: "no-store",
+        retry: 0,
+        ...(previous ? { ifMatch: previous.etag } : { ifNoneMatch: "*" }),
+        metadata: {
+          "write-id": writeId,
+          pii: "none",
+          "schema-version": String(version),
+          "desk-date": deskDate,
+          "generated-at": generatedAt,
+          source,
+          sha256: sourceHash,
+          "body-sha256": sha256,
+        },
+      });
+      const check = await store.getObject(key);
+      if (
+        check.status !== 200 ||
+        check.body.byteLength !== body.byteLength ||
+        sha256Hex(check.body) !== sha256
+      )
+        rejectRollup("READBACK");
     }
-    const daily = await promote(
-      dailyKey,
-      encode(tally),
-      priorDaily,
-      tally.kind,
-      tally.deskDate,
-      tally.sourceSha256,
-      capturedAt,
-      1,
-    );
-    const latest = await promote(
-      pointerKey,
-      encode(pointer),
-      priorPointer,
-      "gslive-tally-pointer",
-      tally.deskDate,
-      tally.sourceSha256,
-      capturedAt,
-      1,
-    );
-    const states = await promote(
-      summaryKey,
-      summary.bodyBytes,
-      priorSummary,
-      "gslive-wagers-live-ajax.php",
-      summary.deskDate,
-      summary.artifactSha,
-      summary.generatedAt,
-      2,
-    );
-    return {
-      writeId,
-      capturedAt,
-      openRows: open.length,
-      stateRows: rows.length,
-      observedEnd: report.window.observedEnd,
-      objects: [daily, latest, states],
-    };
-  } finally {
-    await rm(dir, { recursive: true, force: true });
+    return { key, sha256, bytes: body.byteLength, verified: publish };
   }
+  const daily = await promote(
+    dailyKey,
+    encode(tally),
+    priorDaily,
+    tally.kind,
+    tally.deskDate,
+    tally.sourceSha256,
+    capturedAt,
+    1,
+  );
+  const latest = await promote(
+    pointerKey,
+    encode(pointer),
+    priorPointer,
+    "gslive-tally-pointer",
+    tally.deskDate,
+    tally.sourceSha256,
+    capturedAt,
+    1,
+  );
+  const states = await promote(
+    summaryKey,
+    summary.bodyBytes,
+    priorSummary,
+    "gslive-wagers-live-ajax.php",
+    summary.deskDate,
+    summary.artifactSha,
+    summary.generatedAt,
+    2,
+  );
+  return {
+    writeId,
+    capturedAt,
+    openRows: open.length,
+    stateRows: rows.length,
+    observedEnd: report.window.observedEnd,
+    objects: [daily, latest, states],
+  };
 }
 
 if (import.meta.main) {

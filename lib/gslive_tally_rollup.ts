@@ -35,8 +35,8 @@ export const NULL_CLV_SENTINEL_BIGINT = -2147483648n;
 
 const CHANNEL_CODES = ["GSLIVE", "GSBUILDER"] as const;
 export type GsliveTallyChannel = (typeof CHANNEL_CODES)[number];
-const SETTLEMENT_CODES = { 1: "win", 2: "lose", 3: "push" } as const;
-type GsliveSettlementState = "win" | "lose" | "push" | "other";
+const stateLabels = ["win", "lose", "push", "other", "open"] as const;
+type GsliveSettlementState = (typeof stateLabels)[number];
 const MAX_OBJECT_BYTES = 2 * 1024 * 1024;
 const DEFAULT_CHUNK_BYTES = 1024 * 1024;
 
@@ -476,6 +476,22 @@ function packKey(
   );
 }
 
+/** Partner 118 lifecycle, independent of the outcome labels in the tally CLI.
+ * A zero payout is a result. Empty grade fields and a zero calculation time
+ * are the wire sentinels for a wager still awaiting a result. */
+export function isOpenGsliveBet(row: Record<string, unknown>): boolean {
+  const state = String(row.state ?? "")
+    .trim()
+    .toLowerCase();
+  if (state !== "1" && state !== "pending" && state !== "open") return false;
+  return (
+    (row.betGroupResult == null || row.betGroupResult === "") &&
+    !row.gradeTime &&
+    Number(row.calcTime ?? 0) === 0 &&
+    Number(row.resultTime ?? 0) === 0
+  );
+}
+
 /** Set a bit in a Uint32 bitset; the array is fixed-capacity by construction. */
 function setBit(words: Uint32Array, bit: number): void {
   const word = bit >>> 5;
@@ -500,17 +516,20 @@ function popcount(words: Uint32Array): number {
 
 /** Fold the streamed bets into deduped groups and cell columns. */
 export async function buildGsliveTallyRollup(
-  path: string,
+  path:
+    | string
+    | { from: number; to: number; bets: readonly Record<string, unknown>[] },
   options: {
     readonly deskDate?: string;
     readonly chunkBytes?: number;
     readonly generatedAt?: string;
   } = {},
 ): Promise<GsliveTallyRollup> {
-  const fileStat = await stat(path);
-  const generatedAt = options.generatedAt ?? fileStat.mtime.toISOString();
-  let fromEpochSec: number | null = null;
-  let toEpochSec: number | null = null;
+  const fileStat = typeof path === "string" ? await stat(path) : null;
+  const generatedAt =
+    options.generatedAt ?? (fileStat?.mtime ?? new Date()).toISOString();
+  let fromEpochSec: number | null = typeof path === "string" ? null : path.from;
+  let toEpochSec: number | null = typeof path === "string" ? null : path.to;
 
   // Fixed-capacity arenas. The census C_max=22,611 and B_max=118; 4× headroom keeps the
   // radix load ≤0.25 and lets GATE-02 fail closed instead of growing a collection.
@@ -527,6 +546,7 @@ export async function buildGsliveTallyRollup(
   // Group dedupe: open-addressed gid slots plus SoA columns. No Map, no per-row object.
   const groupSlots = new Uint32Array(GROUP_SLOT_COUNT);
   const groupGid = new Uint32Array(MAX_GROUPS);
+  const groupTicket = new Uint32Array(MAX_GROUPS);
   const groupType = new Uint8Array(MAX_GROUPS);
   const groupState = new Uint8Array(MAX_GROUPS);
   const groupSportLabel = new Uint8Array(MAX_GROUPS);
@@ -534,11 +554,10 @@ export async function buildGsliveTallyRollup(
   const groupLegs = new Uint16Array(MAX_GROUPS);
   const groupRisk = new BigInt64Array(MAX_GROUPS);
   const groupSettled = new BigInt64Array(MAX_GROUPS);
-  const groupResultSum = new BigInt64Array(MAX_GROUPS);
   const groupClvSum = new BigInt64Array(MAX_GROUPS);
   const groupClvEligible = new Uint32Array(MAX_GROUPS);
   const groupFreePlayBits = new Uint32Array((MAX_GROUPS + 31) >>> 5);
-  const groupOpenBits = new Uint32Array((MAX_GROUPS + 31) >>> 5);
+  const groupNonOpenBits = new Uint32Array((MAX_GROUPS + 31) >>> 5);
   const groupSettledBits = new Uint32Array((MAX_GROUPS + 31) >>> 5);
 
   // Inline label tables: fixed 64 slots each, linear search over ≤14 observed values.
@@ -640,17 +659,24 @@ export async function buildGsliveTallyRollup(
     return periodCount - 1;
   };
 
-  for await (const row of streamBetReportBets(
-    path,
-    options.chunkBytes === undefined ? {} : { chunkBytes: options.chunkBytes },
-  )) {
+  const rows =
+    typeof path === "string"
+      ? streamBetReportBets(
+          path,
+          options.chunkBytes === undefined
+            ? {}
+            : { chunkBytes: options.chunkBytes },
+        )
+      : path.bets;
+  for await (const row of rows) {
     rowCount += 1;
     if (fromEpochSec === null && typeof row.from === "number")
       fromEpochSec = row.from;
     const gidText =
       typeof row.betGroupId === "string" ? row.betGroupId.trim() : "";
     const type = typeof row.type === "string" ? row.type.trim() : "";
-    const state = Number(row.state);
+    const isOpen = isOpenGsliveBet(row);
+    const state = isOpen ? 1 : Number(row.state);
     const ticket =
       typeof row.ticketNumber === "string"
         ? Number(row.ticketNumber)
@@ -665,7 +691,10 @@ export async function buildGsliveTallyRollup(
       !Number.isInteger(state) ||
       state < 0 ||
       state > 255 ||
-      !Number.isFinite(ticket)
+      !Number.isSafeInteger(ticket) ||
+      ticket < 1 ||
+      ticket > 0xffffffff ||
+      (row.partnerID != null && String(row.partnerID) !== "118")
     ) {
       malformedRowCount += 1;
       continue;
@@ -713,11 +742,21 @@ export async function buildGsliveTallyRollup(
     const fc = parseLineHundredths(betDetails.fc);
     const clvLine = f !== null && fc !== null && fc !== 0n ? f - fc : null;
     const parentSettled = parseCentsIfPresent(row.betGroupResult);
-    const legResult = parseCentsIfPresent(row.result) ?? 0n;
     const existing = findGroup(gid);
+    const flag = String(row.isFreePlay ?? "")
+      .trim()
+      .toLowerCase();
+    const freePlay = flag !== "" && flag !== "0" && flag !== "false";
     if (existing >= 0) {
+      if (groupTicket[existing] !== ticket) {
+        throw new Error(
+          "Conflicting Partner 118 ticket numbers within one bet group",
+        );
+      }
+      if (state !== groupState[existing]) groupState[existing] = 255;
+      if (!isOpen) setBit(groupNonOpenBits, existing);
+      if (freePlay) setBit(groupFreePlayBits, existing);
       groupLegs[existing] = groupLegs[existing]! + 1;
-      groupResultSum[existing] = groupResultSum[existing]! + legResult;
       if (!hasBit(groupSettledBits, existing) && parentSettled !== null) {
         groupSettled[existing] = parentSettled;
         setBit(groupSettledBits, existing);
@@ -730,6 +769,7 @@ export async function buildGsliveTallyRollup(
     }
     const index = insertGroup(gid);
     groupType[index] = type === "0" ? 0 : 1;
+    groupTicket[index] = ticket;
     groupState[index] = state;
     groupSportLabel[index] = internSport(
       String(row.displaySportId ?? "other").trim() || "other",
@@ -742,19 +782,8 @@ export async function buildGsliveTallyRollup(
       groupSettled[index] = parentSettled;
       setBit(groupSettledBits, index);
     }
-    groupResultSum[index] = legResult;
-    const freePlayValue = row.isFreePlay;
-    if (
-      freePlayValue !== null &&
-      freePlayValue !== undefined &&
-      String(freePlayValue).trim() !== "" &&
-      String(freePlayValue).trim() !== "0"
-    ) {
-      setBit(groupFreePlayBits, index);
-    }
-    if (!(state === 1 || state === 2 || state === 3)) {
-      setBit(groupOpenBits, index);
-    }
+    if (freePlay) setBit(groupFreePlayBits, index);
+    if (!isOpen) setBit(groupNonOpenBits, index);
     groupLegs[index] = 1;
     groupClvSum[index] = clvLine ?? 0n;
     groupClvEligible[index] = clvLine === null ? 0 : 1;
@@ -841,6 +870,7 @@ export async function buildGsliveTallyRollup(
   let freePlayTickets = 0;
   let rawRisk = 0n;
   let rawSettled = 0n;
+  let settledStake = 0n;
   let openExposure = 0n;
   let rawLegs = 0;
   let clvSumTotal = 0n;
@@ -856,18 +886,20 @@ export async function buildGsliveTallyRollup(
       });
     }
     const channelIndex = type;
-    const settlement =
-      (SETTLEMENT_CODES as Record<number, GsliveSettlementState>)[
-        groupState[group]!
-      ] ?? "other";
-    const stateIndex =
-      settlement === "win"
-        ? 0
-        : settlement === "lose"
-          ? 1
-          : settlement === "push"
-            ? 2
-            : 3;
+    // Lifecycle 1 is pending, 2 can be any outcome. Pending or mixed
+    // groups cannot contribute to realized results or settled-stake ROI.
+    const open = !hasBit(groupNonOpenBits, group);
+    const graded = groupState[group] === 2 && hasBit(groupSettledBits, group);
+    const settled = graded ? groupSettled[group]! : 0n;
+    const stateIndex = open
+      ? 4
+      : !graded
+        ? 3
+        : settled > 0n
+          ? 0
+          : settled < 0n
+            ? 1
+            : 2;
     const sportLabel = groupSportLabel[group]!;
     const periodLabel = groupPeriodLabel[group]!;
     const key = packKey(channelIndex, sportLabel, periodLabel, stateIndex);
@@ -892,14 +924,12 @@ export async function buildGsliveTallyRollup(
     cellTickets[cell] = cellTickets[cell]! + 1;
     cellLegs[cell] = cellLegs[cell]! + groupLegs[group]!;
     rawLegs += groupLegs[group]!;
-    const settled = hasBit(groupSettledBits, group)
-      ? groupSettled[group]!
-      : groupResultSum[group]!;
+    if (graded && !freePlay) settledStake += groupRisk[group]!;
     rawRisk += freePlay ? 0n : groupRisk[group]!;
     rawSettled += freePlay ? 0n : settled;
     clvSumTotal += groupClvSum[group]!;
     clvEligibleTotal += groupClvEligible[group]!;
-    if (hasBit(groupOpenBits, group)) {
+    if (open) {
       openExposure += freePlay ? 0n : groupRisk[group]!;
     }
     cellRisk[cell] = cellRisk[cell]! + (freePlay ? 0n : groupRisk[group]!);
@@ -957,7 +987,6 @@ export async function buildGsliveTallyRollup(
   // without materializing the strings or a dynamic array. `compareField` reproduces the
   // separator (`|`, 0x7c) comparison when one label is a prefix of the other, which a plain
   // field-by-field compare gets wrong (e.g. sport "2" vs "220").
-  const stateLabels = ["win", "lose", "push", "other"] as const;
   const compareField = (left: string, right: string): number => {
     const shared = Math.min(left.length, right.length);
     for (let index = 0; index < shared; index += 1) {
@@ -1049,15 +1078,21 @@ export async function buildGsliveTallyRollup(
   }
 
   const holdBps =
-    rawRisk === 0n
+    settledStake === 0n
       ? null
-      : Number(roundDivHalfEven((rawRisk - rawSettled) * 10_000n, rawRisk));
+      : Number(
+          roundDivHalfEven((settledStake - rawSettled) * 10_000n, settledStake),
+        );
   const { roiBps, roundingResidualCents } = computeSettledRoiBasisPoints(
     rawSettled,
-    rawRisk,
+    settledStake,
   );
   // The document window sits AFTER the bets array; read only the file tail.
-  if (fromEpochSec === null || toEpochSec === null) {
+  if (
+    typeof path === "string" &&
+    fileStat &&
+    (fromEpochSec === null || toEpochSec === null)
+  ) {
     try {
       const tailStart = Math.max(0, fileStat.size - 8192);
       const tail = await Bun.file(path).slice(tailStart, fileStat.size).text();
