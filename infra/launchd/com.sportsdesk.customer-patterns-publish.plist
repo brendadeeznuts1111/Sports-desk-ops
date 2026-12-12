@@ -3,13 +3,13 @@
 <!--
   Customer-patterns publisher LaunchAgent (template).
 
-  Runs `scripts/publish_customer_patterns.ts --sync-graph` every 15 minutes:
+  Runs `scripts/publish_customer_patterns.ts` with graph sync every 15 minutes:
   the R2 CAS publish of customer-patterns/latest.json first (fail-soft graph
   sync second), so both the bookdeskops-mcp customer_pattern_search tool and
   the bookdeskops-search-graph edge index stay fresh.
 
   Credentials come from a materialized 0600 env file passed via Bun's
-  --env-file (the f402-session.env pattern): the runtime never invokes the
+  env-file flag (the f402-session.env pattern): the runtime never invokes the
   interactive `op` CLI and never touches the Keychain. Regenerate that file
   interactively when any credential rotates, exactly like f402-session.env.
 

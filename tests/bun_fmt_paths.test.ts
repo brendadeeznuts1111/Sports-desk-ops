@@ -5,6 +5,8 @@
  * unmatched pattern is an error unless explicitly allowed.
  */
 
+// @bun-behavior: bun-fmt
+
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   mkdtempSync,
