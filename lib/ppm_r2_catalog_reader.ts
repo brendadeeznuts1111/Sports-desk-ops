@@ -588,6 +588,12 @@ function projectBoardFixtures(
   return { fixtures, skippedIncompleteEvents };
 }
 
+const PPM_QUARTER_SPORT_IDS: ReadonlySet<number> = new Set([
+  2, 3, 102, 165, 217,
+]);
+
+const PPM_HOCKEY_PERIOD_SPORT_IDS: ReadonlySet<number> = new Set([4, 202]);
+
 export class PpmR2CatalogReader {
   static manifestKeyForFlavor(flavor: PpmR2Flavor): string {
     return PPM_R2_CATALOG_MANIFEST_KEYS[flavor];
@@ -597,8 +603,8 @@ export class PpmR2CatalogReader {
     return PPM_R2_LINES_MANIFEST_KEYS[flavor];
   }
 
-  static normalizePeriodKind(periodKind: string): string {
-    const clean = periodKind.trim().toUpperCase();
+  static normalizePeriodKind(periodKind: string, sportId?: number): string {
+    const clean = periodKind.trim().toUpperCase().replace(/\s+/g, " ");
     if (
       clean === "" ||
       clean === "M" ||
@@ -609,6 +615,39 @@ export class PpmR2CatalogReader {
     ) {
       return "FG";
     }
+    if (
+      clean === "REG" ||
+      clean === "REGULATION" ||
+      clean === "REGULATION_TIME" ||
+      clean === "REGULATION TIME" ||
+      clean === "REG_TIME" ||
+      clean === "REG TIME" ||
+      clean === "REGULAR_TIME" ||
+      clean === "REGULAR TIME" ||
+      clean === "60M" ||
+      clean === "60_MIN" ||
+      clean === "60 MIN" ||
+      clean === "60 MINUTES"
+    ) {
+      return "REG";
+    }
+
+    if (sportId !== undefined && PPM_HOCKEY_PERIOD_SPORT_IDS.has(sportId)) {
+      if (clean === "H1" || clean === "1H" || clean === "FIRST_HALF") {
+        return "REG";
+      }
+      if (clean === "S1") return "1P";
+      if (clean === "S2") return "2P";
+      if (clean === "S3") return "3P";
+    }
+
+    if (sportId !== undefined && PPM_QUARTER_SPORT_IDS.has(sportId)) {
+      if (clean === "S1") return "Q1";
+      if (clean === "S2") return "Q2";
+      if (clean === "S3") return "Q3";
+      if (clean === "S4") return "Q4";
+    }
+
     if (clean === "H1" || clean === "1H" || clean === "FIRST_HALF") {
       return "H1";
     }
@@ -643,8 +682,9 @@ export class PpmR2CatalogReader {
     eventId: number,
     marketKind: string,
     periodKind: string,
+    sportId?: number,
   ): string {
-    return `${eventId}:${marketKind.trim().toUpperCase()}:${PpmR2CatalogReader.normalizePeriodKind(periodKind)}`;
+    return `${eventId}:${marketKind.trim().toUpperCase()}:${PpmR2CatalogReader.normalizePeriodKind(periodKind, sportId)}`;
   }
 
   static parseCatalogManifest(
@@ -1459,6 +1499,7 @@ export class PpmR2CatalogReader {
         row.event_id,
         row.market_kind,
         row.period_kind,
+        row.sport_id,
       );
       const bucket = grouped.get(key);
       if (bucket === undefined) grouped.set(key, [row]);
@@ -1483,6 +1524,7 @@ export class PpmR2CatalogReader {
         marketKind: firstRow.market_kind.trim().toUpperCase(),
         periodKind: PpmR2CatalogReader.normalizePeriodKind(
           firstRow.period_kind,
+          firstRow.sport_id,
         ),
         latestClosingTick: closingTicks[0] ?? null,
         latestTick: firstRow,

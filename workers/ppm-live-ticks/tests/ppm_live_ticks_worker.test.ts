@@ -44,13 +44,18 @@ import {
   extractMarketLinesFromCoefficients,
   extractScoreSnapshot,
   extractSportCatalog,
+  inspectCoefficientsPatch,
   mapPpmMarketKind,
+  mapPpmPeriodKind,
   PPM_DEFAULT_LINE_SET,
+  PPM_FRAME_TS_MAX_SKEW_MS,
   PPM_MARKET_SHAPE_METRIC_NAMES,
   PpmPendingCatalogQueue,
   PpmTopicWagerTypeStore,
   parseBinaryAttachmentTopic,
   parsePpmWagerTypeCatalog,
+  resolvePpmFrameTsMs,
+  resolvePpmScoreTickTsMs,
   selectTargetSubscriptionEvents,
   topicFlavorFromPpmTopic,
   type LiveEventMeta,
@@ -2723,5 +2728,176 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
       },
     );
     expect(liveSelected.map((e) => e.eventId)).toEqual([302]);
+  });
+
+  test("resolvePpmFrameTsMs & resolvePpmScoreTickTsMs reject stale snapshot timestamps and frozen halftime doc.m.tu", () => {
+    const nowMs = 1_800_000_123.7;
+    const truncatedNow = 1_800_000_123;
+
+    // Initial snapshot always clamps to observation nowMs even when ti.t or doc.m.tu is hours old or slightly fresh
+    expect(resolvePpmFrameTsMs(nowMs, false, nowMs - 10_000)).toBe(
+      truncatedNow,
+    );
+    expect(resolvePpmFrameTsMs(nowMs, false, nowMs - 14 * 3_600_000)).toBe(
+      truncatedNow,
+    );
+
+    // Diff frames honor finite ti.t within 60s skew, reject >60s past/future skew or non-finite values
+    expect(resolvePpmFrameTsMs(nowMs, true, nowMs - 150)).toBe(
+      Math.trunc(nowMs - 150),
+    );
+    expect(
+      resolvePpmFrameTsMs(nowMs, true, truncatedNow - PPM_FRAME_TS_MAX_SKEW_MS),
+    ).toBe(truncatedNow - PPM_FRAME_TS_MAX_SKEW_MS);
+    expect(
+      resolvePpmFrameTsMs(
+        nowMs,
+        true,
+        truncatedNow - PPM_FRAME_TS_MAX_SKEW_MS - 1_000,
+      ),
+    ).toBe(truncatedNow);
+    expect(
+      resolvePpmFrameTsMs(
+        nowMs,
+        true,
+        truncatedNow + PPM_FRAME_TS_MAX_SKEW_MS + 1_000,
+      ),
+    ).toBe(truncatedNow);
+    expect(resolvePpmFrameTsMs(nowMs, true, Number.NaN)).toBe(truncatedNow);
+    expect(resolvePpmFrameTsMs(nowMs, true, null)).toBe(truncatedNow);
+
+    // Score tick resolver ignores frozen halftime doc.m.tu unless scoreboard was touched AND tu is within skew
+    const frozenTu = truncatedNow - 900_000;
+    const freshTi = truncatedNow - 40;
+    expect(resolvePpmScoreTickTsMs(nowMs, true, freshTi, frozenTu, false)).toBe(
+      freshTi,
+    );
+    expect(
+      resolvePpmScoreTickTsMs(nowMs, true, freshTi, truncatedNow - 20, false),
+    ).toBe(freshTi);
+    expect(resolvePpmScoreTickTsMs(nowMs, true, freshTi, frozenTu, true)).toBe(
+      freshTi,
+    );
+    expect(
+      resolvePpmScoreTickTsMs(nowMs, true, freshTi, truncatedNow - 20, true),
+    ).toBe(truncatedNow - 20);
+  });
+
+  test("inspectCoefficientsPatch accurately partitions scoreboard /m updates, scoped /c/<period>/<market> diffs, and full-tree overrides", () => {
+    // 1. Scoreboard/clock-only diff skips coefficient extraction entirely
+    const clockOnly = inspectCoefficientsPatch([
+      { op: "replace", path: "/m/t", value: 642 },
+      { op: "replace", path: "/m/tu", value: 1_800_000_000 },
+    ]);
+    expect(clockOnly.scoreboardTouched).toBe(true);
+    expect(clockOnly.coeffTouched).toBe(false);
+    expect(clockOnly.coeffFullScan).toBe(false);
+    expect(clockOnly.touchedMarketsByPeriod.size).toBe(0);
+
+    // 2. Scoped odds diff touches only exact (period, market) pairs
+    const scoped = inspectCoefficientsPatch([
+      { op: "replace", path: "/c/m/5/r", value: 221.5 },
+      { op: "add", path: "/c/m/5/o/221.5", value: [1.91, 1.91] },
+      { op: "replace", path: "/c/s1/6/o/-1.5", value: [1.88, 1.94] },
+      { op: "replace", path: "/c/h~11/3/o/1", value: 1.75 },
+    ]);
+    expect(scoped.scoreboardTouched).toBe(false);
+    expect(scoped.coeffTouched).toBe(true);
+    expect(scoped.coeffFullScan).toBe(false);
+    expect([...(scoped.touchedMarketsByPeriod.get("m") ?? [])]).toEqual(["5"]);
+    expect([...(scoped.touchedMarketsByPeriod.get("s1") ?? [])]).toEqual(["6"]);
+    expect([...(scoped.touchedMarketsByPeriod.get("h/1") ?? [])]).toEqual([
+      "3",
+    ]);
+
+    // 3. Whole-period replacement upgrades that period to null (scan all markets in period)
+    const periodLevel = inspectCoefficientsPatch([
+      { op: "add", path: "/c/m/5/r", value: 222.5 },
+      { op: "replace", path: "/c/m", value: { "5": { r: 222.5 } } },
+    ]);
+    expect(periodLevel.coeffTouched).toBe(true);
+    expect(periodLevel.coeffFullScan).toBe(false);
+    expect(periodLevel.touchedMarketsByPeriod.get("m")).toBeNull();
+
+    // 4. Root or /c replacement escalates to coeffFullScan
+    const rootLevel = inspectCoefficientsPatch([
+      { op: "replace", path: "/c", value: {} },
+    ]);
+    expect(rootLevel.coeffTouched).toBe(true);
+    expect(rootLevel.coeffFullScan).toBe(true);
+
+    const docLevel = inspectCoefficientsPatch([
+      { op: "replace", path: "", value: {} },
+    ]);
+    expect(docLevel.scoreboardTouched).toBe(true);
+    expect(docLevel.coeffTouched).toBe(true);
+    expect(docLevel.coeffFullScan).toBe(true);
+  });
+
+  test("mapPpmPeriodKind & extractMarketLinesFromCoefficients apply sport-aware Q1-Q4/1P-3P/REG mappings and touchedMarketsByPeriod filtering", () => {
+    // Basketball (2), Football (3), NCAAB (102), CFL (217): s1..s4 -> Q1..Q4, h1/h2 preserved, s5 preserved
+    for (const sportId of [2, 3, 102, 217]) {
+      expect(mapPpmPeriodKind("s1", sportId)).toBe("Q1");
+      expect(mapPpmPeriodKind("s2", sportId)).toBe("Q2");
+      expect(mapPpmPeriodKind("s3", sportId)).toBe("Q3");
+      expect(mapPpmPeriodKind("s4", sportId)).toBe("Q4");
+      expect(mapPpmPeriodKind("s5", sportId)).toBe("S5");
+      expect(mapPpmPeriodKind("h1", sportId)).toBe("H1");
+      expect(mapPpmPeriodKind("h2", sportId)).toBe("H2");
+    }
+
+    // Hockey (4, 202): h1 -> REG (60-min regulation), s1..s3 -> 1P..3P
+    for (const hockeyId of [4, 202]) {
+      expect(mapPpmPeriodKind("h1", hockeyId)).toBe("REG");
+      expect(mapPpmPeriodKind("s1", hockeyId)).toBe("1P");
+      expect(mapPpmPeriodKind("s2", hockeyId)).toBe("2P");
+      expect(mapPpmPeriodKind("s3", hockeyId)).toBe("3P");
+      expect(mapPpmPeriodKind("m", hockeyId)).toBe("FG");
+    }
+
+    // Non-quarter set sports (Tennis 8, Table Tennis 93, Baseball 1, Soccer 5) and omitted sportId stay backward-compatible
+    expect(mapPpmPeriodKind("s1", 8)).toBe("S1");
+    expect(mapPpmPeriodKind("s2", 93)).toBe("S2");
+    expect(mapPpmPeriodKind("h1", 1)).toBe("H1");
+    expect(mapPpmPeriodKind("h1", 5)).toBe("H1");
+    expect(mapPpmPeriodKind("s1")).toBe("S1");
+    expect(mapPpmPeriodKind("reg_time")).toBe("REG");
+
+    // touchedMarketsByPeriod restricts extraction cleanly to touched periods/markets while honoring sportId
+    const catalog = parsePpmWagerTypeCatalog({
+      "3": { n: "Money Line", tp: 3 },
+      "5": { n: "Total", tp: 5 },
+      "6": { n: "Spread", tp: 6 },
+    });
+    const doc = {
+      c: {
+        m: {
+          "3": { o: { "1": 1.85, "2": 2.02 } },
+          "5": { r: 221.5, o: { "221.5": [1.91, 1.91] } },
+        },
+        s1: {
+          "6": { r: -1.5, o: { "-1.5": [1.9, 1.92] } },
+        },
+      },
+    };
+    const scoped = extractMarketLinesFromCoefficients(doc, catalog, {
+      sportId: 2,
+      touchedMarketsByPeriod: new Map<string, ReadonlySet<string> | null>([
+        ["s1", new Set(["6"])],
+        ["m", new Set(["999"])], // non-existent / removed market skipped gracefully
+      ]),
+    });
+    expect(scoped).toEqual([
+      {
+        marketId: 6,
+        marketKind: "SPREAD",
+        periodKey: "s1",
+        periodKind: "Q1",
+        line: -1.5,
+        oddsA: 1.9,
+        oddsB: 1.92,
+        twoSided: true,
+      },
+    ]);
   });
 });

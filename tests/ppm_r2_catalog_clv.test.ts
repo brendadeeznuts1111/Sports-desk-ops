@@ -2836,4 +2836,194 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       5,
     );
   });
+
+  test("PpmR2CatalogReader.normalizePeriodKind & WagerClosingLineClv resolve sport-specific historical S1-S4/H1 and v25 Q1-Q4/1P-3P/REG periods accurately", () => {
+    // 1. Quarter sports (Basketball 2, Football 3, College Basketball 102, CFL 217)
+    expect(PpmR2CatalogReader.normalizePeriodKind("S1", 2)).toBe("Q1");
+    expect(PpmR2CatalogReader.normalizePeriodKind("S4", 3)).toBe("Q4");
+    expect(PpmR2CatalogReader.normalizePeriodKind("S2", 102)).toBe("Q2");
+    expect(PpmR2CatalogReader.normalizePeriodKind("H1", 2)).toBe("H1");
+
+    // 2. Hockey sports (4, 202): S1..S3 -> 1P..3P, H1 -> REG (60-min regulation)
+    expect(PpmR2CatalogReader.normalizePeriodKind("S1", 4)).toBe("1P");
+    expect(PpmR2CatalogReader.normalizePeriodKind("S3", 202)).toBe("3P");
+    expect(PpmR2CatalogReader.normalizePeriodKind("H1", 4)).toBe("REG");
+
+    // 3. Tennis / non-quarter set sports keep S1 unchanged
+    expect(PpmR2CatalogReader.normalizePeriodKind("S1", 8)).toBe("S1");
+    expect(PpmR2CatalogReader.normalizePeriodKind("S1")).toBe("S1");
+
+    // 4. WagerClosingLineClv period parser distinguishes 60-min regulation vs plain regulation
+    expect(WagerClosingLineClv.mapWagerPeriod("60 Min")).toBe("REG");
+    expect(WagerClosingLineClv.mapWagerPeriod("Regulation Time")).toBe("REG");
+    expect(WagerClosingLineClv.mapWagerPeriod("Reg")).toBe("REG");
+    expect(WagerClosingLineClv.mapWagerPeriod("Regulation")).toBe("FG");
+
+    const fixtures = [
+      {
+        eventId: 8401,
+        home: { name: "Boston Celtics" },
+        away: { name: "New York Knicks" },
+        sportName: "Basketball",
+      },
+      {
+        eventId: 8402,
+        home: { name: "Florida Panthers" },
+        away: { name: "Detroit Red Wings" },
+        sportName: "Hockey",
+      },
+      {
+        eventId: 8403,
+        home: { name: "Carlos Alcaraz" },
+        away: { name: "Jannik Sinner" },
+        sportName: "Tennis",
+      },
+    ];
+
+    const lineRows: PpmR2LineTickRow[] = [
+      // Historical pre-v25 NBA quarter row stored as S1
+      buildParsedLineRow({
+        event_id: 8401,
+        sport_id: 2,
+        market_id: 6,
+        market_kind: "SPREAD",
+        period_kind: "S1",
+        line: -1.5,
+        odds_a: 1.95,
+        odds_b: 1.9,
+        is_closing: true,
+      }),
+      // Historical pre-v25 NHL period & regulation rows stored as S1 and H1
+      buildParsedLineRow({
+        event_id: 8402,
+        sport_id: 4,
+        market_id: 5,
+        market_kind: "TOTAL",
+        period_kind: "S1",
+        line: 1.5,
+        odds_a: 1.85,
+        odds_b: 2.0,
+        is_closing: true,
+      }),
+      buildParsedLineRow({
+        event_id: 8402,
+        sport_id: 4,
+        market_id: 6,
+        market_kind: "SPREAD",
+        period_kind: "H1",
+        line: -0.5,
+        odds_a: 1.85,
+        odds_b: 2.0,
+        is_closing: true,
+      }),
+      // Post-v25 normalized NHL 2nd Period row stored directly as 2P
+      buildParsedLineRow({
+        event_id: 8402,
+        sport_id: 4,
+        market_id: 5,
+        market_kind: "TOTAL",
+        period_kind: "2P",
+        line: 2.0,
+        odds_a: 1.95,
+        odds_b: 1.9,
+        is_closing: true,
+      }),
+      // Tennis S1 set row stays S1 (neither Q1 nor 1P)
+      buildParsedLineRow({
+        event_id: 8403,
+        sport_id: 8,
+        market_id: 3,
+        market_kind: "MONEYLINE",
+        period_kind: "S1",
+        line: null,
+        odds_a: 1.7,
+        odds_b: 2.2,
+        is_closing: true,
+      }),
+    ];
+
+    const idx = PpmR2CatalogReader.indexClosingLines(lineRows);
+    expect(idx.byKey.has("8401:SPREAD:Q1")).toBe(true);
+    expect(idx.byKey.has("8402:TOTAL:1P")).toBe(true);
+    expect(idx.byKey.has("8402:SPREAD:REG")).toBe(true);
+    expect(idx.byKey.has("8402:SPREAD:H1")).toBe(false);
+    expect(idx.byKey.has("8402:TOTAL:2P")).toBe(true);
+    expect(idx.byKey.has("8403:MONEYLINE:S1")).toBe(true);
+
+    const wagers: LiveWager[] = [
+      buildSynthWager([
+        {
+          sport: "Basketball",
+          game: "Boston Celtics vs New York Knicks",
+          period: "1st Quarter",
+          market: "Spread",
+          pick: "Boston Celtics -1.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "1",
+        },
+        {
+          sport: "Hockey",
+          game: "Florida Panthers vs Detroit Red Wings",
+          period: "1st Period",
+          market: "Total",
+          pick: "Over 1.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "2",
+        },
+        {
+          sport: "Hockey",
+          game: "Florida Panthers vs Detroit Red Wings",
+          period: "60 Min",
+          market: "Spread",
+          pick: "Florida Panthers -0.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "3",
+        },
+        {
+          sport: "Hockey",
+          game: "Florida Panthers vs Detroit Red Wings",
+          period: "1st Half",
+          market: "Spread",
+          pick: "Florida Panthers -0.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "4",
+        },
+        {
+          sport: "Hockey",
+          game: "Florida Panthers vs Detroit Red Wings",
+          period: "2nd Period",
+          market: "Total",
+          pick: "Over 2.0 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "5",
+        },
+      ]),
+    ];
+
+    const detailed = WagerClosingLineClv.evaluateWagersDetailed(
+      wagers,
+      fixtures,
+      lineRows,
+    );
+    expect(detailed.entries[0]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[0]?.periodKind).toBe("Q1");
+    expect(detailed.entries[1]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[1]?.periodKind).toBe("1P");
+    expect(detailed.entries[2]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[2]?.periodKind).toBe("REG");
+    // Bogus hockey "1st Half" leg must NOT accidentally join to 60-min regulation H1 row
+    expect(detailed.entries[3]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[4]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[4]?.periodKind).toBe("2P");
+  });
 });
