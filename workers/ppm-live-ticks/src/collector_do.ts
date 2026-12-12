@@ -215,6 +215,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private connected = false;
   private pendingBinaryTopic: string | null = null;
   private eventDataDoc: Record<string, unknown> = {};
+  private eventDataReady = false;
   private coeffDocs = new Map<number, Record<string, unknown>>();
   private readonly wagerTypeStore = new PpmTopicWagerTypeStore();
   private readonly pendingLineExtractions =
@@ -548,6 +549,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const sock = this.ws;
     this.ws = null;
     this.connected = false;
+    this.eventDataReady = false;
     this.pendingBinaryTopic = null;
     if (sock) {
       try {
@@ -580,6 +582,8 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       }
       this.ws = sock;
       this.connected = true;
+      this.eventDataDoc = {};
+      this.eventDataReady = false;
       this.reconnectAttempts = 0;
       this.nextReconnectAfterNs = null;
       this.lastHeartbeatNs = defaultMonotonicClock.nowNs();
@@ -628,6 +632,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   private handleWsDisconnect(reason: string): void {
     this.ws = null;
     this.connected = false;
+    this.eventDataReady = false;
     this.pendingBinaryTopic = null;
     this.pendingLineExtractions.clearNonClosing();
     this.lastError = reason;
@@ -1150,6 +1155,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
     if (!decoded.isDiff && decoded.payload) {
       this.eventDataDoc = decoded.payload;
+      this.eventDataReady = true;
       const liveEvents = extractLiveEventsFromEventData(decoded.payload);
       const liveNow = new Set<number>();
       const maxSub = this.getMaxSubscribedEvents();
@@ -1259,6 +1265,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.sendText(`42["subscribe",${JSON.stringify(newSubs)}]`);
       }
     } else if (decoded.isDiff && decoded.patch) {
+      if (!this.eventDataReady) return;
       const removedMeta = new Map<number, LiveEventMeta>();
       const removedEventIds = new Set<number>();
       for (const op of decoded.patch) {
@@ -1520,7 +1527,9 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
   }
 
   private rebalancePrematchSubscriptions(nowMs: number): void {
-    if (this.flavor !== "prematch" || !this.connected) return;
+    if (this.flavor !== "prematch" || !this.connected || !this.eventDataReady) {
+      return;
+    }
     if (Object.keys(this.eventDataDoc).length === 0) return;
 
     const liveEvents = extractLiveEventsFromEventData(this.eventDataDoc);

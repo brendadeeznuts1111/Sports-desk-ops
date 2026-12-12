@@ -1583,4 +1583,110 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     await hZero.instance.flushNow();
     expect(hZero.instance.getStatus().lastCatalogFlush?.generationU32).toBe(2);
   });
+
+  test("does not rebalance or apply eventData diffs across a reconnected prematch socket until fresh snapshot arrives", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const pm = makeDoHarness("partner-118-prematch", bucket, undefined, {
+      MAX_SUBSCRIBED_EVENTS: "2",
+    });
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const sock1 = sockets[0]!;
+
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const evTuple = (a: string, b: string, startUnix: number) => [
+      [a, 0, 0, 1],
+      [b, 0, 0, 2],
+      startUnix,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      { ip: false, l: false, ht: false, s: 0 },
+    ];
+
+    sock1.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock1.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "6001": evTuple("EPL A", "EPL B", nowSec + 600),
+                "6002": evTuple("EPL C", "EPL D", nowSec + 1_200),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(2);
+
+    // Disconnect sock1 and reconnect sock2 BEFORE any handshake or fresh eventData snapshot arrives
+    sock1.dispatchClose(1006);
+    await pm.settle();
+    expect(pm.instance.getStatus().connected).toBe(false);
+
+    await pm.instance.ensureRunning("prematch");
+    const sock2 = sockets[1]!;
+    expect(pm.instance.getStatus().connected).toBe(true);
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+
+    // Flush-due alarm must NOT rebalance against stale eventDataDoc or emit premature subscribes
+    await pm.instance.alarm();
+    expect(sock2.sent.some((s) => s.includes("subscribe"))).toBe(false);
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+
+    // Diff arriving before the fresh full snapshot on sock2 is ignored cleanly
+    sock2.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock2.dispatchMessage(
+      gzipTopicPayload(
+        [
+          {
+            op: "add",
+            path: "/s/5/10/170/6003",
+            value: evTuple("EPL E", "EPL F", nowSec + 300),
+          },
+        ],
+        true,
+      ),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+    expect(sock2.sent.some((s) => s.includes("subscribe"))).toBe(false);
+
+    // Fresh full snapshot on sock2 restores subscriptions cleanly
+    sock2.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock2.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "6001": evTuple("EPL A", "EPL B", nowSec + 600),
+                "6003": evTuple("EPL E", "EPL F", nowSec + 300),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(2);
+    expect(
+      sock2.sent.some((s) => s.includes('["subscribe"') && s.includes("6003")),
+    ).toBe(true);
+  });
 });
