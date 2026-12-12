@@ -1231,7 +1231,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
         this.markCatalogDirty("events");
       }
 
-      for (const existingId of [...this.subscribedIds]) {
+      for (const existingId of this.subscribedIds) {
         if (!targetIds.has(existingId)) {
           this.subscribedIds.delete(existingId);
           this.coeffDocs.delete(existingId);
@@ -1241,7 +1241,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
           );
         }
       }
-      for (const existingId of [...this.eventState.keys()]) {
+      for (const existingId of this.eventState.keys()) {
         if (!liveNow.has(existingId)) {
           this.eventState.delete(existingId);
         }
@@ -1537,7 +1537,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     const toUnsubscribe: string[] = [];
     const newSubs: string[] = [];
 
-    for (const existingId of [...this.subscribedIds]) {
+    for (const existingId of this.subscribedIds) {
       if (!targetIds.has(existingId)) {
         this.subscribedIds.delete(existingId);
         this.coeffDocs.delete(existingId);
