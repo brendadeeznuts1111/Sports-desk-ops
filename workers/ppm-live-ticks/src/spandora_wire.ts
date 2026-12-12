@@ -665,19 +665,44 @@ export function extractMarketLinesFromCoefficients(
  * decoding on cold start. Evicts oldest non-closing updates first so closing
  * line snapshots are preserved under queue saturation.
  */
-export class PpmPendingCatalogQueue<T extends { readonly isClosing: boolean }> {
+export class PpmPendingCatalogQueue<
+  T extends {
+    readonly isClosing: boolean;
+    readonly dedupeKey?: string | undefined;
+  },
+> {
   private readonly queues = new Map<PpmFeedFlavor, T[]>();
   private readonly maxPerFlavor: number;
 
   constructor(maxPerFlavor = 500) {
-    this.maxPerFlavor = Math.max(1, Math.trunc(maxPerFlavor));
+    this.maxPerFlavor =
+      Number.isFinite(maxPerFlavor) && maxPerFlavor >= 1
+        ? Math.trunc(maxPerFlavor)
+        : 500;
   }
 
   enqueue(flavor: PpmFeedFlavor, item: T): void {
     const queue = this.queues.get(flavor) ?? [];
+    if (item.dedupeKey !== undefined) {
+      const existingIdx = queue.findIndex(
+        (entry) => entry.dedupeKey === item.dedupeKey,
+      );
+      if (existingIdx >= 0) {
+        queue.splice(existingIdx, 1);
+        queue.push(item);
+        this.queues.set(flavor, queue);
+        return;
+      }
+    }
     if (queue.length >= this.maxPerFlavor) {
       const evictIdx = queue.findIndex((entry) => !entry.isClosing);
-      queue.splice(evictIdx >= 0 ? evictIdx : 0, 1);
+      if (evictIdx >= 0) {
+        queue.splice(evictIdx, 1);
+      } else if (!item.isClosing) {
+        return;
+      } else {
+        queue.splice(0, 1);
+      }
     }
     queue.push(item);
     this.queues.set(flavor, queue);
@@ -688,6 +713,21 @@ export class PpmPendingCatalogQueue<T extends { readonly isClosing: boolean }> {
     if (!queue || queue.length === 0) return [];
     this.queues.delete(flavor);
     return queue;
+  }
+
+  clearNonClosing(flavor?: PpmFeedFlavor): void {
+    const flavors: readonly PpmFeedFlavor[] =
+      flavor !== undefined ? [flavor] : [...this.queues.keys()];
+    for (const target of flavors) {
+      const queue = this.queues.get(target);
+      if (!queue) continue;
+      const closingOnly = queue.filter((entry) => entry.isClosing);
+      if (closingOnly.length === 0) {
+        this.queues.delete(target);
+      } else {
+        this.queues.set(target, closingOnly);
+      }
+    }
   }
 
   sizeFor(flavor: PpmFeedFlavor): number {

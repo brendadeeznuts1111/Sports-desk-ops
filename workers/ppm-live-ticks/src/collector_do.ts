@@ -127,6 +127,7 @@ export interface CollectorStatus {
 const ALARM_INTERVAL_MS = 15_000;
 const HEARTBEAT_STALE_MS = 45_000;
 const MAX_FLUSH_BATCH = 2_000;
+const MAX_FLUSH_BATCHES_PER_RUN = 5;
 const MAX_PENDING_LINE_EXTRACTIONS = 500;
 
 interface ScoreState {
@@ -145,6 +146,7 @@ interface PendingLineExtraction {
   readonly topic: string;
   readonly rawSha256: string;
   readonly isClosing: boolean;
+  readonly dedupeKey: string;
 }
 
 export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
@@ -445,6 +447,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       this.lastError = null;
       this.subscribedIds.clear();
       this.coeffDocs.clear();
+      this.pendingLineExtractions.clearNonClosing();
 
       sock.addEventListener("message", (evt: MessageEvent) => {
         this.ctx.waitUntil(
@@ -477,6 +480,7 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
     this.ws = null;
     this.connected = false;
     this.pendingBinaryTopic = null;
+    this.pendingLineExtractions.clearNonClosing();
     this.lastError = reason;
     const backoffMs = computeReconnectBackoffMs(this.reconnectAttempts);
     this.reconnectAttempts += 1;
@@ -622,16 +626,20 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       this.logShapeEvent(entry),
     );
     const pending = this.pendingLineExtractions.drain(flavor);
-    for (const item of pending) {
-      this.persistChangedMarketLines(
-        item.eventId,
-        item.doc,
-        item.tsMs,
-        item.state,
-        item.topic,
-        item.rawSha256,
-        item.isClosing,
-      );
+    if (pending.length > 0) {
+      this.ctx.storage.transactionSync(() => {
+        for (const item of pending) {
+          this.insertChangedMarketLinesRows(
+            item.eventId,
+            item.doc,
+            item.tsMs,
+            item.state,
+            item.topic,
+            item.rawSha256,
+            item.isClosing,
+          );
+        }
+      });
     }
 
     // Unsubscribe once hydrated so we don't re-stream 2.8k+ static wagerType objects
@@ -925,17 +933,42 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
       topicFlavor !== null &&
       this.wagerTypeStore.sizeFor(topicFlavor) === 0
     ) {
+      const compactDoc: Record<string, unknown> =
+        doc.c !== undefined ? { c: structuredClone(doc.c) } : {};
       this.pendingLineExtractions.enqueue(topicFlavor, {
         eventId,
-        doc: structuredClone(doc),
+        doc: compactDoc,
         tsMs,
         state: { ...state },
         topic,
         rawSha256,
         isClosing,
+        dedupeKey: `${eventId}:${isClosing ? 1 : 0}`,
       });
       return;
     }
+    this.ctx.storage.transactionSync(() => {
+      this.insertChangedMarketLinesRows(
+        eventId,
+        doc,
+        tsMs,
+        state,
+        topic,
+        rawSha256,
+        isClosing,
+      );
+    });
+  }
+
+  private insertChangedMarketLinesRows(
+    eventId: number,
+    doc: Record<string, unknown>,
+    tsMs: number,
+    state: ScoreState,
+    topic: string,
+    rawSha256: string,
+    isClosing: boolean,
+  ): void {
     const wagerTypes = this.wagerTypeStore.catalogForTopic(topic);
     const lines = extractMarketLinesFromCoefficients(doc, wagerTypes, {
       onLog: (entry) => this.logShapeEvent(entry),
@@ -1009,90 +1042,146 @@ export class PpmLiveTicksCollectorDO extends DurableObject<Env> {
 
   /** Flush pending unflushed ticks to R2 using immutable chunk `If-None-Match: *` + manifest CAS. */
   async flushNow(): Promise<FlushTicksResult> {
-    const rows = this.ctx.storage.sql
-      .exec<PpmTickRecord>(
-        `SELECT event_id, ts_ms, sport_id, league_id, home_score, away_score,
-                period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
-         FROM ppm_live_ticks
-         WHERE flushed = 0
-         ORDER BY ts_ms ASC, event_id ASC
-         LIMIT ?`,
-        MAX_FLUSH_BATCH,
-      )
-      .toArray();
-
-    const result = await flushTicksBatchToR2(
-      this.env.REPORTS_BUCKET,
-      rows,
-      this.getTaxonomy(),
-      defaultWallClock,
+    const tickFlushOptions =
       this.flavor === "prematch"
         ? {
             manifestKey: "manifests/ppm-prematch-ticks/latest",
             chunkPrefix: "ppm-prematch-ticks/chunks",
-            sinkId: "ppm-prematch-ticks",
+            sinkId: "ppm-prematch-ticks" as const,
           }
-        : undefined,
-    );
+        : undefined;
 
-    if (rows.length > 0) {
-      const maxTs = rows[rows.length - 1]!.ts_ms;
-      this.ctx.storage.sql.exec(
-        "UPDATE ppm_live_ticks SET flushed = 1 WHERE flushed = 0 AND ts_ms <= ?",
-        maxTs,
+    let totalTicksFlushed = 0;
+    let tickResult: FlushTicksResult | null = null;
+    for (let batch = 0; batch < MAX_FLUSH_BATCHES_PER_RUN; batch += 1) {
+      const rows = this.ctx.storage.sql
+        .exec<PpmTickRecord>(
+          `SELECT event_id, ts_ms, sport_id, league_id, home_score, away_score,
+                  period, clock_sec, is_blocked, score_changed, source_topic, raw_sha256
+           FROM ppm_live_ticks
+           WHERE flushed = 0
+           ORDER BY ts_ms ASC, event_id ASC
+           LIMIT ?`,
+          MAX_FLUSH_BATCH,
+        )
+        .toArray();
+      if (batch > 0 && rows.length === 0) {
+        break;
+      }
+
+      const batchResult = await flushTicksBatchToR2(
+        this.env.REPORTS_BUCKET,
+        rows,
+        this.getTaxonomy(),
+        defaultWallClock,
+        tickFlushOptions,
       );
-      this.lastFlush = result;
-      this.logStructured("info", "flushed ppm_live_ticks batch to R2", {
-        flushedRows: result.flushedRows,
-        chunkKey: result.chunkKey,
-        generationU32: result.generationU32,
+
+      if (rows.length === 0) {
+        tickResult = batchResult;
+        break;
+      }
+
+      this.ctx.storage.transactionSync(() => {
+        for (const row of rows) {
+          this.ctx.storage.sql.exec(
+            "UPDATE ppm_live_ticks SET flushed = 1 WHERE event_id = ? AND ts_ms = ? AND flushed = 0",
+            row.event_id,
+            row.ts_ms,
+          );
+        }
       });
+      totalTicksFlushed += batchResult.flushedRows;
+      tickResult = { ...batchResult, flushedRows: totalTicksFlushed };
+      this.lastFlush = tickResult;
+      this.logStructured("info", "flushed ppm_live_ticks batch to R2", {
+        flushedRows: batchResult.flushedRows,
+        chunkKey: batchResult.chunkKey,
+        generationU32: batchResult.generationU32,
+      });
+
+      if (rows.length < MAX_FLUSH_BATCH) {
+        break;
+      }
     }
 
-    const lineRows = this.ctx.storage.sql
-      .exec<PpmLineTickRecord>(
-        `SELECT event_id, ts_ms, line_set, flavor, sport_id, league_id,
-                market_id, market_kind, period_kind, line, odds_a, odds_b,
-                is_closing, source_topic, raw_sha256
-         FROM ppm_line_ticks
-         WHERE flushed = 0
-         ORDER BY ts_ms ASC, event_id ASC
-         LIMIT ?`,
-        MAX_FLUSH_BATCH,
-      )
-      .toArray();
-    if (lineRows.length > 0) {
+    const lineFlushOptions =
+      this.flavor === "prematch"
+        ? {
+            manifestKey: "manifests/ppm-prematch-lines/latest",
+            chunkPrefix: "ppm-prematch-lines/chunks",
+            sinkId: "ppm-prematch-lines" as const,
+          }
+        : {
+            manifestKey: "manifests/ppm-live-lines/latest",
+            chunkPrefix: "ppm-live-lines/chunks",
+            sinkId: "ppm-live-lines" as const,
+          };
+
+    let totalLineTicksFlushed = 0;
+    for (let batch = 0; batch < MAX_FLUSH_BATCHES_PER_RUN; batch += 1) {
+      const lineRows = this.ctx.storage.sql
+        .exec<PpmLineTickRecord>(
+          `SELECT event_id, ts_ms, line_set, flavor, sport_id, league_id,
+                  market_id, market_kind, period_kind, line, odds_a, odds_b,
+                  is_closing, source_topic, raw_sha256
+           FROM ppm_line_ticks
+           WHERE flushed = 0
+           ORDER BY ts_ms ASC, event_id ASC, market_id ASC, period_kind ASC, is_closing ASC
+           LIMIT ?`,
+          MAX_FLUSH_BATCH,
+        )
+        .toArray();
+      if (lineRows.length === 0) {
+        break;
+      }
+
       const lineResult = await flushLineTicksBatchToR2(
         this.env.REPORTS_BUCKET,
         lineRows,
         this.getTaxonomy(),
         defaultWallClock,
-        this.flavor === "prematch"
-          ? {
-              manifestKey: "manifests/ppm-prematch-lines/latest",
-              chunkPrefix: "ppm-prematch-lines/chunks",
-              sinkId: "ppm-prematch-lines",
-            }
-          : {
-              manifestKey: "manifests/ppm-live-lines/latest",
-              chunkPrefix: "ppm-live-lines/chunks",
-              sinkId: "ppm-live-lines",
-            },
+        lineFlushOptions,
       );
-      const maxLineTs = lineRows[lineRows.length - 1]!.ts_ms;
-      this.ctx.storage.sql.exec(
-        "UPDATE ppm_line_ticks SET flushed = 1 WHERE flushed = 0 AND ts_ms <= ?",
-        maxLineTs,
-      );
-      this.lastLineFlush = lineResult;
+      this.ctx.storage.transactionSync(() => {
+        for (const row of lineRows) {
+          this.ctx.storage.sql.exec(
+            "UPDATE ppm_line_ticks SET flushed = 1 WHERE event_id = ? AND market_id = ? AND period_kind = ? AND ts_ms = ? AND is_closing = ? AND flushed = 0",
+            row.event_id,
+            row.market_id,
+            row.period_kind,
+            row.ts_ms,
+            row.is_closing,
+          );
+        }
+      });
+      totalLineTicksFlushed += lineResult.flushedRows;
+      this.lastLineFlush = {
+        ...lineResult,
+        flushedRows: totalLineTicksFlushed,
+      };
       this.logStructured("info", "flushed ppm_line_ticks batch to R2", {
         flushedRows: lineResult.flushedRows,
         chunkKey: lineResult.chunkKey,
         generationU32: lineResult.generationU32,
       });
+
+      if (lineRows.length < MAX_FLUSH_BATCH) {
+        break;
+      }
     }
+
     this.lastFlushNs = defaultMonotonicClock.nowNs();
-    return result;
+    return (
+      tickResult ??
+      (await flushTicksBatchToR2(
+        this.env.REPORTS_BUCKET,
+        [],
+        this.getTaxonomy(),
+        defaultWallClock,
+        tickFlushOptions,
+      ))
+    );
   }
 
   /**

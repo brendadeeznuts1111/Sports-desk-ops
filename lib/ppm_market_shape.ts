@@ -174,12 +174,11 @@ export function parsePpmWagerTypeCatalog(
   if (!isPlainObject(payload)) return catalog;
 
   for (const [key, raw] of Object.entries(payload)) {
+    if (!/^[1-9]\d*$/.test(key) || !isPlainObject(raw)) {
+      continue;
+    }
     const marketId = Number(key);
-    if (
-      !Number.isSafeInteger(marketId) ||
-      marketId <= 0 ||
-      !isPlainObject(raw)
-    ) {
+    if (!Number.isSafeInteger(marketId) || marketId <= 0) {
       continue;
     }
     let tp: number | undefined;
@@ -287,6 +286,17 @@ export class PpmTopicWagerTypeStore {
   }
 
   getDivergentMarketIds(): readonly number[] {
-    return [...this.loggedDivergenceIds].sort((a, b) => a - b);
+    const active: number[] = [];
+    for (const [marketId, pmEntry] of this.prematch) {
+      const lvEntry = this.live.get(marketId);
+      if (!lvEntry) continue;
+      const prematchTp = hasValidNumericTp(pmEntry) ? pmEntry.tp : null;
+      const liveTp = hasValidNumericTp(lvEntry) ? lvEntry.tp : null;
+      if (prematchTp !== liveTp) {
+        active.push(marketId);
+      }
+    }
+    active.sort((a, b) => a - b);
+    return active;
   }
 }
