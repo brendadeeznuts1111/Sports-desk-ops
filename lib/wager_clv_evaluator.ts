@@ -569,6 +569,17 @@ export class WagerClosingLineClv {
       return "FG";
     }
     if (
+      clean === "reg" ||
+      clean === "reg time" ||
+      clean === "regulation time" ||
+      clean === "regular time" ||
+      clean === "60 min" ||
+      clean === "60 minutes" ||
+      clean === "60m"
+    ) {
+      return "REG";
+    }
+    if (
       clean === "1st half" ||
       clean === "1h" ||
       clean === "first half" ||

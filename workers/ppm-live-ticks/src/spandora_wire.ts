@@ -797,10 +797,191 @@ export function mapPpmMarketKind(
   return "OTHER";
 }
 
-/** Map Spandora period bucket keys (`m`, `h1`, `h2`, `q1..q4`, `s1..s3`) to canonical period kind. */
-export function mapPpmPeriodKind(periodKey: string): string {
+/** Maximum tolerated drift from DO wall clock for Pandora `ti.t` / `doc.m.tu` frame timestamps. */
+export const PPM_FRAME_TS_MAX_SKEW_MS = 60_000;
+
+/**
+ * Pandora sports whose coefficient period buckets `s1..s4` represent quarters (`Q1..Q4`):
+ * Basketball (`2`), Football (`3`), College Basketball (`102`, `165`), CFL Football (`217`).
+ */
+export const PPM_QUARTER_SPORT_IDS: ReadonlySet<number> = new Set([
+  2, 3, 102, 165, 217,
+]);
+
+/**
+ * Pandora hockey sports where `h1` represents 60-minute Regulation Time (`REG`) and
+ * `s1..s3` represent periods (`1P..3P`): Hockey (`4`), Hockey World Juniors (`202`).
+ */
+export const PPM_HOCKEY_PERIOD_SPORT_IDS: ReadonlySet<number> = new Set([
+  4, 202,
+]);
+
+/**
+ * Resolve the observation timestamp for a Pandora frame (`ppm_line_ticks` or lock/kickoff state):
+ * - Initial full snapshots (`isDiff === false`) always use observation `nowMs` (Pandora snapshot
+ *   `ti.t` frequently reflects hours-stale upstream edits).
+ * - Diff frames (`isDiff === true`) honor `frameTiMs` only when finite and within `maxSkewMs` of
+ *   `nowMs`; otherwise fall back to `nowMs`.
+ */
+export function resolvePpmFrameTsMs(
+  nowMs: number,
+  isDiff: boolean,
+  frameTiMs: number | null | undefined,
+  maxSkewMs = PPM_FRAME_TS_MAX_SKEW_MS,
+): number {
+  const safeNowMs = Math.trunc(nowMs);
+  if (
+    isDiff &&
+    typeof frameTiMs === "number" &&
+    Number.isFinite(frameTiMs) &&
+    Math.abs(safeNowMs - frameTiMs) <= maxSkewMs
+  ) {
+    return Math.trunc(frameTiMs);
+  }
+  return safeNowMs;
+}
+
+/**
+ * Resolve the observation timestamp for a `ppm_live_ticks` scoreboard/state row:
+ * Honors `scoreboardUpdatedAtMs` (`doc.m.tu`) ONLY when the scoreboard was actually touched in
+ * this frame AND `doc.m.tu` is finite and within `maxSkewMs` of `nowMs`; otherwise uses
+ * `resolvePpmFrameTsMs` so frozen halftime/timeout `doc.m.tu` never rewinds odds updates.
+ */
+export function resolvePpmScoreTickTsMs(
+  nowMs: number,
+  isDiff: boolean,
+  frameTiMs: number | null | undefined,
+  scoreboardUpdatedAtMs: number | null | undefined,
+  scoreboardTouched: boolean,
+  maxSkewMs = PPM_FRAME_TS_MAX_SKEW_MS,
+): number {
+  const safeNowMs = Math.trunc(nowMs);
+  if (
+    scoreboardTouched &&
+    typeof scoreboardUpdatedAtMs === "number" &&
+    Number.isFinite(scoreboardUpdatedAtMs) &&
+    Math.abs(safeNowMs - scoreboardUpdatedAtMs) <= maxSkewMs
+  ) {
+    return Math.trunc(scoreboardUpdatedAtMs);
+  }
+  return resolvePpmFrameTsMs(safeNowMs, isDiff, frameTiMs, maxSkewMs);
+}
+
+export interface CoefficientsPatchScope {
+  readonly scoreboardTouched: boolean;
+  readonly coeffTouched: boolean;
+  readonly coeffFullScan: boolean;
+  /** Touched periodKey -> touched marketKey set (`null` means scan all markets in that period). */
+  readonly touchedMarketsByPeriod: ReadonlyMap<
+    string,
+    ReadonlySet<string> | null
+  >;
+}
+
+function unescapeJsonPointerSegment(seg: string): string {
+  return seg.replace(/~1/g, "/").replace(/~0/g, "~");
+}
+
+/**
+ * Inspect an `eventCoefficients.<eID>` RFC-6902 patch array to determine whether scoreboard `/m`
+ * or odds `/c` subtrees changed, and which `(periodKey, marketKey)` pairs were touched.
+ */
+export function inspectCoefficientsPatch(
+  patch: readonly JsonPatchOp[],
+): CoefficientsPatchScope {
+  let scoreboardTouched = false;
+  let coeffTouched = false;
+  let coeffFullScan = false;
+  const touched = new Map<string, Set<string> | null>();
+
+  for (const op of patch) {
+    const path = op.path;
+    if (path === "" || path === "/") {
+      scoreboardTouched = true;
+      coeffTouched = true;
+      coeffFullScan = true;
+      continue;
+    }
+    if (path === "/m" || path.startsWith("/m/")) {
+      scoreboardTouched = true;
+      continue;
+    }
+    if (path === "/c") {
+      coeffTouched = true;
+      coeffFullScan = true;
+      continue;
+    }
+    if (path.startsWith("/c/")) {
+      coeffTouched = true;
+      if (coeffFullScan) continue;
+      const rawParts = path.slice(3).split("/");
+      const rawPeriod = rawParts[0] ?? "";
+      const periodKey = unescapeJsonPointerSegment(rawPeriod);
+      if (periodKey === "") {
+        coeffFullScan = true;
+        continue;
+      }
+      if (rawParts.length === 1) {
+        touched.set(periodKey, null);
+        continue;
+      }
+      const rawMarket = rawParts[1] ?? "";
+      const marketKey = unescapeJsonPointerSegment(rawMarket);
+      if (marketKey === "") {
+        touched.set(periodKey, null);
+        continue;
+      }
+      const existing = touched.get(periodKey);
+      if (existing === undefined) {
+        touched.set(periodKey, new Set([marketKey]));
+      } else if (existing !== null) {
+        existing.add(marketKey);
+      }
+    }
+  }
+
+  return {
+    scoreboardTouched,
+    coeffTouched,
+    coeffFullScan,
+    touchedMarketsByPeriod: touched,
+  };
+}
+
+/**
+ * Map Spandora period bucket keys (`m`, `h1`, `h2`, `q1..q4`, `s1..s5`, `p1..p3`) to canonical
+ * period kind, accounting for sport-specific `s1..s4` and `h1` semantics when `sportId` is known.
+ */
+export function mapPpmPeriodKind(periodKey: string, sportId?: number): string {
   const k = periodKey.trim().toLowerCase();
   if (k === "m" || k === "full" || k === "fg") return "FG";
+  if (
+    k === "reg" ||
+    k === "regulation" ||
+    k === "regulation_time" ||
+    k === "reg_time" ||
+    k === "60m" ||
+    k === "60_min" ||
+    k === "60 min" ||
+    k === "regular_time"
+  ) {
+    return "REG";
+  }
+
+  if (sportId !== undefined && PPM_HOCKEY_PERIOD_SPORT_IDS.has(sportId)) {
+    if (k === "h1" || k === "1h") return "REG";
+    if (k === "s1") return "1P";
+    if (k === "s2") return "2P";
+    if (k === "s3") return "3P";
+  }
+
+  if (sportId !== undefined && PPM_QUARTER_SPORT_IDS.has(sportId)) {
+    if (k === "s1") return "Q1";
+    if (k === "s2") return "Q2";
+    if (k === "s3") return "Q3";
+    if (k === "s4") return "Q4";
+  }
+
   if (k === "h1" || k === "1h") return "H1";
   if (k === "h2" || k === "2h") return "H2";
   if (k === "q1" || k === "1q") return "Q1";
@@ -815,6 +996,9 @@ export function mapPpmPeriodKind(periodKey: string): string {
 }
 
 export interface ExtractMarketLinesOptions {
+  readonly sportId?: number | undefined;
+  readonly touchedMarketsByPeriod?:
+    ReadonlyMap<string, ReadonlySet<string> | null> | undefined;
   readonly onLog?: PpmMarketShapeLogger | undefined;
   readonly onMetrics?: ((counters: PpmMarketShapeCounters) => void) | undefined;
 }
@@ -840,10 +1024,42 @@ export function extractMarketLinesFromCoefficients(
 
   const catalogNonEmpty = wagerTypes.size > 0;
   const out: PpmExtractedMarketLine[] = [];
-  for (const [periodKey, periodMarkets] of Object.entries(coeffRoot)) {
-    if (!isRecord(periodMarkets)) continue;
-    const periodKind = mapPpmPeriodKind(periodKey);
-    for (const [marketKey, node] of Object.entries(periodMarkets)) {
+  const periodEntries: Array<
+    [string, Record<string, unknown>, ReadonlySet<string> | null]
+  > = [];
+
+  if (options.touchedMarketsByPeriod !== undefined) {
+    for (const [
+      periodKey,
+      touchedMarkets,
+    ] of options.touchedMarketsByPeriod.entries()) {
+      if (!Object.hasOwn(coeffRoot, periodKey)) continue;
+      const periodMarkets = coeffRoot[periodKey];
+      if (!isRecord(periodMarkets)) continue;
+      periodEntries.push([periodKey, periodMarkets, touchedMarkets]);
+    }
+  } else {
+    for (const [periodKey, periodMarkets] of Object.entries(coeffRoot)) {
+      if (!isRecord(periodMarkets)) continue;
+      periodEntries.push([periodKey, periodMarkets, null]);
+    }
+  }
+
+  for (const [periodKey, periodMarkets, touchedMarkets] of periodEntries) {
+    const periodKind = mapPpmPeriodKind(periodKey, options.sportId);
+    const marketEntries: Array<[string, unknown]> = [];
+    if (touchedMarkets !== null) {
+      for (const marketKey of touchedMarkets) {
+        if (!Object.hasOwn(periodMarkets, marketKey)) continue;
+        marketEntries.push([marketKey, periodMarkets[marketKey]]);
+      }
+    } else {
+      for (const entry of Object.entries(periodMarkets)) {
+        marketEntries.push(entry);
+      }
+    }
+
+    for (const [marketKey, node] of marketEntries) {
       if (!/^[1-9]\d*$/.test(marketKey)) continue;
       const marketId = Number(marketKey);
       if (!Number.isSafeInteger(marketId) || marketId <= 0) {
