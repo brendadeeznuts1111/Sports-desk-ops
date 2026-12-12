@@ -15,11 +15,12 @@ description: >-
 
 ## Launch
 
-From repo root:
+From the exact checkout you intend to verify:
 
 ```sh
-cd ~/code/sportsdesk-ops
-bun install --frozen-lockfile
+git rev-parse --show-toplevel
+.cursor/skills/verify-sportsdesk-ops/bin/doctor.sh
+bun install --frozen-lockfile --no-env-file
 source .cursor/skills/verify-sportsdesk-ops/bin/launch-env.sh
 ```
 
@@ -31,7 +32,7 @@ Each **drive** uses a new shell or re-sources `launch-env.sh`. Teardown: remove 
 .cursor/skills/verify-sportsdesk-ops/bin/doctor.sh
 ```
 
-Run before the first drive and after any failed drive. Requires Bun **1.4.4**, `design/tokens.toml`, and `bun.lock`.
+Run before the first drive and after any failed drive. Requires the Bun version declared by this checkout’s `.bun-version`, plus `design/tokens.toml` and `bun.lock`.
 
 ## Drive
 

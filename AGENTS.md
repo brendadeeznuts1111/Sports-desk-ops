@@ -126,27 +126,10 @@ Five Cordis bundles under `dsh-plugin*` are listed in **`market/index.json`** fo
 
 ## Signal honesty
 
-Architecture and review standard: [docs/architecture/signal-honesty.md](docs/architecture/signal-honesty.md).
-PRs should complete the **Signal Honesty Checklist** in
-[`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
-
-### Nov 2026 — nine “lies by omission” fixes (institutional memory)
-
-Do not delete these contracts as redundant without reading the ADR:
-
-1. **#69 / #85** — Fixture isolation; `jobFailure()` must not swallow child stdout.
-2. **#73 / #74** — KPI provenance: pending vs fixture vs live.
-3. **#75** — Replay transport 401 retry.
-4. **#87** — `--fetch-mode` wired; session/bearer fallback for getWebLog.
-5. **#88** — `resolveF402BetsJsonlPath` (env → operator default).
-6. **#89** — Reject weblog Mode B/I (shared-IP ≠ activity stream).
-7. **#90 / #92** — Weblog cron `--from` + three-tier corpus; publish data-window log line.
-8. **#84 / GSID** — Multi-sink R2 recovery; canonical `GSLIVE_SESSION_ID`; wagers two-step (`--live` + `wagers:publish-snapshot`).
-9. **#91** — Weblog corpus: manual portal export + `weblog:sentinel` (08:00 Telegram if today's JSONL missing); not headless Mode A fetch.
-10. **#93** — Wire wagers capture + `publish-snapshot` into cron (`sched_bridge_rollup_15m` in `services/reporting_scheduler_service.ts`).
-11. **#94** — `bridge3c` `--timeout` for large `getBetReport` (`scripts/gslive_tally_bridge3c.ts`).
-12. **#78** — KPI data-age vs R2 `Last-Modified` (`lib/r2_pipeline_kpis.ts` / `lib/desk_enhanced_health.ts`).
-13. **Desk Host `apiPort`** — Cordis `config.apiPort` wired in `dsh-plugin-sidebar/index.js` (`resolveDeskOrigin`); default 4020.
+Follow the [signal honesty ADR and regression index](docs/architecture/signal-honesty.md):
+label data provenance, distinguish missing input from empty success, and record applicable
+cron and data risks in the PR. Slice registry changes retain the canonical AoS identity;
+derived indexes and bitsets are not join keys.
 
 ## Layout
 
