@@ -159,10 +159,6 @@ function completedResult(
   return result.result;
 }
 
-async function sleep(ms: number): Promise<void> {
-  await Bun.sleep(ms);
-}
-
 async function waitFor(
   predicate: () => boolean,
   timeoutMs: number,
@@ -170,7 +166,7 @@ async function waitFor(
   const deadline = Date.now() + timeoutMs;
   while (!predicate()) {
     if (Date.now() >= deadline) throw new Error("waitFor timed out");
-    await sleep(5);
+    await Bun.sleep(5);
   }
 }
 
@@ -542,9 +538,9 @@ describe("createThresholdAlertLoop", () => {
     loop.stop();
     loop.stop();
 
-    await sleep(25);
+    await Bun.sleep(25);
     const settled = collects;
-    await sleep(25);
+    await Bun.sleep(25);
     expect(collects).toBe(settled);
   });
 
