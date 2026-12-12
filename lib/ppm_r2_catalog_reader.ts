@@ -1439,6 +1439,14 @@ export class PpmR2CatalogReader {
     return { manifests, chunksRead, rows };
   }
 
+  private static isCanonicalMainMarketRow(row: PpmR2LineTickRow): boolean {
+    const kind = row.market_kind.trim().toUpperCase();
+    if (kind === "MONEYLINE") return row.market_id === 3;
+    if (kind === "TOTAL") return row.market_id === 5;
+    if (kind === "SPREAD") return row.market_id === 6;
+    return false;
+  }
+
   static indexClosingLines(
     rows: readonly PpmR2LineTickRow[],
   ): PpmClosingLineIndex {
@@ -1459,12 +1467,13 @@ export class PpmR2CatalogReader {
 
     const byKey = new Map<string, PpmClosingLineLookupEntry>();
     for (const [key, bucket] of grouped) {
-      const sortedAll = [...bucket].sort(
-        (a, b) =>
-          b.ts_ms - a.ts_ms ||
-          a.market_id - b.market_id ||
-          a.id.localeCompare(b.id),
-      );
+      const sortedAll = [...bucket].sort((a, b) => {
+        if (b.ts_ms !== a.ts_ms) return b.ts_ms - a.ts_ms;
+        const aCanon = PpmR2CatalogReader.isCanonicalMainMarketRow(a) ? 0 : 1;
+        const bCanon = PpmR2CatalogReader.isCanonicalMainMarketRow(b) ? 0 : 1;
+        if (aCanon !== bCanon) return aCanon - bCanon;
+        return a.market_id - b.market_id || a.id.localeCompare(b.id);
+      });
       const firstRow = sortedAll[0];
       if (firstRow === undefined) continue;
       const closingTicks = sortedAll.filter((r) => r.is_closing);

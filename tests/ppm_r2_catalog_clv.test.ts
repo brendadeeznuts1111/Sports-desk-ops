@@ -18,7 +18,10 @@ import {
 } from "../lib/ppm_r2_catalog_reader.ts";
 import { sha256Hex } from "../lib/shared_primitives.ts";
 import { WagerBoardJoin } from "../lib/wager_board_join.ts";
-import { WagerClosingLineClv } from "../lib/wager_clv_evaluator.ts";
+import {
+  PPM_CANONICAL_MAIN_MARKET_ID,
+  WagerClosingLineClv,
+} from "../lib/wager_clv_evaluator.ts";
 import {
   flushCatalogSnapshotToR2,
   flushLineTicksBatchToR2,
@@ -176,7 +179,7 @@ function buildLineTickRecord(
     flavor: "live",
     sport_id: 1,
     league_id: 10,
-    market_id: 2,
+    market_id: 6,
     market_kind: "SPREAD",
     period_kind: "FG",
     line: -2.5,
@@ -193,7 +196,7 @@ function buildParsedLineRow(
   overrides: Partial<PpmR2LineTickRow> = {},
 ): PpmR2LineTickRow {
   const eventId = overrides.event_id ?? 910001;
-  const marketId = overrides.market_id ?? 2;
+  const marketId = overrides.market_id ?? 6;
   const periodKind = overrides.period_kind ?? "FG";
   const tsMs = overrides.ts_ms ?? 1_793_575_100_000;
   const isClosing = overrides.is_closing ?? true;
@@ -461,7 +464,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
 
     const tick1 = buildLineTickRecord({
       event_id: 5001,
-      market_id: 2,
+      market_id: 6,
       market_kind: "SPREAD",
       period_kind: "FG",
       line: -3.5,
@@ -472,7 +475,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
     });
     const tick2 = buildLineTickRecord({
       event_id: 5001,
-      market_id: 2,
+      market_id: 6,
       market_kind: "SPREAD",
       period_kind: "FG",
       line: -3.5,
@@ -485,7 +488,7 @@ describe("PpmR2CatalogReader writer↔reader contracts", () => {
       event_id: 5002,
       flavor: "prematch",
       line_set: "prematch",
-      market_id: 3,
+      market_id: 5,
       market_kind: "TOTAL",
       period_kind: "H1",
       line: 23.5,
@@ -1055,7 +1058,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       // Exact ML two-sided close: Rams closed stronger favorite (-160 fair after devig vs taken -140 -> positive CLV)
       buildParsedLineRow({
         event_id: 1001,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -1067,7 +1070,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       // Exact Total single-sided close (oppClose is placeholder 1.001 -> raw fallback without devig)
       buildParsedLineRow({
         event_id: 1002,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 46.5,
@@ -1080,7 +1083,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       // Wait: also include side_a bet taking -2.5 closing -3.5 -> positive +1.0 AND crosses key 3!
       buildParsedLineRow({
         event_id: 1003,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "FG",
         line: -3.5,
@@ -1227,7 +1230,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
     const nonClosingOnly: PpmR2LineTickRow[] = [
       buildParsedLineRow({
         event_id: 6001,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 215.5,
@@ -1256,7 +1259,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
     expect(fallbackReport.exactLine.count).toBe(1);
     expect(fallbackReport.exactLine.closingTickCount).toBe(0);
 
-    // Multi-market pool: prefer exact 215.5 over alt 218.5 even if alt is slightly newer.
+    // Multi-market pool: default canonical evaluation rejects non-canonical 301/302, while explicit allowedMarketIdsByKind selects exact 215.5 over alt 218.5.
     const multiLines: PpmR2LineTickRow[] = [
       buildParsedLineRow({
         event_id: 6001,
@@ -1281,10 +1284,21 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
         ts_ms: 1_793_575_250_000,
       }),
     ];
+    const strictCanonical = WagerClosingLineClv.evaluateWagersDetailed(
+      [wager],
+      fixtures,
+      multiLines,
+    );
+    expect(strictCanonical.entries[0]?.status).toBe("skipped_no_closing_line");
+    expect(strictCanonical.entries[0]?.reason).toContain(
+      "No canonical market_id closing tick available",
+    );
+
     const detailedMulti = WagerClosingLineClv.evaluateWagersDetailed(
       [wager],
       fixtures,
       multiLines,
+      { allowedMarketIdsByKind: { TOTAL: [301, 302] } },
     );
     expect(detailedMulti.entries[0]?.status).toBe("evaluated_exact");
     expect(detailedMulti.entries[0]?.closeLine).toBe(215.5);
@@ -1327,7 +1341,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
     const lineRows: PpmR2LineTickRow[] = [
       buildParsedLineRow({
         event_id: 1001,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -1337,7 +1351,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       }),
       buildParsedLineRow({
         event_id: 1002,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 46.5,
@@ -1347,7 +1361,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       }),
       buildParsedLineRow({
         event_id: 1002,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -1357,7 +1371,7 @@ describe("WagerClosingLineClv evaluation and ClvSlab parity", () => {
       }),
       buildParsedLineRow({
         event_id: 1003,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -1432,10 +1446,10 @@ describe("board:join-probe CLI extended --catalog, --lines, and --clv", () => {
         leagues: [{ league_id: 10, name: "NFL", slug: "nfl" }],
         markets: [
           {
-            market_id: 1,
+            market_id: 3,
             name: "Moneyline",
             short_name: "ML",
-            tp: 1,
+            tp: 3,
             mc_id: 1,
             mc_name: "Main",
             codec: "figureLess",
@@ -1446,10 +1460,10 @@ describe("board:join-probe CLI extended --catalog, --lines, and --clv", () => {
             flavor_divergent: false,
           },
           {
-            market_id: 3,
+            market_id: 5,
             name: "Total",
             short_name: "O/U",
-            tp: 3,
+            tp: 5,
             mc_id: 1,
             mc_name: "Main",
             codec: "lineKeyed",
@@ -1516,7 +1530,7 @@ describe("board:join-probe CLI extended --catalog, --lines, and --clv", () => {
       const lineRows = [
         buildParsedLineRow({
           event_id: 1001,
-          market_id: 1,
+          market_id: 3,
           market_kind: "MONEYLINE",
           period_kind: "FG",
           line: null,
@@ -1526,7 +1540,7 @@ describe("board:join-probe CLI extended --catalog, --lines, and --clv", () => {
         }),
         buildParsedLineRow({
           event_id: 1002,
-          market_id: 3,
+          market_id: 5,
           market_kind: "TOTAL",
           period_kind: "FG",
           line: 46.5,
@@ -1733,7 +1747,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close line on side_a = -3.5 => side_b = +3.5
       buildParsedLineRow({
         event_id: 7101,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "FG",
         line: -3.5,
@@ -1744,7 +1758,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close line on side_a = -7.5; bet side_b at +6.5 -> side_b close is +7.5 -> moved -1.0 and crosses key 7!
       buildParsedLineRow({
         event_id: 7102,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "FG",
         line: -7.5,
@@ -1755,7 +1769,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close line on side_a = -10.5; bet side_a at -9.5 -> moved +1.0 and crosses key 10!
       buildParsedLineRow({
         event_id: 7103,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "FG",
         line: -10.5,
@@ -1766,7 +1780,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close line on side_a = -5.5; bet side_a at -4.5 -> moved +1.0, NO key crossing (only 4.5..5.5)
       buildParsedLineRow({
         event_id: 7104,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "FG",
         line: -5.5,
@@ -1897,7 +1911,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close total 44.5; bet Under 46.5 -> positive +2.0 advantage for Under
       buildParsedLineRow({
         event_id: 7201,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 44.5,
@@ -1908,7 +1922,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Close ML single-sided high payout +200 vs low payout +110 for weighted CLV check
       buildParsedLineRow({
         event_id: 7201,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -1918,7 +1932,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       }),
       buildParsedLineRow({
         event_id: 7202,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -2028,7 +2042,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Wide synthetic overround > 1.3 (e.g. 1.25 & 1.25 => sum 1.6) falls back cleanly to single-sided impliedProb
       buildParsedLineRow({
         event_id: 7301,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         line: null,
@@ -2039,7 +2053,7 @@ describe("WagerClosingLineClv symmetry, moved-line edge cases, and rollups", () 
       // Placeholder 1.001 on H1 triggers skipped_unpriced_closing_line
       buildParsedLineRow({
         event_id: 7301,
-        market_id: 2,
+        market_id: 6,
         market_kind: "SPREAD",
         period_kind: "H1",
         line: -0.5,
@@ -2266,7 +2280,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
     const lineRows: PpmR2LineTickRow[] = [
       buildParsedLineRow({
         event_id: 8101,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 215.5,
@@ -2277,7 +2291,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8101,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 218.5,
@@ -2310,7 +2324,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8103,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 220.5,
@@ -2321,7 +2335,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8103,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         line: 220.5,
@@ -2336,7 +2350,10 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       wagers,
       fixtures,
       lineRows,
-      { allowLatestTickFallback: true },
+      {
+        allowLatestTickFallback: true,
+        allowedMarketIdsByKind: { TOTAL: [5, 301, 302] },
+      },
     );
 
     expect(detailed.entries[0]?.status).toBe("evaluated_line_moved");
@@ -2469,7 +2486,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
     const lineRows: PpmR2LineTickRow[] = [
       buildParsedLineRow({
         event_id: 8201,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "prematch",
@@ -2481,7 +2498,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8202,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "prematch",
@@ -2493,7 +2510,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8202,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "prematch",
@@ -2505,7 +2522,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8203,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "live",
@@ -2518,7 +2535,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8203,
-        market_id: 101,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "live",
@@ -2531,7 +2548,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8204,
-        market_id: 1,
+        market_id: 3,
         market_kind: "MONEYLINE",
         period_kind: "FG",
         flavor: "prematch",
@@ -2543,7 +2560,7 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
       }),
       buildParsedLineRow({
         event_id: 8202,
-        market_id: 3,
+        market_id: 5,
         market_kind: "TOTAL",
         period_kind: "FG",
         flavor: "prematch",
@@ -2579,6 +2596,244 @@ describe("WagerClosingLineClv temporal and market-latest guards (Codex P2 fixes)
     expect(detailed.entries[4]?.status).toBe("skipped_no_closing_line");
     expect(detailed.entries[4]?.reason).toContain(
       "prematch snapshot excluded for in-play leg",
+    );
+  });
+
+  test("pins MONEYLINE/TOTAL/SPREAD CLV to canonical market_ids 3/5/6 and ignores 1 (1X2), 2 (DC), and props (71/101/208/1221)", () => {
+    expect(PPM_CANONICAL_MAIN_MARKET_ID).toEqual({
+      MONEYLINE: 3,
+      TOTAL: 5,
+      SPREAD: 6,
+    });
+
+    const fixtures = [
+      {
+        eventId: 8301,
+        home: { name: "Arsenal" },
+        away: { name: "Chelsea" },
+        sportName: "Soccer",
+      },
+      {
+        eventId: 8302,
+        home: { name: "Barcelona" },
+        away: { name: "Real Madrid" },
+        sportName: "Soccer",
+      },
+      {
+        eventId: 8303,
+        home: { name: "Boston Celtics" },
+        away: { name: "New York Knicks" },
+        sportName: "Basketball",
+      },
+    ];
+
+    const ts = 1_793_576_000_000;
+    const lineRows: PpmR2LineTickRow[] = [
+      // Event 8301: historical Poison! Same ts_ms across 1 (amputated 1X2), 2 (DC), and 3 (2-way ML)
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        line: null,
+        odds_a: 2.6,
+        odds_b: 3.1,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 2,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        line: null,
+        odds_a: 1.38,
+        odds_b: 1.55,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 3,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        line: null,
+        odds_a: 1.8,
+        odds_b: 2.05,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      // Event 8301 TOTAL props (101 corners = 2.5 exact bait, 208 shots = 2.5 bait) alongside canonical market_id 5 at 3.0
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 101,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 2.5,
+        odds_a: 2.4,
+        odds_b: 1.55,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 208,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 2.5,
+        odds_a: 2.3,
+        odds_b: 1.6,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8301,
+        market_id: 5,
+        market_kind: "TOTAL",
+        period_kind: "FG",
+        line: 3.0,
+        odds_a: 1.9,
+        odds_b: 1.95,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      // Event 8302: ONLY legacy non-canonical 1 (1X2) and 2 (DC) exist -> must skip!
+      buildParsedLineRow({
+        event_id: 8302,
+        market_id: 1,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        line: null,
+        odds_a: 2.1,
+        odds_b: 3.4,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8302,
+        market_id: 2,
+        market_kind: "MONEYLINE",
+        period_kind: "FG",
+        line: null,
+        odds_a: 1.25,
+        odds_b: 1.65,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      // Event 8303 SPREAD props: 71 (Set Spread -1.5 exact bait) and 1221 (Fouls Spread -1.5 bait) ONLY -> must skip!
+      buildParsedLineRow({
+        event_id: 8303,
+        market_id: 71,
+        market_kind: "SPREAD",
+        period_kind: "FG",
+        line: -1.5,
+        odds_a: 1.8,
+        odds_b: 2.05,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+      buildParsedLineRow({
+        event_id: 8303,
+        market_id: 1221,
+        market_kind: "SPREAD",
+        period_kind: "FG",
+        line: -1.5,
+        odds_a: 1.85,
+        odds_b: 1.98,
+        is_closing: true,
+        ts_ms: ts,
+      }),
+    ];
+
+    const wagers: LiveWager[] = [
+      // 0: 8301 2-way ML -> must pick market_id 3 (1.80 / 2.05 twoSided), NOT 1 or 2!
+      buildSynthWager([
+        {
+          sport: "Soccer",
+          game: "Arsenal vs Chelsea",
+          period: "Game",
+          market: "Winner (2 way)",
+          pick: "Arsenal -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "1",
+        },
+      ]),
+      // 1: 8301 Total Over 2.5 -> must pick canonical market_id 5 (3.0 moved) and IGNORE 101 & 208 exact-2.5 props!
+      buildSynthWager([
+        {
+          sport: "Soccer",
+          game: "Arsenal vs Chelsea",
+          period: "Game",
+          market: "Total",
+          pick: "Over 2.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "2",
+        },
+      ]),
+      // 2: 8302 ML with only 1 & 2 -> skipped_no_closing_line!
+      buildSynthWager([
+        {
+          sport: "Soccer",
+          game: "Barcelona vs Real Madrid",
+          period: "Game",
+          market: "Winner (2 way)",
+          pick: "Barcelona -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "3",
+        },
+      ]),
+      // 3: 8303 Spread -1.5 with only props 71 & 1221 -> skipped_no_closing_line!
+      buildSynthWager([
+        {
+          sport: "Basketball",
+          game: "Boston Celtics vs New York Knicks",
+          period: "Game",
+          market: "Spread",
+          pick: "Boston Celtics -1.5 -110",
+          raw: "",
+          compact: false,
+          live: false,
+          gameNumber: "4",
+        },
+      ]),
+    ];
+
+    const detailed = WagerClosingLineClv.evaluateWagersDetailed(
+      wagers,
+      fixtures,
+      lineRows,
+    );
+
+    expect(detailed.entries[0]?.status).toBe("evaluated_exact");
+    expect(detailed.entries[0]?.closeDecimal).toBe(1.8);
+    expect(detailed.entries[0]?.closeTwoSided).toBe(true);
+
+    expect(detailed.entries[1]?.status).toBe("evaluated_line_moved");
+    expect(detailed.entries[1]?.closeLine).toBe(3.0);
+
+    expect(detailed.entries[2]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[2]?.reason).toContain(
+      "No canonical market_id closing tick available",
+    );
+
+    expect(detailed.entries[3]?.status).toBe("skipped_no_closing_line");
+    expect(detailed.entries[3]?.reason).toContain(
+      "No canonical market_id closing tick available",
+    );
+
+    // PpmR2CatalogReader.indexClosingLines breaks same-ts_ms ties in favor of canonical 3/5/6
+    const idx = PpmR2CatalogReader.indexClosingLines(lineRows);
+    expect(
+      idx.byKey.get("8301:MONEYLINE:FG")?.latestClosingTick?.market_id,
+    ).toBe(3);
+    expect(idx.byKey.get("8301:TOTAL:FG")?.latestClosingTick?.market_id).toBe(
+      5,
     );
   });
 });

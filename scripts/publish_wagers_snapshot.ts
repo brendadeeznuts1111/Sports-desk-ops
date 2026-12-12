@@ -399,7 +399,7 @@ export function buildPairwiseStoreFromLiveTickerDoc(
 }
 
 export function buildSanitizedSummaryArtifact(
-  summaryPath: string,
+  input: string | Readonly<Record<string, unknown>>,
   nowMs: number,
 ): {
   readonly summary: Record<string, unknown>;
@@ -410,10 +410,10 @@ export function buildSanitizedSummaryArtifact(
   readonly artifactSha: string;
   readonly observedEndMs: number;
 } {
-  const raw = JSON.parse(readFileSync(summaryPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const raw =
+    typeof input === "string"
+      ? (JSON.parse(readFileSync(input, "utf8")) as Record<string, unknown>)
+      : input;
   const source = (raw.source ?? {}) as Record<string, unknown>;
   const window = (raw.window ?? {}) as Record<string, unknown>;
   const observedEnd = text(window.observedEnd);
@@ -490,7 +490,8 @@ export function buildSanitizedSummaryArtifact(
       stale: ageMinutes > 1_440,
       sourceKind: payload.sourceKind,
       sha256: artifactSha,
-      summaryMtime: statSync(summaryPath).mtime.toISOString(),
+      summaryMtime:
+        typeof input === "string" ? statSync(input).mtime.toISOString() : null,
       payload: artifact,
     },
     bodyBytes,

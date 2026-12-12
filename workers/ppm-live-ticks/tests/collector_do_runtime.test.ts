@@ -261,6 +261,10 @@ function makeDoHarness(
   name: string,
   bucket: RuntimeCasR2Bucket,
   existingDb?: Database,
+  envOverrides?: {
+    readonly MAX_SUBSCRIBED_EVENTS?: string;
+    readonly CATALOG_EVENT_FLUSH_INTERVAL_SEC?: string;
+  },
 ) {
   const sqlAdapter = new RuntimeSqlAdapter(existingDb);
   const sql = sqlAdapter.asSqlStorage();
@@ -312,11 +316,12 @@ function makeDoHarness(
     PPM_FEED_URL:
       "wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket" as const,
     PPM_LINE_SET: PPM_DEFAULT_LINE_SET,
-    MAX_SUBSCRIBED_EVENTS: "120" as const,
+    MAX_SUBSCRIBED_EVENTS: "250" as const,
     RETENTION_HOURS: "24" as const,
     FLUSH_INTERVAL_SEC: "60" as const,
     TICKS_API_TOKEN: "test-runtime-bearer-token",
-  } as Partial<Env> as Env;
+    ...envOverrides,
+  } as unknown as Env;
 
   const instance = new PpmLiveTicksCollectorDO(state, env);
 
@@ -536,11 +541,15 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     await live.settle();
     expect(live.instance.queryEvents({ inPlayOnly: true })).toEqual([]);
 
-    // 2. Prematch flavor DO: snapshots closing lines on kickoff (ip=1) and deletes finished/departed events
+    // 2. Prematch flavor DO: snapshots closing lines on kickoff (ip=1), retains closed events for CLV joins, and deletes far-future cancelled events omitted from full snapshot
     const pm = makeDoHarness("partner-118-prematch", bucket);
     await pm.settle();
     await pm.instance.ensureRunning("prematch");
     const pmSock = sockets[1]!;
+
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const nearKickoffSec = nowSec + 60;
+    const farFutureSec = nowSec + 7_200;
 
     pmSock.dispatchMessage('451-["prematch.wagerTypes",{}]');
     pmSock.dispatchMessage(gzipTopicPayload({ "5": { n: "Total", tp: 5 } }));
@@ -556,7 +565,7 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
                 "2001": [
                   ["Celtics", 0, 0, 21],
                   ["Knicks", 0, 0, 22],
-                  1_795_630_000,
+                  nearKickoffSec,
                   null,
                   null,
                   null,
@@ -571,7 +580,7 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
                 "2002": [
                   ["Lakers", 0, 0, 23],
                   ["Heat", 0, 0, 24],
-                  1_795_631_000,
+                  farFutureSec,
                   null,
                   null,
                   null,
@@ -594,13 +603,13 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     );
     pmSock.dispatchMessage(
       gzipTopicPayload({
-        m: { m: [0, 0], gp: 0, t: 0, tu: 1_795_629_900_000 },
+        m: { m: [0, 0], gp: 0, t: 0, tu: Date.now() - 10_000 },
         c: { m: { "5": { r: 221.5, o: { "221.5": [1.91, 1.91] } } } },
       }),
     );
     await pm.settle();
 
-    // Kickoff on 2001 (ip: 1): closing line snapshot saved and 2001 deleted from prematch ppm_events
+    // Kickoff on 2001 (ip: 1): closing line snapshot saved AND 2001 stays retained in prematch ppm_events for catalog/team joins
     pmSock.dispatchMessage(
       `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
     );
@@ -608,23 +617,25 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
       gzipTopicPayload(
         [{ op: "replace", path: "/s/2/4/6/2001/12/ip", value: 1 }],
         true,
-        { t: 1_795_630_000_000 },
+        { t: Date.now() },
       ),
     );
     await pm.settle();
 
-    expect(pm.instance.queryEvents().map((e) => e.event_id)).toEqual([2002]);
+    expect(pm.instance.queryEvents().map((e) => e.event_id)).toEqual([
+      2001, 2002,
+    ]);
     expect(pm.instance.queryLines([2001], { closingOnly: true })).toHaveLength(
       1,
     );
 
-    // Full snapshot omitting 2002 deletes 2002 cleanly
+    // Full snapshot omitting both deletes far-future cancelled 2002 cleanly while retaining recently kicked-off 2001 until RETENTION_HOURS
     pmSock.dispatchMessage(
       `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
     );
     pmSock.dispatchMessage(gzipTopicPayload({ s: {} }));
     await pm.settle();
-    expect(pm.instance.queryEvents()).toEqual([]);
+    expect(pm.instance.queryEvents().map((e) => e.event_id)).toEqual([2001]);
   });
 
   test("persists flavor_divergent across arrival orders, migrates legacy table schema, and survives cold DO restart into R2 catalog", async () => {
@@ -678,6 +689,7 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     expect(
       h1.instance.queryMarkets().map((m) => [m.market_id, m.flavor_divergent]),
     ).toEqual([
+      [1, 0],
       [500, 1],
       [501, 0],
     ]);
@@ -699,6 +711,7 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     expect(
       snapJson.markets.map((m) => [m.market_id, m.flavor_divergent]),
     ).toEqual([
+      [1, false],
       [500, true],
       [501, false],
     ]);
@@ -727,6 +740,7 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
     expect(
       h2.instance.queryMarkets().map((m) => [m.market_id, m.flavor_divergent]),
     ).toEqual([
+      [1, 0],
       [500, 1],
       [501, 0],
     ]);
@@ -1194,5 +1208,485 @@ describe("PpmLiveTicksCollectorDO SQLite & Worker runtime integration", () => {
       env,
     );
     expect(inspectBadArray.status).toBe(400);
+  });
+
+  test("prematch op=remove near kickoff captures closing lines and retains metadata, while far-future remove deletes cleanly", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const pm = makeDoHarness("partner-118-prematch", bucket);
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const pmSock = sockets[0]!;
+
+    const nowSec = Math.floor(Date.now() / 1_000);
+    pmSock.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        "3": { n: "Money Line", tp: 3 },
+        "5": { n: "Total", tp: 5 },
+      }),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "3001": [
+                  ["Arsenal", 0, 0, 31],
+                  ["Chelsea", 0, 0, 32],
+                  nowSec + 120,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: false, l: false, ht: false, s: 0 },
+                ],
+                "3002": [
+                  ["Liverpool", 0, 0, 33],
+                  ["Everton", 0, 0, 34],
+                  nowSec + 14_400,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: false, l: false, ht: false, s: 0 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.3001",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        m: { m: [0, 0], gp: 0, t: 0, tu: Date.now() - 5_000 },
+        c: {
+          m: {
+            "3": { o: { "1": 1.8, "2": 2.05 } },
+            "5": { r: 2.5, o: { "2.5": [1.9, 1.92] } },
+          },
+        },
+      }),
+    );
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.3002",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        m: { m: [0, 0], gp: 0, t: 0, tu: Date.now() - 5_000 },
+        c: {
+          m: {
+            "3": { o: { "1": 1.6, "2": 2.4 } },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          { op: "remove", path: "/s/5/10/170/3001" },
+          { op: "remove", path: "/s/5/10/170/3002" },
+        ],
+        true,
+        { t: Date.now() },
+      ),
+    );
+    await pm.settle();
+
+    expect(pm.instance.queryEvents().map((e) => e.event_id)).toEqual([3001]);
+    const closing3001 = pm.instance.queryLines([3001], { closingOnly: true });
+    expect(closing3001.map((r) => r.market_id).sort((a, b) => a - b)).toEqual([
+      3, 5,
+    ]);
+    expect(pm.instance.queryLines([3002], { closingOnly: true })).toEqual([]);
+  });
+
+  test("prematch prioritizes soonest kickoffs across sports and rebalances on alarm without fake closing lines", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const pm = makeDoHarness("partner-118-prematch", bucket, undefined, {
+      MAX_SUBSCRIBED_EVENTS: "2",
+    });
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const pmSock = sockets[0]!;
+
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const evTuple = (a: string, b: string, startUnix: number) => [
+      [a, 0, 0, 1],
+      [b, 0, 0, 2],
+      startUnix,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      { ip: false, l: false, ht: false, s: 0 },
+    ];
+
+    pmSock.dispatchMessage('451-["prematch.wagerTypes",{}]');
+    pmSock.dispatchMessage(gzipTopicPayload({ "6": { n: "Spread", tp: 6 } }));
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "2": {
+            "1": {
+              "6": {
+                "4001": evTuple("NBA A", "NBA B", nowSec + 172_800),
+                "4002": evTuple("NBA C", "NBA D", nowSec + 86_400),
+              },
+            },
+          },
+          "3": {
+            "1": {
+              "4": {
+                "4003": evTuple("NFL A", "NFL B", nowSec + 3_000),
+              },
+            },
+          },
+          "4": {
+            "1": {
+              "10": {
+                "4004": evTuple("NHL A", "NHL B", nowSec + 1_800),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+
+    expect(pm.instance.getStatus().subscribedEvents).toBe(2);
+    const subFrames1 = pmSock.sent.filter((s) =>
+      s.includes("eventCoefficients."),
+    );
+    expect(subFrames1.some((s) => s.includes("4004"))).toBe(true);
+    expect(subFrames1.some((s) => s.includes("4003"))).toBe(true);
+    expect(subFrames1.some((s) => s.includes("4001"))).toBe(false);
+
+    // Seed coefficients on 4003 so any buggy rebalance Closing capture would show up
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventCoefficients.4003",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload({
+        m: { m: [0, 0], gp: 0, t: 0, tu: Date.now() },
+        c: { m: { "6": { r: -2.5, o: { "-2.5": [1.9, 1.9] } } } },
+      }),
+    );
+    await pm.settle();
+
+    // Add imminent Soccer event (+600s) when cap=2 is already full -> alarm() rebalances, evicting 4003 (+3000s) for 4005 (+600s)
+    pmSock.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    pmSock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          {
+            op: "add",
+            path: "/s/5",
+            value: {
+              "10": {
+                "170": {
+                  "4005": evTuple("EPL A", "EPL B", nowSec + 600),
+                },
+              },
+            },
+          },
+        ],
+        true,
+      ),
+    );
+    await pm.settle();
+
+    pmSock.sent.length = 0;
+    await pm.instance.alarm();
+    expect(
+      pmSock.sent.some(
+        (s) => s.includes('["unsubscribe"') && s.includes("4003"),
+      ),
+    ).toBe(true);
+    expect(
+      pmSock.sent.some((s) => s.includes('["subscribe"') && s.includes("4005")),
+    ).toBe(true);
+    expect(pm.instance.queryLines([4003], { closingOnly: true })).toEqual([]);
+  });
+
+  test("debounces event-only catalog R2 flushes via CATALOG_EVENT_FLUSH_INTERVAL_SEC while allowing forceCatalog and taxonomy bypass", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const h = makeDoHarness("partner-118-live", bucket, undefined, {
+      CATALOG_EVENT_FLUSH_INTERVAL_SEC: "900",
+    });
+    await h.settle();
+    await h.instance.ensureRunning("live");
+    const sock = sockets[0]!;
+
+    sock.dispatchMessage('451-["live.sports",{}]');
+    sock.dispatchMessage(gzipTopicPayload({ "5": { n: "Soccer" } }));
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "5001": [
+                  ["Arsenal", 0, 0, 1],
+                  ["Chelsea", 0, 0, 2],
+                  Math.floor(Date.now() / 1_000),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: false, s: 1 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    await h.settle();
+
+    // Initial flush publishes catalog generation 1
+    await h.instance.flushNow();
+    expect(h.instance.getStatus().lastCatalogFlush?.generationU32).toBe(1);
+
+    // Event-only patch is debounced within 900s on regular alarm/flushNow
+    sock.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock.dispatchMessage(
+      gzipTopicPayload(
+        [
+          {
+            op: "add",
+            path: "/s/5/10/170/5002",
+            value: [
+              ["Liverpool", 0, 0, 3],
+              ["Everton", 0, 0, 4],
+              Math.floor(Date.now() / 1_000),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              { ip: true, l: false, ht: false, s: 1 },
+            ],
+          },
+        ],
+        true,
+      ),
+    );
+    await h.settle();
+
+    await h.instance.flushNow();
+    expect(h.instance.getStatus().lastCatalogFlush?.generationU32).toBe(1);
+
+    // Operator forceCatalog overrides the cooldown immediately -> generation 2
+    await h.instance.flushNow({ forceCatalog: true });
+    expect(h.instance.getStatus().lastCatalogFlush?.generationU32).toBe(2);
+
+    // Taxonomy change (live.sports) bypasses event cooldown immediately -> generation 3
+    sock.dispatchMessage('451-["live.sports",{}]');
+    sock.dispatchMessage(
+      gzipTopicPayload({ "5": { n: "Soccer" }, "2": { n: "Basketball" } }),
+    );
+    await h.settle();
+    await h.instance.flushNow();
+    expect(h.instance.getStatus().lastCatalogFlush?.generationU32).toBe(3);
+
+    // Zero cooldown allows immediate consecutive event flushes
+    const bucketZero = new RuntimeCasR2Bucket();
+    const hZero = makeDoHarness("partner-118-live", bucketZero, undefined, {
+      CATALOG_EVENT_FLUSH_INTERVAL_SEC: "0",
+    });
+    await hZero.settle();
+    await hZero.instance.ensureRunning("live");
+    const sockZero = sockets[1]!;
+    sockZero.dispatchMessage('451-["live.sports",{}]');
+    sockZero.dispatchMessage(gzipTopicPayload({ "5": { n: "Soccer" } }));
+    await hZero.settle();
+    await hZero.instance.flushNow();
+    expect(hZero.instance.getStatus().lastCatalogFlush?.generationU32).toBe(1);
+
+    sockZero.dispatchMessage(
+      `451-["live.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sockZero.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "5003": [
+                  ["Inter", 0, 0, 5],
+                  ["Milan", 0, 0, 6],
+                  Math.floor(Date.now() / 1_000),
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  null,
+                  { ip: true, l: false, ht: false, s: 1 },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    await hZero.settle();
+    await hZero.instance.flushNow();
+    expect(hZero.instance.getStatus().lastCatalogFlush?.generationU32).toBe(2);
+  });
+
+  test("does not rebalance or apply eventData diffs across a reconnected prematch socket until fresh snapshot arrives", async () => {
+    const bucket = new RuntimeCasR2Bucket();
+    const pm = makeDoHarness("partner-118-prematch", bucket, undefined, {
+      MAX_SUBSCRIBED_EVENTS: "2",
+    });
+    await pm.settle();
+    await pm.instance.ensureRunning("prematch");
+    const sock1 = sockets[0]!;
+
+    const nowSec = Math.floor(Date.now() / 1_000);
+    const evTuple = (a: string, b: string, startUnix: number) => [
+      [a, 0, 0, 1],
+      [b, 0, 0, 2],
+      startUnix,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      { ip: false, l: false, ht: false, s: 0 },
+    ];
+
+    sock1.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock1.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "6001": evTuple("EPL A", "EPL B", nowSec + 600),
+                "6002": evTuple("EPL C", "EPL D", nowSec + 1_200),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(2);
+
+    // Disconnect sock1 and reconnect sock2 BEFORE any handshake or fresh eventData snapshot arrives
+    sock1.dispatchClose(1006);
+    await pm.settle();
+    expect(pm.instance.getStatus().connected).toBe(false);
+
+    await pm.instance.ensureRunning("prematch");
+    const sock2 = sockets[1]!;
+    expect(pm.instance.getStatus().connected).toBe(true);
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+
+    // Flush-due alarm must NOT rebalance against stale eventDataDoc or emit premature subscribes
+    await pm.instance.alarm();
+    expect(sock2.sent.some((s) => s.includes("subscribe"))).toBe(false);
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+
+    // Diff arriving before the fresh full snapshot on sock2 is ignored cleanly
+    sock2.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock2.dispatchMessage(
+      gzipTopicPayload(
+        [
+          {
+            op: "add",
+            path: "/s/5/10/170/6003",
+            value: evTuple("EPL E", "EPL F", nowSec + 300),
+          },
+        ],
+        true,
+      ),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(0);
+    expect(sock2.sent.some((s) => s.includes("subscribe"))).toBe(false);
+
+    // Fresh full snapshot on sock2 restores subscriptions cleanly
+    sock2.dispatchMessage(
+      `451-["prematch.main.${PPM_DEFAULT_LINE_SET}.eventData",{}]`,
+    );
+    sock2.dispatchMessage(
+      gzipTopicPayload({
+        s: {
+          "5": {
+            "10": {
+              "170": {
+                "6001": evTuple("EPL A", "EPL B", nowSec + 600),
+                "6003": evTuple("EPL E", "EPL F", nowSec + 300),
+              },
+            },
+          },
+        },
+      }),
+    );
+    await pm.settle();
+    expect(pm.instance.getStatus().subscribedEvents).toBe(2);
+    expect(
+      sock2.sent.some((s) => s.includes('["subscribe"') && s.includes("6003")),
+    ).toBe(true);
   });
 });

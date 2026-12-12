@@ -21,7 +21,10 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 
-import { buildGsliveTallyRollup } from "../lib/gslive_tally_rollup.ts";
+import {
+  buildGsliveTallyRollup,
+  isOpenGsliveBet,
+} from "../lib/gslive_tally_rollup.ts";
 import {
   fetchBetReportRows,
   requireManagerSession,
@@ -102,24 +105,57 @@ export function assertGsliveReadOnlyBoundary(): void {
   }
 }
 
+/** State-only compatibility helper. Check the full group before counting exposure. */
 export function isOpenState(value: unknown): boolean {
-  const state = String(value ?? "")
-    .trim()
-    .toLowerCase();
-  return (
-    state === "" || state === "0" || state === "open" || state === "pending"
-  );
+  return isOpenGsliveBet({ state: value });
+}
+
+/** A partial group cannot be published as a complete open parlay.
+ * Sort the row indices only, preserving input order in the capture. */
+export function selectOpenBetGroups(
+  rows: readonly unknown[],
+): readonly Record<string, unknown>[] {
+  const gids = new Uint32Array(rows.length);
+  const open = new Uint8Array(rows.length);
+  const order = new Uint32Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    order[i] = i;
+    const row = rows[i];
+    if (!row || typeof row !== "object") continue;
+    const bet = row as Record<string, unknown>;
+    const gid = Number(bet.betGroupId);
+    if (!Number.isSafeInteger(gid) || gid <= 0 || gid > 0xffffffff) continue;
+    if (bet.partnerID != null && String(bet.partnerID) !== "118") continue;
+    gids[i] = gid;
+    open[i] = Number(isOpenGsliveBet(bet));
+  }
+  order.sort((a, b) => gids[a]! - gids[b]!);
+  for (let start = 0; start < order.length;) {
+    let end = start;
+    let complete = true;
+    while (end < order.length && gids[order[end]!] === gids[order[start]!]) {
+      if (!open[order[end]!]) complete = false;
+      end++;
+    }
+    if (!complete) for (let i = start; i < end; i++) open[order[i]!] = 0;
+    start = end;
+  }
+  return rows.filter((row, i): row is Record<string, unknown> => open[i] === 1);
 }
 
 export async function fetchOpenCapture(
-  path: string,
+  path: string | undefined,
   opts?: {
     openFrom?: number | undefined;
     openTo?: number | undefined;
     lastCommittedGid?: number | undefined;
     timeoutMs?: number | undefined;
   },
-): Promise<void> {
+): Promise<{
+  from: number;
+  to: number;
+  bets: readonly Record<string, unknown>[];
+}> {
   const nowSec = Math.floor(Date.now() / 1000);
   const from = opts?.openFrom ?? nowSec - 86_400;
   const to = opts?.openTo ?? nowSec;
@@ -139,6 +175,7 @@ export async function fetchOpenCapture(
     rows = await fetchBetReportRows({
       fromEpochSec: from,
       toEpochSec: to,
+      dateFilterBy: "logTime",
       cookieHeader: session.cookieHeader,
       sessionGate,
       ...(opts?.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
@@ -168,11 +205,8 @@ export async function fetchOpenCapture(
     validateBetGroupIdMonotonicity(maxGid, opts.lastCommittedGid);
   }
 
-  const open = rows.filter((row) =>
-    row !== null && typeof row === "object" && "state" in row
-      ? isOpenState((row as { state?: unknown }).state)
-      : false,
-  );
+  const open = selectOpenBetGroups(rows);
+  if (!path) return { from, to, bets: open };
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.tmp-${process.pid}`;
   writeFileSync(
@@ -184,6 +218,7 @@ export async function fetchOpenCapture(
   console.error(
     `[bridge3c] fetched ${rows.length} rows, kept ${open.length} open -> ${path}`,
   );
+  return { from, to, bets: open };
 }
 
 export async function runBridge3c(
@@ -243,26 +278,28 @@ export async function runBridge3c(
     return Number.isSafeInteger(parsed) ? parsed : undefined;
   })();
 
-  let fromPath = values.from as string;
+  let source: string | Awaited<ReturnType<typeof fetchOpenCapture>> =
+    values.from as string;
   if (values["fetch-open"] === true) {
-    fromPath =
+    const capturePath =
       (values["save-capture"] as string | undefined) ??
-      "scratch/open-bets-capture.json";
+      (values["dry-run"] ? undefined : "scratch/open-bets-capture.json");
     const fromSec =
       values["open-from"] !== undefined
         ? Number(values["open-from"])
         : undefined;
     const toSec =
       values["open-to"] !== undefined ? Number(values["open-to"]) : undefined;
-    await fetchOpenCapture(fromPath, {
+    const capture = await fetchOpenCapture(capturePath, {
       openFrom: fromSec,
       openTo: toSec,
       lastCommittedGid,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
     });
+    source = capturePath ?? capture;
   }
 
-  const rollup = await buildGsliveTallyRollup(fromPath, {
+  const rollup = await buildGsliveTallyRollup(source, {
     ...(values["desk-date"] === undefined
       ? {}
       : { deskDate: values["desk-date"] as string }),
