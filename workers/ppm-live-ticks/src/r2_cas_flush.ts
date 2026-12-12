@@ -204,6 +204,7 @@ function parseChunkManifestStrict<
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(
       `ERR_R2_MANIFEST_CORRUPT: invalid JSON at ${manifestKey}: ${detail}`,
+      { cause: err },
     );
   }
   if (
@@ -821,6 +822,7 @@ function parseCatalogManifestStrict(
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(
       `ERR_R2_MANIFEST_CORRUPT: invalid JSON at ${manifestKey}: ${detail}`,
+      { cause: err },
     );
   }
   if (

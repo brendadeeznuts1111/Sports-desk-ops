@@ -2122,8 +2122,8 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
         ],
         leagues: [...baseSnapshot.leagues].reverse(),
         markets: [...baseSnapshot.markets].reverse(),
-        events: [
-          ...baseSnapshot.events.map(
+        events: baseSnapshot.events
+          .map(
             (e) =>
               ({
                 in_play: e.in_play,
@@ -2137,8 +2137,8 @@ describe("PPM reference catalog & R2 sink edge cases", () => {
                 event_id: e.event_id,
                 extraIgnoredField: "noise",
               }) as PpmCatalogSnapshot["events"][number],
-          ),
-        ].reverse(),
+          )
+          .reverse(),
       },
       { nowMs: () => 1_795_626_060_000 },
     );
