@@ -412,7 +412,7 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/flush") {
-      const result = await stub.flushNow();
+      const result = await stub.flushNow({ forceCatalog: true });
       const status = await stub.getStatus();
       return jsonResponse({
         ok: true,
