@@ -57,10 +57,11 @@ import {
   assertPullReadOnly,
   type PullReadOnlyOp,
 } from "../scripts/capture/allowlist.ts";
+import { DEFAULT_F402_ORIGIN } from "./f402_origin.ts";
 import { isRecord as isPlainObject } from "./shared_primitives.ts";
 
 export const F402_PULL_DEFAULT_OUT_DIR = "/workspace/f402-pull";
-export const F402_PULL_DEFAULT_BASE_URL = "https://www.fantasy402.com";
+export const F402_PULL_DEFAULT_BASE_URL = DEFAULT_F402_ORIGIN;
 export const F402_PULL_BASE_URL_ENV = "F402_BASE_URL";
 export const F402_PULL_DEFAULT_INTERVAL_MS = 1000;
 const F402_PULL_DEFAULT_REFRESH_AFTER_MS = 15 * 60_000;
@@ -421,8 +422,8 @@ export function writeSummaryJson(
 
 /**
  * The portal origin for every puller request. Sessions are minted on
- * `F402_BASE_URL` (default `https://www.fantasy402.com`, see
- * `lib/f402_session.ts`), so the puller reads the same variable to keep the
+ * `F402_BASE_URL` (default `https://www.fantasy402.net`, see
+ * `lib/f402_origin.ts`), so the puller reads the same variable to keep the
  * bearer and cookies on the host that issued them. Only a bare `https:`
  * origin is accepted.
  */

@@ -956,7 +956,7 @@ describe("base URL", () => {
   }
 
   test("defaults to the host sessions are minted on", () => {
-    expect(F402_PULL_DEFAULT_BASE_URL).toBe("https://www.fantasy402.com");
+    expect(F402_PULL_DEFAULT_BASE_URL).toBe("https://www.fantasy402.net");
     expect(F402_PULL_BASE_URL_ENV).toBe("F402_BASE_URL");
     expect(resolvePullBaseUrl(undefined, {})).toBe(F402_PULL_DEFAULT_BASE_URL);
     expect(resolvePullBaseUrl("  ", { F402_BASE_URL: " " })).toBe(
@@ -1026,7 +1026,7 @@ describe("base URL", () => {
     });
     await client.post("getPlayers", {});
     expect(calls[0]).toBe(
-      "https://www.fantasy402.com/cloud/api/Manager/getPlayers",
+      "https://www.fantasy402.net/cloud/api/Manager/getPlayers",
     );
   });
 });

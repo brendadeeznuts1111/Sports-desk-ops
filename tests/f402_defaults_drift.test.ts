@@ -3,13 +3,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as ts from "typescript";
 
+import { DEFAULT_F402_ORIGIN } from "../lib/f402_origin.ts";
+
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 /**
  * Canonical Fantasy402 portal origin used by the browser session, login flow,
  * readonly puller, and hierarchy config.
+ *
+ * The live portal is `.net`; the `.com` host answers 403 for a session minted
+ * against `.net` (2026-12-13 unauthorized loop), so a default that names it is
+ * drift even though the string looks canonical.
  */
-export const CANONICAL_F402_BASE_URL = "https://www.fantasy402.com";
+export const CANONICAL_F402_BASE_URL = DEFAULT_F402_ORIGIN;
 
 interface AllowlistEntry {
   readonly count: number;
@@ -17,9 +23,10 @@ interface AllowlistEntry {
 }
 
 /**
- * Existing non-canonical `F402_BASE_URL` fallbacks (apex `https://fantasy402.com`
- * instead of `https://www.fantasy402.com`). Frozen so no new drifted defaults land;
- * delete an entry once its file migrates to `CANONICAL_F402_BASE_URL`.
+ * Non-canonical `F402_BASE_URL` fallbacks still in the tree. The live portal is
+ * `.net`, so a `.com` default is a latent 403 for a session minted against it.
+ * Frozen so no new one lands; delete an entry once its file moves to
+ * `DEFAULT_F402_ORIGIN`.
  */
 const ALLOWED_NON_CANONICAL_BASE_URL_FALLBACKS: Readonly<
   Record<string, AllowlistEntry>
@@ -28,11 +35,6 @@ const ALLOWED_NON_CANONICAL_BASE_URL_FALLBACKS: Readonly<
     count: 1,
     reason:
       "Pre-existing apex fallback in fetchF402Pending; tracked for migration to CANONICAL_F402_BASE_URL.",
-  },
-  "lib/f402_weblog_fetch.ts": {
-    count: 1,
-    reason:
-      "Pre-existing apex fallback in fetchF402WebLog; tracked for migration to CANONICAL_F402_BASE_URL.",
   },
   "scripts/capture/batch_pending_delete_session.ts": {
     count: 1,
@@ -44,9 +46,24 @@ const ALLOWED_NON_CANONICAL_BASE_URL_FALLBACKS: Readonly<
     reason:
       "Pre-existing DEFAULT_BASE apex constant used as F402_BASE_URL fallback.",
   },
+  "scripts/capture/capture_deleted_wagers_45d.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the deleted-wagers capture; tracked for migration.",
+  },
   "scripts/capture/discover_customers.ts": {
     count: 1,
     reason: "Pre-existing apex fallback in customer discovery capture script.",
+  },
+  "scripts/capture/f402_login.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the capture login; sessions are minted on .net.",
+  },
+  "scripts/capture/f402_manager_boot_har.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the manager-boot HAR capture; tracked for migration.",
   },
   "scripts/capture/f402_probe.ts": {
     count: 1,
@@ -60,9 +77,29 @@ const ALLOWED_NON_CANONICAL_BASE_URL_FALLBACKS: Readonly<
     count: 1,
     reason: "Pre-existing apex fallback in protocol matrix probe script.",
   },
+  "scripts/capture/shot.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the screenshot capture; tracked for migration.",
+  },
   "scripts/graph_feed_poller_daemon.ts": {
     count: 1,
     reason: "Pre-existing apex fallback in graph feed poller daemon.",
+  },
+  "scripts/probe/client_seams_probe.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the client-seams probe; tracked for migration.",
+  },
+  "scripts/verify-gslive-tickets.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the GSLive ticket verifier; tracked for migration.",
+  },
+  "scripts/verify/fetch-pinned-portal-bundles.ts": {
+    count: 1,
+    reason:
+      "Legacy .com fallback in the pinned-bundle fetcher; tracked for migration.",
   },
 };
 
@@ -87,10 +124,6 @@ const ALLOWED_APEX_PORTAL_LITERALS: Readonly<Record<string, AllowlistEntry>> = {
     count: 1,
     reason: "Same pre-existing apex fallback in fetchF402Pending.",
   },
-  "lib/f402_weblog_fetch.ts": {
-    count: 1,
-    reason: "Same pre-existing apex fallback in fetchF402WebLog.",
-  },
   "scripts/capture/batch_pending_delete_session.ts": {
     count: 1,
     reason: "Same pre-existing apex fallback in capture script.",
@@ -114,11 +147,6 @@ const ALLOWED_APEX_PORTAL_LITERALS: Readonly<Record<string, AllowlistEntry>> = {
   "scripts/capture/probe_f402_protocol_matrix.ts": {
     count: 1,
     reason: "Same pre-existing apex fallback in probe_f402_protocol_matrix.",
-  },
-  "scripts/f402_bet_ticker_bridge3a.ts": {
-    count: 1,
-    reason:
-      "Pre-existing apex default for CLI --base-url in f402_bet_ticker_bridge3a.",
   },
   "scripts/graph_feed_poller_daemon.ts": {
     count: 1,
@@ -397,7 +425,7 @@ function checkAllowlist(
 describe("F402 defaults drift scanner (unit)", () => {
   test("accepts canonical F402_BASE_URL and empty-string F402_AGENT_ID normalization", () => {
     const sample = `
-      const base = (Bun.env.F402_BASE_URL ?? "https://www.fantasy402.com").replace(/\\/$/, "");
+      const base = (Bun.env.F402_BASE_URL ?? "${CANONICAL_F402_BASE_URL}").replace(/\\/$/, "");
       const agent = (Bun.env.F402_AGENT_ID ?? "").trim();
     `;
     const result = scanSourceForF402Defaults("lib/example.ts", sample);
@@ -460,7 +488,7 @@ describe("F402 defaults drift guard (repo-wide)", () => {
 
     const errors = [
       ...checkAllowlist(
-        "F402_BASE_URL fallback != https://www.fantasy402.com",
+        `F402_BASE_URL fallback != ${CANONICAL_F402_BASE_URL}`,
         nonCanonicalBaseUrlFallbacks,
         ALLOWED_NON_CANONICAL_BASE_URL_FALLBACKS,
       ),
