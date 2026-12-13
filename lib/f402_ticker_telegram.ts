@@ -457,6 +457,18 @@ export class SessionBackoffProbe<S> {
       return unauthorizedWithStatus(first);
     }
 
+    // Inside a failure backoff window, do not touch the network at all:
+    // previously every poll still made a live run (only the *refresh* was
+    // backed off), hammering a rejecting portal at poll cadence
+    // indefinitely. The synthetic result fails closed exactly like a real
+    // unauthorized; the next real attempt happens when the window passes.
+    if (
+      (this.#unauthorizedStreak > 0 || this.#refreshFailures > 0) &&
+      this.#now() < this.#nextRefreshAtMs
+    ) {
+      return sessionBackoffProbeResult(this.#now());
+    }
+
     let first: F402Probe;
     try {
       first = await this.#deps.runProbe(session, wagerNumber);
