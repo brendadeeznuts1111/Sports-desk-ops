@@ -100,6 +100,38 @@ describe("createF402ReplayTransport", () => {
     await transport.close();
   });
 
+  test("401 retry sends the reminted session cookie, not the caller's stale header", async () => {
+    let current = "session=stale";
+    const seenCookies: (string | null)[] = [];
+    const transport = await createF402ReplayTransport({
+      env: { ...baseEnv },
+      readSession: () => ({
+        cookieHeader: current,
+        cookieNames: ["session"],
+        obtainedAtIso: new Date().toISOString(),
+        expiresAtIso: new Date(Date.now() + 3_600_000).toISOString(),
+      }),
+      fetchImpl: async (_url, init) => {
+        seenCookies.push(new Headers(init.headers).get("cookie"));
+        return seenCookies.length === 1
+          ? new Response("", { status: 401 })
+          : new Response("ok", { status: 200 });
+      },
+      refreshSession: async () => {
+        current = "session=fresh";
+      },
+    });
+
+    // The daemon probe always pre-sets the cookie header from its session;
+    // the retry after remint must not reuse that stale value.
+    const response = await transport.fetch("https://f402.example/x", {
+      headers: { cookie: "session=stale" },
+    });
+    expect(response.status).toBe(200);
+    expect(seenCookies).toEqual(["session=stale", "session=fresh"]);
+    await transport.close();
+  });
+
   test("remintOn401: false returns the 401 without refreshing", async () => {
     let calls = 0;
     let refreshed = 0;
