@@ -244,7 +244,24 @@ cmd_install() {
     echo "  load: launchctl bootstrap gui/${uid} ${target_plist}"
   else
     launchctl bootout "gui/${uid}/${LABEL}" 2>/dev/null || true
-    launchctl bootstrap "gui/${uid}" "${target_plist}"
+    # launchd answers EIO ("Bootstrap failed: 5: Input/output error") when the
+    # job is bootstrapped in the same breath as its bootout — observed twice on
+    # 2026-12-13, and each time it left the desk with no watcher loaded. Retry,
+    # then fail loudly rather than report an install that is not running.
+    local attempt err
+    for attempt in 1 2 3 4 5; do
+      if err="$(launchctl bootstrap "gui/${uid}" "${target_plist}" 2>&1)"; then break; fi
+      if [[ "${attempt}" -eq 5 ]]; then
+        echo "error: launchctl bootstrap failed after ${attempt} attempts: ${err}" >&2
+        echo "  the agent is NOT loaded; re-run 'install' or 'launchctl bootstrap gui/${uid} ${target_plist}'" >&2
+        exit 1
+      fi
+      sleep "${attempt}"
+    done
+    launchctl print "gui/${uid}/${LABEL}" >/dev/null 2>&1 || {
+      echo "error: ${LABEL} is not loaded after bootstrap; check plutil -lint ${target_plist}" >&2
+      exit 1
+    }
     echo "installed: ${target_plist}"
   fi
   echo "logs: tail -f ${REPO_PATH}/scratch/f402-ticker-telegram.stderr.log"
