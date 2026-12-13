@@ -941,8 +941,36 @@ describe("SessionBackoffProbe", () => {
     expect(failed.error).toContain("F402 live login disabled");
   });
 
+  test("inside the backoff window, probes return synthetic results without network runs", async () => {
+    let nowMs = 1_000_000;
+    let runs = 0;
+    const probe = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async () => {
+        runs += 1;
+        return { ...unauthorized(), httpStatus: 403 };
+      },
+      now: () => nowMs,
+    });
+
+    await probe.probe("0");
+    expect(runs).toBe(2);
+
+    // Same instant, several polls: no further network runs while backing off.
+    await probe.probe("0");
+    await probe.probe("0");
+    expect(runs).toBe(2);
+
+    // Past the first backoff (30s): exactly one more cycle runs.
+    nowMs += 31_000;
+    await probe.probe("0");
+    expect(runs).toBe(4);
+  });
+
   test("a non-401 probe result resets the unauthorized streak", async () => {
     let runs = 0;
+    let nowMs = 1_000_000;
     const probe = new SessionBackoffProbe<{ id: number }>({
       readSession: () => ({ id: 1 }),
       refreshSession: async () => ({ id: 2 }),
@@ -963,11 +991,14 @@ describe("SessionBackoffProbe", () => {
               error: null,
             };
       },
-      now: () => 1_000_000,
+      now: () => nowMs,
     });
 
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(1);
+    // Advance past the backoff window: inside it, no network run happens,
+    // so the streak cannot reset until a real attempt runs.
+    nowMs += 31_000;
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(0);
   });
