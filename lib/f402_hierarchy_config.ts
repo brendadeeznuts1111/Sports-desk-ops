@@ -3,6 +3,8 @@
  * Default: do not retain full `PLAYERS` (57k+ rows with plaintext passwords).
  */
 
+import { resolveF402Origin } from "./f402_origin.ts";
+
 export type PlayersMode = "off" | "projected" | "full";
 
 export function readPlayersMode(
@@ -20,11 +22,8 @@ export const PLAYERS_MODE = readPlayersMode();
 export function resolveF402ProbeHost(
   env: Readonly<Record<string, string | undefined>>,
 ): string {
-  return (
-    env.F402_PROBE_HOST ??
-    env.F402_BASE_URL ??
-    "https://www.fantasy402.com"
-  ).replace(/\/$/, "");
+  // Same rule as the session: the fallback is the live origin, never `.com`.
+  return (env.F402_PROBE_HOST ?? resolveF402Origin(env)).replace(/\/$/, "");
 }
 
 export const PROBE_HOST = resolveF402ProbeHost(Bun.env);

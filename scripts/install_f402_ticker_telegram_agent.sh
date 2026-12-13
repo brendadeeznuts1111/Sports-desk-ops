@@ -142,8 +142,10 @@ create_env_file() {
   # while the session was minted for another host (2026-12-13 incident).
   read -rp "F402 portal origin [https://www.fantasy402.net]: " base_url
   base_url="${base_url:-https://www.fantasy402.net}"
-  [[ "${base_url}" == http://* || "${base_url}" == https://* ]] || {
-    echo "error: F402_BASE_URL must be an http(s) origin; nothing written" >&2; exit 1
+  # Bare origin only: a path or query would be spliced into /cloud/api/... and
+  # poll an endpoint the session was minted for nowhere near (2026-12-13).
+  [[ "${base_url}" =~ ^https?://[^/?#]+$ ]] || {
+    echo "error: F402_BASE_URL must be a bare http(s) origin (no path or query); nothing written" >&2; exit 1
   }
   [[ -n "${token}" && -n "${chat_id}" && -n "${watch}" && -n "${agent_id}" && -n "${base_url}" ]] || {
     echo "error: all five values are required; nothing written" >&2; exit 1

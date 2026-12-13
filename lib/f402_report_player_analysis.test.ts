@@ -662,7 +662,7 @@ describe("f402_report_player_analysis", () => {
     expect(res.summary.rowCount).toBe(15);
     expect(calls).toHaveLength(2);
     expect(calls[1]?.url).toBe(
-      "https://www.fantasy402.com/cloud/api/Manager/getReportPlayerAnalysis",
+      "https://www.fantasy402.net/cloud/api/Manager/getReportPlayerAnalysis",
     );
 
     expect(americanOddsToCentIndex(-110)).toBe(-10);
