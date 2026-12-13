@@ -73,6 +73,18 @@ describe("drainF402BetTicker", () => {
     expect(result.watermark).toBe(300);
   });
 
+  test("retained rows beyond maxRows fail closed as error, publishing nothing", async () => {
+    const result = await drainF402BetTicker({
+      maxRows: 3,
+      probe: async () => probe(range(1, 10)),
+    });
+    expect(result).toEqual({
+      status: "error",
+      error: "drain retained rows exceed maxRows=3",
+      pages: 1,
+    });
+  });
+
   test("drains a full page with the highest wager number as the next cursor", async () => {
     const cursors: string[] = [];
     const result = await drainF402BetTicker({
