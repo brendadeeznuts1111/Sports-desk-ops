@@ -205,9 +205,41 @@ export async function probeF402BetTicker(
       headers,
       body,
       proxy: false,
+      // Never follow redirects blindly: Bun strips Cookie/Authorization on
+      // cross-host redirects (and downgrades 301/302 POSTs to GET), which
+      // would silently turn an auth loss into a bare "unauthorized".
+      redirect: "manual",
       signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
     } as RequestInit);
     const durationMs = Date.now() - startedAt;
+    if (
+      response.status === 301 ||
+      response.status === 302 ||
+      response.status === 303 ||
+      response.status === 307 ||
+      response.status === 308
+    ) {
+      const rawLocation = response.headers.get("location") ?? "";
+      let safeLocation = "";
+      if (rawLocation !== "") {
+        try {
+          const target = new URL(rawLocation, endpoint);
+          safeLocation = ` to ${target.origin}${target.pathname}`;
+        } catch {
+          safeLocation = "";
+        }
+      }
+      return {
+        endpoint,
+        httpStatus: response.status,
+        rows: 0,
+        fields: [],
+        ticks: [],
+        durationMs,
+        fetchedAtIso,
+        error: `redirect (HTTP ${response.status})${safeLocation}`,
+      };
+    }
     if (!response.ok) {
       return {
         endpoint,
