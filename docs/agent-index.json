@@ -13879,26 +13879,26 @@
         "--parallel",
         "bun",
         "catch",
+        "fetch",
+        "json",
+        "json_fetch_as_record_policy",
         "layout",
-        "lint",
-        "lint_suppressions",
         "parallel",
         "policies",
         "policy",
         "pretest",
         "pretest_skip",
         "primitives",
+        "record",
         "repo",
         "root",
         "root_layout_policy",
-        "run",
-        "script",
-        "shared"
+        "run"
       ],
       "kind": "script",
       "name": "test:repo-policies",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/silent_catch_policy.test.ts tests/lint_suppressions.test.ts test..."
+      "summary": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/json_fetch_as_record_policy.test.ts tests/silent_catch_policy.te..."
     },
     {
       "id": "script:test:serial",
