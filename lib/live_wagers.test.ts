@@ -37,6 +37,19 @@ describe("readWagerList", () => {
     );
   });
 
+  test("sorts ascending by wager number regardless of wire order", () => {
+    const shuffled = [
+      { WagerNumber: 300 },
+      { WagerNumber: 100 },
+      { WagerNumber: 200 },
+    ];
+    expect(
+      readWagerList({ LIST: shuffled }).map((wager) => wager.wagerNumber),
+    ).toEqual([100, 200, 300]);
+    const fixtureNumbers = wagers.map((wager) => wager.wagerNumber);
+    expect(fixtureNumbers).toEqual([...fixtureNumbers].sort((a, b) => a - b));
+  });
+
   test("accepts a one-item LIST object from the compact XML shape", () => {
     const first = (payload as { LIST: unknown[] }).LIST[0];
     expect(readWagerList({ LIST: first })).toHaveLength(1);

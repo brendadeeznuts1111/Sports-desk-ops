@@ -22,6 +22,7 @@
 
 import type { F402Probe, F402TickerRow } from "./f402_ingest.ts";
 import {
+  compareTickerRowsByWagerNumber,
   demuxChannel,
   highestWagerNumber,
   ticketKey,
@@ -144,7 +145,9 @@ function settle(
   if (rows.size === 0) {
     return { status: "empty", watermark: Math.max(watermark, pageMax), pages };
   }
-  const drained = [...rows.values()];
+  // Capture contract: ascending wagerNumber (wire order is not guaranteed
+  // sorted); non-numeric rows settle last, stable among themselves.
+  const drained = [...rows.values()].sort(compareTickerRowsByWagerNumber);
   const highest = Math.max(pageMax, highestWagerNumber(drained));
   return {
     status: "ok",
