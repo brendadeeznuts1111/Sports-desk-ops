@@ -278,8 +278,6 @@ function isAuthFailure(error: unknown): boolean {
   );
 }
 
-const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
-
 interface CandidateBet {
   readonly account: GsliveWeblogWatchlistAccount;
   readonly betId: string;
@@ -416,7 +414,7 @@ async function livePass(plan: RefreshPlan): Promise<void> {
       return;
     }
     if (index < registry.length - 1 && plan.delayMs > 0) {
-      await sleep(plan.delayMs);
+      await Bun.sleep(plan.delayMs);
     }
   }
 
@@ -476,7 +474,7 @@ async function livePass(plan: RefreshPlan): Promise<void> {
       ...(eventLog === undefined ? {} : { eventLog }),
     });
     if (index < sampled.length - 1 && plan.delayMs > 0) {
-      await sleep(plan.delayMs);
+      await Bun.sleep(plan.delayMs);
     }
   }
 

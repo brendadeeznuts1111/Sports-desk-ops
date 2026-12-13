@@ -238,7 +238,7 @@ export async function supervise(
   const healthIntervalMs = options.healthIntervalMs ?? HEALTH_INTERVAL_MS;
   const threshold = options.unhealthyThreshold ?? UNHEALTHY_THRESHOLD;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const sleep = options.sleep ?? Bun.sleep;
   const noEnvFile = options.noEnvFile ?? Bun.env.SUPERVISOR_NO_ENV_FILE === "1";
   const spawnImpl =
     options.spawnImpl ??

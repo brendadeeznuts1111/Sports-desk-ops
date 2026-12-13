@@ -220,7 +220,7 @@ export async function loginF402(
   const pollMs = options.pollMs ?? 250;
   const hydrationMs =
     options.hydrationMs ?? Number(env["F402_LOGIN_HYDRATION_MS"] ?? "1500");
-  const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const sleep = options.sleep ?? Bun.sleep;
 
   const login = resolveLoginConfig(env as Env, baseUrl);
   await view.navigate(login.loginUrl, { allowOpaqueUrl: true, timeoutMs });

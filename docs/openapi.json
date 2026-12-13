@@ -1655,7 +1655,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:57-66",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -1689,7 +1689,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:68-77",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -1723,7 +1723,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:79-89",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -1757,7 +1757,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:91-107",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json",
             "docs/runbooks/operational_guardrails_runbook.md:213"
           ],
@@ -1793,7 +1793,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:109-120",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -1822,7 +1822,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:122-132",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json",
             "docs/runbooks/operational_guardrails_runbook.md:166"
           ],
@@ -2046,7 +2046,7 @@
           "tier": "B",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:134-149",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json",
             "docs/evidence/capture-requests.md"
           ],
@@ -2071,7 +2071,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:151-161",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -2104,7 +2104,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:163-172",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -2137,7 +2137,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:174-188",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json"
           ],
           "capturedResponse": false,
@@ -2170,7 +2170,7 @@
           "tier": "C",
           "sources": [
             "main:scripts/portal_tile_crawler.ts:190-205",
-            "main:scripts/portal_tile_crawler.ts:543-668",
+            "main:scripts/portal_tile_crawler.ts:539-664",
             "docs/openapi.json",
             "docs/runbooks/operational_guardrails_runbook.md:167"
           ],
