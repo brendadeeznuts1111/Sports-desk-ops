@@ -30,6 +30,15 @@ import {
 
 export const F402_TICKER_PAGE_LIMIT = 100;
 export const F402_TICKER_MAX_DRAIN_PAGES = 10;
+/**
+ * Bound on rows retained by one drain. Page count is capped above, but rows
+ * per page are bounded only by caller wiring (the daemon probe slices ticks
+ * at 5,000/page), so without this the retained `Map` and the settle sort
+ * grow without limit on a pathological page. 50,000 = the daemon wiring's
+ * worst legitimate case (5,000 ticks/page × 10 pages, all progressing).
+ * Exceeding it fails closed as `error`: nothing publishes, watermark holds.
+ */
+export const F402_TICKER_MAX_DRAIN_ROWS = 50_000;
 
 export interface F402TickerDrainOptions {
   /** Issues one `getBetTicker` request; the argument is the `wagerNumber` cursor. */
@@ -38,6 +47,8 @@ export interface F402TickerDrainOptions {
   readonly watermark?: number;
   readonly pageLimit?: number;
   readonly maxPages?: number;
+  /** Retained-row bound for one drain; defaults to `F402_TICKER_MAX_DRAIN_ROWS`. */
+  readonly maxRows?: number;
 }
 
 export type F402TickerDrainResult =
@@ -75,6 +86,7 @@ export async function drainF402BetTicker(
 ): Promise<F402TickerDrainResult> {
   const pageLimit = options.pageLimit ?? F402_TICKER_PAGE_LIMIT;
   const maxPages = options.maxPages ?? F402_TICKER_MAX_DRAIN_PAGES;
+  const maxRows = options.maxRows ?? F402_TICKER_MAX_DRAIN_ROWS;
   const watermark = options.watermark ?? 0;
   if (!Number.isSafeInteger(watermark) || watermark < 0) {
     throw new Error(
@@ -86,6 +98,9 @@ export async function drainF402BetTicker(
   }
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) {
     throw new Error("drainF402BetTicker: maxPages must be a positive integer");
+  }
+  if (!Number.isSafeInteger(maxRows) || maxRows < 1) {
+    throw new Error("drainF402BetTicker: maxRows must be a positive integer");
   }
 
   const rows = new Map<string, F402TickerRow>();
@@ -115,6 +130,13 @@ export async function drainF402BetTicker(
       if (!rows.has(key)) {
         rows.set(key, row);
         added += 1;
+        if (rows.size > maxRows) {
+          return {
+            status: "error",
+            error: `drain retained rows exceed maxRows=${maxRows}`,
+            pages,
+          };
+        }
       }
     }
 
