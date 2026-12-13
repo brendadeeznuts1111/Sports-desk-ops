@@ -99,10 +99,15 @@ function parseF402SessionValue(
   const record = value as Record<string, unknown>;
   const cookieHeader = record["cookieHeader"];
   if (typeof cookieHeader !== "string") return null;
-  if (cookieHeader.trim() === "") return null;
-  if (!cookieHeader.includes("=")) return null;
-  // A cookie header is one header line; CR/LF here would be header injection.
-  if (/[\r\n\0]/.test(cookieHeader)) return null;
+  const hasCookieHeader = cookieHeader.trim() !== "";
+  if (
+    hasCookieHeader &&
+    (!cookieHeader.includes("=") ||
+      // A cookie header is one header line; CR/LF here would be header injection.
+      /[\r\n\0]/.test(cookieHeader))
+  ) {
+    return null;
+  }
 
   const authorizationHeader = record["authorizationHeader"];
   let authorization: string | undefined;
@@ -113,6 +118,10 @@ function parseF402SessionValue(
     if (!AUTHORIZATION_HEADER.test(authorizationHeader)) return null;
     authorization = authorizationHeader;
   }
+
+  // A portal that authenticates with a bearer in storage mints no cookies; one credential is
+  // enough, as long as it is the one the transport will send.
+  if (!hasCookieHeader && authorization === undefined) return null;
 
   const session: F402Session = {
     cookieHeader,

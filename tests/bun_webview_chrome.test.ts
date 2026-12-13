@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ManagedWebView, WebViewError } from "../scripts/capture/webview.ts";
-import { hasCdp } from "./support/capabilities.ts";
+import { probeCdp } from "./support/capabilities.ts";
 
 /**
  * Chrome backend coverage for `ManagedWebView`.
@@ -70,6 +70,11 @@ const SKIP_REASON =
 if (chromePath === null) {
   console.warn(`[bun_webview_chrome] skipped: ${SKIP_REASON}`);
 }
+
+const cdpProbe =
+  chromePath !== null
+    ? await probeCdp()
+    : { available: false, reason: SKIP_REASON };
 
 const PAGE_HTML = `<!doctype html><html><head><title>chrome-test</title></head><body style="margin:0"></body></html>`;
 const FORM_HTML = `<!doctype html><html><head><title>chrome-form</title></head><body style="margin:0"><input id="i" style="display:block;width:120px;height:24px"></body></html>`;
@@ -161,10 +166,12 @@ describe("chrome detection gate", () => {
   });
 });
 
-describe.skipIf(chromePath === null || !hasCdp)(
+describe.skipIf(chromePath === null || !cdpProbe.available)(
   chromePath === null
     ? `ManagedWebView chrome backend (skipped: ${SKIP_REASON})`
-    : "ManagedWebView chrome backend (CDP viewport)",
+    : !cdpProbe.available
+      ? `ManagedWebView chrome backend (skipped: ${cdpProbe.reason})`
+      : "ManagedWebView chrome backend (CDP viewport)",
   () => {
     beforeAll(startPageServer);
 

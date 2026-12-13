@@ -49,7 +49,30 @@ export type WebViewErrorCode =
   | "screenshot-failed"
   | "cdp-failed"
   | "cookies-failed"
+  | "cookies-unavailable"
   | "closed";
+
+/**
+ * Fail loudly when a cookie read cannot work, instead of returning an empty jar.
+ * `dataStoreDir` is what makes Chrome's jar readable; the webkit backend has no CDP jar at all.
+ */
+export function assertCookieJarAvailable(
+  backend: "chrome" | "webkit",
+  dataStoreDir: string | undefined,
+): void {
+  if (backend !== "chrome") {
+    throw new WebViewError(
+      "cookies-unavailable",
+      `cookies need the chrome backend (CDP); this view uses ${backend}`,
+    );
+  }
+  if (dataStoreDir === undefined || dataStoreDir.trim() === "") {
+    throw new WebViewError(
+      "cookies-unavailable",
+      "cookies need a pinned dataStoreDir: launch with dataStoreDir (or set F402_WEBVIEW_PROFILE).",
+    );
+  }
+}
 
 export class WebViewError extends Error {
   readonly code: WebViewErrorCode;
@@ -307,6 +330,7 @@ export class ManagedWebView {
   private readonly backend: "chrome" | "webkit";
   private readonly consoleLines: ConsoleLine[];
   private readonly consoleLimit: number;
+  private readonly dataStoreDir: string | undefined;
   private readonly navigateTimeoutMs: number;
   private readonly pollMs: number;
   /**
@@ -343,6 +367,7 @@ export class ManagedWebView {
     this.backend = backend;
     this.consoleLines = consoleLines;
     this.consoleLimit = options.consoleLimit ?? DEFAULT_CONSOLE_LIMIT;
+    this.dataStoreDir = options.dataStoreDir;
     this.navigateTimeoutMs =
       options.navigateTimeoutMs ?? DEFAULT_NAVIGATE_TIMEOUT_MS;
     this.pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -1130,8 +1155,16 @@ export class ManagedWebView {
     };
   }
 
-  /** Read HttpOnly cookies via CDP (values are memory-only, never persisted). */
+  /**
+   * Read HttpOnly cookies via CDP (values are memory-only, never persisted).
+   *
+   * A cookie read needs the chrome backend and a pinned data store; both are checked before the
+   * CDP call. An empty jar is still possible when the view does not share the page's cookie
+   * context, so callers must treat `[]` as a failure, never as "no cookies were needed"
+   * (2026-12-07: a login landed on manager.html and handed off an empty jar).
+   */
   async getAllCookies(): Promise<CdpCookie[]> {
+    assertCookieJarAvailable(this.backend, this.dataStoreDir);
     await this.awaitReady();
     this.assertOpen();
     const result = await this.cdp("Network.getAllCookies");

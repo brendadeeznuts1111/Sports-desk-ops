@@ -4,6 +4,8 @@
  * the page, and write a screenshot file with its thumb, placeholder and console.
  */
 
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   ManagedWebView,
@@ -118,6 +120,8 @@ const SHOT_ERROR_HINTS: Readonly<Record<WebViewErrorCode, string>> = {
   "screenshot-failed": "retry once; if it repeats, try the other backend",
   "cdp-failed": "the command needs backend chrome",
   "cookies-failed": "cookies need backend chrome",
+  "cookies-unavailable":
+    "launch with the chrome backend and a pinned dataStoreDir (F402_WEBVIEW_PROFILE)",
   "invalid-size":
     "pass a viewport of 1..16384 CSS px; chrome must also have a live page",
   closed: "the view closed before the capture finished; retry",
@@ -181,12 +185,18 @@ export function defaultShotPath(
 export async function openShotView(
   request: ShotRequest,
 ): Promise<ManagedWebView> {
+  // The cookie jar is only readable with a pinned store. Without a profile, `--cookies` gets a
+  // throwaway one, so it reports an empty jar instead of failing the whole shot.
+  const wantsCookies = "cookies" in request && request.cookies === true;
+  const dataStoreDir =
+    request.profile ??
+    (wantsCookies ? mkdtempSync(join(tmpdir(), "dx-shot-cookies-")) : null);
   const view = ManagedWebView.launch({
     backend: request.backend,
     width: request.width,
     height: request.height,
     navigateTimeoutMs: request.timeoutMs,
-    ...(request.profile === null ? {} : { dataStoreDir: request.profile }),
+    ...(dataStoreDir === null ? {} : { dataStoreDir }),
   });
   try {
     if (request.f402Login) {

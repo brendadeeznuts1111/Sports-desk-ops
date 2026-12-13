@@ -120,6 +120,10 @@ export interface RefreshOutcome {
    * The stderr text itself is never kept.
    */
   readonly mintFailure?: MintFailureKind;
+  /** Exit status of the login child, when it exited rather than being killed. */
+  readonly exitCode?: number;
+  /** Signal that killed the login child, e.g. `SIGSEGV`; null when it exited normally. */
+  readonly signal?: string | null;
 }
 
 export type RefreshErrorKind =
@@ -142,12 +146,14 @@ export type MintFailureKind =
   | "navigation-failed"
   | "auth-rejected"
   | "redirected-to-login"
+  | "login-incomplete"
+  | "cookies-unscoped"
   | "timeout"
   | "unknown";
 
 const MINT_FAILURE_PATTERNS: ReadonlyArray<readonly [MintFailureKind, RegExp]> =
   [
-    ["timeout", /\btime(?:d)?\s*out\b|ETIMEDOUT/i],
+    ["timeout", /\btime(?:d)?\s*out\b|\btimeout\b|ETIMEDOUT/i],
     [
       "auth-rejected",
       /cloudflare|cf_clearance|just a moment|attention required|\b40[13]\b|unauthori[sz]ed|forbidden/i,
@@ -161,6 +167,18 @@ const MINT_FAILURE_PATTERNS: ReadonlyArray<readonly [MintFailureKind, RegExp]> =
       "chrome-unavailable",
       /chrome(?: process)? closed the pipe|chrome.*not (?:found|available)|no such file.*chrome|webview|headless chrome/i,
     ],
+    // `authenticateWithWebView` submits the form up to three times and gives up with this
+    // message when the password field is still on the page. It names no HTTP status, so it
+    // used to classify as `unknown` — the one outcome that says nothing.
+    [
+      "login-incomplete",
+      /login did not complete|password field is still present/i,
+    ],
+    // The login submitted but the resulting jar is scoped to another host: a stale
+    // `F402_BASE_URL`, or a portal that moved domains.
+    ["cookies-unscoped", /no session cookies were scoped|cookie domains seen/i],
+    // Last: the login child's stderr now carries Chrome's own output (`stderr: "inherit"`), and
+    // a routine `net::ERR_*` from a blocked subresource must not outrank the login's message.
     ["navigation-failed", /navigation to .* failed|net::ERR|ERR_[A-Z]{2,}/],
   ];
 
@@ -212,6 +230,24 @@ export interface RefreshFailureTick {
   readonly attempted?: boolean | null;
   readonly observedAtMs: number | null;
   readonly mintFailure?: string | null;
+  /** The tick's decision reason, such as `fresh` or `expiring-soon`. */
+  readonly reason?: string | null;
+}
+
+/**
+ * Trailing ticks with `ok === false`, counting backwards until a tick that is not a failure.
+ * Unlike {@link computeRefreshBackoff}, this counts backoff ticks too, so it is the same number
+ * the doctor prints. Use it for reporting; use `computeRefreshBackoff` for the schedule.
+ */
+export function trailingFailedTicks(
+  ticks: readonly RefreshFailureTick[],
+): number {
+  let count = 0;
+  for (let i = ticks.length - 1; i >= 0; i--) {
+    if (ticks[i]?.ok !== false) break;
+    count += 1;
+  }
+  return count;
 }
 
 export interface RefreshBackoffState {
@@ -227,10 +263,12 @@ export interface RefreshBackoffState {
  * 2026-11-28's IP rate-limit (a session expiry retried a browser login every 5 minutes for ~50
  * minutes) the runner must not treat 5 minutes as a safe retry interval forever.
  *
- * A successful attempt ends the streak. `backoff` ticks (`attempted:false`) neither extend nor
- * reset it. An `auth-rejected` failure (401/403 or a Cloudflare challenge) jumps to the
- * 30-minute rung immediately: the portal said no, so retrying promptly is the behaviour that
- * earned the ban.
+ * A successful attempt, or any tick that reports the session healthy, ends the streak — a
+ * session can recover without this runner (a manual login, another process's renewal), and a
+ * stale streak must not block the next refresh. A `backoff` wait (`attempted:false, ok:false`)
+ * neither extends nor resets it. An `auth-rejected` failure (401/403 or a Cloudflare challenge)
+ * jumps to the 30-minute rung immediately: the portal said no, so retrying promptly is the
+ * behaviour that earned the ban.
  */
 export function computeRefreshBackoff(
   ticks: readonly RefreshFailureTick[],
@@ -241,7 +279,19 @@ export function computeRefreshBackoff(
   let rejected = false;
   for (let i = ticks.length - 1; i >= 0; i--) {
     const tick = ticks[i];
-    if (tick === undefined || tick.attempted === false) continue;
+    if (tick === undefined) continue;
+    if (tick.ok === true) {
+      // A successful attempt ends the run, and so does a `fresh` tick: the session can recover
+      // without this runner, and a stale streak must not block the next refresh (measured
+      // 2026-12-07: four `fresh` ticks after an external recovery, then a 4-failure streak from
+      // 25 minutes earlier skipped the renewal and the session expired at 04:33).
+      if (tick.attempted === true || tick.reason === "fresh") break;
+      // A `--dry-run` tick also reports ok:true without attempting. It is a simulation and must
+      // not clear a real cooldown.
+      continue;
+    }
+    // A backoff wait carries no information either way.
+    if (tick.attempted === false) continue;
     if (tick.ok !== false) break;
     consecutive++;
     lastFailureAtMs ??= tick.observedAtMs;
@@ -286,6 +336,8 @@ export function journalLine(outcome: RefreshOutcome): string {
     ...(outcome.mintFailure === undefined
       ? {}
       : { mintFailure: outcome.mintFailure }),
+    ...(outcome.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
+    ...(outcome.signal == null ? {} : { signal: outcome.signal }),
     ...(outcome.tokenWindow === undefined
       ? {}
       : {
