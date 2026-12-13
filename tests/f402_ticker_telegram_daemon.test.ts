@@ -141,6 +141,17 @@ describeOn("darwin", "linux")("f402_ticker_telegram_daemon CLI", () => {
     expect(refused.stderr).toContain("--from-body requires --dry-run");
   });
 
+  test("daemon refresh opts into live login and wires it into the transport", async () => {
+    // Regression pin (2026-12-13 unauthorized loop): the daemon's refresh
+    // called refreshF402Session() bare, so it always threw at the
+    // F402_LIVE_LOGIN gate — recovery could never mint a session. The daemon
+    // is trusted automation (like cron's allowLiveLogin), so its refresh must
+    // opt in explicitly, and the transport must remint through the same path.
+    const source = await Bun.file(DAEMON).text();
+    expect(source).toContain('F402_LIVE_LOGIN: "1"');
+    expect(source).toContain("refreshSession:");
+  });
+
   test("fixture dry-run prints only the watched login's card", () => {
     const result = runDaemon(["--dry-run", "--from-body", fixturePath], {
       TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",

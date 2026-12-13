@@ -131,11 +131,7 @@ class SessionProbe {
   ) {
     this.#probe = new SessionBackoffProbe({
       readSession: () => readF402Session(),
-      refreshSession: async () => {
-        const session = await refreshF402Session();
-        writeF402Session(session);
-        return session;
-      },
+      refreshSession: () => this.#refreshAndPersist(),
       runProbe: (session, wagerNumber) => this.#run(session, wagerNumber),
       resetTransport: () => this.#reset(),
     });
@@ -155,9 +151,30 @@ class SessionProbe {
     if (transport !== null) await transport.close();
   }
 
+  /**
+   * Forced session mint + persist, shared by both recovery layers. The daemon
+   * is trusted automation (the cron `allowLiveLogin` pattern): opt into the
+   * live-login gate explicitly. The bare `refreshF402Session()` call always
+   * throws without `F402_LIVE_LOGIN=1`, which made unauthorized recovery
+   * impossible here (2026-12-13 loop: fresh cookies, permanent 401/403).
+   */
+  async #refreshAndPersist(): Promise<
+    Awaited<ReturnType<typeof refreshF402Session>>
+  > {
+    const session = await refreshF402Session({
+      env: { ...Bun.env, F402_LIVE_LOGIN: "1" },
+    });
+    writeF402Session(session);
+    return session;
+  }
+
   async #transportOrCreate(): Promise<F402ReplayTransport> {
     if (this.#transport === null) {
-      this.#transport = await createF402ReplayTransport();
+      this.#transport = await createF402ReplayTransport({
+        refreshSession: async () => {
+          await this.#refreshAndPersist();
+        },
+      });
     }
     return this.#transport;
   }

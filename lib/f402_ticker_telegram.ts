@@ -397,6 +397,22 @@ function sessionBackoffProbeResult(nowMs: number): F402Probe {
  * A failed refresh is reported as an `unauthorized` probe result (never thrown), so
  * a long-lived caller's in-memory schedule survives instead of crash-looping.
  */
+/**
+ * Annotate a 401/403 probe result with its HTTP status. The probe layer
+ * collapses both to `error: "unauthorized"` (load-bearing for the equality
+ * checks inside `SessionBackoffProbe`); the status is preserved here, at
+ * the boundary callers log, so 401 vs 403 stays diagnosable.
+ */
+function unauthorizedWithStatus(result: F402Probe): F402Probe {
+  if (result.error !== "unauthorized") return result;
+  return { ...result, error: `unauthorized (HTTP ${result.httpStatus})` };
+}
+
+type RefreshOutcome<S> =
+  | { readonly kind: "session"; readonly session: S }
+  | { readonly kind: "failed"; readonly reason: string }
+  | { readonly kind: "backoff" };
+
 export class SessionBackoffProbe<S> {
   readonly #deps: SessionBackoffProbeDeps<S>;
   #refreshFailures = 0;
@@ -422,17 +438,23 @@ export class SessionBackoffProbe<S> {
   async probe(wagerNumber: string): Promise<F402Probe> {
     const session = this.#deps.readSession();
     if (session === null) {
-      const refreshed = await this.#refreshOrNull();
-      if (refreshed === null) {
+      const outcome = await this.#refreshOutcome();
+      if (outcome.kind === "failed") {
+        return {
+          ...sessionBackoffProbeResult(this.#now()),
+          error: `unauthorized: session refresh failed: ${outcome.reason}`,
+        };
+      }
+      if (outcome.kind === "backoff") {
         return sessionBackoffProbeResult(this.#now());
       }
-      const first = await this.#deps.runProbe(refreshed, wagerNumber);
+      const first = await this.#deps.runProbe(outcome.session, wagerNumber);
       if (first.error === "unauthorized") {
         this.#noteUnauthorizedAfterRefresh();
       } else {
         this.#unauthorizedStreak = 0;
       }
-      return first;
+      return unauthorizedWithStatus(first);
     }
 
     let first: F402Probe;
@@ -448,8 +470,14 @@ export class SessionBackoffProbe<S> {
       this.#unauthorizedStreak = 0;
       return first;
     }
-    const refreshed = await this.#refreshOrNull();
-    if (refreshed === null) return first;
+    const outcome = await this.#refreshOutcome();
+    if (outcome.kind === "failed") {
+      return {
+        ...first,
+        error: `unauthorized (HTTP ${first.httpStatus}): session refresh failed: ${outcome.reason}`,
+      };
+    }
+    if (outcome.kind === "backoff") return unauthorizedWithStatus(first);
     try {
       await this.#deps.resetTransport?.();
     } catch (error) {
@@ -457,7 +485,7 @@ export class SessionBackoffProbe<S> {
     }
     let second: F402Probe;
     try {
-      second = await this.#deps.runProbe(refreshed, wagerNumber);
+      second = await this.#deps.runProbe(outcome.session, wagerNumber);
     } catch (error) {
       return transportFaultProbeResult(error, this.#now());
     }
@@ -466,20 +494,28 @@ export class SessionBackoffProbe<S> {
     } else {
       this.#unauthorizedStreak = 0;
     }
-    return second;
+    return unauthorizedWithStatus(second);
   }
 
-  /** One refresh attempt per backoff window; `null` while backing off or after a failure. */
-  async #refreshOrNull(): Promise<S | null> {
-    if (this.#now() < this.#nextRefreshAtMs) return null;
+  /**
+   * One refresh attempt per backoff window. A failed attempt reports its
+   * reason (never swallowed): the caller surfaces it in the probe result so
+   * a permanently misconfigured refresh (e.g. the live-login gate) is
+   * diagnosable from logs instead of masquerading as a portal rejection.
+   */
+  async #refreshOutcome(): Promise<RefreshOutcome<S>> {
+    if (this.#now() < this.#nextRefreshAtMs) return { kind: "backoff" };
     try {
       const session = await this.#deps.refreshSession();
       this.#refreshFailures = 0;
-      return session;
-    } catch {
+      return { kind: "session", session };
+    } catch (error) {
       this.#refreshFailures += 1;
       this.#schedule(this.#refreshFailures);
-      return null;
+      return {
+        kind: "failed",
+        reason: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 

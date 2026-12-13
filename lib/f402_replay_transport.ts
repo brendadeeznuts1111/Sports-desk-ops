@@ -148,11 +148,23 @@ export async function createF402ReplayTransport(
     options?.fetchImpl ??
     ((url: string, init: RequestInit) => bunSession.fetch(url, init));
 
-  async function fetchOnce(url: string, init: RequestInit): Promise<Response> {
+  async function fetchOnce(
+    url: string,
+    init: RequestInit,
+    retryAfterRemint = false,
+  ): Promise<Response> {
     if (machine.kind === "closed") {
       throw new Error("F402ReplayTransport is closed");
     }
     const headers = new Headers(init.headers);
+    if (retryAfterRemint) {
+      // The retry must carry the reminted session, not the caller's stale
+      // credentials: callers (e.g. the ticker probe) pre-set cookie/auth
+      // from the session the portal just rejected, and the injection below
+      // only fills absent headers.
+      headers.delete("cookie");
+      headers.delete("authorization");
+    }
     // Every server-side manager call goes through here, so the browser header is attached once
     // instead of being re-remembered by each caller.
     if (!headers.has(F402_BROWSER_HEADER)) {
@@ -238,7 +250,7 @@ export async function createF402ReplayTransport(
       if (isClosed()) {
         throw new Error("F402ReplayTransport is closed");
       }
-      response = await fetchOnce(url, init);
+      response = await fetchOnce(url, init, true);
       return response;
     },
     async close(): Promise<void> {
