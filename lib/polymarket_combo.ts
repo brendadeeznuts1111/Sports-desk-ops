@@ -7,6 +7,8 @@
  * which assumes independent legs (different games) and uses raw implied prices (vig included).
  */
 
+import { asRecord, text } from "./json_fetch.ts";
+
 export const GAMMA_API = "https://gamma-api.polymarket.com";
 export const COMBO_DATA_API = "https://data-api.polymarket.com";
 export const CFB_SERIES_ID = 12756;
@@ -110,19 +112,6 @@ export interface ComboFetchOptions {
   readonly pregameOnly?: boolean;
   readonly now?: number;
 }
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-const text = (value: unknown): string =>
-  typeof value === "string"
-    ? value.trim()
-    : typeof value === "number"
-      ? String(value)
-      : "";
 
 function numberOrNull(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;

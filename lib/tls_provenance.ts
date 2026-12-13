@@ -7,6 +7,8 @@
  * result returns nulls because the handshake has not completed yet.
  */
 
+import { asRecord } from "./json_fetch.ts";
+
 export interface PeerCertificate {
   readonly subjectCommonName: string;
   readonly issuerCommonName: string;
@@ -28,12 +30,6 @@ export interface TlsProvenance {
   readonly sessionReused: boolean;
   readonly connectMs: number;
   readonly measuredAt: string;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : null;
 }
 
 function text(value: unknown): string {

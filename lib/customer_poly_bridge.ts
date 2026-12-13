@@ -21,6 +21,7 @@
 
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
+import { asRecord, text } from "./json_fetch.ts";
 import { sqlInt, sqlIntOrNull } from "./sportsdesk_sqlite.ts";
 import { evaluateBetterVenue } from "./layoff_risk_engine.ts";
 import type { LineHundredths } from "./combo_identity.ts";
@@ -320,12 +321,6 @@ export interface CustomerBookRow {
   readonly churnHazard: number;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
 function num(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -333,14 +328,6 @@ function num(value: unknown): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   return 0;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string"
-    ? value.trim()
-    : typeof value === "number"
-      ? String(value)
-      : "";
 }
 
 /** Normalizes one `enriched_customers_full.json` row; returns `null` for unusable rows. */
