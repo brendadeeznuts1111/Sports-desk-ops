@@ -894,7 +894,10 @@ describe("SessionBackoffProbe", () => {
     });
 
     const first = await probe.probe("0");
-    expect(first.error).toContain("backing off");
+    // The attempted-and-failed refresh names its reason; only a call inside
+    // the backoff window (no attempt) reports plain backing-off.
+    expect(first.error).toContain("session refresh failed");
+    expect(first.error).toContain("F402 live login disabled");
     expect(refreshCalls).toBe(1);
 
     const second = await probe.probe("0");
@@ -907,8 +910,67 @@ describe("SessionBackoffProbe", () => {
     expect(probe.refreshFailures).toBe(2);
   });
 
+  test("unauthorized results carry HTTP status; refresh failure names its reason", async () => {
+    const forbidden = (): F402Probe => ({
+      ...unauthorized(),
+      httpStatus: 403,
+    });
+
+    // Refresh succeeds but the ticker still rejects: status survives.
+    const stillForbidden = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async () => forbidden(),
+      now: () => 1_000_000,
+    });
+    const rejected = await stillForbidden.probe("0");
+    expect(rejected.error).toContain("HTTP 403");
+
+    // Refresh throws: status and the failure reason both survive.
+    const refreshThrows = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => {
+        throw new Error("F402 live login disabled");
+      },
+      runProbe: async () => forbidden(),
+      now: () => 1_000_000,
+    });
+    const failed = await refreshThrows.probe("0");
+    expect(failed.error).toContain("HTTP 403");
+    expect(failed.error).toContain("session refresh failed");
+    expect(failed.error).toContain("F402 live login disabled");
+  });
+
+  test("inside the backoff window, probes return synthetic results without network runs", async () => {
+    let nowMs = 1_000_000;
+    let runs = 0;
+    const probe = new SessionBackoffProbe<{ id: number }>({
+      readSession: () => ({ id: 1 }),
+      refreshSession: async () => ({ id: 2 }),
+      runProbe: async () => {
+        runs += 1;
+        return { ...unauthorized(), httpStatus: 403 };
+      },
+      now: () => nowMs,
+    });
+
+    await probe.probe("0");
+    expect(runs).toBe(2);
+
+    // Same instant, several polls: no further network runs while backing off.
+    await probe.probe("0");
+    await probe.probe("0");
+    expect(runs).toBe(2);
+
+    // Past the first backoff (30s): exactly one more cycle runs.
+    nowMs += 31_000;
+    await probe.probe("0");
+    expect(runs).toBe(4);
+  });
+
   test("a non-401 probe result resets the unauthorized streak", async () => {
     let runs = 0;
+    let nowMs = 1_000_000;
     const probe = new SessionBackoffProbe<{ id: number }>({
       readSession: () => ({ id: 1 }),
       refreshSession: async () => ({ id: 2 }),
@@ -929,11 +991,14 @@ describe("SessionBackoffProbe", () => {
               error: null,
             };
       },
-      now: () => 1_000_000,
+      now: () => nowMs,
     });
 
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(1);
+    // Advance past the backoff window: inside it, no network run happens,
+    // so the streak cannot reset until a real attempt runs.
+    nowMs += 31_000;
     await probe.probe("0");
     expect(probe.unauthorizedStreak).toBe(0);
   });
