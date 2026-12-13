@@ -352,6 +352,21 @@ async function main(): Promise<number> {
   if (baseUrl === "" && fromBody === undefined) {
     usage("no portal: set F402_BASE_URL (e.g. https://www.fantasy402.net)");
   }
+  if (baseUrl !== "") {
+    let parsed: URL | null = null;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      usage("F402_BASE_URL must be a valid http(s) origin");
+    }
+    if (
+      parsed !== null &&
+      parsed.protocol !== "http:" &&
+      parsed.protocol !== "https:"
+    ) {
+      usage("F402_BASE_URL must be an http(s) origin");
+    }
+  }
 
   const sessionProbe =
     fromBody === undefined ? new SessionProbe(agentId, baseUrl) : null;

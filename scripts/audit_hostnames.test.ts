@@ -157,7 +157,7 @@ describe("scripts/audit_hostnames", () => {
     expect(classifyHostname(staging).venueId).toBeNull();
   });
 
-  test("classifyHostname covers all three Fantasy402 hosts behind /cloud/api/Manager/*", () => {
+  test("classifyHostname covers every Fantasy402 portal and cloud host", () => {
     const f402 = {
       role: "source",
       originDomainId: "ORIGIN_SPORTSBOOK_FANTASY402",
@@ -166,6 +166,8 @@ describe("scripts/audit_hostnames", () => {
     for (const host of [
       "fantasy402.com",
       "www.fantasy402.com",
+      "fantasy402.net",
+      "www.fantasy402.net",
       "cloud.fantasy402.com",
     ]) {
       expect(classifyHostname(host)).toMatchObject(f402);
@@ -174,6 +176,9 @@ describe("scripts/audit_hostnames", () => {
       "Fantasy402 Cloud Mutation Boundary",
     );
     expect(classifyHostname("www.fantasy402.com").category).toBe(
+      "Fantasy402 Agent & Player API",
+    );
+    expect(classifyHostname("www.fantasy402.net").category).toBe(
       "Fantasy402 Agent & Player API",
     );
     expect(classifyHostname("evil-fantasy402.com").role).toBe("unclassified");
@@ -216,6 +221,7 @@ describe("scripts/audit_hostnames", () => {
     const hosts = new Set(rows.map((r) => r.host));
 
     expect(hosts.has("fantasy402.com")).toBe(true);
+    expect(hosts.has("www.fantasy402.net")).toBe(true);
     expect(hosts.has("plive.sportswidgets.pro")).toBe(true);
     expect(hosts.has("gamma-api.polymarket.com")).toBe(true);
     expect(hosts.has("api.elections.kalshi.com")).toBe(true);

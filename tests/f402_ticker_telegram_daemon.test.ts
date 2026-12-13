@@ -141,6 +141,20 @@ describeOn("darwin", "linux")("f402_ticker_telegram_daemon CLI", () => {
     expect(result.stderr).toContain("no portal: set F402_BASE_URL");
   });
 
+  test("malformed F402_BASE_URL is refused before any network call", () => {
+    for (const base of ["not-a-url", "ftp://www.fantasy402.net"]) {
+      const result = runDaemon(["--once"], {
+        TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",
+        F402_AGENT_ID: "AGENT01",
+        TELEGRAM_TICKER_BOT_TOKEN: "dummy",
+        TELEGRAM_TICKER_CHAT_ID: "123",
+        F402_BASE_URL: base,
+      });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain("F402_BASE_URL must be");
+    }
+  });
+
   test("fixture replay without --dry-run refuses before sending", () => {
     // Standalone refusal case: with credentials configured, --from-body must
     // still refuse. The allowed --dry-run path is covered by its own test below.
