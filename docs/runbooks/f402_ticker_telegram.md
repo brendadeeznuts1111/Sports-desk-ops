@@ -125,6 +125,36 @@ the plist (the env file is kept).
   ([f402_session_refresh.md](./f402_session_refresh.md)); a dead session surfaces as a
   log line here, never as silence you can mistake for "no bets".
 
+## Replay proxy (alternate egress)
+
+If the portal edge starts returning a direct 403 for `/cloud/api/*` from the
+daemon host's IP (login still works; every client variant — Bun `FetchSession`,
+in-page Chrome fetch — is rejected identically), the transport's proxy branch
+is the egress lever: run `scripts/f402_replay_proxy.ts` on a host with a clean
+egress IP and point the daemon at it over an SSH tunnel.
+
+```sh
+# proxy host (token in that host's env only, never committed):
+F402_REPLAY_PROXY_TOKEN=<32+ random chars> bun scripts/f402_replay_proxy.ts
+# daemon host:
+ssh -N -L 8795:127.0.0.1:8795 <proxy-host>
+# add to the daemon env file (0600):
+F402_REPLAY_PROXY_URL=http://127.0.0.1:8795
+```
+
+The proxy requires the same token (`x-replay-proxy-token`), allows only
+`www.fantasy402.com`/`fantasy402.com` HTTPS upstreams and GET/POST, passes
+redirects through manual, and caps bodies at 1 MiB. Notes:
+
+- The session JWT carries no IP claim (verified 2026-12-13), so a session
+  minted locally is expected to work via the proxy; the `cf_clearance`
+  cookie is presented as-is.
+- The daemon refresh (WebView login) still runs locally — only API calls
+  egress via the proxy. If the portal ever binds sessions to the minting IP,
+  this stops working and the refresh must move too.
+- Removing the proxy is just deleting `F402_REPLAY_PROXY_URL` from the env
+  file and kickstarting; the direct path resumes immediately.
+
 ## Operating
 
 | Situation             | Action                                                                                                                          |
