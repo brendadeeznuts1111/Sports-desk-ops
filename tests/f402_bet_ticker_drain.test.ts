@@ -57,6 +57,22 @@ describe("drainF402BetTicker", () => {
     });
   });
 
+  test("settles rows sorted ascending by wager number, non-numeric last", async () => {
+    const nonNumeric = { ...tick(1), wagerNumber: "abc" };
+    const result = await drainF402BetTicker({
+      probe: async () => probe([tick(300), nonNumeric, tick(100), tick(200)]),
+    });
+    expect(result.status).toBe("ok");
+    if (result.status !== "ok") return;
+    expect(result.rows.map((row) => row.wagerNumber)).toEqual([
+      "100",
+      "200",
+      "300",
+      "abc",
+    ]);
+    expect(result.watermark).toBe(300);
+  });
+
   test("drains a full page with the highest wager number as the next cursor", async () => {
     const cursors: string[] = [];
     const result = await drainF402BetTicker({
