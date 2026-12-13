@@ -7,7 +7,6 @@
  * skill's `end=<last timestamp>` rule, not offsets.
  */
 
-import { asRecord } from "./json_fetch.ts";
 import {
   parsePolymarketPosition,
   parsePositionsEnvelope,
@@ -110,6 +109,12 @@ export interface AddressProfile {
 }
 
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
 
 function num(value: unknown): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;

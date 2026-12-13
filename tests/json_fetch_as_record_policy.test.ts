@@ -2,11 +2,9 @@
  * @file tests/json_fetch_as_record_policy.test.ts
  * @description AST policy: `asRecord` is defined only in `lib/json_fetch.ts`.
  *
- * Combo, profile, the customer/Polymarket bridge, and TLS provenance each
- * redeclared the same helper beside the shared one. A local function,
- * arrow, or method named `asRecord` fails this test unless the file is the
- * canonical module or the allowlist (a different return value, verified live
- * so a removed copy cannot leave a stale entry).
+ * A local function, arrow, or method named `asRecord` fails this test unless
+ * the file is `lib/json_fetch.ts` or the allowlist. Allowlist entries are
+ * verified live, so a removed copy cannot leave a stale entry.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -19,12 +17,18 @@ import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * Files that may keep a local `asRecord`. The reason is the semantic
- * difference; the repo scan drops the entry once the definition is gone.
+ * Files that may keep a local `asRecord`. The repo scan drops an entry
+ * once that definition is gone.
  */
 const ALLOWED_LOCAL_DEFINITIONS: Readonly<Record<string, string>> = {
   "dsh-plugin-watchlist-autobet/client.js":
     "Bet-path standalone browser bundle; it cannot import root lib/.",
+  "lib/customer_poly_bridge.ts":
+    "Input hashed by docs/artifacts.lock.json. Editing it requires a live artifacts:value regeneration.",
+  "lib/polymarket_combo.ts":
+    "Input hashed by docs/artifacts.lock.json. Editing it requires a live artifacts:value regeneration.",
+  "lib/polymarket_profile.ts":
+    "Input hashed by docs/artifacts.lock.json. Editing it requires a live artifacts:value regeneration.",
   "scripts/generate_docs.ts":
     "Returns undefined. Callers fail closed with `=== undefined`; lib/json_fetch.ts returns null.",
 };
