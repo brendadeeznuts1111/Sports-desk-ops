@@ -56,6 +56,7 @@ bun --env-file ~/.local/state/sportsdesk/f402-ticker-telegram.env run \
 #   TELEGRAM_TICKER_CHAT_ID=123456789
 #   TELEGRAM_TICKER_WATCH_LOGINS=LOGIN1,LOGIN2
 #   F402_AGENT_ID=<your agent, e.g. YOURAGENT>
+#   F402_BASE_URL=https://www.fantasy402.net  # portal origin the session was minted for
 # optional: TELEGRAM_TICKER_INTERVAL_MS=5000
 
 ENV=~/.local/state/sportsdesk/f402-ticker-telegram.env
