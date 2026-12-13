@@ -18,9 +18,7 @@ const REVISION = "a".repeat(40);
 
 async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buffer));
-  let hex = "";
-  for (const byte of digest) hex += byte.toString(16).padStart(2, "0");
-  return hex;
+  return digest.toHex();
 }
 
 async function fixture(): Promise<{
