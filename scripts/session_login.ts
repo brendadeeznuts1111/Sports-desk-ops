@@ -36,6 +36,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { inspectReport } from "../lib/cli_inspect.ts";
+import { resolveF402Origin } from "../lib/f402_origin.ts";
 import { sessionFromWebViewProfile } from "../lib/f402_profile_session.ts";
 import {
   CANONICAL_SECRETS_SERVICE,
@@ -210,7 +211,7 @@ async function main(): Promise<void> {
     liveLogin: env.F402_LIVE_LOGIN?.trim() === "1",
     agentId: (env.F402_AGENT_ID ?? "").trim() !== "",
     password: (env.F402_PASSWORD ?? "").trim() !== "",
-    baseUrl: (env.F402_BASE_URL ?? "").trim() || "https://www.fantasy402.com",
+    baseUrl: resolveF402Origin(env),
     sessionFileEnv: (env.F402_SESSION_FILE ?? "").trim() !== "",
     proxy: (env.F402_REPLAY_PROXY_URL ?? "").trim() !== "",
     profile: (env.F402_WEBVIEW_PROFILE ?? "").trim() !== "",

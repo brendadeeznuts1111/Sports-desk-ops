@@ -85,6 +85,27 @@ function usage(message: string): never {
   process.exit(2);
 }
 
+/**
+ * Normalizes `F402_BASE_URL` and refuses anything richer than scheme://host:port.
+ * A path or query would be spliced into `/cloud/api/...`, polling an endpoint the
+ * session was never minted for, so it fails here instead of half-working.
+ */
+function parseBareOrigin(raw: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    usage("F402_BASE_URL must be a valid http(s) origin");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    usage("F402_BASE_URL must be a valid http(s) origin");
+  }
+  if (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "") {
+    usage("F402_BASE_URL must be a bare origin (no path, query, or fragment)");
+  }
+  return parsed;
+}
+
 const { values } = (() => {
   try {
     return parseArgs({
@@ -352,24 +373,12 @@ async function main(): Promise<number> {
   if (baseUrl === "" && fromBody === undefined) {
     usage("no portal: set F402_BASE_URL (e.g. https://www.fantasy402.net)");
   }
-  if (baseUrl !== "") {
-    let parsed: URL | null = null;
-    try {
-      parsed = new URL(baseUrl);
-    } catch {
-      usage("F402_BASE_URL must be a valid http(s) origin");
-    }
-    if (
-      parsed !== null &&
-      parsed.protocol !== "http:" &&
-      parsed.protocol !== "https:"
-    ) {
-      usage("F402_BASE_URL must be an http(s) origin");
-    }
-  }
+  // A bare origin is the only accepted shape; the parsed origin also drops a
+  // trailing slash, so the probe never builds a double-slash URL.
+  const portalOrigin = baseUrl === "" ? "" : parseBareOrigin(baseUrl).origin;
 
   const sessionProbe =
-    fromBody === undefined ? new SessionProbe(agentId, baseUrl) : null;
+    fromBody === undefined ? new SessionProbe(agentId, portalOrigin) : null;
   const probe =
     fromBody !== undefined
       ? fixtureProbe(fromBody)

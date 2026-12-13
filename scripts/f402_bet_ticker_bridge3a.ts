@@ -50,6 +50,7 @@ import {
   type F402Probe,
   type F402TickerRow,
 } from "../lib/f402_ingest.ts";
+import { DEFAULT_F402_ORIGIN } from "../lib/f402_origin.ts";
 import {
   describeF402Session,
   readF402Session,
@@ -65,7 +66,7 @@ const HELP = [
   "Usage: bun run bridge3a:poll [flags]",
   "",
   "  --agent <id>         agent whose ticker to read (falls back to F402_AGENT_ID)",
-  "  --base-url <url>     Fantasy402 base URL (default https://fantasy402.com)",
+  `  --base-url <url>     Fantasy402 base URL (default ${DEFAULT_F402_ORIGIN})`,
   "  --interval-ms <n>    poll every n ms (default 15000)",
   "  --once               run one poll and exit",
   "  --from-body <path>   replay a saved getBetTicker body (raw body or capture envelope)",
@@ -151,7 +152,9 @@ const intervalMs = (() => {
 })();
 
 const agentId = (values.agent ?? Bun.env.F402_AGENT_ID ?? "").trim();
-const baseUrl = (values["base-url"] ?? "https://fantasy402.com").trim();
+// Sessions are minted on `F402_BASE_URL` (default the live .net origin); a .com
+// request with a .net session is the 403 this pairing kept reproducing.
+const baseUrl = (values["base-url"] ?? DEFAULT_F402_ORIGIN).trim();
 if (
   agentId === "" &&
   values["from-body"] === undefined &&
