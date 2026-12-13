@@ -43,6 +43,14 @@ describe("captured-asset plaintext credentials", () => {
     expect(scanText(".constant('Y', '<token>')", { asset: true })).toEqual([]);
   });
 
+  test("a placeholder earlier on a minified line does not hide a literal", () => {
+    const line =
+      'const c={PASSWORD:"ci_test_password",API_KEY:"Partner2020ReaderPass"}';
+    const [finding] = scanText(line, { asset: true });
+    expect(finding?.kind).toBe("plaintext-credential");
+    expect(finding?.masked).not.toContain("2020");
+  });
+
   test("the asset predicate covers pages and bundles only", () => {
     expect(CAPTURED_ASSET_PATH.test("verification/partner/page.html")).toBe(
       true,

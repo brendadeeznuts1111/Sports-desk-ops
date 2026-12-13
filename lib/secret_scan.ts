@@ -72,17 +72,23 @@ export const CAPTURED_ASSET_PATH = /\.(?:html?|mjs?|js)$/i;
  * placeholders (`$VAR`, `${VAR}`, `<token>`) and lowercase fixture words pass.
  */
 const PLAINTEXT_CREDENTIAL =
-  /(?:CREDENTIALS?|PASSWORD|PASSWD|SECRET|API_?KEY)["']?\s*[,:=]\s*["']([^"']{10,})["']/i;
+  /(?:CREDENTIALS?|PASSWORD|PASSWD|SECRET|API_?KEY)["']?\s*[,:=]\s*["']([^"']{10,})["']/gi;
 const CREDENTIAL_VALUE_SHAPE =
   /^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9!@#$%^&*._-]+$/;
 
 function plaintextCredentialOn(line: string): string | null {
-  const match = PLAINTEXT_CREDENTIAL.exec(line);
-  const value = match?.[1];
-  if (value === undefined) return null;
-  if (!CREDENTIAL_VALUE_SHAPE.test(value)) return null;
-  if (value.startsWith("$") || value.startsWith("<")) return null;
-  return value;
+  // One minified line can carry several assignments. A placeholder first must not
+  // hide a literal later on the same line, so keep scanning past rejected matches.
+  PLAINTEXT_CREDENTIAL.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PLAINTEXT_CREDENTIAL.exec(line)) !== null) {
+    const value = match[1];
+    if (value === undefined) continue;
+    if (!CREDENTIAL_VALUE_SHAPE.test(value)) continue;
+    if (value.startsWith("$") || value.startsWith("<")) continue;
+    return value;
+  }
+  return null;
 }
 
 function mask(value: string): string {
