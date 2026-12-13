@@ -126,6 +126,34 @@ describe("probeF402BetTicker", () => {
     expect(probe.ticks).toEqual([]);
   });
 
+  test("redirects are manual and surface status + safe location, never followed blindly", async () => {
+    let seenRedirect: string | undefined;
+    let calls = 0;
+    const probe = await probeF402BetTicker(SESSION, {
+      agentId: "AGENT1",
+      fetchImpl: async (_input, init) => {
+        calls += 1;
+        seenRedirect = (init as RequestInit).redirect;
+        return new Response("", {
+          status: 307,
+          headers: {
+            location:
+              "https://fantasy402.com/cloud/api/Manager/getBetTicker?token=SECRET",
+          },
+        });
+      },
+    });
+    expect(seenRedirect).toBe("manual");
+    expect(calls).toBe(1);
+    expect(probe.httpStatus).toBe(307);
+    expect(probe.error).toContain("redirect (HTTP 307)");
+    expect(probe.error).toContain(
+      "https://fantasy402.com/cloud/api/Manager/getBetTicker",
+    );
+    expect(probe.error).not.toContain("SECRET");
+    expect(probe.ticks).toEqual([]);
+  });
+
   test("reports an unexpected body instead of inventing rows", async () => {
     const probe = await probeF402BetTicker(SESSION, {
       agentId: "AGENT1",
