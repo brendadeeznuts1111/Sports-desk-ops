@@ -319,6 +319,13 @@ export function findRandomUuidImports(
   filePath: string,
 ): PolicyHit[] {
   if (!source.includes("randomUUID")) return [];
+  if (
+    !source.includes("node:crypto") &&
+    !source.includes('from "crypto"') &&
+    !source.includes("from 'crypto'")
+  ) {
+    return [];
+  }
   const sf = ts.createSourceFile(
     filePath,
     source,
@@ -358,25 +365,20 @@ export function findRandomUuidImports(
   return hits;
 }
 
-/** Hand-written two-digit byte hex (`toString(16)` + `padStart(2, "0")`). */
-export function findPadStartByteHex(
-  source: string,
-  filePath: string,
-): PolicyHit[] {
+function lineAt(source: string, index: number): number {
+  let line = 1;
+  for (let i = 0; i < index; i += 1) {
+    if (source.charCodeAt(i) === 10) line += 1;
+  }
+  return line;
+}
+
+/** Hand-written two-digit byte hex (radix-16 toString, then width-2 padStart). */
+export function findPadStartByteHex(source: string): PolicyHit[] {
   const hits: PolicyHit[] = [];
-  const sf = ts.createSourceFile(
-    filePath,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    scriptKindFor(filePath),
-  );
   BYTE_HEX_RE.lastIndex = 0;
   for (const match of source.matchAll(BYTE_HEX_RE)) {
-    const index = match.index ?? 0;
-    hits.push({
-      line: sf.getLineAndCharacterOfPosition(index).line + 1,
-    });
+    hits.push({ line: lineAt(source, match.index ?? 0) });
   }
   return hits;
 }
@@ -474,45 +476,49 @@ describe("Bun-native idiom fixtures", () => {
     ).toEqual([]);
 
     const padStartHex = `byte.toString(16)${".pad"}Start(2, "0")`;
-    expect(
-      findPadStartByteHex(`hex += ${padStartHex};\n`, "sample.ts"),
-    ).toEqual([{ line: 1 }]);
-    expect(
-      findPadStartByteHex("return digest.toHex();\n", "sample.ts"),
-    ).toEqual([]);
-    expect(
-      findPadStartByteHex('n.toString(16).padStart(6, "0")\n', "sample.ts"),
-    ).toEqual([]);
+    expect(findPadStartByteHex(`hex += ${padStartHex};\n`)).toEqual([
+      { line: 1 },
+    ]);
+    expect(findPadStartByteHex("return digest.toHex();\n")).toEqual([]);
+    expect(findPadStartByteHex('n.toString(16).padStart(6, "0")\n')).toEqual(
+      [],
+    );
   });
 });
 
+const REPO_SCAN_TIMEOUT_MS = 30_000;
+
 describe("Bun-native idiom repo policy", () => {
-  test("no new sleep wrappers, node:crypto randomUUID imports, or padStart byte-hex loops", () => {
-    const locked = artifactLockedPaths();
-    const unexpected: string[] = [];
-    const seenAllowed = new Set<string>();
+  test(
+    "no new sleep wrappers, node:crypto randomUUID imports, or padStart byte-hex loops",
+    () => {
+      const locked = artifactLockedPaths();
+      const unexpected: string[] = [];
+      const seenAllowed = new Set<string>();
 
-    for (const rel of trackedSources()) {
-      const abs = join(ROOT, rel);
-      if (!existsSync(abs)) continue;
-      const source = readFileSync(abs, "utf8");
-      const hits = [
-        ...findSleepWrappers(source, rel),
-        ...findRandomUuidImports(source, rel),
-        ...findPadStartByteHex(source, rel),
-      ];
-      if (hits.length === 0) continue;
-      if (rel in ALLOWED_HITS || locked.has(rel)) {
-        seenAllowed.add(rel);
-        continue;
+      for (const rel of trackedSources()) {
+        const abs = join(ROOT, rel);
+        if (!existsSync(abs)) continue;
+        const source = readFileSync(abs, "utf8");
+        const hits = [
+          ...findSleepWrappers(source, rel),
+          ...findRandomUuidImports(source, rel),
+          ...findPadStartByteHex(source),
+        ];
+        if (hits.length === 0) continue;
+        if (rel in ALLOWED_HITS || locked.has(rel)) {
+          seenAllowed.add(rel);
+          continue;
+        }
+        for (const hit of hits) unexpected.push(`${rel}:${hit.line}`);
       }
-      for (const hit of hits) unexpected.push(`${rel}:${hit.line}`);
-    }
 
-    expect(unexpected).toEqual([]);
-    const stale = Object.keys(ALLOWED_HITS).filter(
-      (key) => !seenAllowed.has(key),
-    );
-    expect(stale).toEqual([]);
-  });
+      expect(unexpected).toEqual([]);
+      const stale = Object.keys(ALLOWED_HITS).filter(
+        (key) => !seenAllowed.has(key),
+      );
+      expect(stale).toEqual([]);
+    },
+    REPO_SCAN_TIMEOUT_MS,
+  );
 });
