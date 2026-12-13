@@ -525,16 +525,16 @@ export function readWagerListArtifact(payload: unknown): WagerListArtifact {
       ? (oneOrMany((payload as { LIST?: unknown }).LIST) ?? [])
       : [];
 
-  // Capture contract: ascending wagerNumber. Wire order is not guaranteed
-  // sorted (the fixture tail arrives 231, 258, 232, 230), so sort here at
-  // the capture seam rather than in every consumer.
+  // Row order is the artifact's order. A wager-number sort rewrites an
+  // out-of-order capture tail (the list sample ends 231, 258, 232, 230)
+  // and the ticket list stops matching the file. Drain settlement sorts
+  // on its own path (`compareTickerRowsByWagerNumber`).
   const wagers = rows
     .filter(
       (row): row is Record<string, unknown> =>
         typeof row === "object" && row !== null && "WagerNumber" in row,
     )
-    .map(toLiveWager)
-    .sort((a, b) => a.wagerNumber - b.wagerNumber);
+    .map(toLiveWager);
 
   const meta = (payload ?? {}) as Record<string, unknown>;
   const captureNote = text(
