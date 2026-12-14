@@ -373,6 +373,19 @@ describe("encoding and response helpers", () => {
     const webp = await renderSparkline([1, 2, 3], { format: "webp" });
     const webpResponse = artifactResponse(webp);
     expect(webpResponse.headers.get("content-type")).toBe("image/webp");
+
+    const overridden = artifactResponse(artifact, {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "public, max-age=60",
+        "X-Other": "kept",
+      },
+    });
+    expect(overridden.headers.get("content-type")).toBe(
+      "application/octet-stream",
+    );
+    expect(overridden.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(overridden.headers.get("x-other")).toBe("kept");
   });
 
   test("encodes a caller-built IncidentRaster directly", async () => {

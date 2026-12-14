@@ -514,11 +514,17 @@ export function artifactResponse(
     readonly headers?: Readonly<Record<string, string>>;
   } = {},
 ): Response {
-  const headers: Record<string, string> = {
+  const headers = new Headers({
     "content-type": artifact.contentType,
     "cache-control": "private, max-age=0, must-revalidate",
-  };
-  if (init.headers !== undefined) Object.assign(headers, init.headers);
+  });
+  if (init.headers !== undefined) {
+    // Headers.set is case-insensitive, so a caller's "Content-Type"/"Cache-Control" replaces
+    // the default instead of being combined with it by the Response constructor.
+    for (const [name, value] of Object.entries(init.headers)) {
+      headers.set(name, value);
+    }
+  }
   return new Response(
     artifact.bytes,
     init.status === undefined ? { headers } : { headers, status: init.status },
