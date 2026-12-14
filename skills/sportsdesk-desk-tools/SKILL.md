@@ -1,10 +1,9 @@
 ---
 name: sportsdesk-desk-tools
 description: >-
-  Call the sportsdesk-desk stdio MCP server for checkout status, dataset
-  freshness, wager and market snapshots, the ticker, links, and endpoint
-  evidence. A missing artifact is MISSING. Deploy, capture, customer-book
-  dumps, and the Fantasy402 manager API are not on this server.
+  Inspect LinePros and SportsWidgets captures, GSLive wager states, ticker
+  overlap, market snapshots, checkout status, freshness, links and endpoint
+  evidence with the read-only sportsdesk-desk stdio MCP server.
 ---
 
 # Sportsdesk desk tools
@@ -27,8 +26,10 @@ questions.
 - `sportsdesk_markets` — staged reports. `report` is required: `combo-uniqueness`,
   `bridge`, or `backtest`. Each answer carries the artifact's `generatedAtIso`
   and age. An unknown report is refused.
-- `sportsdesk_ticker` — captured pending bets and clipboard wager rows. Counts
-  are summed at call time and carry the file's timestamp.
+- `sportsdesk_ticker` — use `pending` for the captured pending report, `wagers`
+  for the ticker sample and `reconcile` for overlap across the two captures.
+  Filters change row summaries. Reconciliation uses all distinct ticket numbers
+  in both files, regardless of filter and display limit.
 - `sportsdesk_links` — canonical manager deep links for one customer login.
 - `sportsdesk_endpoints` — endpoint evidence. A missing ledger or spec is
   missing, never zero endpoints. `report: "service"` runs the route-surface
@@ -52,6 +53,37 @@ questions.
   exposes no network/fs/env globals, bounds per-call and per-macro timeouts,
   enforces a tool-call budget and output size cap, redacts errors, and fails
   closed on unknown macros or non-allowlisted tools.
+
+## Interpreting an operator report
+
+- Record the agent, time range and date filter. A wager placed in one window
+  can settle in another. For `sportsdesk_wagers`, compare `source.captureAgeMinutes`
+  with file age (`source.ageMinutes`) and latest bet age (`window.ageMinutes`).
+  A missing capture clock stays unknown even when the file was just rewritten.
+- Count priced risk once per ticket. Distinct tickets can span several states.
+  Use leg results for leg grades. A repeated parent result cannot grade each leg.
+- Check `available`, `source.complete` and `source.totalCount` before quoting a
+  ticker count. Separate partial or unknown samples from verified zero. A null
+  amount means the sum could not be established in integer cents.
+- For a stream replay, `source.sourceStreamMtimeIso` is the file modification
+  time, a proxy for freshness. `source.generatedAtIso` dates the replay job.
+  Neither clock establishes the time a wager settled.
+- For reconciliation, check `measured` before reporting overlap. A GSLive
+  match needs both ticket and customer agreement. A collision or missing
+  customer leaves the comparison unavailable. Overlap alone cannot prove a grade.
+- In `customer_investigation_pack`, only the manager links target the customer.
+  Weblog counts cover the corpus. Pending counts cover the agent or desk.
+
+## Remote tools
+
+Check the target's tool list and revision first. The authenticated SportsDesk
+HTTP tools at `desk-mcp.bookdeskops.com/mcp` compute from supplied inputs.
+Check `inputPresence` on KPI and blotter replies before interpreting zeros.
+The BookDeskOps operations Worker at `mcp.bookdeskops.com/mcp` reads report
+samples and tick health. Check the wager observation separately from tick time.
+The portal at `mcp-portal.bookdeskops.com/mcp?codemode=search_and_execute`
+exposes selected upstreams through `portal_codemode_search` and
+`portal_codemode_execute`. Registration alone cannot establish data freshness.
 
 ## Closed
 

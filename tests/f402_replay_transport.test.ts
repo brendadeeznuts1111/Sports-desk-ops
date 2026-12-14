@@ -132,6 +132,97 @@ describe("createF402ReplayTransport", () => {
     await transport.close();
   });
 
+  test("proxy branch forwards the replay token header when configured", async () => {
+    const seen: Headers[] = [];
+    const stub = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        seen.push(new Headers(req.headers));
+        return new Response("ok", { status: 200 });
+      },
+    });
+    const proxyUrl = `http://127.0.0.1:${stub.port}`;
+    try {
+      const withToken = await createF402ReplayTransport({
+        env: {
+          ...baseEnv,
+          F402_REPLAY_PROXY_URL: proxyUrl,
+          F402_REPLAY_PROXY_TOKEN: "client-token-0123456789",
+        },
+      });
+      await withToken.fetch(
+        "https://www.fantasy402.com/cloud/api/Manager/getBetTicker",
+        {
+          method: "POST",
+          headers: { cookie: "session=abc" },
+          body: "a=1",
+        },
+      );
+      await withToken.close();
+
+      const withoutToken = await createF402ReplayTransport({
+        env: { ...baseEnv, F402_REPLAY_PROXY_URL: proxyUrl },
+      });
+      await withoutToken.fetch(
+        "https://www.fantasy402.com/cloud/api/Manager/getBetTicker",
+        { method: "POST", body: "a=1" },
+      );
+      await withoutToken.close();
+    } finally {
+      await stub.stop(true);
+    }
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.get("x-replay-proxy-token")).toBe(
+      "client-token-0123456789",
+    );
+    expect(seen[0]?.get("x-f402-upstream")).toBe(
+      "https://www.fantasy402.com/cloud/api/Manager/getBetTicker",
+    );
+    expect(seen[0]?.get("cookie")).toBe("session=abc");
+    expect(seen[1]?.get("x-replay-proxy-token")).toBeNull();
+  });
+
+  test("proxy branch never follows redirects (token must not leak off-proxy)", async () => {
+    let calls = 0;
+    const stub = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        calls += 1;
+        const url = new URL(req.url);
+        if (url.pathname === "/cloud/api/Manager/getBetTicker") {
+          return Response.redirect(
+            "https://www.fantasy402.com/cloud/api/Manager/getBetTicker",
+            307,
+          );
+        }
+        return new Response("final", { status: 200 });
+      },
+    });
+    try {
+      const transport = await createF402ReplayTransport({
+        env: {
+          ...baseEnv,
+          F402_REPLAY_PROXY_URL: `http://127.0.0.1:${stub.port}`,
+          F402_REPLAY_PROXY_TOKEN: "client-token-0123456789",
+        },
+      });
+      // No redirect option from the caller: the proxy branch must still
+      // surface the 307 instead of following it (which would bypass the
+      // proxy and carry x-replay-proxy-token to the redirect target).
+      const res = await transport.fetch(
+        "https://www.fantasy402.com/cloud/api/Manager/getBetTicker",
+        { method: "POST", body: "a=1" },
+      );
+      expect(res.status).toBe(307);
+      expect(calls).toBe(1);
+      await transport.close();
+    } finally {
+      await stub.stop(true);
+    }
+  });
+
   test("remintOn401: false returns the 401 without refreshing", async () => {
     let calls = 0;
     let refreshed = 0;

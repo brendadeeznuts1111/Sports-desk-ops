@@ -231,6 +231,14 @@ export const SECRET_MANIFEST: readonly SecretDefinition[] = [
     description: "Minted Fantasy402 JWT; environment only, never stored",
   },
   {
+    envName: "F402_REPLAY_PROXY_TOKEN",
+    keychainName: null,
+    groups: ["f402", "daemon"],
+    inject: false,
+    description:
+      "Shared token for scripts/f402_replay_proxy.ts; the same operator-generated value lives only in the proxy host env and the daemon env file, never in the keychain inventory",
+  },
+  {
     envName: "DOCPROXY_API_TOKEN",
     keychainName: null,
     groups: ["f402"],

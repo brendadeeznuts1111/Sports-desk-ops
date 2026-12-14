@@ -28,6 +28,12 @@ import {
   isOpenGsliveBet,
   parseCentsStrict,
 } from "../lib/gslive_tally_rollup.ts";
+import { isRecord, scalarTextOrNull } from "../lib/shared_primitives.ts";
+import {
+  ERR_SD_RESULT_SIGN_MISMATCH,
+  WagerIntegrityError,
+  verifyWagerResult,
+} from "../lib/wager_integrity.ts";
 import { sessionFromGsliveProfile } from "../lib/gslive_session.ts";
 import {
   requireManagerSession,
@@ -100,7 +106,16 @@ export {
   isDateFilterBy,
 } from "../lib/plive_date_filter.ts";
 
-const STATE_FIELD_CANDIDATES = ["state", "status", "betState", "betStatus"];
+const STATE_FIELD_CANDIDATES = [
+  "state",
+  "status",
+  "betState",
+  "betStatus",
+  "State",
+  "Status",
+  "BetState",
+  "BetStatus",
+];
 
 export const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -310,14 +325,19 @@ const rowSchema = z.record(z.string(), z.unknown());
 
 /** Pick the field the rows actually carry, not just the first row's. */
 export function selectStateField(rows: readonly unknown[]): string {
-  let best = "state";
-  let bestScore = -1;
-  for (const field of STATE_FIELD_CANDIDATES) {
-    let score = 0;
-    for (const row of rows) {
-      const parsed = rowSchema.safeParse(row);
-      if (parsed.success && parsed.data[field] !== undefined) score += 1;
+  const scores = new Uint32Array(STATE_FIELD_CANDIDATES.length);
+  for (const row of rows) {
+    const parsed = rowSchema.safeParse(row);
+    if (!parsed.success) continue;
+    for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+      if (parsed.data[field] !== undefined)
+        scores[index] = (scores[index] ?? 0) + 1;
     }
+  }
+  let best = "state";
+  let bestScore = 0;
+  for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+    const score = scores[index] ?? 0;
     if (score > bestScore) {
       best = field;
       bestScore = score;
@@ -326,20 +346,135 @@ export function selectStateField(rows: readonly unknown[]): string {
   return best;
 }
 
+/** Mixed exports may also carry a display label. The raw lifecycle takes precedence. */
+export function rowStateField(
+  row: Readonly<Record<string, unknown>>,
+  preferred: string,
+): string {
+  if (String(row.partnerID) === "118" && row.state != null) return "state";
+  if (row[preferred] != null) return preferred;
+  return STATE_FIELD_CANDIDATES.find((key) => row[key] != null) ?? preferred;
+}
+
+function resultCents(value: unknown): number | null {
+  if (value == null || (typeof value === "string" && !value.trim()))
+    return null;
+  try {
+    const cents = Number(parseCentsStrict(value));
+    if (Number.isSafeInteger(cents)) return cents;
+  } catch {
+    // The parser's diagnostic may contain the raw value.
+    throw new WagerIntegrityError(
+      ERR_SD_RESULT_SIGN_MISMATCH,
+      "Invalid settlement amount",
+    );
+  }
+  throw new WagerIntegrityError(
+    ERR_SD_RESULT_SIGN_MISMATCH,
+    "Settlement exceeds safe integer cents",
+  );
+}
+
+const legOutcomes = new Map([
+  ["1", "win"],
+  ["0", "lose"],
+  ["-1", "push"],
+  ["-2", "cancel"],
+]);
+
+/** A repeated group or ticket rules out the legacy single-result fallback.
+ * Sort indices by exact scalar identity, keeping wire order and opaque IDs intact. */
+export function sharedPartner118Tickets(
+  rows: readonly unknown[],
+): (index: number) => boolean {
+  const shared = new Uint32Array(Math.ceil(rows.length / 32));
+  const order = new Uint32Array(rows.length);
+  const keys = Array.from({ length: rows.length }, () => "");
+  for (const field of ["betGroupId", "ticketNumber"]) {
+    let count = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!isRecord(row) || String(row.partnerID) !== "118") continue;
+      const key = scalarTextOrNull(row[field]);
+      if (key === null) continue;
+      keys[i] = key;
+      order[count++] = i;
+    }
+    order
+      .subarray(0, count)
+      .sort((a, b) => (keys[a] === keys[b] ? 0 : keys[a]! < keys[b]! ? -1 : 1));
+    for (let i = 1; i < count; i++) {
+      const a = order[i - 1]!;
+      const b = order[i]!;
+      if (keys[a] !== keys[b]) continue;
+      shared[a >>> 5] = (shared[a >>> 5] ?? 0) | (1 << (a & 31));
+      shared[b >>> 5] = (shared[b >>> 5] ?? 0) | (1 << (b & 31));
+    }
+  }
+  return (i) => ((shared[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
+}
+
+/** Partner 118 carries lifecycle in state and the individual leg decision in isWin.
+ * See docs/evidence/manager-betreport-field-contract.md. Never copy a parlay's
+ * repeated ticket result onto its legs. */
+export function resolvePartner118Leg(
+  row: Readonly<Record<string, unknown>>,
+  sharedTicket = false,
+): {
+  readonly state: string;
+  readonly resultCents: number | null;
+} {
+  const unresolved = { state: "other", resultCents: null };
+  const code = String(row.state).trim().toLowerCase();
+  if (code === "1" || code === "pending" || code === "open") {
+    const cents = resultCents(row.result) ?? 0;
+    verifyWagerResult("pending", cents);
+    if (!isOpenGsliveBet(row)) {
+      verifyWagerResult("pending", resultCents(row.betGroupResult) ?? 0);
+      return unresolved;
+    }
+    return { state: "pending", resultCents: cents };
+  }
+  if (code !== "2") return unresolved;
+  // A filtered window may contain just one leg. sequenceNumber identifies
+  // a leg (see reportLegKey), but cannot establish the size of its ticket.
+  const legacySingle =
+    row.type == null &&
+    row.sequenceNumber == null &&
+    (row.openParlay == null ||
+      row.openParlay === false ||
+      scalarTextOrNull(row.openParlay) === "0") &&
+    (row.openSpots == null || scalarTextOrNull(row.openSpots) === "0");
+  const straight =
+    !sharedTicket && (legacySingle || scalarTextOrNull(row.type) === "0");
+  const parent = straight ? resultCents(row.betGroupResult) : null;
+  const cents = resultCents(row.result) ?? parent;
+  if (cents === null) return unresolved;
+  const flag = String(row.isWin ?? "").trim();
+  let state = legOutcomes.get(flag);
+  if (!flag && parent !== null) {
+    state = parent > 0 ? "win" : parent < 0 ? "lose" : "push";
+  }
+  if (!state) return unresolved;
+  verifyWagerResult(state, cents);
+  if (parent !== null) verifyWagerResult(state, parent);
+  return { state, resultCents: cents };
+}
+
 /** Map one state cell to a label. Numeric codes resolve through the observed map. */
-export function stateLabel(row: unknown, field: string): string {
+export function stateLabel(
+  row: unknown,
+  preferred: string,
+  sharedTicket = false,
+): string {
   const parsed = rowSchema.safeParse(row);
   if (!parsed.success) return "(non-object row)";
+  const field = rowStateField(parsed.data, preferred);
   const value = parsed.data[field];
   if (value === undefined || value === null) return "(missing)";
   // Partner 118's lifecycle code is a different field from the generic outcome enumeration.
   if (field === "state" && String(parsed.data.partnerID) === "118") {
-    if (isOpenGsliveBet(parsed.data)) return "pending";
-    const result = parsed.data.betGroupResult;
-    if (String(value) !== "2" || result == null || result === "")
-      return "other";
-    const cents = parseCentsStrict(result);
-    return cents > 0n ? "win" : cents < 0n ? "lose" : "push";
+    return resolvePartner118Leg(parsed.data, sharedTicket).state;
   }
   if (typeof value === "number") {
     return GSLIVE_NUMERIC_STATE_MAP[value] ?? `(code ${value})`;
@@ -353,9 +488,10 @@ export function stateLabel(row: unknown, field: string): string {
 
 export function tallyRows(rows: readonly unknown[]): BetTally {
   const field = selectStateField(rows);
+  const shared = sharedPartner118Tickets(rows);
   const counts: Record<string, number> = {};
-  for (const row of rows) {
-    const label = stateLabel(row, field);
+  for (const [index, row] of rows.entries()) {
+    const label = stateLabel(row, field, shared(index));
     counts[label] = (counts[label] ?? 0) + 1;
   }
   return {
@@ -405,13 +541,22 @@ async function readManagerJson(
   response: Response,
   label: string,
 ): Promise<unknown> {
+  // An injected transport may already have followed a redirect. Never echo Location.
+  if (
+    response.redirected ||
+    (response.status >= 300 && response.status < 400)
+  ) {
+    throw new Error(
+      `${label} returned HTTP ${response.status} (redirect refused). Check whether the session expired`,
+    );
+  }
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.ok) {
     throw new Error(
       `${label} returned HTTP ${response.status} (${contentType || "no content-type"})` +
-        (contentType.includes("html")
-          ? "; an HTML login page means the session expired"
-          : ""),
+        (label === "signin"
+          ? "; an HTML response means the GSID session is expired"
+          : "; an HTML login page means the session expired"),
     );
   }
   const text = await response.text();
@@ -456,19 +601,12 @@ async function postBetReport(opts: {
   assertManagerRequestAllowed({ method: "POST", url, body: opts.payload });
   const response = await opts.fetchImpl(url, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: JSON.stringify(opts.payload),
     signal: AbortSignal.timeout(opts.timeoutMs),
   });
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!response.ok) {
-    // Never echo the request headers or body: the cookie is in them.
-    throw new Error(
-      `getBetReport returned HTTP ${response.status} (${contentType || "no content-type"}); ` +
-        "an HTML login page means the session expired",
-    );
-  }
   return await readManagerJson(response, "getBetReport");
 }
 
@@ -685,6 +823,7 @@ export async function bootstrapGanchrowSession(
   });
   const response = await (opts.fetchImpl ?? fetch)(SIGNIN_URL, {
     method: "POST",
+    redirect: "manual",
     headers: {
       accept: "application/json",
       "content-type": "application/json",
@@ -695,13 +834,6 @@ export async function bootstrapGanchrowSession(
     body: JSON.stringify(probeBody),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
   });
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!response.ok) {
-    throw new Error(
-      `signin returned HTTP ${response.status} (${contentType || "no content-type"}); ` +
-        "an HTML response means the GSID session is expired",
-    );
-  }
   const parsed = signinResponseSchema.safeParse(
     await readManagerJson(response, "signin"),
   );

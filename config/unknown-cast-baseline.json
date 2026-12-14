@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "metric": "as-unknown-as",
-  "total": 138,
+  "total": 137,
   "files": {
     "bin/bun_surface.ts": 4,
     "bin/bun_types.ts": 1,
@@ -15,7 +15,7 @@
     "lib/brand.ts": 3,
     "lib/bun_cron.ts": 1,
     "lib/bun_globals_map_summaries.ts": 4,
-    "lib/bun_reference_audit.ts": 9,
+    "lib/bun_reference_audit.ts": 8,
     "lib/bun_reference_tree.ts": 1,
     "lib/customer_profile.ts": 1,
     "lib/customer_rating.ts": 2,

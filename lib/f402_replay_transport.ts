@@ -122,7 +122,15 @@ export async function createF402ReplayTransport(
           headers.set(F402_BROWSER_HEADER, F402_BROWSER_HEADER_VALUE);
         }
         headers.set("x-f402-upstream", url);
-        return fetch(proxyUrl, { ...init, headers });
+        const proxyToken = env.F402_REPLAY_PROXY_TOKEN?.trim() ?? "";
+        if (proxyToken !== "" && !headers.has("x-replay-proxy-token")) {
+          headers.set("x-replay-proxy-token", proxyToken);
+        }
+        // Never follow redirects through the proxy branch: a follow would
+        // leave the authenticated proxy (bypassing its egress) and carry
+        // x-replay-proxy-token to the redirect target (custom headers are
+        // not stripped cross-host). Surface 3xx to the caller instead.
+        return fetch(proxyUrl, { ...init, headers, redirect: "manual" });
       },
       async close(): Promise<void> {
         if (proxyMachine.kind !== "closed") {

@@ -36,12 +36,6 @@ import {
   type CircuitState,
   type ColdVendorTypeLabel,
 } from "../lib/venue_cold_registry.ts";
-import {
-  compareRatchetBaseline,
-  HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
-  type RatchetBaseline,
-  scanRepoHandwrittenVenueUnions,
-} from "../scripts/check_code_hygiene_baselines.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
@@ -309,19 +303,6 @@ describe("venue-type registry and union guards", () => {
     );
     expect(execSrc).not.toContain("walkBookWithFees");
   });
-
-  test("no new hand-written venue string unions appear outside lib/domain_venue_registry.ts", () => {
-    const baseline = JSON.parse(
-      readFileSync(HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH, "utf8"),
-    ) as RatchetBaseline;
-    expect(baseline.schemaVersion).toBe(1);
-    expect(baseline.metric).toBe("handwritten-venue-unions");
-
-    const handwrittenVenueUnions = scanRepoHandwrittenVenueUnions();
-    const diff = compareRatchetBaseline(baseline, handwrittenVenueUnions);
-    expect(diff.regressions).toEqual([]);
-    expect(diff.ok).toBe(true);
-  }, 30_000);
 
   test("ContractPriceCents and ContractCount brands enforce valid domains and power read-only book views", () => {
     expect(isContractPriceCents(1)).toBe(true);
