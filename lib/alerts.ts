@@ -133,7 +133,8 @@ export function isDuplicatePayload(
  */
 /** Details of the durable alert_queued record; bounded to one atomic PIPE_BUF write. */
 function alertQueueDetails(
-  params: { tier: AlertTier; wagerId: string },
+  tier: AlertTier,
+  wagerId: string,
   payload: AlertPayload,
   deliveryId: string,
   createdAt: string,
@@ -141,8 +142,8 @@ function alertQueueDetails(
 ): Record<string, unknown> {
   return {
     deliveryId,
-    tier: params.tier,
-    wagerId: params.wagerId,
+    tier,
+    wagerId,
     payload,
     createdAt,
     ...(flags.telemetryOmitted ? { telemetryOmitted: "pipe_buf_budget" } : {}),
@@ -151,7 +152,8 @@ function alertQueueDetails(
 }
 
 function enqueueAlertRecord(
-  params: { tier: AlertTier; wagerId: string },
+  tier: AlertTier,
+  wagerId: string,
   payload: AlertPayload,
   deliveryId: string,
   createdAt: string,
@@ -162,8 +164,15 @@ function enqueueAlertRecord(
     category: "alert_queued",
     action: "enqueue",
     success: true,
-    target: params.wagerId,
-    details: alertQueueDetails(params, payload, deliveryId, createdAt, flags),
+    target: wagerId,
+    details: alertQueueDetails(
+      tier,
+      wagerId,
+      payload,
+      deliveryId,
+      createdAt,
+      flags,
+    ),
   };
 }
 
@@ -190,19 +199,27 @@ export async function enqueueAlert(
   // fit, and refuse (instead of silently losing the alert) if the base record still cannot fit.
   let payload: AlertPayload = params.payload;
   let telemetryOmitted = false;
-  let record = enqueueAlertRecord(params, payload, deliveryId, createdAt, {
-    telemetryOmitted,
-    retriedFrom: options?.retriedFrom,
-  });
+  let record = enqueueAlertRecord(
+    params.tier,
+    params.wagerId,
+    payload,
+    deliveryId,
+    createdAt,
+    { telemetryOmitted, retriedFrom: options?.retriedFrom },
+  );
   if (!enqueueAlertRecordFits(record)) {
     const withoutTelemetry: AlertPayload = { ...payload };
     delete withoutTelemetry.telemetry;
     payload = withoutTelemetry;
     telemetryOmitted = true;
-    record = enqueueAlertRecord(params, payload, deliveryId, createdAt, {
-      telemetryOmitted,
-      retriedFrom: options?.retriedFrom,
-    });
+    record = enqueueAlertRecord(
+      params.tier,
+      params.wagerId,
+      payload,
+      deliveryId,
+      createdAt,
+      { telemetryOmitted, retriedFrom: options?.retriedFrom },
+    );
     if (!enqueueAlertRecordFits(record)) {
       throw new Error("ERR_ALERT_RECORD_TOO_LARGE");
     }
