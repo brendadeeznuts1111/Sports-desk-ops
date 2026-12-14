@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { DEFAULT_F402_ORIGIN } from "../lib/f402_origin.ts";
+import { F402_TICKER_URL } from "../lib/f402_live_ticker.ts";
+import { tickerProofEndpoints } from "../scripts/verify_ticker_pending.ts";
 import {
   verifyTickerPending,
   type TickerProofReaders,
@@ -6,6 +9,7 @@ import {
 import {
   fetchLivePending,
   LIVE_PENDING_DEFAULT_TICKER_CUSTOMER_CAP,
+  REPORT_PENDING_URL,
 } from "../lib/f402_live_pending.ts";
 
 const start = Date.parse("2026-12-14T16:00:00Z");
@@ -63,6 +67,27 @@ function verify(
 }
 
 describe("independent pending confirmation", () => {
+  test("uses the same session origin for each allowed read and refuses other operations", () => {
+    for (const base of [DEFAULT_F402_ORIGIN, "https://desk.example.invalid"]) {
+      const portal = tickerProofEndpoints(
+        base === DEFAULT_F402_ORIGIN ? {} : { F402_BASE_URL: base + "/" },
+      );
+      expect(portal.baseUrl).toBe(base);
+      for (const url of [
+        F402_TICKER_URL,
+        REPORT_PENDING_URL,
+        base + "/cloud/api/Manager/getPending",
+      ]) {
+        expect(portal.endpoint(url)).toBe(base + new URL(url).pathname);
+      }
+      expect(() => portal.endpoint(base + "/cloud/api/Manager/other")).toThrow(
+        "ERR_TICKER_ENDPOINT",
+      );
+    }
+    expect(() =>
+      tickerProofEndpoints({ F402_BASE_URL: "http://example.invalid" }),
+    ).toThrow();
+  });
   test("preserves both ticket namespaces, counts one ticket across legs and emits only aggregates", async () => {
     let calls = 0;
     const result = await verify({
