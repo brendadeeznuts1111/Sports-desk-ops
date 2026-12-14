@@ -6,6 +6,7 @@ import {
   decodeHtmlEntitiesBounded,
   discoverLibraryBookExports,
   fetchBookStackHtmlBounded,
+  ERR_CF_CAS_CONFLICT,
   ERR_LP_DISCOVERY_DEGRADED,
   ERR_LP_FETCH_FAILED,
   ERR_LP_MANIFEST_INVALID,
@@ -728,5 +729,33 @@ describe("bounded HTML fetch", () => {
     expect(res.sha256).toBe(
       new Bun.CryptoHasher("sha256").update(html).digest("hex"),
     );
+  });
+});
+
+describe("manifest write failure classification", () => {
+  test("a non-412 manifest write error is not retried or relabeled as a CAS conflict", async () => {
+    const config = fullConfig(false);
+    let casCalls = 0;
+    const { transport } = transportHarness({
+      putManifestCas: async () => {
+        casCalls += 1;
+        throw new Error("manifest upload failed: socket hang up");
+      },
+    });
+    let caught: unknown;
+    try {
+      await ingestLineProsLibraryToR2({
+        ...BASE_OPTS,
+        transport,
+        manifestConfig: config,
+        fetchImpl: mockFetchFor(routesFor(config)),
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toContain("socket hang up");
+    expect((caught as Error).message).not.toContain(ERR_CF_CAS_CONFLICT);
+    expect(casCalls).toBe(1);
   });
 });

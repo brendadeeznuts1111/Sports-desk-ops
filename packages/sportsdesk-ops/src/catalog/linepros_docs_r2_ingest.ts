@@ -981,9 +981,14 @@ export async function ingestLineProsLibraryToR2(opts: {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const isCasConflict =
-        msg.includes(String(HTTP_PRECONDITION_FAILED)) ||
-        msg.includes("PreconditionFailed");
-      if (!isCasConflict || attempt === MAX_CAS_RETRIES) {
+        new RegExp(`\\b${HTTP_PRECONDITION_FAILED}\\b`).test(msg) ||
+        /precondition/i.test(msg);
+      if (!isCasConflict) {
+        // A network/auth/validation failure on the manifest write is not a lost CAS race;
+        // keep the original error instead of retrying or relabeling it.
+        throw err;
+      }
+      if (attempt === MAX_CAS_RETRIES) {
         throw new Error(`${ERR_CF_CAS_CONFLICT}:attempts=${attempt + 1}`, {
           cause: err,
         });

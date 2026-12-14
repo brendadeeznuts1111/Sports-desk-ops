@@ -37,13 +37,10 @@ function isPreconditionFailure(error: unknown): boolean {
   if (error instanceof R2PreconditionFailedError) return true;
   if (typeof error === "object" && error !== null) {
     if (Reflect.get(error, "status") === 412) return true;
+    // Only explicit precondition wording counts; a bare "412" substring could be a byte
+    // count, port, or URL and must not be relabeled as a CAS conflict.
     const message = error instanceof Error ? error.message : "";
-    if (
-      message.includes("412") ||
-      message.toLowerCase().includes("precondition")
-    ) {
-      return true;
-    }
+    if (/precondition/i.test(message)) return true;
   }
   return false;
 }

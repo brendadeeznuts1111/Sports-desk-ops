@@ -151,6 +151,23 @@ describe("LinePros R2 transport adapter", () => {
     expect(second.etag).not.toBe(first.etag);
   });
 
+  test("non-precondition errors containing 412 are not relabeled as CAS conflicts", async () => {
+    const s3 = new FakeS3();
+    const transport = createLineProsDocsR2Transport(s3);
+    s3.writeWithMetadata = async () => {
+      throw new Error("upload rejected: 4120 bytes over quota");
+    };
+    await expect(
+      transport.putManifestCas(
+        LINEPROS_MANIFEST_KEY,
+        manifestBody(1),
+        null,
+        "i",
+        "w",
+      ),
+    ).rejects.toThrow("4120 bytes over quota");
+  });
+
   test("precondition failures surface as 412 errors the ingest retry loop recognizes", async () => {
     const s3 = new FakeS3();
     const transport = createLineProsDocsR2Transport(s3);
