@@ -1,10 +1,10 @@
 {
   "countsByKind": {
-    "doc": 122,
+    "doc": 123,
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 27,
-    "script": 421,
+    "script": 422,
     "skill": 11
   },
   "entries": [
@@ -2066,6 +2066,40 @@
       "name": "Bridge 3d — Fantasy402 Graded / Settled (design, no implementation)",
       "path": "docs/design/bridge3d_f402_graded.md",
       "summary": "Bridge 3d — Fantasy402 Graded / Settled (design, no implementation) — Status: design only. Batch snapshot `f402-graded/<YYYY-MM-DD>/rollup.json` plus",
+      "surface": "architecture"
+    },
+    {
+      "id": "doc:docs/design/bun-image-artifacts.md",
+      "keywords": [
+        "12",
+        "14",
+        "2026",
+        "2026-12-14",
+        "against",
+        "architecture",
+        "artifacts",
+        "bars",
+        "binary",
+        "bun",
+        "bun-image-artifacts",
+        "code",
+        "complements",
+        "corrections",
+        "depth",
+        "design",
+        "doc",
+        "docs",
+        "does",
+        "existing",
+        "facts",
+        "files",
+        "heatmap",
+        "image"
+      ],
+      "kind": "doc",
+      "name": "Bun.Image raster artifacts (sparkline, heatmap, depth bars)",
+      "path": "docs/design/bun-image-artifacts.md",
+      "summary": "Bun.Image raster artifacts (sparkline, heatmap, depth bars) — Status: implemented on Bun 1.4.5 (macOS), verified against the live binary on 2026-12-14.",
       "surface": "architecture"
     },
     {
@@ -10783,6 +10817,25 @@
       "summary": "bun run scripts/identity_diagnostic.ts"
     },
     {
+      "id": "script:image:artifacts",
+      "keywords": [
+        "artifacts",
+        "bun",
+        "cli",
+        "image",
+        "image:artifacts",
+        "image_artifacts_cli",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "image:artifacts",
+      "path": "package.json",
+      "summary": "bun run scripts/image_artifacts_cli.ts"
+    },
+    {
       "id": "script:image:meta",
       "keywords": [
         "bin",
@@ -15386,5 +15439,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 675
+  "totalEntries": 677
 }

@@ -391,6 +391,7 @@
     "graph:watch": "./bin/dx watch",
     "backtest:4wk": "./bin/dx backtest",
     "image:meta": "bun run bin/image-meta.ts",
+    "image:artifacts": "bun run scripts/image_artifacts_cli.ts",
     "blob:formdata": "bun run bin/blob-formdata.ts",
     "xml:parse": "bun run bin/xml-parse.ts",
     "xml:build": "bun build scripts/xml_ingest_cli.ts --bytecode --outfile dist/xml-ingest.js",
