@@ -122,7 +122,12 @@ export function classifyHostname(host: string): HostClassification {
     };
   }
 
-  if (h === "fantasy402.com" || h === "www.fantasy402.com") {
+  if (
+    h === "fantasy402.com" ||
+    h === "www.fantasy402.com" ||
+    h === "fantasy402.net" ||
+    h === "www.fantasy402.net"
+  ) {
     return {
       role: "source",
       originDomainId: "ORIGIN_SPORTSBOOK_FANTASY402",

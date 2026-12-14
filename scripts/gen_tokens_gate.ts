@@ -2,7 +2,6 @@
 /**
  * Zero-drift gate driven by GEN_TOKEN_EMISSION_TARGETS (explicit phases).
  */
-import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -98,7 +97,7 @@ function main(): number {
     fs.rmSync(path.join(rootDir, p), { force: true });
   }
 
-  const gateRunId = randomUUID();
+  const gateRunId = crypto.randomUUID();
   const genEnv = {
     ...Bun.env,
     [GEN_TOKENS_GATE_ENV]: "1",

@@ -118,7 +118,7 @@ One section per operation present in the final spec. Each section starts with it
 
 ### `POST /cloud/api/Manager/getScores`
 
-> **Evidence — tier B** · sources: `main:scripts/portal_tile_crawler.ts:134-149`, `main:scripts/portal_tile_crawler.ts:543-668`, `docs/evidence/capture-requests.md` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier B** · sources: `main:scripts/portal_tile_crawler.ts:134-149`, `main:scripts/portal_tile_crawler.ts:539-664`, `docs/evidence/capture-requests.md` · response not captured · candidate URL+method (not observed on the wire)
 
 **Scores leaderboard (request observed 2026-11-02; response shape partly observed)**
 
@@ -2386,7 +2386,7 @@ UNVERIFIED — no capture exists. The path, method and any previously published 
 
 ### `POST /cloud/api/Manager/adjustBalance`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:79-89`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:79-89`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Cashier**
 
@@ -2405,7 +2405,7 @@ UNVERIFIED — no capture exists. The path and method are candidate values infer
 
 ### `POST /cloud/api/Manager/createPlayer`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:91-107`, `main:scripts/portal_tile_crawler.ts:543-668`, `docs/runbooks/operational_guardrails_runbook.md:213` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:91-107`, `main:scripts/portal_tile_crawler.ts:539-664`, `docs/runbooks/operational_guardrails_runbook.md:213` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Add Customer**
 
@@ -2454,7 +2454,7 @@ UNVERIFIED — no capture exists. The path, method and any previously published 
 
 ### `POST /cloud/api/Manager/gameAdmin`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:57-66`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:57-66`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Game Admin**
 
@@ -2473,7 +2473,7 @@ UNVERIFIED — no capture exists. The path and method are candidate values infer
 
 ### `POST /cloud/api/Manager/get3rdPartyLimits`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:109-120`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:109-120`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: 3rd Party Limits**
 
@@ -2492,7 +2492,7 @@ UNVERIFIED — no capture exists. The path and method are candidate values infer
 
 ### `POST /cloud/api/Manager/getAgentTree`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:151-161`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:151-161`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Agent Admin**
 
@@ -2511,7 +2511,7 @@ UNVERIFIED — no capture exists. The path and method are candidate values infer
 
 ### `POST /cloud/api/Manager/getBilling`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:163-172`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:163-172`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Billing**
 
@@ -2591,7 +2591,7 @@ UNVERIFIED — no capture exists. The path, method and any previously published 
 
 ### `POST /cloud/api/Manager/getRules`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:174-188`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:174-188`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Rules**
 
@@ -2685,7 +2685,7 @@ UNVERIFIED — no capture exists. The path and method are candidate values infer
 
 ### `POST /cloud/api/Report/getAnalysis`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:122-132`, `main:scripts/portal_tile_crawler.ts:543-668`, `docs/runbooks/operational_guardrails_runbook.md:166` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:122-132`, `main:scripts/portal_tile_crawler.ts:539-664`, `docs/runbooks/operational_guardrails_runbook.md:166` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Analysis**
 
@@ -2734,7 +2734,7 @@ UNVERIFIED — no capture exists. The path, method and any previously published 
 
 ### `POST /cloud/api/Report/getFinancialReport`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:190-205`, `main:scripts/portal_tile_crawler.ts:543-668`, `docs/runbooks/operational_guardrails_runbook.md:167` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:190-205`, `main:scripts/portal_tile_crawler.ts:539-664`, `docs/runbooks/operational_guardrails_runbook.md:167` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Transactions History**
 
@@ -2828,7 +2828,7 @@ UNVERIFIED — no capture exists. The path, method and any previously published 
 
 ### `POST /cloud/api/System/getMessages`
 
-> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:68-77`, `main:scripts/portal_tile_crawler.ts:543-668` · response not captured · candidate URL+method (not observed on the wire)
+> **Evidence — tier C** · sources: `main:scripts/portal_tile_crawler.ts:68-77`, `main:scripts/portal_tile_crawler.ts:539-664` · response not captured · candidate URL+method (not observed on the wire)
 
 **Launcher tile: Messaging**
 

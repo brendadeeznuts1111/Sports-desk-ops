@@ -140,10 +140,14 @@ fails with `EnvRefUnregisteredError`, (b) registry names listed for this repo wi
 
 These cannot be resolved in code.
 
-1. **`TELEGRAM_BOT_TOKEN` rotation (#672).** The bot API has returned 401 since 2026-12-05. The
-   Actions secret on Sports-desk-ops was last updated 2026-11-04. Copies to update together: the
-   Actions secret, the Mac keychain entry, 1Password, `/opt/sportsdesk-ops/.env`, and any other VPS
-   env copies.
+1. **`TELEGRAM_BOT_TOKEN` rotation (#672).** The bot API has returned 401 since 2026-12-05. On
+   2026-12-13T20:03Z the Actions secret was pointed at the dedicated F402 ticker bot
+   (`F402LiveBetsBot_bot`, private DM) as an interim so CI paging and R2 staleness alerts work
+   again; the ticker runbook documents that bot as ticker-only, so this is a known coupling, not
+   the split. End state: mint a dedicated desk/CI bot (or rotate the old desk bot) and repoint the
+   Actions secret, so rotating the ticker token cannot take CI paging down with it. Copies to
+   update together then: the Actions secret, the Mac keychain entry, 1Password,
+   `/opt/sportsdesk-ops/.env`, and any other VPS env copies.
 2. **Q004 F402 keychain.** Set `f402-password` (and confirm `f402-agent-id`) in the Mac keychain,
    then remove `F402_PASSWORD` and `F402_AGENT_ID` from the box environment.
 3. **Fork PR #1 (`cursor/f402-bun-secrets`)** stays held for Brenda; it moves F402 session storage

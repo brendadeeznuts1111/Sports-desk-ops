@@ -6,7 +6,6 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,7 +96,10 @@ describe("terminal_profile CLI", () => {
   });
 
   test("a missing store is MISSING, not zero profiles", () => {
-    const missing = join(tmpdir(), `no-such-profile-${randomUUID()}.sqlite`);
+    const missing = join(
+      tmpdir(),
+      `no-such-profile-${crypto.randomUUID()}.sqlite`,
+    );
     const { code, out } = run(["--db", missing, "--json"]);
 
     expect(code).toBe(0);

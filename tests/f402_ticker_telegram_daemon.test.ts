@@ -41,6 +41,7 @@ function runDaemon(
       TELEGRAM_TICKER_CHAT_ID: "",
       TELEGRAM_TICKER_WATCH_LOGINS: "",
       F402_AGENT_ID: "",
+      F402_BASE_URL: "",
       BUN_CONFIG_VERBOSE_FETCH: "",
       ...env,
     },
@@ -129,6 +130,36 @@ describeOn("darwin", "linux")("f402_ticker_telegram_daemon CLI", () => {
     );
   });
 
+  test("missing F402_BASE_URL is a usage error naming the env var", () => {
+    const result = runDaemon(["--once"], {
+      TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",
+      F402_AGENT_ID: "AGENT01",
+      TELEGRAM_TICKER_BOT_TOKEN: "dummy",
+      TELEGRAM_TICKER_CHAT_ID: "123",
+    });
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain("no portal: set F402_BASE_URL");
+  });
+
+  test("malformed F402_BASE_URL is refused before any network call", () => {
+    for (const base of [
+      "not-a-url",
+      "ftp://www.fantasy402.net",
+      "https://www.fantasy402.net/foo",
+      "https://www.fantasy402.net/?agent=1",
+    ]) {
+      const result = runDaemon(["--once"], {
+        TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",
+        F402_AGENT_ID: "AGENT01",
+        TELEGRAM_TICKER_BOT_TOKEN: "dummy",
+        TELEGRAM_TICKER_CHAT_ID: "123",
+        F402_BASE_URL: base,
+      });
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr).toContain("F402_BASE_URL must be");
+    }
+  });
+
   test("fixture replay without --dry-run refuses before sending", () => {
     // Standalone refusal case: with credentials configured, --from-body must
     // still refuse. The allowed --dry-run path is covered by its own test below.
@@ -155,6 +186,8 @@ describeOn("darwin", "linux")("f402_ticker_telegram_daemon CLI", () => {
   test("fixture dry-run prints only the watched login's card", () => {
     const result = runDaemon(["--dry-run", "--from-body", fixturePath], {
       TELEGRAM_TICKER_WATCH_LOGINS: "WATCH1",
+      // A trailing slash is normalized to the bare origin, not rejected.
+      F402_BASE_URL: "https://www.fantasy402.net/",
     });
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("would send (wager 9101)");

@@ -37,7 +37,7 @@ describe("readWagerList", () => {
     );
   });
 
-  test("sorts ascending by wager number regardless of wire order", () => {
+  test("preserves artifact order, including an out-of-order tail", () => {
     const shuffled = [
       { WagerNumber: 300 },
       { WagerNumber: 100 },
@@ -45,9 +45,12 @@ describe("readWagerList", () => {
     ];
     expect(
       readWagerList({ LIST: shuffled }).map((wager) => wager.wagerNumber),
-    ).toEqual([100, 200, 300]);
-    const fixtureNumbers = wagers.map((wager) => wager.wagerNumber);
-    expect(fixtureNumbers).toEqual([...fixtureNumbers].sort((a, b) => a - b));
+    ).toEqual([300, 100, 200]);
+    // Same tail the ticket list pins: 231, then 258, then 232, then 230.
+    expect(wagers.map((wager) => wager.wagerNumber)).toEqual([
+      767125863, 767126203, 767126205, 767126231, 767126258, 767126232,
+      767126230,
+    ]);
   });
 
   test("accepts a one-item LIST object from the compact XML shape", () => {

@@ -290,7 +290,7 @@ async function waitForTileSelector(
     } catch {
       // ignore: page may still be navigating; keep polling until deadline
     }
-    await sleep(TILE_POLL_INTERVAL_MS);
+    await Bun.sleep(TILE_POLL_INTERVAL_MS);
   }
   return false;
 }
@@ -362,10 +362,6 @@ function tileSlug(tileName: string): string {
   return tileName.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 }
 
-function sleep(milliseconds: number): Promise<void> {
-  return Bun.sleep(milliseconds);
-}
-
 async function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
@@ -404,7 +400,7 @@ async function waitForPortalRender(
     const title = await readPortalTitle(view);
     const url = view.url;
     if (title !== "" && url.trim() !== "") return true;
-    await sleep(250);
+    await Bun.sleep(250);
   }
   return (await readPortalTitle(view)) !== "" && view.url.trim() !== "";
 }
@@ -588,7 +584,7 @@ async function runLiveCrawl(
           NAVIGATION_TIMEOUT_MS,
           `click(${selector})`,
         );
-        await sleep(TILE_SETTLE_MS);
+        await Bun.sleep(TILE_SETTLE_MS);
         extracted = parseExtractedTileDom(
           await launched.view.evaluate(TILE_EXTRACTION_EXPRESSION),
         );

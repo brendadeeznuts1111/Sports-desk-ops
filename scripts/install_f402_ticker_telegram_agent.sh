@@ -4,7 +4,7 @@
 # The agent runs `scripts/f402_ticker_telegram_daemon.ts` with an explicit 0600 env file
 # (default ~/.local/state/sportsdesk/f402-ticker-telegram.env) carrying:
 #   TELEGRAM_TICKER_BOT_TOKEN, TELEGRAM_TICKER_CHAT_ID,
-#   TELEGRAM_TICKER_WATCH_LOGINS, F402_AGENT_ID
+#   TELEGRAM_TICKER_WATCH_LOGINS, F402_AGENT_ID, F402_BASE_URL
 # The installer creates that file from your interactive shell only when it is missing
 # (prompting without echoing), refuses to install without it, and never prints a value.
 # Nothing calls `op` or the Keychain at runtime; the F402 session is refreshed by the
@@ -100,7 +100,7 @@ validate_target_repo() {
 # Presence check only: prints which keys are set, never their values.
 env_file_missing_keys() {
   local missing=() key
-  for key in TELEGRAM_TICKER_BOT_TOKEN TELEGRAM_TICKER_CHAT_ID TELEGRAM_TICKER_WATCH_LOGINS F402_AGENT_ID; do
+  for key in TELEGRAM_TICKER_BOT_TOKEN TELEGRAM_TICKER_CHAT_ID TELEGRAM_TICKER_WATCH_LOGINS F402_AGENT_ID F402_BASE_URL; do
     grep -qE "^${key}=.+" "${ENV_FILE}" 2>/dev/null || missing+=("${key}")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then printf '%s\n' "${missing[@]}"; fi
@@ -133,19 +133,29 @@ create_env_file() {
   umask 077
   mkdir -p "$(dirname "${ENV_FILE}")"
   tighten_env_dir
-  local token chat_id watch agent_id
+  local token chat_id watch agent_id base_url
   read -rsp "dedicated bot token (hidden): " token; echo
   read -rp "chat id (numeric; --discover-chat prints it): " chat_id
   read -rp "watched logins (comma-separated, e.g. LOGIN1,LOGIN2): " watch
   read -rp "F402 agent id (e.g. YOURAGENT): " agent_id
-  [[ -n "${token}" && -n "${chat_id}" && -n "${watch}" && -n "${agent_id}" ]] || {
-    echo "error: all four values are required; nothing written" >&2; exit 1
+  # The portal origin is required: a wrong default silently 403s every poll
+  # while the session was minted for another host (2026-12-13 incident).
+  read -rp "F402 portal origin [https://www.fantasy402.net]: " base_url
+  base_url="${base_url:-https://www.fantasy402.net}"
+  # Bare origin only: a path or query would be spliced into /cloud/api/... and
+  # poll an endpoint the session was minted for nowhere near (2026-12-13).
+  [[ "${base_url}" =~ ^https?://[^/?#]+$ ]] || {
+    echo "error: F402_BASE_URL must be a bare http(s) origin (no path or query); nothing written" >&2; exit 1
+  }
+  [[ -n "${token}" && -n "${chat_id}" && -n "${watch}" && -n "${agent_id}" && -n "${base_url}" ]] || {
+    echo "error: all five values are required; nothing written" >&2; exit 1
   }
   {
     printf 'TELEGRAM_TICKER_BOT_TOKEN=%s\n' "${token}"
     printf 'TELEGRAM_TICKER_CHAT_ID=%s\n' "${chat_id}"
     printf 'TELEGRAM_TICKER_WATCH_LOGINS=%s\n' "${watch}"
     printf 'F402_AGENT_ID=%s\n' "${agent_id}"
+    printf 'F402_BASE_URL=%s\n' "${base_url}"
   } > "${ENV_FILE}"
   chmod 0600 "${ENV_FILE}"
   echo "wrote ${ENV_FILE} (0600); values were not printed"
@@ -156,7 +166,7 @@ require_env_file() {
     echo "error: ${ENV_FILE} is missing" >&2
     echo "  create it: scripts/install_f402_ticker_telegram_agent.sh install --create-env" >&2
     echo "  or by hand at 0600 with TELEGRAM_TICKER_BOT_TOKEN, TELEGRAM_TICKER_CHAT_ID," >&2
-    echo "  TELEGRAM_TICKER_WATCH_LOGINS, F402_AGENT_ID (see docs/runbooks/f402_ticker_telegram.md)" >&2
+    echo "  TELEGRAM_TICKER_WATCH_LOGINS, F402_AGENT_ID, F402_BASE_URL (see docs/runbooks/f402_ticker_telegram.md)" >&2
     exit 1
   }
   chmod 0600 "${ENV_FILE}"
@@ -234,7 +244,24 @@ cmd_install() {
     echo "  load: launchctl bootstrap gui/${uid} ${target_plist}"
   else
     launchctl bootout "gui/${uid}/${LABEL}" 2>/dev/null || true
-    launchctl bootstrap "gui/${uid}" "${target_plist}"
+    # launchd answers EIO ("Bootstrap failed: 5: Input/output error") when the
+    # job is bootstrapped in the same breath as its bootout — observed twice on
+    # 2026-12-13, and each time it left the desk with no watcher loaded. Retry,
+    # then fail loudly rather than report an install that is not running.
+    local attempt err
+    for attempt in 1 2 3 4 5; do
+      if err="$(launchctl bootstrap "gui/${uid}" "${target_plist}" 2>&1)"; then break; fi
+      if [[ "${attempt}" -eq 5 ]]; then
+        echo "error: launchctl bootstrap failed after ${attempt} attempts: ${err}" >&2
+        echo "  the agent is NOT loaded; re-run 'install' or 'launchctl bootstrap gui/${uid} ${target_plist}'" >&2
+        exit 1
+      fi
+      sleep "${attempt}"
+    done
+    launchctl print "gui/${uid}/${LABEL}" >/dev/null 2>&1 || {
+      echo "error: ${LABEL} is not loaded after bootstrap; check plutil -lint ${target_plist}" >&2
+      exit 1
+    }
     echo "installed: ${target_plist}"
   fi
   echo "logs: tail -f ${REPO_PATH}/scratch/f402-ticker-telegram.stderr.log"

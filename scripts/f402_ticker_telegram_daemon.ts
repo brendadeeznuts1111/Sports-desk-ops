@@ -75,7 +75,7 @@ const HELP = [
   "  --test-send          send one test card to the configured chat and exit",
   "",
   `Telegram env: ${TELEGRAM_TICKER_BOT_TOKEN_ENV}, ${TELEGRAM_TICKER_CHAT_ID_ENV} (0600 env file or dx exec --with telegram).`,
-  "F402 auth: a session file (bun run session:login), F402_SESSION_FILE or F402_REPLAY_PROXY_URL.",
+  "F402 auth: F402_BASE_URL (portal origin), a session file (bun run session:login), F402_SESSION_FILE or F402_REPLAY_PROXY_URL.",
   "",
   "Exit codes: 0 ok, 1 poll/send failure, 2 usage/config.",
 ].join("\n");
@@ -83,6 +83,27 @@ const HELP = [
 function usage(message: string): never {
   console.error(`f402-ticker-telegram: ${message}\n\n${HELP}`);
   process.exit(2);
+}
+
+/**
+ * Normalizes `F402_BASE_URL` and refuses anything richer than scheme://host:port.
+ * A path or query would be spliced into `/cloud/api/...`, polling an endpoint the
+ * session was never minted for, so it fails here instead of half-working.
+ */
+function parseBareOrigin(raw: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    usage("F402_BASE_URL must be a valid http(s) origin");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    usage("F402_BASE_URL must be a valid http(s) origin");
+  }
+  if (parsed.pathname !== "/" || parsed.search !== "" || parsed.hash !== "") {
+    usage("F402_BASE_URL must be a bare origin (no path, query, or fragment)");
+  }
+  return parsed;
 }
 
 const { values } = (() => {
@@ -345,13 +366,19 @@ async function main(): Promise<number> {
     usage("no agent: set F402_AGENT_ID");
   }
 
+  // The portal origin is explicit: defaulting it silently is how the ticker ran
+  // against a host that returns HTTP 403 while the session was minted for a
+  // different one (2026-12-13 unauthorized loop). Fail before any network call.
+  const baseUrl = (Bun.env.F402_BASE_URL ?? "").trim();
+  if (baseUrl === "" && fromBody === undefined) {
+    usage("no portal: set F402_BASE_URL (e.g. https://www.fantasy402.net)");
+  }
+  // A bare origin is the only accepted shape; the parsed origin also drops a
+  // trailing slash, so the probe never builds a double-slash URL.
+  const portalOrigin = baseUrl === "" ? "" : parseBareOrigin(baseUrl).origin;
+
   const sessionProbe =
-    fromBody === undefined
-      ? new SessionProbe(
-          agentId,
-          (Bun.env.F402_BASE_URL ?? "").trim() || "https://www.fantasy402.com",
-        )
-      : null;
+    fromBody === undefined ? new SessionProbe(agentId, portalOrigin) : null;
   const probe =
     fromBody !== undefined
       ? fixtureProbe(fromBody)

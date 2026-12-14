@@ -2,6 +2,8 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+import { resolveF402Origin } from "./f402_origin.ts";
+
 export class F402WebLogFetchError extends Error {
   constructor(message: string) {
     super(message);
@@ -301,11 +303,10 @@ export async function fetchWebLog(options: {
   if (options.token === "0" || options.token.length < MIN_TOKEN_LENGTH) {
     throw new F402WebLogFetchError("invalid F402 bearer token");
   }
-  const base = (
-    options.baseUrl ??
-    Bun.env.F402_BASE_URL ??
-    "https://fantasy402.com"
-  ).replace(/\/+$/, "");
+  const base = (options.baseUrl ?? resolveF402Origin(Bun.env)).replace(
+    /\/+$/,
+    "",
+  );
   const url = `${base}/cloud/api/Manager/getWebLog`;
   const body = buildWebLogFormFields(options.request);
   const headers: Record<string, string> = {

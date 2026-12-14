@@ -15,6 +15,17 @@ aggregate on purpose — that pipeline strips login and legs for the public R2/W
 this one sends the raw row to your own chat. Sentinel rows (`ALERT` mirrors, `BLOCKED`,
 `NON_SPORTS_DROP`) never alert, so a ticket fires exactly once, on its real row.
 
+## Repo-level secrets (current state, 2026-12-13)
+
+The daemon reads `TELEGRAM_TICKER_*` from its 0600 env file; it never touches the
+repo secrets. But the Actions secrets `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` on
+Sports-desk-ops currently point at **this bot** (set 2026-12-13T20:03Z), so CI failure
+pages and `r2-staleness-alert` arrive in this bot's private DM. That was the
+expedient unblock while the desk bot token returned 401 (#672), not the split this
+runbook describes: rotating this token now breaks CI paging and R2 alerting with it.
+The end state is a dedicated CI/R2 bot (or the rotated desk bot), with those two
+secrets pointed back at it.
+
 | Piece                                                                         | Path                                                                                |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Pure core (watch filter, dedupe, formatter, sender)                           | `lib/f402_ticker_telegram.ts`                                                       |
@@ -56,6 +67,7 @@ bun --env-file ~/.local/state/sportsdesk/f402-ticker-telegram.env run \
 #   TELEGRAM_TICKER_CHAT_ID=123456789
 #   TELEGRAM_TICKER_WATCH_LOGINS=LOGIN1,LOGIN2
 #   F402_AGENT_ID=<your agent, e.g. YOURAGENT>
+#   F402_BASE_URL=https://www.fantasy402.net  # portal origin the session was minted for
 # optional: TELEGRAM_TICKER_INTERVAL_MS=5000
 
 ENV=~/.local/state/sportsdesk/f402-ticker-telegram.env

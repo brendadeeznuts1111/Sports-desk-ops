@@ -21,6 +21,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { decodeF402BearerWindow } from "./f402_jwt.ts";
+import { resolveF402Origin } from "./f402_origin.ts";
 
 export interface F402Session {
   /** Raw Cookie header value. Never log this field. */
@@ -232,9 +233,9 @@ export async function refreshF402Session(
       "F402 live login disabled (set F402_LIVE_LOGIN=1 to allow one WebView login)",
     );
   }
-  const baseUrl = (
-    env["F402_BASE_URL"]?.trim() || "https://www.fantasy402.com"
-  ).replace(/\/$/, "");
+  // Never default to a plausible host: a session minted for one origin and
+  // used against the other 403s every poll (2026-12-13).
+  const baseUrl = resolveF402Origin(env);
   const { authenticateWithWebView } =
     await import("../scripts/evidence_capture.ts");
   const { resolveLoginConfig } = await import("../scripts/capture/ops.ts");
