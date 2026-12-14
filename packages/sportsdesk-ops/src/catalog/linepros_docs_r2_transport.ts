@@ -45,7 +45,7 @@ function isPreconditionFailure(error: unknown): boolean {
   return false;
 }
 
-function manifestGeneration(text: string): number {
+function manifestGeneration(text: string): number | null {
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed === "object" && parsed !== null) {
@@ -55,9 +55,9 @@ function manifestGeneration(text: string): number {
       }
     }
   } catch {
-    // ignore: malformed manifest body yields generation 0; CAS is still guarded by the ETag
+    // ignore: the caller reports an unparsable manifest as unreadable
   }
-  return 0;
+  return null;
 }
 
 /** Adapts the signed R2 S3 client; a 412 surfaces as an error the ingest retry loop recognizes. */
@@ -68,11 +68,15 @@ export function createLineProsDocsR2Transport(
     async headManifest(key) {
       const etag = await s3.headEtag(key);
       if (etag === null) return { etag: null, generationU32: 0 };
-      let generationU32 = 0;
-      try {
-        generationU32 = manifestGeneration(await s3.file(key).text());
-      } catch {
-        generationU32 = 0;
+      // An existing manifest whose body cannot be read must NOT read as generation 0: that
+      // would let a transient GET failure / unreadable body overwrite generation N with 1
+      // using the current ETag. Propagate the failure so the ingest aborts instead.
+      const text = await s3.file(key).text();
+      const generationU32 = manifestGeneration(text);
+      if (generationU32 === null) {
+        throw new Error(
+          `manifest ${key} exists (etag ${etag}) but has no readable generationU32`,
+        );
       }
       return { etag, generationU32 };
     },
@@ -150,6 +154,11 @@ export function createMemoryR2CasTransport(): {
       const generation = manifestGeneration(
         new TextDecoder().decode(bodyBytes),
       );
+      if (generation === null) {
+        throw new Error(
+          `memory manifest ${manifestKey} has no readable generationU32`,
+        );
+      }
       state.manifestKey = manifestKey;
       state.manifestBytes = new Uint8Array(bodyBytes);
       state.generationU32 = generation;

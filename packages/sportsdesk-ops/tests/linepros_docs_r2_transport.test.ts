@@ -91,7 +91,7 @@ function manifestBody(generationU32: number): Uint8Array {
 }
 
 describe("LinePros R2 transport adapter", () => {
-  test("headManifest reads ETag and generation, tolerating unreadable bodies", async () => {
+  test("headManifest reads ETag and generation; unreadable bodies reject", async () => {
     const s3 = new FakeS3();
     const transport = createLineProsDocsR2Transport(s3);
     expect(await transport.headManifest(LINEPROS_MANIFEST_KEY)).toEqual({
@@ -107,9 +107,26 @@ describe("LinePros R2 transport adapter", () => {
       generationU32: 7,
     });
     s3.objects.set(LINEPROS_MANIFEST_KEY, { etag: '"bad"', body: "not json" });
+    await expect(transport.headManifest(LINEPROS_MANIFEST_KEY)).rejects.toThrow(
+      /no readable generationU32/,
+    );
+    s3.objects.set(LINEPROS_MANIFEST_KEY, {
+      etag: '"gen-7"',
+      body: JSON.stringify({ generationU32: 7 }),
+    });
+    const realFile = s3.file.bind(s3);
+    s3.file = () => ({
+      text: async () => {
+        throw new Error("transient GET failed");
+      },
+    });
+    await expect(transport.headManifest(LINEPROS_MANIFEST_KEY)).rejects.toThrow(
+      "transient GET failed",
+    );
+    s3.file = realFile;
     expect(await transport.headManifest(LINEPROS_MANIFEST_KEY)).toEqual({
-      etag: '"bad"',
-      generationU32: 0,
+      etag: '"gen-7"',
+      generationU32: 7,
     });
   });
 

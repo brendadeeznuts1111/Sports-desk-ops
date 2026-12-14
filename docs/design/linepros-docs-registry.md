@@ -98,7 +98,9 @@ Real `docs.linepros.com` + mock R2 transport:
 Transport behavior: `headManifest` reads ETag via `headEtag` and `generationU32` from the existing manifest
 body; first publish sends `If-None-Match: *`, updates send `If-Match: <etag>` through
 `writeWithMetadata`; `R2PreconditionFailedError` becomes a `412 PreconditionFailed` error that the
-ingest retry loop recognizes; chunks are written with `application/octet-stream`.
+ingest retry loop recognizes; chunks are written with `application/octet-stream`. If an existing
+manifest's ETag is present but its body cannot be read, `headManifest` throws rather than reporting
+generation 0, so a transient GET failure cannot reset publication history.
 
 ```sh
 bun run linepros:docs:ingest                # publish to R2 (needs R2 creds: R2_ACCESS_KEY_ID,
