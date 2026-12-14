@@ -374,9 +374,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.spawnSync",
     evidence: [
       "test:lib/wagers_capture_config.test.ts",
+      "test:packages/sportsdesk-ops/tests/linepros_docs_r2_transport.test.ts",
       "test:tests/agent_guards.test.ts",
       "test:tests/agent_text.test.ts",
-      "test:tests/ansi_color.test.ts",
     ],
   },
   {
@@ -762,9 +762,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.TOML",
     evidence: [
       "surface:TOML",
+      "test:packages/sportsdesk-ops/tests/linepros_docs_r2_transport.test.ts",
       "test:tests/bun_builtin_replacements.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
-      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -1049,9 +1049,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.CryptoHasher",
     evidence: [
       "test:lib/live_provenance.test.ts",
+      "test:packages/sportsdesk-ops/tests/linepros_docs_r2_ingest.test.ts",
+      "test:packages/sportsdesk-ops/tests/linepros_docs_r2_transport.test.ts",
       "test:scripts/r2_manifest_cas_promote.test.ts",
-      "test:tests/board_projection_sqlite.test.ts",
-      "test:tests/bun_runtime_contracts.test.ts",
     ],
   },
   {
@@ -1638,9 +1638,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.env",
     evidence: [
       "test:lib/wagers_capture_config.test.ts",
+      "test:packages/sportsdesk-ops/tests/linepros_docs_r2_transport.test.ts",
       "test:scripts/gslive_wagers_by_state.test.ts",
       "test:scripts/wagers_by_state_history.test.ts",
-      "test:tests/agent_guards.test.ts",
     ],
   },
   {
