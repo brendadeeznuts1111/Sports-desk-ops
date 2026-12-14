@@ -52,6 +52,7 @@ import {
   parseDateFilterBy,
   requireManagerSession,
   resolvePartner118Leg,
+  rowStateField,
   sessionGateFromEnv,
   stateLabel,
   type DateFilterBy,
@@ -1324,9 +1325,10 @@ export function toLiveWagerLegs(wagers: readonly LiveWager[]): LiveLegProfile {
   const gradeField = bestField(objects, GRADE_FIELD_CANDIDATES);
 
   const legs = objects.map((object, index) => {
-    const resolved = resolveLiveState(object[stateField]);
+    const field = rowStateField(object, stateField);
+    const resolved = resolveLiveState(object[field]);
     const partnerLeg =
-      stateField === "state" && String(object.partnerID) === "118"
+      field === "state" && String(object.partnerID) === "118"
         ? resolvePartner118Leg(object)
         : null;
     return {

@@ -8,9 +8,12 @@ import {
   joinPendingToGSLiveTicker,
 } from "../lib/wager_integrity.ts";
 import { customerRowsFromLiveCaptures } from "../lib/customer_source_rows.ts";
+import { tallyRows } from "../scripts/fetch-bet-tally.ts";
+import { betTickerFile, liveTickerFile } from "../lib/live_wagers.ts";
 import {
   classifyR2Report,
   fetchLiveFeedObject,
+  inspectR2Report,
 } from "../lib/live_feed_source.ts";
 import {
   buildLiveWagerReport,
@@ -98,6 +101,38 @@ const straight = {
 };
 
 describe("Partner 118 lifecycle through the report builder", () => {
+  test("reads each lifecycle even when the most common field is a display label", () => {
+    const input = [
+      { ...straight, state: 1, State: "win", betGroupResult: null },
+      { ...straight, ticketNumber: "43", state: 2, isWin: 1, result: "1.20" },
+      { partnerID: "119", ticketNumber: "44", State: 2, result: "-2" },
+      { ticketNumber: "45", State: "push", result: 0 },
+      { ticketNumber: "46", status: "cancel", result: 0 },
+    ];
+    const rows = toLiveWagers(input);
+    const expected = ["pending", "win", "lose", "push", "cancel"];
+    expect(rows.map((r) => r.state)).toEqual(expected);
+    expect(toLiveWagerLegs(rows).legs.map((l) => l.state)).toEqual(expected);
+    expect(tallyRows(input).counts).toEqual({
+      pending: 1,
+      win: 1,
+      lose: 1,
+      push: 1,
+      cancel: 1,
+    });
+    const report = buildLiveWagerReport(rows, window);
+    expect(report.quality.numericStateCodes).toEqual([1, 2]);
+    expect(report.states.map((r) => r.state)).toEqual(expected);
+  });
+  test("a display label cannot bypass the per-leg sign check", () => {
+    const mixed = [
+      { State: "win" },
+      { State: "win" },
+      { ...straight, State: "win", state: 2, isWin: 1, result: "-1.00" },
+    ];
+    expect(() => toLiveWagers(mixed)).toThrow(ERR_SD_RESULT_SIGN_MISMATCH);
+    expect(() => tallyRows(mixed)).toThrow(ERR_SD_RESULT_SIGN_MISMATCH);
+  });
   test("preserves pending, both signs of completed tickets, zero and unclassified cashout", () => {
     const rows = toLiveWagers([
       {
@@ -276,6 +311,24 @@ describe("live pending and ticker identity", () => {
 
 describe("R2 report presence", () => {
   const key = "live-bets/latest.json";
+  test("accepts a complete empty ticker capture but never an incomplete or ambiguous one", () => {
+    const name = "live-wagers/latest.json";
+    const full = liveTickerFile({ LIST: [] }, window.capturedAt);
+    expect(classifyR2Report(name, full)).toEqual({
+      status: "VERIFIED_ZERO",
+      recordCount: 0,
+    });
+    for (const doc of [
+      { LIST: [] },
+      betTickerFile({ LIST: [] }, window.capturedAt),
+      { ...full, partial: true },
+      { ...full, _meta: { complete: false } },
+      { ...full, _meta: { totalCount: 2 } },
+      { ...full, wagers: [{ WagerNumber: 1 }] },
+    ]) {
+      expect(classifyR2Report(name, doc).status).toBe("UNAVAILABLE");
+    }
+  });
   test("distinguishes returned sample rows from a verified complete zero", () => {
     expect(
       classifyR2Report(key, {
@@ -300,6 +353,42 @@ describe("R2 report presence", () => {
       }).status,
     ).toBe("UNAVAILABLE");
   });
+  test("retains sampled, full and unknown coverage without inventing a population", () => {
+    const games = [{ ticketNumber: "42" }];
+    const presence = { status: "VERIFIED_DATA", recordCount: 1 } as const;
+    expect(
+      inspectR2Report(key, {
+        games,
+        _meta: { complete: false, totalCount: 20, returnedCount: 1 },
+      }),
+    ).toEqual({ presence, complete: false, totalCount: 20 });
+    expect(inspectR2Report(key, { games, _meta: { totalCount: 2 } })).toEqual({
+      presence,
+      complete: false,
+      totalCount: 2,
+    });
+    expect(inspectR2Report(key, { games, _meta: { complete: true } })).toEqual({
+      presence,
+      complete: true,
+      totalCount: 1,
+    });
+    expect(inspectR2Report(key, { games, pendingCount: 1 })).toEqual({
+      presence,
+      complete: null,
+      totalCount: null,
+    });
+    expect(inspectR2Report(key, {})).toMatchObject({
+      complete: null,
+      totalCount: null,
+    });
+    expect(
+      inspectR2Report(key, { games: [], _meta: { complete: true } }),
+    ).toEqual({
+      presence: { status: "VERIFIED_ZERO", recordCount: 0 },
+      complete: true,
+      totalCount: 0,
+    });
+  });
   test("missing data, unverified zero, wrong envelopes and inconsistent metadata never verify", () => {
     for (const doc of [
       null,
@@ -314,6 +403,15 @@ describe("R2 report presence", () => {
       { games: [], _meta: { complete: true }, error: "refused" },
       { games: [], _meta: { complete: true }, e: 1 },
       { games: [{ ticketNumber: 42 }], _meta: { returnedCount: 2 } },
+      {
+        games: [{ ticketNumber: 42 }],
+        _meta: { complete: true },
+        partial: true,
+      },
+      { games: [{ ticketNumber: 42 }], pendingCount: 0 },
+      { games: [{ ticketNumber: 42 }], _meta: { complete: "true" } },
+      { games: [], rows: [{ ticketNumber: 42 }], _meta: { complete: true } },
+      { games: [], ok: false, _meta: { complete: true } },
     ]) {
       expect(classifyR2Report(key, doc).status).toBe("UNAVAILABLE");
     }
@@ -344,6 +442,8 @@ describe("R2 report presence", () => {
       status: "VERIFIED_DATA",
       recordCount: 1,
     });
+    expect(fetched.complete).toBeNull();
+    expect(fetched.totalCount).toBeNull();
     for (const fetchImpl of [
       async () => new Response("denied", { status: 403 }),
       async () => new Response("<html>"),

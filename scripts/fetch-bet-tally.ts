@@ -105,7 +105,16 @@ export {
   isDateFilterBy,
 } from "../lib/plive_date_filter.ts";
 
-const STATE_FIELD_CANDIDATES = ["state", "status", "betState", "betStatus"];
+const STATE_FIELD_CANDIDATES = [
+  "state",
+  "status",
+  "betState",
+  "betStatus",
+  "State",
+  "Status",
+  "BetState",
+  "BetStatus",
+];
 
 export const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -315,20 +324,35 @@ const rowSchema = z.record(z.string(), z.unknown());
 
 /** Pick the field the rows actually carry, not just the first row's. */
 export function selectStateField(rows: readonly unknown[]): string {
-  let best = "state";
-  let bestScore = -1;
-  for (const field of STATE_FIELD_CANDIDATES) {
-    let score = 0;
-    for (const row of rows) {
-      const parsed = rowSchema.safeParse(row);
-      if (parsed.success && parsed.data[field] !== undefined) score += 1;
+  const scores = new Uint32Array(STATE_FIELD_CANDIDATES.length);
+  for (const row of rows) {
+    const parsed = rowSchema.safeParse(row);
+    if (!parsed.success) continue;
+    for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+      if (parsed.data[field] !== undefined)
+        scores[index] = (scores[index] ?? 0) + 1;
     }
+  }
+  let best = "state";
+  let bestScore = 0;
+  for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+    const score = scores[index] ?? 0;
     if (score > bestScore) {
       best = field;
       bestScore = score;
     }
   }
   return best;
+}
+
+/** Mixed exports may also carry a display label. The raw lifecycle takes precedence. */
+export function rowStateField(
+  row: Readonly<Record<string, unknown>>,
+  preferred: string,
+): string {
+  if (String(row.partnerID) === "118" && row.state != null) return "state";
+  if (row[preferred] != null) return preferred;
+  return STATE_FIELD_CANDIDATES.find((key) => row[key] != null) ?? preferred;
 }
 
 function resultCents(value: unknown): number | null {
@@ -392,9 +416,10 @@ export function resolvePartner118Leg(row: Readonly<Record<string, unknown>>): {
 }
 
 /** Map one state cell to a label. Numeric codes resolve through the observed map. */
-export function stateLabel(row: unknown, field: string): string {
+export function stateLabel(row: unknown, preferred: string): string {
   const parsed = rowSchema.safeParse(row);
   if (!parsed.success) return "(non-object row)";
+  const field = rowStateField(parsed.data, preferred);
   const value = parsed.data[field];
   if (value === undefined || value === null) return "(missing)";
   // Partner 118's lifecycle code is a different field from the generic outcome enumeration.

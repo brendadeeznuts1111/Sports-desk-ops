@@ -13,6 +13,10 @@ import { resolveR2ProbeTransport } from "./r2_probe_fetch.ts";
 import { R2_PUBLIC_BASE } from "./r2_staleness.ts";
 import { isRecord } from "./shared_primitives.ts";
 import {
+  BET_TICKER_OPERATION,
+  LIVE_TICKER_SOURCE_PREFIX,
+} from "./live_wagers.ts";
+import {
   ERR_SD_R2_REPORT_UNAVAILABLE,
   WagerIntegrityError,
 } from "./wager_integrity.ts";
@@ -23,23 +27,63 @@ export type R2ReportPresence =
   | { readonly status: "EMPTY_OBJECT"; readonly recordCount: 0 }
   | { readonly status: "UNAVAILABLE"; readonly reason: string };
 
+export interface ReportInspection {
+  readonly presence: R2ReportPresence;
+  /** Unknown when the publisher provides no trustworthy coverage signal. */
+  readonly complete: boolean | null;
+  readonly totalCount: number | null;
+}
+
 /** Presence refers to the returned rows only. A sample with no rows cannot prove zero. */
-export function classifyR2Report(key: string, doc: unknown): R2ReportPresence {
-  const unavailable = (reason: string): R2ReportPresence => ({
-    status: "UNAVAILABLE",
-    reason,
+export function inspectR2Report(key: string, doc: unknown): ReportInspection {
+  const unavailable = (reason: string): ReportInspection => ({
+    presence: { status: "UNAVAILABLE", reason },
+    complete: null,
+    totalCount: null,
   });
   if (isRecord(doc) && Object.keys(doc).length === 0)
-    return { status: "EMPTY_OBJECT", recordCount: 0 };
+    return {
+      presence: { status: "EMPTY_OBJECT", recordCount: 0 },
+      complete: null,
+      totalCount: null,
+    };
   const envelope = isRecord(doc) ? doc : {};
   const meta = isRecord(envelope._meta) ? envelope._meta : {};
+  const ticker = key.startsWith("live-wagers/");
+  const pending = key.startsWith("live-bets/");
   if (
     envelope.error ||
+    envelope.ok === false ||
     envelope.success === false ||
     meta.live === false ||
     (envelope.e != null && envelope.e !== 0 && envelope.e !== "0")
   )
     return unavailable("Report refused or offline");
+  if (
+    (envelope._meta !== undefined && !isRecord(envelope._meta)) ||
+    (meta.complete !== undefined && typeof meta.complete !== "boolean") ||
+    (envelope.partial !== undefined && typeof envelope.partial !== "boolean") ||
+    (envelope.complete !== undefined && typeof envelope.complete !== "boolean")
+  )
+    return unavailable("Invalid coverage metadata");
+
+  // The stream bridge also uses betTickerFile for a bounded replay. Only the
+  // liveTickerFile provenance identifies a direct full-window read.
+  const directTicker =
+    ticker &&
+    envelope.schemaVersion === 1 &&
+    Array.isArray(envelope.LIST) &&
+    envelope.partial === false &&
+    typeof envelope.observedAt === "string" &&
+    Number.isFinite(Date.parse(envelope.observedAt)) &&
+    envelope.source ===
+      `${LIVE_TICKER_SOURCE_PREFIX}${BET_TICKER_OPERATION}@${envelope.observedAt}`;
+  const full = meta.complete === true || directTicker;
+  const partial =
+    meta.complete === false ||
+    envelope.partial === true ||
+    envelope.complete === false;
+  if (full && partial) return unavailable("Conflicting coverage metadata");
   let count: unknown;
   if (key.startsWith("gslive-tally/") && envelope.kind === "gslive-tally") {
     count = envelope.rowCount;
@@ -63,51 +107,67 @@ export function classifyR2Report(key: string, doc: unknown): R2ReportPresence {
       legs += row.legs;
     }
     if (count !== legs) return unavailable("Inconsistent leg counts");
-  } else {
+  } else if (ticker || pending) {
+    if (
+      (ticker && envelope.LIST != null && envelope.wagers != null) ||
+      (pending && envelope.games != null && envelope.rows != null)
+    )
+      return unavailable("Ambiguous report rows");
     const rows = Array.isArray(doc)
       ? doc
-      : key.startsWith("live-wagers/")
+      : ticker
         ? (envelope.LIST ?? envelope.wagers)
-        : key.startsWith("live-bets/")
-          ? (envelope.games ?? envelope.rows)
-          : undefined;
+        : (envelope.games ?? envelope.rows);
     if (
       !Array.isArray(rows) ||
       !rows.every((row) => isRecord(row) && Object.keys(row).length > 0)
     )
       return unavailable("Missing or malformed report rows");
     count = rows.length;
-  }
+  } else return unavailable("Unrecognized report shape");
   if (
     typeof count !== "number" ||
     !Number.isSafeInteger(count) ||
     count < 0 ||
+    (pending &&
+      envelope.pendingCount !== undefined &&
+      envelope.pendingCount !== count) ||
     (meta.returnedCount !== undefined && meta.returnedCount !== count) ||
     (meta.totalCount !== undefined &&
       (typeof meta.totalCount !== "number" ||
         !Number.isSafeInteger(meta.totalCount) ||
         meta.totalCount < count ||
-        (meta.complete === true && meta.totalCount !== count)))
+        (full && meta.totalCount !== count)))
   ) {
     return unavailable("Inconsistent report counts");
   }
-  if (count > 0) return { status: "VERIFIED_DATA", recordCount: count };
-  if (
-    meta.complete !== true ||
-    envelope.partial === true ||
-    envelope.complete === false ||
-    (envelope.pendingCount !== undefined && envelope.pendingCount !== 0)
-  ) {
+  if (count === 0 && !full) {
     return unavailable("Zero rows without verified coverage");
   }
-  return { status: "VERIFIED_ZERO", recordCount: 0 };
+  const totalCount =
+    typeof meta.totalCount === "number" ? meta.totalCount : full ? count : null;
+  return {
+    presence:
+      count === 0
+        ? { status: "VERIFIED_ZERO", recordCount: 0 }
+        : { status: "VERIFIED_DATA", recordCount: count },
+    complete: full
+      ? true
+      : partial || (totalCount !== null && totalCount > count)
+        ? false
+        : null,
+    totalCount,
+  };
 }
 
-export interface LiveFeedObject {
+export function classifyR2Report(key: string, doc: unknown): R2ReportPresence {
+  return inspectR2Report(key, doc).presence;
+}
+
+export interface LiveFeedObject extends ReportInspection {
   readonly key: string;
   readonly url: string;
   readonly doc: unknown;
-  readonly presence: R2ReportPresence;
   /** The payload's own observation time (`observedAt`, else `capturedAt`), or null. */
   readonly observedAtIso: string | null;
   readonly fetchedAtIso: string;
@@ -160,13 +220,13 @@ export async function fetchLiveFeedObject(
 ): Promise<LiveFeedObject> {
   const base = (options.baseUrl ?? R2_PUBLIC_BASE).replace(/\/$/, "");
   const url = `${base}/${key.replace(/^\//, "")}`;
-  const fetchImpl = await resolveLiveFeedFetch(options.fetchImpl);
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
     options.timeoutMs ?? 5_000,
   );
   try {
+    const fetchImpl = await resolveLiveFeedFetch(options.fetchImpl);
     const response = await fetchImpl(url, {
       headers: { accept: "application/json" },
       signal: controller.signal,
@@ -191,7 +251,7 @@ export async function fetchLiveFeedObject(
       key,
       url,
       doc,
-      presence: classifyR2Report(key, doc),
+      ...inspectR2Report(key, doc),
       observedAtIso: observedAtOf(doc),
       fetchedAtIso: new Date().toISOString(),
       bytes: text.length,
