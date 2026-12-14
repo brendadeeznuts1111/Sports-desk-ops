@@ -1,0 +1,81 @@
+# LinePros public documentation ingest.
+# The published manifest records the SHA-256 of this file. Comments are not
+# part of the parsed value. discover_library stays off: the library root is
+# not fetched unless a caller opts in, and opted-in books are recorded as
+# slug/url only.
+
+library_url = "https://docs.linepros.com/"
+discover_library = false
+
+[fetch]
+# Manager Tools export measured 2026-12-14: 7,533,278 bytes
+# (sha256 50f8a8d8cd6be9cbe43d66f3671d391031b6b6c2507fc5fc6654db15f473c9d4).
+# 16 MiB is a little over twice that page. The reader aborts the stream as
+# soon as the cap is crossed.
+max_html_bytes = 16777216
+# AbortSignal.timeout covers response headers and the entire body read.
+timeout_ms = 60000
+
+[publish]
+manifest_key = "manifests/linepros-docs/latest"
+chunk_bytes = 65536
+cas_max_retries = 3
+
+[[books]]
+slug = "manager-tools-users-guide"
+group = "GSLIVE"
+url = "https://docs.linepros.com/books/manager-tools-users-guide.html"
+
+[[books.anchors]]
+id = "chapter-33"
+role = "player_profiles_and_limits"
+
+[[books.anchors]]
+id = "page-146"
+role = "global_blocking"
+
+[[books.anchors]]
+id = "page-147"
+role = "detailed_market_and_event_limits"
+
+[[books.anchors]]
+id = "page-156"
+role = "vigorish_and_pricing"
+
+[[books.anchors]]
+id = "page-157"
+role = "sub_agent_profile_propagation"
+
+[[books.anchors]]
+id = "page-161"
+role = "bulk_profile_changes"
+
+[[books.anchors]]
+id = "page-311"
+role = "last_bets_wager_profile_lookup"
+
+[[books.anchors]]
+id = "page-453"
+role = "player_reports"
+
+[[books.anchors]]
+id = "page-454"
+role = "bot_detection_reports"
+
+[[books.anchors]]
+id = "page-455"
+role = "bettor_reports"
+
+[[books.anchors]]
+id = "page-456"
+role = "weekly_player_reports"
+
+[[books]]
+slug = "pam-manual-v2"
+group = "GSLIVE"
+url = "https://docs.linepros.com/books/pam-manual-v2.html"
+
+[[books]]
+slug = "create-an-issue"
+group = "OPS"
+url = "https://docs.linepros.com/books/create-an-issue.html"
