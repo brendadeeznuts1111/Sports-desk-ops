@@ -170,7 +170,7 @@ describe("createF402ReplayTransport", () => {
       );
       await withoutToken.close();
     } finally {
-      stub.stop(true);
+      await stub.stop(true);
     }
     expect(seen).toHaveLength(2);
     expect(seen[0]?.get("x-replay-proxy-token")).toBe(

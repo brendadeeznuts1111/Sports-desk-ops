@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "metric": "hardcoded-loopback-literals",
-  "total": 141,
+  "total": 143,
   "files": {
     "bin/blob-formdata.ts": 1,
     "bin/bun_pr_cli.ts": 1,
@@ -52,6 +52,7 @@
     "scripts/diff-bun-docs-vs-types.ts": 2,
     "scripts/dx_run_control.ts": 10,
     "scripts/f402_bet_ticker_bridge3a.ts": 1,
+    "scripts/f402_replay_proxy.ts": 2,
     "scripts/f402_weblog_bridge.ts": 1,
     "scripts/generate_openapi.ts": 2,
     "scripts/net/record_proxy.ts": 3,
