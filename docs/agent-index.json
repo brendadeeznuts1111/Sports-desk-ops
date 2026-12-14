@@ -13878,27 +13878,27 @@
       "keywords": [
         "--parallel",
         "bun",
-        "catch",
+        "bun_native_idiom_polic",
         "fetch",
+        "idiom",
         "json",
         "json_fetch_as_record_policy",
         "layout",
+        "native",
         "parallel",
+        "polic",
         "policies",
         "policy",
         "pretest",
         "pretest_skip",
         "primitives",
         "record",
-        "repo",
-        "root",
-        "root_layout_policy",
-        "run"
+        "repo"
       ],
       "kind": "script",
       "name": "test:repo-policies",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/json_fetch_as_record_policy.test.ts tests/silent_catch_policy.te..."
+      "summary": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/json_fetch_as_record_policy.test.ts tests/bun_native_idiom_polic..."
     },
     {
       "id": "script:test:serial",

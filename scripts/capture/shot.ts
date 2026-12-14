@@ -147,7 +147,7 @@ export async function navigateWithRetry(
     readonly sleep?: (ms: number) => Promise<void>;
   },
 ): Promise<number> {
-  const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+  const sleep = options.sleep ?? Bun.sleep;
   for (let attempt = 0; ; attempt += 1) {
     try {
       await view.navigate(url, { timeoutMs: options.timeoutMs });

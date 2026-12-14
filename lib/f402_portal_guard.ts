@@ -88,7 +88,7 @@ export class PortalRequestGuard {
       process.env.F402_PORTAL_COOLDOWN_FILE ??
       DEFAULT_PORTAL_COOLDOWN_FILE;
     this.now = options.now ?? (() => Date.now());
-    this.sleep = options.sleep ?? ((ms) => Bun.sleep(ms));
+    this.sleep = options.sleep ?? Bun.sleep;
   }
 
   get cooldownPath(): string {
