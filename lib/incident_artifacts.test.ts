@@ -245,6 +245,116 @@ describe("incident artifact evidence", () => {
     expect(res.status).toBe(413);
     expect(await res.json()).toEqual({ error: "ERR_IMAGE_BYTE_LIMIT" });
   });
+  test("a never-settling stream cancel cannot hold the byte-cap response", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8 * 1024 * 1024));
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel() {
+        return new Promise<void>(() => {});
+      },
+    });
+    const req = new Request(
+      "http://dashboard.local/api/incident/normalize/feed",
+      { method: "POST", body: stream },
+    );
+    const res = await service.handle(req);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "ERR_IMAGE_BYTE_LIMIT" });
+  });
+  test("method, route and fallback guards return their documented responses", async () => {
+    const noMethod = await get("/api/incident/normalize/avatar");
+    expect(noMethod.status).toBe(405);
+    expect(noMethod.headers.get("allow")).toBe("POST");
+    expect(
+      (
+        await service.handle(
+          new Request("http://dashboard.local" + base + "bundle.tar.zst", {
+            method: "DELETE",
+          }),
+        )
+      ).status,
+    ).toBe(405);
+    expect((await get("/api/incident/normalize/bogus")).status).toBe(404);
+    expect(await (await get("/api/incident/normalize/bogus")).json()).toEqual({
+      error: "ERR_ARTIFACT_ROUTE",
+    });
+    expect((await get("/api/incident/unknown/card.png")).status).toBe(404);
+    const head = await service.handle(
+      new Request("http://dashboard.local" + base + "card.png", {
+        method: "HEAD",
+      }),
+    );
+    expect(head.status).toBe(200);
+    expect(head.headers.get("content-type")).toBe("image/png");
+    expect(head.headers.get("x-content-type-options")).toBe("nosniff");
+    const thin = new IncidentArtifacts(() => [record]);
+    const manifest = (await (
+      await thin.handle(
+        new Request("http://dashboard.local" + base + "manifest.json"),
+      )
+    ).json()) as { files: string[]; source: string };
+    expect(manifest.source).toBe("alert-ledger");
+    expect(manifest.files).not.toContain("depth.webp");
+    expect(manifest.files).toContain("manifest.json");
+    const noDepth = await thin.handle(
+      new Request("http://dashboard.local" + base + "depth.webp"),
+    );
+    expect(noDepth.status).toBe(404);
+    expect(await noDepth.json()).toEqual({ error: "ERR_DEPTH_UNAVAILABLE" });
+  });
+  test("a third concurrent request gets 503 and the adapter recovers", async () => {
+    const png = await new IncidentRaster(8, 8, 0x123456).image().png().bytes();
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = () => {
+      let sent = false;
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (sent) return;
+          sent = true;
+          await gate;
+          controller.enqueue(png);
+          controller.close();
+        },
+      });
+      return service.handle(
+        new Request("http://dashboard.local/api/incident/normalize/avatar", {
+          method: "POST",
+          body: stream,
+        }),
+      );
+    };
+    const first = slow();
+    const second = slow();
+    const busy = await service.handle(
+      new Request("http://dashboard.local" + base + "card.png"),
+    );
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("retry-after")).toBe("1");
+    expect(await busy.json()).toEqual({ error: "ERR_ARTIFACT_BUSY" });
+    release?.();
+    const [a, b] = await Promise.all([first, second]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect((await get(base + "card.png")).status).toBe(200);
+  });
+  test("raster bounds are enforced and clipped drawing stays inside the canvas", async () => {
+    expect(() => new IncidentRaster(0, 10, 0)).toThrow("ERR_ARTIFACT_SIZE");
+    expect(() => new IncidentRaster(1201, 10, 0)).toThrow("ERR_ARTIFACT_SIZE");
+    expect(() => new IncidentRaster(10, 631, 0)).toThrow("ERR_ARTIFACT_SIZE");
+    const raster = new IncidentRaster(20, 10, 0xffffff);
+    raster.rect(-5, -5, 100, 100, 0x000000);
+    raster.line(-4, 20, 20, -4, 0xff0000);
+    raster.text(-2, -2, "A?~", 1, 0x00ff00);
+    raster.text(15, 5, "LONG", 2, 0x0000ff);
+    expect(await raster.image().metadata()).toMatchObject({
+      width: 20,
+      height: 10,
+    });
+  });
   test("explicit audit write never overwrites a previous card", async () => {
     const dir = await mkdtemp(join(tmpdir(), "incident-artifacts-"));
     try {

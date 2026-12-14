@@ -32,14 +32,20 @@ async function normalized(req: Request, edge: number) {
       const { done, value } = await reader.read();
       if (done) break;
       if (count + value.byteLength > bytes.length) {
-        await reader.cancel();
+        // Best-effort: never await an unbounded stream cancel; a stalled cancel must not
+        // turn the 413 into a hung request.
+        void reader.cancel().catch(() => {});
         return failure(413, "ERR_IMAGE_BYTE_LIMIT");
       }
       bytes.set(value, count);
       count += value.byteLength;
     }
   } finally {
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore: the best-effort cancel above may still be settling; the lock releases then
+    }
   }
   if (!count) return failure(400, "ERR_IMAGE_EMPTY");
   const input = new Bun.Image(bytes.subarray(0, count), {
