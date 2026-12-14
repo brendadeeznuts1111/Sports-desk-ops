@@ -101,7 +101,7 @@ function invalidManifest(where: string, detail: string): never {
   throw new Error(`${ERR_LP_MANIFEST_INVALID}:${where}:${detail}`);
 }
 
-function asRecord(value: unknown, where: string): Record<string, unknown> {
+function expectRecord(value: unknown, where: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     invalidManifest(where, "not an object");
   }
@@ -159,8 +159,8 @@ function asDocsUrl(value: unknown, where: string): string {
 export function validateManifestToml(
   raw: unknown,
 ): LineProsSourcesManifestToml {
-  const root = asRecord(raw, "manifest");
-  const meta = asRecord(root["meta"], "meta");
+  const root = expectRecord(raw, "manifest");
+  const meta = expectRecord(root["meta"], "meta");
   const metaOut: LineProsSourcesManifestToml["meta"] = {
     schema_version: asInt(meta["schema_version"], "meta.schema_version", 1, 1),
     library_root_url: asDocsUrl(
@@ -186,7 +186,7 @@ export function validateManifestToml(
   const books: LineProsBookSourceToml[] = [];
   const slugs = new Set<string>();
   for (let index = 0; index < booksRaw.length; index += 1) {
-    const entry = asRecord(booksRaw[index], `book[${index}]`);
+    const entry = expectRecord(booksRaw[index], `book[${index}]`);
     const slug = asString(entry["slug"], `book[${index}].slug`);
     if (!/^[a-z0-9-]+$/.test(slug))
       invalidManifest("book.slug", "not a URL-safe slug");
@@ -219,7 +219,7 @@ export function validateManifestToml(
   const anchors: LineProsAnchorRuleToml[] = [];
   const anchorKeys = new Set<string>();
   for (let index = 0; index < anchorsRaw.length; index += 1) {
-    const entry = asRecord(anchorsRaw[index], `anchor[${index}]`);
+    const entry = expectRecord(anchorsRaw[index], `anchor[${index}]`);
     const bookSlug = asString(entry["book_slug"], `anchor[${index}].book_slug`);
     if (!slugs.has(bookSlug)) {
       invalidManifest(`anchor[${index}].book_slug`, `unknown book ${bookSlug}`);
@@ -383,11 +383,7 @@ let csprngScratch: Uint32Array | null = null;
 function generateWriteIdHex(): string {
   const bytes = new Uint8Array(WRITE_ID_BYTES);
   crypto.getRandomValues(bytes);
-  let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    out += bytes[i]!.toString(16).padStart(2, "0");
-  }
-  return out;
+  return Buffer.from(bytes).toString("hex");
 }
 
 function computeFullJitterBackoffMs(attempt: number): number {
@@ -559,7 +555,7 @@ export async function fetchBookStackHtmlBounded(
         try {
           reader.releaseLock();
         } catch {
-          // The stream is already cancelling; the lock is released when cancel settles.
+          // ignore: the stream is already cancelling; the lock releases when cancel settles
         }
       }
       if (oversize) {
@@ -604,6 +600,7 @@ export function discoverLibraryBookExports(
     try {
       resolvedUrl = new URL(rawHref, libraryRootUrl);
     } catch {
+      // ignore: a malformed href is skipped during library discovery
       continue;
     }
     if (resolvedUrl.origin !== baseOrigin) continue;
@@ -994,7 +991,7 @@ export async function ingestLineProsLibraryToR2(opts: {
         }
       }
     } catch {
-      // Unreadable/older/corrupt manifest: fall through to a normal publish.
+      // ignore: unreadable/older/corrupt manifest falls through to a normal publish
     }
   }
 

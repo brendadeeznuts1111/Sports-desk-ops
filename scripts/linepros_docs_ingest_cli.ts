@@ -152,7 +152,7 @@ function gitShortRevision(): string {
       if (text !== "") return text;
     }
   } catch {
-    // fall through to env/unknown
+    // ignore: git unavailable falls back to GITHUB_SHA or "unknown"
   }
   const sha = Bun.env.GITHUB_SHA?.trim();
   return sha === undefined || sha === "" ? "unknown" : sha.slice(0, 12);
@@ -164,6 +164,7 @@ function bunLockSha256(): string {
       .update(readFileSync(resolve(ROOT, "bun.lock")))
       .digest("hex");
   } catch {
+    // ignore: a missing bun.lock falls back to an "unknown" lock hash
     return "unknown";
   }
 }

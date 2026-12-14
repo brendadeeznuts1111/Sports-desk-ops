@@ -55,7 +55,7 @@ function manifestGeneration(text: string): number {
       }
     }
   } catch {
-    // Unreadable manifest body: generation 0 keeps CAS on the ETag protecting the write.
+    // ignore: malformed manifest body yields generation 0; CAS is still guarded by the ETag
   }
   return 0;
 }
@@ -107,6 +107,7 @@ export function createLineProsDocsR2Transport(
       try {
         return await s3.file(manifestKey).text();
       } catch {
+        // ignore: a missing or unreadable manifest is treated as absent for the skip check
         return null;
       }
     },
