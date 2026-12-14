@@ -24,12 +24,9 @@ import {
 import {
   customerRowFromHarvestedProfile,
   customerRowsFromLiveCaptures,
-  liveWagerCustomerId,
-  liveWagerRows,
+  liveChannelEvidence,
+  mergeCustomerPositions,
 } from "../lib/customer_source_rows.ts";
-import { positionIdentity } from "../lib/position_identity.ts";
-import { ticketWriterDisposition } from "../lib/live_writer_policy.ts";
-import { usdFromWireCents } from "../lib/wire_money.ts";
 import {
   loadProjectedUsersRoster,
   normalizeRosterId,
@@ -196,33 +193,8 @@ const liveBetsDoc = await loadLiveArtifact(
   LIVE_POSITIONS_R2_KEYS.liveBets,
   join(REPO, "data", "live-bets.json"),
 );
-const writerExclusions = { alert: 0, blocked: 0 };
-// Measured writer distribution per customer, from every live wager row (not the five-ticket
-// sample). Harvested sample tickets carry no writer, so without this the book's channel split
-// would be ~98% unknown even though the live capture labels every row.
-const channelEvidence = new Map<
-  string,
-  Record<string, { n: number; riskUsd: number }>
->();
-for (const row of liveWagerRows(liveWagersDoc)) {
-  const disposition = ticketWriterDisposition(row.TicketWriter);
-  if (disposition === "alert") writerExclusions.alert++;
-  else if (disposition === "blocked") writerExclusions.blocked++;
-  // Alert/blocked writers are system rows, not customer channels: counted above, not here.
-  if (disposition !== "book") continue;
-  const customerId = liveWagerCustomerId(row);
-  if (customerId === null) continue;
-  const writer =
-    String(row.TicketWriter ?? row.ticketWriter ?? "").trim() || "unknown";
-  const cents = Number(row.AmountWagered ?? row.amountWagered);
-  const byWriter = channelEvidence.get(customerId) ?? {};
-  const bucket = byWriter[writer] ?? { n: 0, riskUsd: 0 };
-  bucket.n += 1;
-  if (Number.isFinite(cents) && cents > 0)
-    bucket.riskUsd += usdFromWireCents(cents);
-  byWriter[writer] = bucket;
-  channelEvidence.set(customerId, byWriter);
-}
+const { channelEvidence, writerExclusions } =
+  liveChannelEvidence(liveWagersDoc);
 const liveRows = customerRowsFromLiveCaptures(liveWagersDoc, liveBetsDoc);
 const positionRefusals = { nullTicket: 0, nullWager: 0 };
 const rowById = new Map(
@@ -230,27 +202,16 @@ const rowById = new Map(
 );
 for (const live of liveRows) {
   const existing = rowById.get(live.customer_id);
-  if (existing === undefined) {
-    rows.push(live);
-    rowById.set(live.customer_id, live);
-    continue;
-  }
-  const positions = [...(existing.open_positions ?? [])];
-  const seen = new Set(
-    positions
-      .map((position) => positionIdentity(position).key)
-      .filter((key): key is string => key !== null),
+  const positions = mergeCustomerPositions(
+    existing?.open_positions ?? [],
+    live.open_positions ?? [],
+    positionRefusals,
   );
-  for (const position of live.open_positions ?? []) {
-    const identity = positionIdentity(position);
-    if (identity.key === null) {
-      if (identity.refusal === "null_ticket") positionRefusals.nullTicket++;
-      else positionRefusals.nullWager++;
-      continue;
-    }
-    if (seen.has(identity.key)) continue;
-    seen.add(identity.key);
-    positions.push(position);
+  if (existing === undefined) {
+    const added = { ...live, open_positions: positions };
+    rows.push(added);
+    rowById.set(live.customer_id, added);
+    continue;
   }
   const recentTickets = existing.recent_tickets ?? live.recent_tickets;
   const merged = {
@@ -528,7 +489,18 @@ await Bun.write(
 );
 
 if (values.json) {
-  console.log(JSON.stringify({ summary, profiles: feedProfiles }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        source: { liveFeed: liveFeedProvenance },
+        writerExclusions,
+        summary,
+        profiles: feedProfiles,
+      },
+      null,
+      2,
+    ),
+  );
 } else {
   // The book's `*_usd` fields are dollars (a $20,000 ticket is `risk_usd: 20000`), not cents.
   const usd = (dollars: number) =>

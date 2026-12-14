@@ -62,8 +62,10 @@ export interface LivePositionsR2Payload {
   readonly liveBetsText: string;
   /** Serialized `data/capture-health.json` body. */
   readonly captureHealthText: string;
-  /** The timestamp the cron recorded as `nowIso`; rendered as each object's observed-at header. */
+  /** Source time shared by both position snapshots. */
   readonly observedAtIso: string;
+  /** Capture-health generation time when it differs from the data watermark. */
+  readonly captureHealthObservedAtIso?: string;
   /** Per-artifact schema versions; recorded in the schema-version header. */
   readonly schemaVersions: {
     readonly liveWagers: number;
@@ -179,7 +181,8 @@ export async function publishLivePositionsToR2(
         key: LIVE_POSITIONS_R2_KEYS.captureHealth,
         text: payload.captureHealthText,
         schemaVersion: payload.schemaVersions.captureHealth,
-        observedAtIso: payload.observedAtIso,
+        observedAtIso:
+          payload.captureHealthObservedAtIso ?? payload.observedAtIso,
       },
     ],
     options,

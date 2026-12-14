@@ -45,6 +45,7 @@ import {
   runGetActiveBetBlotterTool,
   runGetBridgeChannelCatalogTool,
   runGetChannelProvenanceTool,
+  runGetLiabilityAndPolymarketLiquidityTool,
   runGetLiveLineTradingBoardTool,
   runGetTradingDeskKpisAndSportTreeTool,
   verifyMcpBearerAuth,
@@ -2880,6 +2881,68 @@ describe("Adversarial Round 2 regression hardening", () => {
 });
 
 describe("Trading Terminal read-only snapshot MCP tools", () => {
+  test("a provenance label alone cannot establish live or captured measurements", () => {
+    for (const dataBasis of ["live", "capture"] as const) {
+      for (const result of [
+        runGetActiveBetBlotterTool({ dataBasis }),
+        runGetTradingDeskKpisAndSportTreeTool({ dataBasis }),
+        runGetTradingDeskKpisAndSportTreeTool({ dataBasis, kpisSnapshot: {} }),
+        runGetLiveLineTradingBoardTool({ dataBasis }),
+        runGetLiabilityAndPolymarketLiquidityTool({ dataBasis }, {}),
+      ])
+        expect(result.structuredContent?.dataBasis).toBe("none");
+    }
+  });
+
+  test("a zero KPI and an empty games snapshot each identify only the supplied section", () => {
+    expect(
+      runGetTradingDeskKpisAndSportTreeTool({
+        dataBasis: "live",
+        kpisSnapshot: { activeBetsCount: 0 },
+      }).structuredContent,
+    ).toMatchObject({
+      dataBasis: "live",
+      inputPresence: { kpisSnapshot: true, games: false },
+      kpis: { activeBetsCount: 0, wageredUsd: null },
+    });
+    expect(
+      runGetTradingDeskKpisAndSportTreeTool({
+        dataBasis: "capture",
+        games: [],
+        kpisSnapshot: {},
+      }).structuredContent,
+    ).toMatchObject({
+      dataBasis: "capture",
+      inputPresence: { kpisSnapshot: false, games: true },
+      sportTreeSummary: { totalGames: 0 },
+    });
+  });
+
+  test("the blotter distinguishes omitted tickets from an observed empty list", () => {
+    expect(
+      runGetActiveBetBlotterTool({
+        dataBasis: "live",
+        tickets: [],
+      }).structuredContent,
+    ).toMatchObject({
+      dataBasis: "live",
+      inputPresence: { tickets: true, otcQuoteSnapshots: false },
+      summary: { totalRows: 0 },
+    });
+    expect(
+      runGetActiveBetBlotterTool({
+        dataBasis: "fixture",
+        otcQuoteSnapshots: [],
+      }).structuredContent,
+    ).toMatchObject({
+      dataBasis: "fixture",
+      inputPresence: { tickets: false, otcQuoteSnapshots: true },
+    });
+    expect(
+      runGetActiveBetBlotterTool({ tickets: [] }).structuredContent?.dataBasis,
+    ).toBe("caller_snapshot");
+  });
+
   test("get_trading_desk_kpis_and_sport_tree preserves null-honest unmeasured KPIs and builds Sport View live tree", () => {
     const empty = extractStructured<{
       readOnlySnapshot: boolean;

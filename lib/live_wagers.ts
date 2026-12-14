@@ -517,6 +517,25 @@ export function liveTickerFile(
   };
 }
 
+/** A bounded replay has only the local stream's mtime as a freshness proxy. */
+export function replayTickerFile(
+  rows: readonly Record<string, unknown>[],
+  clock: { readonly streamMtimeMs: number; readonly generatedAtIso: string },
+) {
+  const sourceStreamMtimeIso = new Date(clock.streamMtimeMs).toISOString();
+  return {
+    schemaVersion: 1,
+    source: `capture:replay:f402-bets.jsonl@${sourceStreamMtimeIso}`,
+    observedAt: sourceStreamMtimeIso,
+    sourceStreamMtimeIso,
+    generatedAtIso: clock.generatedAtIso,
+    captureNote:
+      "Bounded replay. Observation time is the stream file modification time.",
+    partial: true,
+    LIST: rows.slice(-300).reverse(),
+  } as const;
+}
+
 /** The rows plus whatever the file admits about its own completeness. */
 export function readWagerListArtifact(payload: unknown): WagerListArtifact {
   const rows = Array.isArray(payload)

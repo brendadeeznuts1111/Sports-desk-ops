@@ -3,13 +3,19 @@ import { describe, expect, test } from "bun:test";
 import {
   customerRowFromHarvestedProfile,
   customerRowFromLiveWagers,
+  liveChannelEvidence,
   liveWagerCustomerId,
   liveWagerRows,
   customerRowFromLiveBets,
   customerRowsFromLiveCaptures,
   liveBetsRows,
+  mergeCustomerPositions,
 } from "../lib/customer_source_rows.ts";
-import { summarizeTickets } from "../lib/customer_profile.ts";
+import {
+  buildCustomerProfile,
+  summarizeTickets,
+} from "../lib/customer_profile.ts";
+import { ERR_SD_JOIN_CUSTOMER_CONFLICT } from "../lib/wager_integrity.ts";
 
 // Shape of the open-wager capture written tonight: a `LIST` envelope, untrimmed logins, wire
 // cents and a ticket writer, no lifetime aggregates.
@@ -308,6 +314,221 @@ describe("customerRowFromLiveBets", () => {
     expect(wc?.open_positions).toHaveLength(4);
     expect(lp?.open_positions).toHaveLength(1);
     expect(lp?.open_positions?.[0]?.risk_usd).toBe(10);
+  });
+});
+
+describe("live ticket aliases", () => {
+  const ticker = {
+    WagerNumber: "0042",
+    CustomerID: "ONE",
+    TicketWriter: "GSLIVE",
+  };
+  const pending = { ticketNumber: "0042", customerID: "ONE", wagerNumber: "1" };
+
+  test("a shared position keeps ticker evidence and fills missing pending terms once", () => {
+    const [row] = customerRowsFromLiveCaptures(
+      [{ ...ticker, AmountWagered: 0, VIP: 1 }],
+      [{ ...pending, sport: "Soccer", wagered: 1500, toWin: 2250, picks: 3 }],
+    );
+    const profile = buildCustomerProfile(row!, { nodes: {} });
+    expect(profile.positions).toHaveLength(1);
+    expect(profile.positions[0]).toMatchObject({
+      wager_number: "0042",
+      writer: "GSLIVE",
+      source: "live-wagers",
+      risk_usd: 0,
+      to_win_usd: 22.5,
+      sport: "Soccer",
+      legs: 3,
+      vip: true,
+    });
+  });
+
+  test("wire cents in decimal strings agree across channels, samples and positions", () => {
+    const wager = { ...ticker, AmountWagered: " 5000.0 ", ToWinAmount: "2500" };
+    const customer = customerRowFromLiveWagers("ONE", [wager]);
+    expect(
+      liveChannelEvidence([wager]).channelEvidence.get("ONE")?.GSLIVE?.riskUsd,
+    ).toBe(50);
+    expect(customer?.recent_tickets?.[0]).toMatchObject({
+      risk_usd: 50,
+      win_usd: 25,
+    });
+    expect(customer?.open_positions?.[0]).toMatchObject({
+      risk_usd: 50,
+      to_win_usd: 25,
+    });
+    expect(
+      customerRowFromLiveBets("ONE", [
+        { ...pending, wagered: "5000", toWin: "2500.00" },
+      ])?.open_positions?.[0],
+    ).toMatchObject({ risk_usd: 50, to_win_usd: 25 });
+  });
+
+  test("book overlays keep the original identity and enrich only missing terms", () => {
+    const book = { ticket_number: "0042", source: "live-bets", risk_usd: 25 };
+    const positions = mergeCustomerPositions(
+      [book],
+      [
+        {
+          wager_number: "0042",
+          source: "live-wagers",
+          risk_usd: 56,
+          writer: "Phone",
+          to_win_usd: 31,
+        },
+        {
+          ticket_number: "0042",
+          source: "live-bets",
+          wager_number: "1",
+          sport: "Soccer",
+        },
+        { ticket_number: "42", source: "live-bets", wager_number: "1" },
+      ],
+    );
+    expect(positions).toHaveLength(2);
+    expect(positions[0]).toEqual({
+      ...book,
+      writer: "Phone",
+      to_win_usd: 31,
+      sport: "Soccer",
+    });
+    expect(book).not.toHaveProperty("writer");
+  });
+
+  test("the profile builder refuses unkeyed positions even for a new customer", () => {
+    const refusals = { nullTicket: 0, nullWager: 0 };
+    const positions = mergeCustomerPositions(
+      [],
+      [
+        { source: "live-bets", wager_number: "1" },
+        { source: "live-wagers" },
+        { source: "live-bets", ticket_number: "0042", wager_number: "1" },
+      ],
+      refusals,
+    );
+    expect(refusals).toEqual({ nullTicket: 1, nullWager: 1 });
+    expect(positions).toHaveLength(1);
+    expect(positions[0]?.ticket_number).toBe("0042");
+  });
+
+  test("pending USD amounts and equivalent wire cents convert exactly once", () => {
+    for (const money of [
+      { riskUsd: 50.25, toWinUsd: 72.25 },
+      { AmountWagered: 5025, ToWinAmount: 7225 },
+      { wagered: 5025, toWin: 7225 },
+    ]) {
+      const customer = customerRowFromLiveBets("ONE", [
+        { ...pending, ...money },
+      ]);
+      expect(customer?.open_positions?.[0]).toMatchObject({
+        risk_usd: 50.25,
+        to_win_usd: 72.25,
+      });
+      expect(customer?.recent_tickets?.[0]).toMatchObject({
+        risk_usd: 50.25,
+        win_usd: 72.25,
+      });
+    }
+  });
+
+  test("channel risk excludes alert and blocked aliases exactly like positions", () => {
+    const { channelEvidence, writerExclusions } = liveChannelEvidence({
+      LIST: [
+        { ...ticker, AmountWagered: 1000 },
+        {
+          ...ticker,
+          TicketWriter: "",
+          ticketWriter: " ALERT ",
+          AmountWagered: 12000,
+        },
+        { customerId: "one", ticketWriter: "blocked", amountWagered: 9000 },
+      ],
+    });
+    expect(writerExclusions).toEqual({ alert: 1, blocked: 1 });
+    expect(channelEvidence.get("ONE")).toEqual({
+      GSLIVE: { n: 1, riskUsd: 10 },
+    });
+  });
+
+  test("blank primary fields and raw pending keys cannot hide conflicting owners", () => {
+    for (const [wager, bet] of [
+      [
+        { ...ticker, TicketWriter: " ", ticketWriter: "gslive" },
+        { ...pending, customerID: "TWO" },
+      ],
+      [
+        { ...ticker, WagerNumber: "", wagerNumber: "0042" },
+        { ...pending, customerID: "TWO" },
+      ],
+      [
+        ticker,
+        {
+          ...pending,
+          ticketNumber: " ",
+          ticket_number: "0042",
+          customerID: "TWO",
+        },
+      ],
+      [ticker, { TicketNumber: "0042", CustomerID: "TWO" }],
+    ]) {
+      expect(() => customerRowsFromLiveCaptures([wager], [bet])).toThrow(
+        ERR_SD_JOIN_CUSTOMER_CONFLICT,
+      );
+    }
+  });
+
+  test("contradictory duplicate fields fail closed without disclosing identifiers", () => {
+    for (const [wager, bet] of [
+      [{ ...ticker, customerId: "TWO" }, pending],
+      [ticker, { ...pending, customerId: "TWO" }],
+      [{ ...ticker, wagerNumber: 42 }, pending],
+      [ticker, { ...pending, ticket_number: 42 }],
+      [{ ...ticker, TicketWriter: "Phone", ticketWriter: "GSLIVE" }, pending],
+    ]) {
+      expect(() => customerRowsFromLiveCaptures([wager], [bet])).toThrow(
+        new RegExp(`^${ERR_SD_JOIN_CUSTOMER_CONFLICT}: (?!.*(?:ONE|TWO|0042))`),
+      );
+    }
+  });
+
+  test("matching aliases deduplicate once and preserve opaque identifiers", () => {
+    const rows = customerRowsFromLiveCaptures(
+      [
+        {
+          ...ticker,
+          CustomerID: "",
+          customerID: " one ",
+          ticketWriter: " gslive ",
+        },
+      ],
+      [
+        { TicketNumber: "0042", CustomerID: "ONE" },
+        { ...pending, ticketNumber: 42 },
+      ],
+    );
+    expect(rows.map((r) => r.customer_id)).toEqual(["ONE"]);
+    expect(
+      rows[0]?.open_positions?.map((p) => p.ticket_number ?? p.wager_number),
+    ).toEqual(["0042", "42"]);
+    expect(
+      customerRowFromLiveWagers("ONE", [ticker])?.recent_tickets?.[0]
+        ?.wager_number,
+    ).toBe("0042");
+  });
+
+  test("non-GSLIVE tickets remain independent and padded writer aliases respect exclusions", () => {
+    const rows = customerRowsFromLiveCaptures(
+      [
+        { ...ticker, TicketWriter: "Phone" },
+        { ...ticker, TicketWriter: " ", ticketWriter: "alert" },
+        { ...ticker, TicketWriter: "", ticketWriter: "BLOCKED" },
+      ],
+      [{ ...pending, customerID: "TWO" }],
+    );
+    expect(rows.map((r) => r.customer_id)).toEqual(["ONE", "TWO"]);
+    expect(rows[0]?.open_positions).toHaveLength(1);
+    expect(rows[0]?.open_positions?.[0]?.writer).toBe("Phone");
   });
 });
 

@@ -239,6 +239,9 @@ export interface LiveBetsArtifact {
   readonly schemaVersion: 1;
   readonly dataSource: string;
   readonly capturedAt: string | null;
+  /** A bounded replay can omit open tickets outside the retained stream window. */
+  readonly partial?: boolean;
+  readonly generatedAtIso?: string;
   readonly operation: string;
   readonly pendingCount: number;
   /** Agent rollup, resolved against the hierarchy when the capture included one. */

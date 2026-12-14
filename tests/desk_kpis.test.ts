@@ -11,6 +11,7 @@ import {
 } from "../lib/desk_kpis.ts";
 import { buildArtifact, readPendingRows } from "../lib/live_bets.ts";
 import { readWagerListArtifact } from "../lib/live_wagers.ts";
+import { R2_PUBLIC_BASE } from "../lib/r2_staleness.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const NOW = new Date("2026-11-02T04:00:00.000Z");
@@ -117,6 +118,24 @@ describe("deriveDeskKpis", () => {
     );
   });
 
+  test("only the configured R2 mirror can label a URL as a capture", () => {
+    const key = "live-wagers/latest.json";
+    const mirror = new URL(R2_PUBLIC_BASE);
+    expect(kpiBasisFromSource(`${R2_PUBLIC_BASE}/${key}`)).toBe("capture");
+    for (const source of [
+      `https://example.test/${mirror.host}/${key}`,
+      `https://example.test/?source=${R2_PUBLIC_BASE}/${key}`,
+      `https://other.r2.dev/${key}`,
+      `https://operator@${mirror.host}/${key}`,
+      `${R2_PUBLIC_BASE}:8080/${key}`,
+      `http://${mirror.host}/${key}`,
+      `${R2_PUBLIC_BASE}/`,
+      "https://[invalid",
+    ]) {
+      expect(kpiBasisFromSource(source)).toBe("fixture");
+    }
+  });
+
   test("pending totals sum the capture and go stale after an hour", async () => {
     const sample = await Bun.file(
       resolve(ROOT, "tests/f402-pending-wager-sample.json"),
@@ -142,6 +161,27 @@ describe("deriveDeskKpis", () => {
       STALE_AFTER_SECONDS.liveBets,
     );
     expect(pending?.provenance.stale).toBe(true);
+  });
+
+  test("a pending replay stays partial and ages from the source even after a fresh write", () => {
+    const value = {
+      ...buildArtifact([], {
+        operation: "replay",
+        capturedAt: hoursBefore(2).toISOString(),
+      }),
+      dataSource: "capture:replay:stream",
+      partial: true,
+      generatedAtIso: NOW.toISOString(),
+    };
+    expect(
+      deriveDeskKpis({ ...none, liveBets: { value, mtime: NOW } }, NOW).pending
+        ?.provenance,
+    ).toMatchObject({
+      basis: "capture",
+      partial: true,
+      stale: true,
+      ageSeconds: 7200,
+    });
   });
 
   test("a pasted, partial ticker says so", () => {
@@ -323,6 +363,81 @@ describe("recordedTime", () => {
 });
 
 describe("readCustomerBookSummary", () => {
+  function bookWithFeeds(liveFeed: unknown) {
+    const value = readCustomerBookSummary({
+      generatedAt: NOW.toISOString(),
+      source: { book: "./book.json", syntheticRowsExcluded: 1, liveFeed },
+      summary: { customers: 4, tickets: 9, lifetimeNetUsd: 12.34 },
+    });
+    if (!value) throw new Error("Customer book fixture was rejected");
+    return deriveDeskKpis({ ...none, customerBook: { value, mtime: NOW } }, NOW)
+      .customerBook;
+  }
+
+  const data = {
+    source: "r2",
+    complete: true,
+    totalCount: 1,
+    presence: { status: "VERIFIED_DATA", recordCount: 1 },
+  };
+  const zero = {
+    source: "r2",
+    complete: true,
+    totalCount: 0,
+    presence: { status: "VERIFIED_ZERO", recordCount: 0 },
+  };
+  const failed = {
+    source: "local-fallback",
+    remotePresence: data.presence,
+    presence: { status: "UNAVAILABLE", reason: "private failure detail" },
+  };
+
+  test("unavailable or malformed feed metadata cannot promote the book to a capture", () => {
+    for (const liveFeed of [
+      {
+        liveBets: failed,
+        liveWagers: {
+          source: "r2",
+          presence: { status: "EMPTY_OBJECT", recordCount: 0 },
+        },
+      },
+      { liveBets: { ...data, totalCount: 0 } },
+      { liveBets: { ...zero, complete: false } },
+      {
+        liveWagers: {
+          ...data,
+          presence: { status: "VERIFIED_DATA", recordCount: 0 },
+        },
+      },
+      { liveBets: { source: "local-fallback" } },
+      { arbitrary: data },
+      [data],
+    ]) {
+      expect(bookWithFeeds(liveFeed)?.provenance.basis).toBe("fixture");
+    }
+  });
+
+  test("only both complete feeds clear the partial label, including a confirmed zero", () => {
+    expect(
+      bookWithFeeds({ liveBets: zero, liveWagers: data })?.provenance,
+    ).toMatchObject({ basis: "capture", partial: false });
+    for (const liveWagers of [
+      failed,
+      undefined,
+      { ...data, complete: false, totalCount: 30 },
+      { ...data, complete: null },
+      { source: "r2" },
+    ]) {
+      const book = bookWithFeeds({ liveBets: data, liveWagers });
+      expect(book?.provenance).toMatchObject({
+        basis: "capture",
+        partial: true,
+      });
+      expect(book?.customerNetCents).toBe(1234);
+      expect(JSON.stringify(book)).not.toContain("private failure detail");
+    }
+  });
+
   test("rejects a file without a summary", () => {
     expect(readCustomerBookSummary({ profiles: [] })).toBeNull();
     expect(readCustomerBookSummary(null)).toBeNull();
