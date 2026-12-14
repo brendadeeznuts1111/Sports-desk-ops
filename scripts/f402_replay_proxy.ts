@@ -59,6 +59,7 @@ export function parseAllowedUpstream(
   try {
     url = new URL(raw);
   } catch {
+    // ignore: a malformed upstream header is rejected by returning null (400 below)
     return null;
   }
   if (url.protocol !== "https:") return null;
