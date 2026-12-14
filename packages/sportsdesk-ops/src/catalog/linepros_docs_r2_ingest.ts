@@ -1,1527 +1,877 @@
-/**
- * @file packages/sportsdesk-ops/src/catalog/linepros_docs_r2_ingest.ts
- * @description Fetch LinePros book HTML, split `chapter-N` / `page-N` anchors
- * into markdown, and publish 64 KiB content-addressed chunks plus a
- * compare-and-swap manifest through an injected transport.
- *
- * The body cap is enforced while the stream is read. `AbortSignal.timeout`
- * covers headers and the rest of the body. Library discovery is off unless
- * a caller opts in, and discovered books are recorded, never fetched.
- * Only HTTP 412 / precondition failures are retried.
- */
+import { readFileSync } from "node:fs";
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import sourcesToml from "../../../../design/linepros.sources.toml" with { type: "toml" };
-import {
-  errorMessage,
-  isRecord,
-  isTimeoutOrAbortError,
-  sha256Hex,
-} from "../../../../lib/shared_primitives.ts";
-import {
-  decodeEntities,
-  stripNonContent,
-} from "../../../../lib/ticket_html.ts";
+import type {
+  LineProsAnchorRuleToml,
+  LineProsBookSourceToml,
+  LineProsSourcesManifestToml,
+} from "../../../../design/linepros.sources.toml";
 
-const SOURCE_TOML_URL = new URL(
-  "../../../../design/linepros.sources.toml",
-  import.meta.url,
+/** Raw TOML text for SHA provenance and the loader-vs-text parity check. */
+const rawSourcesTomlText = readFileSync(
+  new URL("../../../../design/linepros.sources.toml", import.meta.url),
+  "utf8",
 );
-const REPO_ROOT_URL = new URL("../../../../", import.meta.url);
 
-const UINT32_MAX = 4_294_967_295;
-const HTML_CAP_FLOOR = 12 * 1024 * 1024;
-const HTML_CAP_CEILING = 32 * 1024 * 1024;
-const ANCHOR_ID = /^(?:chapter|page)-\d+$/;
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ROLE = /^[a-z][a-z0-9_]*$/;
-const GROUP = /^[A-Z][A-Z0-9_]{0,31}$/;
-const DOCS_ORIGIN = "https://docs.linepros.com";
-const LOGIN_LOCATION = /(?:^|\/)(?:login|sign-in|signin|auth)(?:\/|$|\?|#)/i;
+export const ERR_LP_TOML_DRIFT = "ERR_LP_TOML_DRIFT" as const;
+export const ERR_LP_FETCH_FAILED = "ERR_LP_FETCH_FAILED" as const;
+export const ERR_LP_CONTENT_TYPE = "ERR_LP_CONTENT_TYPE" as const;
+export const ERR_LP_AUTH_REDIRECT = "ERR_LP_AUTH_REDIRECT" as const;
+export const ERR_LP_OVERSIZE = "ERR_LP_OVERSIZE" as const;
+export const ERR_LP_PARSE_EMPTY = "ERR_LP_PARSE_EMPTY" as const;
+export const ERR_LP_MANIFEST_INVALID = "ERR_LP_MANIFEST_INVALID" as const;
+export const ERR_LP_MISSING_REQUIRED_ANCHOR =
+  "ERR_LP_MISSING_REQUIRED_ANCHOR" as const;
+export const ERR_CF_CAS_CONFLICT = "ERR_CF_CAS_CONFLICT" as const;
 
-export const ERR_LP_FETCH_FAILED = "ERR_LP_FETCH_FAILED";
-export const ERR_LP_CONTENT_TYPE = "ERR_LP_CONTENT_TYPE";
-export const ERR_LP_AUTH_REDIRECT = "ERR_LP_AUTH_REDIRECT";
-export const ERR_LP_OVERSIZE = "ERR_LP_OVERSIZE";
-export const ERR_LP_PARSE_EMPTY = "ERR_LP_PARSE_EMPTY";
-export const ERR_LP_MISSING_REQUIRED_ANCHOR = "ERR_LP_MISSING_REQUIRED_ANCHOR";
-export const ERR_CF_CAS_CONFLICT = "ERR_CF_CAS_CONFLICT";
-export const ERR_LP_TIMEOUT = "ERR_LP_TIMEOUT";
-export const ERR_LP_TOML_INVALID = "ERR_LP_TOML_INVALID";
-export const ERR_LP_DUPLICATE_ANCHOR = "ERR_LP_DUPLICATE_ANCHOR";
-export const ERR_LP_EMPTY_TITLE = "ERR_LP_EMPTY_TITLE";
-export const ERR_LP_HTML_STRUCTURE = "ERR_LP_HTML_STRUCTURE";
-export const ERR_LP_EMPTY_PAYLOAD = "ERR_LP_EMPTY_PAYLOAD";
-export const ERR_LP_GENERATION_RANGE = "ERR_LP_GENERATION_RANGE";
-export const ERR_LP_MANIFEST_CORRUPT = "ERR_LP_MANIFEST_CORRUPT";
-export const ERR_LP_WEAK_ETAG = "ERR_LP_WEAK_ETAG";
-export const ERR_LP_CHARSET = "ERR_LP_CHARSET";
-export const ERR_LP_OPTION_INVALID = "ERR_LP_OPTION_INVALID";
+/** The 11 Manager Tools anchors the registry contract promises; checked before any fetch. */
+export const REQUIRED_MANAGER_ANCHORS = [
+  "chapter-33",
+  "page-146",
+  "page-147",
+  "page-156",
+  "page-157",
+  "page-161",
+  "page-311",
+  "page-453",
+  "page-454",
+  "page-455",
+  "page-456",
+] as const;
 
-export interface LineprosDocsErrorContext {
-  readonly url?: string;
-  readonly book?: string;
-  readonly anchor?: string;
-  readonly status?: number;
-  readonly bytes?: number;
-  readonly cause?: unknown;
-}
+const REQUIRED_BOOK_SLUGS = [
+  "manager-tools-users-guide",
+  "pam-manual-v2",
+  "create-an-issue",
+] as const;
 
-export class LineprosDocsIngestError extends Error {
-  readonly code: string;
-  readonly url?: string;
-  readonly book?: string;
-  readonly anchor?: string;
-  readonly status?: number;
-  readonly bytes?: number;
-
-  constructor(
-    code: string,
-    message: string,
-    context: LineprosDocsErrorContext = {},
-  ) {
-    super(
-      message,
-      context.cause === undefined ? undefined : { cause: context.cause },
-    );
-    this.name = "LineprosDocsIngestError";
-    this.code = code;
-    if (context.url !== undefined) this.url = context.url;
-    if (context.book !== undefined) this.book = context.book;
-    if (context.anchor !== undefined) this.anchor = context.anchor;
-    if (context.status !== undefined) this.status = context.status;
-    if (context.bytes !== undefined) this.bytes = context.bytes;
-  }
-}
-
-export interface LineprosAnchorSpec {
-  readonly id: string;
-  readonly role: string;
-  readonly subsystem?: string;
-}
-
-export interface LineprosBookSpec {
-  readonly slug: string;
-  readonly group: string;
-  readonly url: string;
-  readonly anchors: readonly LineprosAnchorSpec[];
-}
-
-export interface LineprosSources {
-  readonly libraryUrl: string;
-  readonly discoverLibrary: boolean;
-  readonly fetch: {
-    readonly maxHtmlBytes: number;
-    readonly timeoutMs: number;
-  };
-  readonly publish: {
-    readonly manifestKey: string;
-    readonly chunkBytes: number;
-    readonly casMaxRetries: number;
-  };
-  readonly books: readonly LineprosBookSpec[];
-  readonly sourceManifestSha256: string;
-}
-
-export interface LineprosDiscoveredBook {
-  readonly slug: string;
-  readonly url: string;
-}
-
-export interface LineprosDocsManifestHead {
-  readonly etag: string | null;
-  readonly body: Uint8Array | null;
-}
-
+export const LINEPROS_LIBRARY_ROOT_URL = "https://docs.linepros.com/" as const;
+export const LINEPROS_MANIFEST_KEY = "manifests/linepros-docs/latest" as const;
+export const R2_CHUNK_BYTES = 65_536 as const; // 64 KiB content-addressed chunks
+export const FETCH_DEADLINE_MS = 20_000 as const;
+// The Manager Tools single-page export is ~7.5 MiB today; 8 MiB leaves almost no headroom.
+export const MAX_HTML_BYTES = 16_777_216 as const; // 16 MiB hard ceiling
+export const MAX_CAS_RETRIES = 3 as const;
+export const CAS_JITTER_BASE_MS = 120 as const;
+export const MAX_BOOK_ATTEMPTS = 2 as const;
+const BOOK_RETRY_DELAY_MS = 300 as const;
 /**
- * Injected R2 compare-and-swap transport. Chunks are immutable and
- * content-addressed. There is no delete.
+ * A healthy library root links 16 single-page exports today. A reduced index page (observed once
+ * live as a transient served variant) would silently publish a smaller manifest; retry once and
+ * fail closed below this floor instead.
  */
-export interface LineprosDocsR2Transport {
-  headManifest(key: string): Promise<LineprosDocsManifestHead>;
-  putChunk(key: string, bytes: Uint8Array, writeId: string): Promise<void>;
-  putManifestCas(
-    key: string,
-    body: Uint8Array,
-    ifMatchEtag: string | null,
-    idempotencyKey: string,
-    writeId: string,
-  ): Promise<{ readonly etag: string }>;
+export const MIN_DISCOVERED_BOOKS = 8 as const;
+export const ERR_LP_DISCOVERY_DEGRADED = "ERR_LP_DISCOVERY_DEGRADED" as const;
+
+const HTTP_OK_MIN = 200 as const;
+const HTTP_OK_MAX = 299 as const;
+const HTTP_PRECONDITION_FAILED = 412 as const;
+const MAX_ENTITY_PASSES = 2 as const;
+const WRITE_ID_BYTES = 16 as const;
+const UINT32_RANGE = 0x1_0000_0000 as const;
+
+export interface WallClock {
+  nowMs(): number;
 }
 
-export interface LineprosPublishedSection {
-  readonly key: string;
-  readonly book: string;
-  readonly anchor: string;
-  readonly role?: string;
-  readonly subsystem?: string;
-  readonly title: string;
-  readonly sourceUrl: string;
-  readonly sourceSha256: string;
-  readonly markdown: string;
+function invalidManifest(where: string, detail: string): never {
+  throw new Error(`${ERR_LP_MANIFEST_INVALID}:${where}:${detail}`);
 }
 
-export interface LineprosDocsPublishResult {
-  readonly manifestKey: string;
-  readonly generationU32: number;
-  readonly etag: string;
-  readonly sourceManifestSha256: string;
-  readonly payloadSha256: string;
-  readonly chunkKeys: readonly string[];
-  readonly sections: readonly LineprosPublishedSection[];
-  readonly discoveredBooks: readonly LineprosDiscoveredBook[];
-  readonly casWrite: string;
-}
-
-export type LineprosDocsFetch = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
-
-interface HtmlByteRead {
-  readonly done: boolean;
-  readonly value?: Uint8Array;
-}
-
-interface HtmlByteReader {
-  read(): Promise<HtmlByteRead>;
-  cancel(): Promise<void>;
-  releaseLock(): void;
-}
-
-export interface LineprosDocsPublishOptions {
-  readonly transport: LineprosDocsR2Transport;
-  readonly fetchImpl?: LineprosDocsFetch;
-  readonly sources?: LineprosSources;
-  readonly discoverLibrary?: boolean;
-  readonly maxHtmlBytes?: number;
-  readonly timeoutMs?: number;
-  readonly chunkBytes?: number;
-  readonly casMaxRetries?: number;
-  readonly nowMs?: () => number;
-  readonly sleep?: (milliseconds: number) => Promise<void>;
-  readonly randomUnit?: () => number;
-  readonly casWrite?: string;
-}
-
-export interface LineprosExtractedSection {
-  readonly anchor: string;
-  readonly title: string;
-  readonly html: string;
-  readonly role?: string;
-  readonly subsystem?: string;
-}
-
-function invalid(message: string): LineprosDocsIngestError {
-  return new LineprosDocsIngestError(
-    ERR_LP_TOML_INVALID,
-    `${ERR_LP_TOML_INVALID}: ${message}`,
-  );
-}
-
-function assertOnlyKeys(
-  record: Record<string, unknown>,
-  allowed: readonly string[],
-  what: string,
-): void {
-  for (const key of Object.keys(record)) {
-    if (!allowed.includes(key)) {
-      throw invalid(`${what} has unknown key ${key}`);
-    }
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    invalidManifest(where, "not an object");
   }
+  return value as Record<string, unknown>;
 }
 
-function expectRecord(value: unknown, what: string): Record<string, unknown> {
-  if (!isRecord(value)) throw invalid(`${what} must be a table`);
+function asString(value: unknown, where: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    invalidManifest(where, "not a non-empty string");
+  }
   return value;
 }
 
-function expectString(value: unknown, what: string): string {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw invalid(`${what} must be a non-empty string`);
-  }
-  return value.trim();
+function asBoolean(value: unknown, where: string): boolean {
+  if (typeof value !== "boolean") invalidManifest(where, "not a boolean");
+  return value;
 }
 
-function expectInt(
+function asInt(
   value: unknown,
-  what: string,
+  where: string,
   min: number,
   max: number,
 ): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) {
-    throw invalid(`${what} must be an integer`);
-  }
-  if (value < min || value > max) {
-    throw invalid(`${what} must be between ${min} and ${max}`);
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    invalidManifest(where, `not an integer in ${min}..${max}`);
   }
   return value;
 }
 
-function yamlQuote(value: string): string {
-  return `"${value
-    .replaceAll("\\", "\\\\")
-    .replaceAll('"', '\\"')
-    .replaceAll("\n", "\\n")}"`;
+function asDocsUrl(value: unknown, where: string): string {
+  const raw = asString(value, where);
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    invalidManifest(where, "not a URL");
+  }
+  if (url.protocol !== "https:" || url.hostname !== "docs.linepros.com") {
+    invalidManifest(where, "must be an https://docs.linepros.com URL");
+  }
+  return raw;
 }
 
-export class LineprosSourceManifest {
-  static repoRoot(): string {
-    return fileURLToPath(REPO_ROOT_URL);
+/**
+ * Validates the parsed TOML manifest before any network or R2 work. Fails closed when a required
+ * book or one of the 11 Manager Tools anchors disappears from the manifest (the ingress contract
+ * must not silently shrink).
+ */
+export function validateManifestToml(
+  raw: unknown,
+): LineProsSourcesManifestToml {
+  const root = asRecord(raw, "manifest");
+  const meta = asRecord(root["meta"], "meta");
+  const metaOut: LineProsSourcesManifestToml["meta"] = {
+    schema_version: asInt(meta["schema_version"], "meta.schema_version", 1, 1),
+    library_root_url: asDocsUrl(
+      meta["library_root_url"],
+      "meta.library_root_url",
+    ),
+    discover_additional_books: asBoolean(
+      meta["discover_additional_books"],
+      "meta.discover_additional_books",
+    ),
+    max_discovered_books: asInt(
+      meta["max_discovered_books"],
+      "meta.max_discovered_books",
+      1,
+      64,
+    ),
+  };
+
+  const booksRaw = root["book"];
+  if (!Array.isArray(booksRaw) || booksRaw.length === 0) {
+    invalidManifest("book", "not a non-empty array");
+  }
+  const books: LineProsBookSourceToml[] = [];
+  const slugs = new Set<string>();
+  for (let index = 0; index < booksRaw.length; index += 1) {
+    const entry = asRecord(booksRaw[index], `book[${index}]`);
+    const slug = asString(entry["slug"], `book[${index}].slug`);
+    if (!/^[a-z0-9-]+$/.test(slug))
+      invalidManifest("book.slug", "not a URL-safe slug");
+    if (slugs.has(slug))
+      invalidManifest(`book[${index}].slug`, `duplicate ${slug}`);
+    slugs.add(slug);
+    const domainRaw = asString(entry["domain"], `book[${index}].domain`);
+    if (domainRaw !== "GSLIVE" && domainRaw !== "OPS") {
+      invalidManifest(`book[${index}].domain`, "not GSLIVE or OPS");
+    }
+    books.push({
+      slug,
+      title: asString(entry["title"], `book[${index}].title`),
+      url: asDocsUrl(entry["url"], `book[${index}].url`),
+      domain: domainRaw,
+      required: asBoolean(entry["required"], `book[${index}].required`),
+    });
+  }
+  for (const slug of REQUIRED_BOOK_SLUGS) {
+    const book = books.find((candidate) => candidate.slug === slug);
+    if (book === undefined)
+      invalidManifest("book", `missing required book ${slug}`);
+    if (!book.required) invalidManifest("book", `${slug} must be required`);
   }
 
-  static parse(raw: unknown): Omit<LineprosSources, "sourceManifestSha256"> {
-    const root = expectRecord(raw, "sources");
-    assertOnlyKeys(
-      root,
-      ["library_url", "discover_library", "fetch", "publish", "books"],
-      "sources",
-    );
-    const libraryUrl = expectString(root.library_url, "library_url");
-    let library: URL;
-    try {
-      library = new URL(libraryUrl);
-    } catch (cause) {
-      throw invalid(`library_url is not a URL (${errorMessage(cause)})`);
-    }
-    if (library.origin !== DOCS_ORIGIN) {
-      throw invalid("library_url must use https://docs.linepros.com");
-    }
-    if (root.discover_library !== false) {
-      throw invalid("discover_library must be false in the source manifest");
-    }
-
-    const fetchTable = expectRecord(root.fetch, "fetch");
-    assertOnlyKeys(fetchTable, ["max_html_bytes", "timeout_ms"], "fetch");
-    const maxHtmlBytes = expectInt(
-      fetchTable.max_html_bytes,
-      "fetch.max_html_bytes",
-      HTML_CAP_FLOOR,
-      HTML_CAP_CEILING,
-    );
-    const timeoutMs = expectInt(
-      fetchTable.timeout_ms,
-      "fetch.timeout_ms",
-      10_000,
-      120_000,
-    );
-
-    const publish = expectRecord(root.publish, "publish");
-    assertOnlyKeys(
-      publish,
-      ["manifest_key", "chunk_bytes", "cas_max_retries"],
-      "publish",
-    );
-    const manifestKey = expectString(
-      publish.manifest_key,
-      "publish.manifest_key",
-    );
-    if (manifestKey !== "manifests/linepros-docs/latest") {
-      throw invalid(
-        "publish.manifest_key must be manifests/linepros-docs/latest",
-      );
-    }
-    const chunkBytes = expectInt(
-      publish.chunk_bytes,
-      "publish.chunk_bytes",
-      65_536,
-      65_536,
-    );
-    const casMaxRetries = expectInt(
-      publish.cas_max_retries,
-      "publish.cas_max_retries",
-      0,
-      8,
-    );
-
-    if (!Array.isArray(root.books) || root.books.length === 0) {
-      throw invalid("books must be a non-empty array");
-    }
-    const seen = new Set<string>();
-    const books: LineprosBookSpec[] = [];
-    for (const entry of root.books) {
-      books.push(LineprosSourceManifest.parseBook(entry, seen));
-    }
-    return {
-      libraryUrl,
-      discoverLibrary: false,
-      fetch: { maxHtmlBytes, timeoutMs },
-      publish: { manifestKey, chunkBytes, casMaxRetries },
-      books,
-    };
+  const anchorsRaw = root["anchor"];
+  if (!Array.isArray(anchorsRaw) || anchorsRaw.length === 0) {
+    invalidManifest("anchor", "not a non-empty array");
   }
-
-  private static parseBook(
-    entry: unknown,
-    seen: Set<string>,
-  ): LineprosBookSpec {
-    const book = expectRecord(entry, "book");
-    assertOnlyKeys(book, ["slug", "group", "url", "anchors"], "book");
-    const slug = expectString(book.slug, "book.slug");
-    if (!SLUG.test(slug)) throw invalid(`book.slug is not a slug: ${slug}`);
-    if (seen.has(slug)) throw invalid(`duplicate book slug ${slug}`);
-    seen.add(slug);
-    const group = expectString(book.group, "book.group");
-    if (!GROUP.test(group))
-      throw invalid(`book.group is not a label: ${group}`);
-    const url = expectString(book.url, "book.url");
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch (cause) {
-      throw invalid(`book.url is not a URL (${errorMessage(cause)})`);
+  const anchors: LineProsAnchorRuleToml[] = [];
+  const anchorKeys = new Set<string>();
+  for (let index = 0; index < anchorsRaw.length; index += 1) {
+    const entry = asRecord(anchorsRaw[index], `anchor[${index}]`);
+    const bookSlug = asString(entry["book_slug"], `anchor[${index}].book_slug`);
+    if (!slugs.has(bookSlug)) {
+      invalidManifest(`anchor[${index}].book_slug`, `unknown book ${bookSlug}`);
     }
-    if (parsed.origin !== DOCS_ORIGIN) {
-      throw invalid(`book.url must use ${DOCS_ORIGIN}`);
+    const anchorId = asString(entry["anchor_id"], `anchor[${index}].anchor_id`);
+    if (!/^(chapter|page)-\d+$/.test(anchorId)) {
+      invalidManifest(`anchor[${index}].anchor_id`, "not chapter-N or page-N");
     }
-    if (parsed.pathname !== `/books/${slug}.html`) {
-      throw invalid(`book.url path must be /books/${slug}.html`);
-    }
-    if (parsed.username !== "" || parsed.password !== "") {
-      throw invalid("book.url must not carry credentials");
-    }
-    const anchors =
-      book.anchors === undefined
-        ? []
-        : LineprosSourceManifest.parseAnchors(book.anchors, slug);
-    return { slug, group, url, anchors };
-  }
-
-  private static parseAnchors(
-    raw: unknown,
-    slug: string,
-  ): LineprosAnchorSpec[] {
-    if (!Array.isArray(raw)) throw invalid(`${slug} anchors must be an array`);
-    const seen = new Set<string>();
-    const anchors: LineprosAnchorSpec[] = [];
-    for (const entry of raw) {
-      const anchor = expectRecord(entry, `${slug} anchor`);
-      assertOnlyKeys(anchor, ["id", "role", "subsystem"], `${slug} anchor`);
-      const id = expectString(anchor.id, `${slug} anchor.id`);
-      if (!ANCHOR_ID.test(id)) {
-        throw invalid(`${slug} anchor id is not chapter-N or page-N: ${id}`);
-      }
-      if (seen.has(id)) throw invalid(`${slug} duplicate anchor ${id}`);
-      seen.add(id);
-      const role = expectString(anchor.role, `${slug} ${id} role`);
-      if (!ROLE.test(role)) {
-        throw invalid(`${slug} ${id} role is not snake_case: ${role}`);
-      }
-      if (anchor.subsystem === undefined) {
-        anchors.push({ id, role });
-        continue;
-      }
-      const subsystem = expectString(
-        anchor.subsystem,
-        `${slug} ${id} subsystem`,
-      );
-      LineprosSourceManifest.assertSubsystemFile(subsystem);
-      anchors.push({ id, role, subsystem });
-    }
-    return anchors;
-  }
-
-  /** A subsystem binding must name a file that already exists in this repo. */
-  static assertSubsystemFile(subsystem: string): void {
-    if (
-      isAbsolute(subsystem) ||
-      subsystem.includes("\\") ||
-      subsystem.split("/").includes("..")
-    ) {
-      throw invalid(`subsystem is not a repo-relative file: ${subsystem}`);
-    }
-    const root = resolve(LineprosSourceManifest.repoRoot());
-    const resolved = resolve(root, subsystem);
-    const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
-    if (!resolved.startsWith(rootPrefix)) {
-      throw invalid(`subsystem escapes the repo: ${subsystem}`);
-    }
-    if (relative(root, resolved).startsWith("..")) {
-      throw invalid(`subsystem escapes the repo: ${subsystem}`);
-    }
-    if (!existsSync(resolved) || !statSync(resolved).isFile()) {
-      throw invalid(`subsystem is not a file in this repo: ${subsystem}`);
-    }
-  }
-}
-
-const SOURCE_MANIFEST_SHA256 = sha256Hex(
-  readFileSync(fileURLToPath(SOURCE_TOML_URL)),
-);
-const PARSED_SOURCES = LineprosSourceManifest.parse(sourcesToml);
-
-export const LINEPROS_SOURCES: LineprosSources = {
-  ...PARSED_SOURCES,
-  sourceManifestSha256: SOURCE_MANIFEST_SHA256,
-};
-
-export const LINEPROS_DOCS_MANIFEST_KEY = LINEPROS_SOURCES.publish.manifestKey;
-export const LINEPROS_DOCS_CHUNK_BYTES = LINEPROS_SOURCES.publish.chunkBytes;
-export const LINEPROS_DOCS_CAS_MAX_RETRIES =
-  LINEPROS_SOURCES.publish.casMaxRetries;
-export const LINEPROS_DOCS_MAX_HTML_BYTES = LINEPROS_SOURCES.fetch.maxHtmlBytes;
-export const LINEPROS_DOCS_FETCH_TIMEOUT_MS = LINEPROS_SOURCES.fetch.timeoutMs;
-
-export class LineprosHtmlSections {
-  /** A login form or refresh, and no chapter/page heading, is not a docs book. */
-  static isAuthDocument(html: string): boolean {
-    if (/<h1\b[^>]*\bid\s*=\s*["'](?:chapter|page)-\d+["']/i.test(html)) {
-      return false;
-    }
-    if (/<input\b[^>]*\btype\s*=\s*["']password["']/i.test(html)) return true;
-    if (
-      /<form\b[^>]*\baction\s*=\s*["'][^"']*(?:login|sign-in|signin|auth)/i.test(
-        html,
-      )
-    ) {
-      return true;
-    }
-    return /http-equiv\s*=\s*["']refresh["'][^>]*login/i.test(html);
-  }
-
-  static compareAnchor(left: string, right: string): number {
-    return left.localeCompare(right, "en", { numeric: true });
-  }
-
-  static extract(
-    html: string,
-    book: LineprosBookSpec,
-  ): LineprosExtractedSection[] {
-    const found = LineprosHtmlSections.anchorSections(html);
-    if (found.length === 0) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_PARSE_EMPTY,
-        `${ERR_LP_PARSE_EMPTY}: ${book.slug} has no chapter or page anchors`,
-        {
-          book: book.slug,
-          url: book.url,
-          bytes: new TextEncoder().encode(html).byteLength,
-        },
-      );
-    }
-
-    const seen = new Set<string>();
-    for (const section of found) {
-      if (seen.has(section.anchor)) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_DUPLICATE_ANCHOR,
-          `${ERR_LP_DUPLICATE_ANCHOR}: ${book.slug}:${section.anchor}`,
-          { book: book.slug, url: book.url, anchor: section.anchor },
-        );
-      }
-      seen.add(section.anchor);
-    }
-
-    const missing = book.anchors
-      .map((anchor) => anchor.id)
-      .filter((id) => !seen.has(id))
-      .sort(LineprosHtmlSections.compareAnchor);
-    if (missing.length > 0) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_MISSING_REQUIRED_ANCHOR,
-        `${ERR_LP_MISSING_REQUIRED_ANCHOR}: ${book.slug} missing ${missing.join(",")}`,
-        {
-          book: book.slug,
-          url: book.url,
-          anchor: missing.join(","),
-        },
-      );
-    }
-
-    const specById = new Map(book.anchors.map((anchor) => [anchor.id, anchor]));
-    return found.map((section) => {
-      if (section.title.length === 0) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_EMPTY_TITLE,
-          `${ERR_LP_EMPTY_TITLE}: ${book.slug}:${section.anchor}`,
-          { book: book.slug, url: book.url, anchor: section.anchor },
-        );
-      }
-      const spec = specById.get(section.anchor);
-      const extracted: LineprosExtractedSection = {
-        anchor: section.anchor,
-        title: section.title,
-        html: section.html,
-      };
-      if (spec === undefined) return extracted;
-      if (spec.subsystem === undefined) {
-        return { ...extracted, role: spec.role };
-      }
-      return { ...extracted, role: spec.role, subsystem: spec.subsystem };
+    const key = `${bookSlug}:${anchorId}`;
+    if (anchorKeys.has(key))
+      invalidManifest(`anchor[${index}]`, `duplicate ${key}`);
+    anchorKeys.add(key);
+    anchors.push({
+      book_slug: bookSlug,
+      anchor_id: anchorId,
+      label: asString(entry["label"], `anchor[${index}].label`),
+      role: asString(entry["role"], `anchor[${index}].role`),
+      subsystem: asString(entry["subsystem"], `anchor[${index}].subsystem`),
     });
   }
 
-  static toDocument(
-    book: LineprosBookSpec,
-    section: LineprosExtractedSection,
-  ): {
-    readonly sourceUrl: string;
-    readonly sourceSha256: string;
-    readonly markdown: string;
-  } {
-    const sourceUrl =
-      section.anchor === "document"
-        ? book.url
-        : `${book.url}#${section.anchor}`;
-    const sourceSha256 = sha256Hex(section.html);
-    const lines = [
-      "---",
-      `book: ${yamlQuote(book.slug)}`,
-      `anchor: ${yamlQuote(section.anchor)}`,
-    ];
-    if (section.role !== undefined)
-      lines.push(`role: ${yamlQuote(section.role)}`);
-    if (section.subsystem !== undefined) {
-      lines.push(`subsystem: ${yamlQuote(section.subsystem)}`);
+  const managerAnchors = new Set(
+    anchors
+      .filter((anchor) => anchor.book_slug === "manager-tools-users-guide")
+      .map((anchor) => anchor.anchor_id),
+  );
+  for (const requiredAnchor of REQUIRED_MANAGER_ANCHORS) {
+    if (!managerAnchors.has(requiredAnchor)) {
+      throw new Error(
+        `${ERR_LP_MISSING_REQUIRED_ANCHOR}:manager-tools-users-guide:${requiredAnchor}`,
+      );
     }
-    lines.push(
-      `title: ${yamlQuote(section.title)}`,
-      `source_url: ${yamlQuote(sourceUrl)}`,
-      `source_sha256: ${yamlQuote(sourceSha256)}`,
+  }
+
+  return { meta: metaOut, book: books, anchor: anchors };
+}
+
+export interface R2CasTransport {
+  headManifest(
+    key: string,
+  ): Promise<{ etag: string | null; generationU32: number }>;
+  putChunk(chunkKey: string, bytes: Uint8Array, writeId: string): Promise<void>;
+  putManifestCas(
+    manifestKey: string,
+    bodyBytes: Uint8Array,
+    ifMatchEtag: string | null,
+    idempotencyKey: string,
+    writeId: string,
+  ): Promise<{ etag: string }>;
+  /** Optional: raw manifest body, used for the skip-if-unchanged short-circuit. */
+  readManifest?(manifestKey: string): Promise<string | null>;
+}
+
+export interface LineProsBookSummary {
+  readonly slug: string;
+  readonly title: string;
+  readonly url: string;
+  readonly domain: string;
+  readonly discoveredFromLibrary: boolean;
+  readonly sourceSha256: string;
+  readonly sectionCount: number;
+}
+
+export interface LineProsDocSection {
+  readonly bookSlug: string;
+  readonly anchorId: string;
+  readonly kind: "chapter" | "page";
+  readonly numericId: number;
+  readonly profileDomainRole: string | null;
+  readonly subsystem: string | null;
+  readonly title: string;
+  readonly sourceUrl: string;
+  readonly markdownSha256: string;
+  readonly markdownBytes: number;
+  readonly entityIds: readonly number[];
+  readonly zcacheKeys: readonly string[];
+  readonly markdown: string;
+}
+
+export interface LineProsDocsManifest {
+  readonly schemaVersion: 2;
+  readonly versionTuple: readonly [
+    name: string,
+    commitOrTag: string,
+    dateIso: string,
+  ];
+  readonly bunVersion: string;
+  readonly bunRevision: string;
+  readonly bunLockSha256: string;
+  readonly sourcesTomlSha256: string;
+  readonly libraryRootSha256: string | null;
+  readonly actor: string;
+  readonly generationU32: number;
+  readonly publishedAtMs: number;
+  readonly totalBooks: number;
+  readonly totalSections: number;
+  readonly books: readonly LineProsBookSummary[];
+  readonly zcacheKeys: readonly string[];
+  readonly entityIds: readonly number[];
+  readonly chunkKeys: readonly string[];
+  readonly payloadSha256: string;
+  readonly sections: readonly Omit<LineProsDocSection, "markdown">[];
+  /** Optional discovered books that failed and were skipped (required books fail the run). */
+  readonly unavailableBooks: readonly {
+    readonly slug: string;
+    readonly url: string;
+    readonly error: string;
+  }[];
+  /** Present only on a skip-if-unchanged return: no R2 write happened, the published manifest is unchanged. */
+  readonly unchanged?: boolean;
+}
+
+let csprngScratch: Uint32Array | null = null;
+
+function generateWriteIdHex(): string {
+  const bytes = new Uint8Array(WRITE_ID_BYTES);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i]!.toString(16).padStart(2, "0");
+  }
+  return out;
+}
+
+function computeFullJitterBackoffMs(attempt: number): number {
+  if (csprngScratch === null) {
+    csprngScratch = new Uint32Array(1);
+  }
+  crypto.getRandomValues(csprngScratch);
+  const capMs = CAS_JITTER_BASE_MS * (1 << attempt);
+  return Math.floor((csprngScratch[0]! / UINT32_RANGE) * capMs);
+}
+
+export function decodeHtmlEntitiesBounded(raw: string): string {
+  let current = raw;
+  for (let pass = 0; pass < MAX_ENTITY_PASSES; pass++) {
+    const next = current
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#189;|&frac12;/gi, "0.5")
+      .replace(/&#(\d+);/g, (_, dec: string) => {
+        const code = Number.parseInt(dec, 10);
+        return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : _;
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
+        const code = Number.parseInt(hex, 16);
+        return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : _;
+      });
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+export function htmlFragmentToMarkdown(html: string): string {
+  return decodeHtmlEntitiesBounded(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(
+        /<pre[^>]*>([\s\S]*?)<\/pre>/gi,
+        (_, c: string) =>
+          `\n\`\`\`\n${c.replace(/<[^>]+>/g, "").trim()}\n\`\`\`\n`,
+      )
+      .replace(
+        /<code[^>]*>([\s\S]*?)<\/code>/gi,
+        (_, c: string) => `\`${c.replace(/<[^>]+>/g, "").trim()}\``,
+      )
+      .replace(
+        /<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi,
+        (_, lvl: string, t: string) =>
+          `\n${"#".repeat(Number(lvl))} ${t.replace(/<[^>]+>/g, "").trim()}\n`,
+      )
+      .replace(
+        /<li[^>]*>([\s\S]*?)<\/li>/gi,
+        (_, t: string) => `\n- ${t.replace(/<[^>]+>/g, "").trim()}`,
+      )
+      .replace(/<tr[^>]*>([\s\S]*?)<\/tr>/gi, (_, row: string) => {
+        const cols = [...row.matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(
+          (m) =>
+            m[1]!
+              .replace(/<[^>]+>/g, "")
+              .replace(/\|/g, "\\|")
+              .trim(),
+        );
+        return cols.length > 0 ? `\n| ${cols.join(" | ")} |` : "";
+      })
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/p>/gi, "\n\n")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Cloudflare's email obfuscation re-encodes the same address with a fresh token on every request
+ * (\`data-cfemail\` / \`/cdn-cgi/l/email-protection#…\`). Normalize those tokens so the source hash and the
+ * markdown payload are stable across runs; otherwise every scheduled ingestion would mint new
+ * content-addressed chunks even when the documentation did not change.
+ */
+export function canonicalizeDocsHtml(html: string): string {
+  return html
+    .replace(/(data-cfemail=")[0-9a-f]+(")/gi, "$1$2")
+    .replace(/(\/cdn-cgi\/l\/email-protection#)[0-9a-f]+/gi, "$1");
+}
+
+export async function fetchBookStackHtmlBounded(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+  deadlineMs: number = FETCH_DEADLINE_MS,
+): Promise<{ html: string; sha256: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deadlineMs);
+
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      method: "GET",
+      headers: { Accept: "text/html" },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (res.status < HTTP_OK_MIN || res.status > HTTP_OK_MAX) {
+    throw new Error(`${ERR_LP_FETCH_FAILED}:url=${url}:status=${res.status}`);
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("text/html")) {
+    throw new Error(`${ERR_LP_CONTENT_TYPE}:url=${url}:got=${contentType}`);
+  }
+
+  const rawBuf = new Uint8Array(await res.arrayBuffer());
+  if (rawBuf.byteLength > MAX_HTML_BYTES) {
+    throw new RangeError(
+      `${ERR_LP_OVERSIZE}:url=${url}:bytes=${rawBuf.byteLength}`,
+    );
+  }
+
+  const html = canonicalizeDocsHtml(new TextDecoder("utf-8").decode(rawBuf));
+  if (/<form[^>]+action=["'][^"']*\/login["']/i.test(html)) {
+    throw new Error(`${ERR_LP_AUTH_REDIRECT}:url=${url}`);
+  }
+
+  const sha256 = new Bun.CryptoHasher("sha256").update(html).digest("hex");
+  return { html, sha256 };
+}
+
+/**
+ * Discovers `/books/<slug>.html` single-page exports linked from `https://docs.linepros.com/`.
+ */
+export function discoverLibraryBookExports(
+  libraryRootUrl: string,
+  libraryHtml: string,
+  maxBooks: number,
+): LineProsBookSourceToml[] {
+  const baseOrigin = new URL(libraryRootUrl).origin;
+  const linkRegex = /<a\b[^>]*\bhref=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const discovered = new Map<string, LineProsBookSourceToml>();
+
+  for (const m of libraryHtml.matchAll(linkRegex)) {
+    if (discovered.size >= maxBooks) break;
+    const rawHref = m[1]!.trim();
+    let resolvedUrl: URL;
+    try {
+      resolvedUrl = new URL(rawHref, libraryRootUrl);
+    } catch {
+      continue;
+    }
+    if (resolvedUrl.origin !== baseOrigin) continue;
+
+    const bookMatch = resolvedUrl.pathname.match(
+      /^\/books\/([a-z0-9-]+)(?:\.html)?$/i,
+    );
+    if (!bookMatch) continue;
+
+    const slug = bookMatch[1]!.toLowerCase();
+    if (discovered.has(slug)) continue;
+
+    const cleanTitle =
+      decodeHtmlEntitiesBounded(m[2]!.replace(/<[^>]+>/g, "")).trim() || slug;
+
+    discovered.set(slug, {
+      slug,
+      title: cleanTitle,
+      url: `${baseOrigin}/books/${slug}.html`,
+      domain: slug === "create-an-issue" ? "OPS" : "GSLIVE",
+      required: false,
+    });
+  }
+
+  return [...discovered.values()];
+}
+
+export function parseBookStackSinglePageHtml(
+  book: LineProsBookSourceToml,
+  html: string,
+  sourceSha256: string,
+  anchorLookup: ReadonlyMap<string, LineProsAnchorRuleToml>,
+): LineProsDocSection[] {
+  const anchorRegex =
+    /<(?:div|section|h[1-4])[^>]*\bid=["']((chapter|page)-(\d+))["'][^>]*>/gi;
+  const matches = [...html.matchAll(anchorRegex)];
+
+  if (matches.length === 0) {
+    throw new Error(`${ERR_LP_PARSE_EMPTY}:book=${book.slug}:url=${book.url}`);
+  }
+
+  const encoder = new TextEncoder();
+  const sections: LineProsDocSection[] = [];
+
+  for (let i = 0; i < matches.length; i++) {
+    const current = matches[i]!;
+    const next = matches[i + 1];
+    const anchorId = current[1]!;
+    const kind = current[2]!.toLowerCase() as "chapter" | "page";
+    const numericId = Number.parseInt(current[3]!, 10);
+    const startIdx = current.index ?? 0;
+    const endIdx = next?.index ?? html.length;
+
+    const sliceHtml = html.slice(startIdx, endIdx);
+    const headingMatch = sliceHtml.match(/<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/i);
+    const rule = anchorLookup.get(`${book.slug}:${anchorId}`);
+    const title = headingMatch
+      ? decodeHtmlEntitiesBounded(
+          headingMatch[1]!.replace(/<[^>]+>/g, ""),
+        ).trim()
+      : (rule?.label ?? anchorId);
+
+    const mdBody = htmlFragmentToMarkdown(sliceHtml);
+    const fullMd = [
+      "---",
+      `book: ${book.slug}`,
+      `anchor: ${anchorId}`,
+      `role: ${rule?.role ?? "unmapped"}`,
+      `subsystem: ${rule?.subsystem ?? "unmapped"}`,
+      `title: ${JSON.stringify(title)}`,
+      `source_url: "${book.url}#${anchorId}"`,
+      `source_sha256: ${sourceSha256}`,
       "---",
       "",
-    );
-    const body = LineprosHtmlSections.toMarkdown(section.html);
-    return {
-      sourceUrl,
-      sourceSha256,
-      markdown: `${lines.join("\n")}${body}`,
-    };
-  }
+      mdBody,
+      "",
+    ].join("\n");
 
-  static discover(
-    html: string,
-    libraryUrl: string,
-    knownSlugs: ReadonlySet<string>,
-  ): LineprosDiscoveredBook[] {
-    const found = new Map<string, string>();
-    const rewriter = new HTMLRewriter().on("a", {
-      element(element) {
-        const className = element.getAttribute("class") ?? "";
-        if (!className.split(/\s+/).includes("grid-card")) return;
-        const href = element.getAttribute("href");
-        if (href === null || href.length === 0 || href.startsWith("#")) return;
-        let absolute: URL;
-        try {
-          absolute = new URL(href, libraryUrl);
-        } catch (cause) {
-          // ignore: unparseable library card href is not a book link
-          void cause;
-          return;
-        }
-        if (absolute.protocol !== "https:" && absolute.protocol !== "http:") {
-          return;
-        }
-        const slug = LineprosHtmlSections.slugFromPath(absolute.pathname);
-        if (slug === null || knownSlugs.has(slug) || found.has(slug)) return;
-        found.set(slug, absolute.toString());
-      },
+    const mdBytes = encoder.encode(fullMd);
+    const markdownSha256 = new Bun.CryptoHasher("sha256")
+      .update(mdBytes)
+      .digest("hex");
+
+    const entityIds = [
+      ...new Set(
+        [
+          ...mdBody.matchAll(
+            /\(ID:\s*(\d+)\)|\b(?:marketId|sportId|leagueId|profileId|eventId)["']?\s*[:=]\s*(\d+)/gi,
+          ),
+        ]
+          .map((m) => Number.parseInt(m[1] ?? m[2] ?? "0", 10))
+          .filter((n) => Number.isInteger(n) && n > 0),
+      ),
+    ].sort((a, b) => a - b);
+
+    const zcacheKeys = [
+      ...new Set(
+        [...mdBody.matchAll(/\bzcached-[a-zA-Z0-9_-]+/g)].map((m) => m[0]!),
+      ),
+    ].sort();
+
+    sections.push({
+      bookSlug: book.slug,
+      anchorId,
+      kind,
+      numericId,
+      profileDomainRole: rule?.role ?? null,
+      subsystem: rule?.subsystem ?? null,
+      title,
+      sourceUrl: `${book.url}#${anchorId}`,
+      markdownSha256,
+      markdownBytes: mdBytes.byteLength,
+      entityIds,
+      zcacheKeys,
+      markdown: fullMd,
     });
-    rewriter.transform(html);
-    return [...found.entries()]
-      .sort((left, right) => left[0].localeCompare(right[0], "en"))
-      .map(([slug, url]) => ({ slug, url }));
   }
 
-  static toMarkdown(html: string): string {
-    const chunks: string[] = [];
-    const listStack: number[] = [];
-    let preDepth = 0;
-    const rewriter = new HTMLRewriter()
-      .on("script, style, noscript, template, svg, img, input", {
-        element(element) {
-          element.remove();
-        },
-      })
-      .on("h1, h2, h3, h4, h5, h6", {
-        element(element) {
-          const level = Number(element.tagName.slice(1));
-          const marks =
-            Number.isInteger(level) && level >= 1 && level <= 6
-              ? "#".repeat(level)
-              : "#";
-          chunks.push(`\n${marks} `);
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              chunks.push("\n\n");
-            });
-          }
-        },
-      })
-      .on("p", {
-        element(element) {
-          if (element.canHaveContent === false) return;
-          element.onEndTag(() => {
-            chunks.push(listStack.length > 0 ? "\n" : "\n\n");
-          });
-        },
-      })
-      .on("div, article, section, blockquote", {
-        element(element) {
-          if (element.canHaveContent === false) return;
-          element.onEndTag(() => {
-            chunks.push("\n");
-          });
-        },
-      })
-      .on("br", {
-        element() {
-          chunks.push("\n");
-        },
-      })
-      .on("hr", {
-        element() {
-          chunks.push("\n\n---\n\n");
-        },
-      })
-      .on("ol", {
-        element(element) {
-          const startRaw = element.getAttribute("start");
-          const start = startRaw === null ? 1 : Number(startRaw);
-          listStack.push(Number.isInteger(start) && start > 0 ? start - 1 : 0);
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              listStack.pop();
-              chunks.push("\n");
-            });
-          }
-        },
-      })
-      .on("ul", {
-        element(element) {
-          listStack.push(-1);
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              listStack.pop();
-              chunks.push("\n");
-            });
-          }
-        },
-      })
-      .on("li", {
-        element(element) {
-          const top = listStack[listStack.length - 1];
-          if (top === undefined || top < 0) {
-            chunks.push("\n- ");
-          } else {
-            const next = top + 1;
-            listStack[listStack.length - 1] = next;
-            chunks.push(`\n${String(next)}. `);
-          }
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              chunks.push("\n");
-            });
-          }
-        },
-      })
-      .on("strong, b", {
-        element(element) {
-          chunks.push("**");
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              chunks.push("**");
-            });
-          }
-        },
-      })
-      .on("em, i", {
-        element(element) {
-          chunks.push("*");
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              chunks.push("*");
-            });
-          }
-        },
-      })
-      .on("pre", {
-        element(element) {
-          preDepth += 1;
-          chunks.push("\n```\n");
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              preDepth -= 1;
-              chunks.push("\n```\n");
-            });
-          }
-        },
-      })
-      .on("code", {
-        element(element) {
-          if (preDepth > 0) return;
-          chunks.push("`");
-          if (element.canHaveContent !== false) {
-            element.onEndTag(() => {
-              chunks.push("`");
-            });
-          }
-        },
-      })
-      .on("a", {
-        element(element) {
-          const href = element.getAttribute("href") ?? "";
-          const usable =
-            href.startsWith("https://") ||
-            href.startsWith("http://") ||
-            href.startsWith("/") ||
-            href.startsWith("#");
-          if (!usable || element.canHaveContent === false) return;
-          chunks.push("[");
-          element.onEndTag(() => {
-            chunks.push(`](${href})`);
-          });
-        },
-      })
-      .onDocument({
-        text(text) {
-          if (!text.removed) chunks.push(text.text);
-        },
-      });
-    rewriter.transform(stripNonContent(html));
-    return LineprosHtmlSections.tidy(chunks.join(""));
-  }
-
-  private static tidy(raw: string): string {
-    const decoded = decodeEntities(raw)
-      .replaceAll("\u00a0", " ")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n[ \t]+/g, "\n")
-      .replace(/[ \t]{2,}/g, " ")
-      .replace(/\*\*\s*\*\*/g, "")
-      .replace(/\[\s*\]\([^)]*\)/g, "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-    return `${decoded}\n`;
-  }
-
-  private static slugFromPath(pathname: string): string | null {
-    const parts = pathname.split("/").filter((part) => part.length > 0);
-    const last = parts[parts.length - 1];
-    if (last === undefined) return null;
-    const slug = last.toLowerCase().replace(/\.html$/, "");
-    return SLUG.test(slug) ? slug : null;
-  }
-
-  private static attr(attrs: string, name: string): string | null {
-    const match = new RegExp(
-      `(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,
-      "i",
-    ).exec(attrs);
-    if (match === null) return null;
-    return match[1] ?? match[2] ?? null;
-  }
-
-  private static anchorSections(
-    html: string,
-  ): { anchor: string; title: string; html: string }[] {
-    const open = /<h1\b([^>]*)>/gi;
-    const starts: { anchor: string; openAt: number; innerAt: number }[] = [];
-    let match: RegExpExecArray | null;
-    while ((match = open.exec(html)) !== null) {
-      const id = LineprosHtmlSections.attr(match[1] ?? "", "id");
-      if (id === null || !ANCHOR_ID.test(id)) continue;
-      starts.push({
-        anchor: id,
-        openAt: match.index,
-        innerAt: match.index + match[0].length,
-      });
-    }
-    const sections: { anchor: string; title: string; html: string }[] = [];
-    for (let index = 0; index < starts.length; index += 1) {
-      const start = starts[index];
-      if (start === undefined) continue;
-      const next = starts[index + 1];
-      const end = next === undefined ? html.length : next.openAt;
-      const close = html.toLowerCase().indexOf("</h1>", start.innerAt);
-      if (close < 0 || close > end) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_HTML_STRUCTURE,
-          `${ERR_LP_HTML_STRUCTURE}: unclosed h1 ${start.anchor}`,
-          { anchor: start.anchor },
-        );
-      }
-      const title = decodeEntities(
-        html.slice(start.innerAt, close).replace(/<[^>]+>/g, " "),
-      )
-        .replace(/\s+/g, " ")
-        .trim();
-      sections.push({
-        anchor: start.anchor,
-        title,
-        html: html.slice(start.openAt, end),
-      });
-    }
-    return sections;
-  }
+  return sections;
 }
 
-interface PayloadSection extends LineprosPublishedSection {
-  readonly bookGroup: string;
-  readonly bookUrl: string;
-  readonly bookSha256: string;
-}
+/**
+ * Ingests the complete LinePros documentation library (`docs.linepros.com/` +
+ * `manager-tools-users-guide.html` + `pam-manual-v2.html` + `create-an-issue.html`),
+ * validates all 11 required Manager Tools anchors, uploads 64 KiB R2 chunks,
+ * and CAS-promotes `manifests/linepros-docs/latest`.
+ */
+export async function ingestLineProsLibraryToR2(opts: {
+  readonly transport: R2CasTransport;
+  readonly clock: WallClock;
+  readonly versionTuple: readonly [string, string, string];
+  readonly bunLockSha256: string;
+  readonly actor: string;
+  readonly manifestConfig?: LineProsSourcesManifestToml;
+  readonly rawManifestText?: string;
+  readonly fetchImpl?: typeof fetch;
+  /** Minimum discovered book links; defaults to MIN_DISCOVERED_BOOKS (set 0 in small fixtures). */
+  readonly minDiscoveredBooks?: number;
+  /** If the payload hash equals the published manifest's, return it without writing anything. */
+  readonly skipIfUnchanged?: boolean;
+}): Promise<LineProsDocsManifest> {
+  const rawToml = opts.rawManifestText ?? rawSourcesTomlText;
+  const injected = opts.manifestConfig;
+  let source: LineProsSourcesManifestToml;
+  if (injected !== undefined && opts.rawManifestText === undefined) {
+    // Test/consumer override is authoritative when no raw text accompanies it.
+    source = injected;
+  } else {
+    // Independent parse of the raw text must match the TOML-loader object (provenance parity).
+    const parsedFromText = Bun.TOML.parse(rawToml) as unknown;
+    const candidate = injected ?? sourcesToml;
+    if (!Bun.deepEquals(candidate, parsedFromText)) {
+      throw new Error(ERR_LP_TOML_DRIFT);
+    }
+    source = candidate;
+  }
+  const cfg = validateManifestToml(source);
+  const sourcesTomlSha256 = new Bun.CryptoHasher("sha256")
+    .update(rawToml)
+    .digest("hex");
 
-export class LineprosDocsIngest {
-  static readonly CAS_BACKOFF_BASE_MS = 50;
-  static readonly CAS_BACKOFF_CAP_MS = 1_000;
-
-  /** Full jitter: uniform draw in `[0, min(cap, base * 2^attempt))`. */
-  static fullJitterDelayMs(
-    attempt: number,
-    unit: number,
-    baseMs: number = LineprosDocsIngest.CAS_BACKOFF_BASE_MS,
-    capMs: number = LineprosDocsIngest.CAS_BACKOFF_CAP_MS,
-  ): number {
-    const safeAttempt = Math.max(0, Math.min(16, Math.trunc(attempt)));
-    const safeUnit = Math.min(0.999999, Math.max(0, unit));
-    const ceiling = Math.min(capMs, baseMs * 2 ** safeAttempt);
-    return Math.floor(safeUnit * ceiling);
+  const anchorLookup = new Map<string, LineProsAnchorRuleToml>();
+  for (let i = 0; i < cfg.anchor.length; i++) {
+    const a = cfg.anchor[i]!;
+    anchorLookup.set(`${a.book_slug}:${a.anchor_id}`, a);
   }
 
-  static randomUnit(): number {
-    const buffer = new Uint32Array(1);
-    crypto.getRandomValues(buffer);
-    const value = buffer[0];
-    return value === undefined ? 0 : value / 0x1_0000_0000;
+  const booksBySlug = new Map<
+    string,
+    { spec: LineProsBookSourceToml; discovered: boolean }
+  >();
+  for (let i = 0; i < cfg.book.length; i++) {
+    const b = cfg.book[i]!;
+    booksBySlug.set(b.slug, { spec: b, discovered: false });
   }
 
-  static isManifestPreconditionFailure(error: unknown): boolean {
-    if (!isRecord(error)) return false;
-    if (error.status === 412) return true;
-    if (error.name === "R2PreconditionFailedError") return true;
-    return false;
-  }
-
-  static async publish(
-    options: LineprosDocsPublishOptions,
-  ): Promise<LineprosDocsPublishResult> {
-    const sources = options.sources ?? LINEPROS_SOURCES;
-    const fetchImpl = options.fetchImpl ?? fetch;
-    const sleep = options.sleep ?? Bun.sleep;
-    const randomUnit = options.randomUnit ?? LineprosDocsIngest.randomUnit;
-    const nowMs = options.nowMs ?? Date.now;
-    const discover = options.discoverLibrary ?? sources.discoverLibrary;
-    const maxHtmlBytes = LineprosDocsIngest.optionInt(
-      options.maxHtmlBytes,
-      sources.fetch.maxHtmlBytes,
-      "maxHtmlBytes",
-      1,
-      HTML_CAP_CEILING,
+  const minDiscoveredBooks = opts.minDiscoveredBooks ?? MIN_DISCOVERED_BOOKS;
+  let libraryRootSha256: string | null = null;
+  if (cfg.meta.discover_additional_books) {
+    const rootRes = await fetchBookStackHtmlBounded(
+      cfg.meta.library_root_url,
+      opts.fetchImpl,
     );
-    const timeoutMs = LineprosDocsIngest.optionInt(
-      options.timeoutMs,
-      sources.fetch.timeoutMs,
-      "timeoutMs",
-      1,
-      120_000,
+    libraryRootSha256 = rootRes.sha256;
+    let discoveredBooks = discoverLibraryBookExports(
+      cfg.meta.library_root_url,
+      rootRes.html,
+      cfg.meta.max_discovered_books,
     );
-    const chunkBytes = LineprosDocsIngest.optionInt(
-      options.chunkBytes,
-      sources.publish.chunkBytes,
-      "chunkBytes",
-      1,
-      sources.publish.chunkBytes,
-    );
-    const casMaxRetries = LineprosDocsIngest.optionInt(
-      options.casMaxRetries,
-      sources.publish.casMaxRetries,
-      "casMaxRetries",
-      0,
-      8,
-    );
-    const writeId =
-      options.casWrite === undefined
-        ? crypto.randomUUID()
-        : LineprosDocsIngest.requireCasWrite(options.casWrite);
-    const writtenAt = new Date(nowMs()).toISOString();
-
-    const payloadSections: PayloadSection[] = [];
-    for (const book of sources.books) {
-      const bytes = await LineprosDocsIngest.fetchHtml(
-        book.url,
-        fetchImpl,
-        maxHtmlBytes,
-        timeoutMs,
-        book.slug,
+    if (discoveredBooks.length < minDiscoveredBooks) {
+      // A reduced/partial index page must not silently shrink the registry: retry once, then fail.
+      await Bun.sleep(BOOK_RETRY_DELAY_MS);
+      const retryRes = await fetchBookStackHtmlBounded(
+        cfg.meta.library_root_url,
+        opts.fetchImpl,
       );
-      const html = LineprosDocsIngest.decodeUtf8(bytes, book.url, book.slug);
-      if (LineprosHtmlSections.isAuthDocument(html)) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_AUTH_REDIRECT,
-          `${ERR_LP_AUTH_REDIRECT}: ${book.url} returned a login page instead of docs`,
-          {
-            url: book.url,
-            book: book.slug,
-            status: 200,
-            bytes: bytes.byteLength,
-          },
+      libraryRootSha256 = retryRes.sha256;
+      discoveredBooks = discoverLibraryBookExports(
+        cfg.meta.library_root_url,
+        retryRes.html,
+        cfg.meta.max_discovered_books,
+      );
+      if (discoveredBooks.length < minDiscoveredBooks) {
+        throw new Error(
+          `${ERR_LP_DISCOVERY_DEGRADED}:discovered=${discoveredBooks.length}:min=${minDiscoveredBooks}`,
         );
       }
-      const bookSha256 = sha256Hex(bytes);
-      const extracted = LineprosHtmlSections.extract(html, book);
-      const sorted = [...extracted].sort((left, right) =>
-        LineprosHtmlSections.compareAnchor(left.anchor, right.anchor),
+    }
+    for (let i = 0; i < discoveredBooks.length; i++) {
+      const d = discoveredBooks[i]!;
+      if (
+        !booksBySlug.has(d.slug) &&
+        booksBySlug.size < cfg.meta.max_discovered_books
+      ) {
+        booksBySlug.set(d.slug, { spec: d, discovered: true });
+      }
+    }
+  }
+
+  const bookSummaries: LineProsBookSummary[] = [];
+  const allSections: LineProsDocSection[] = [];
+  const seenAnchorKeys = new Set<string>();
+  const globalIds = new Set<number>();
+  const globalZCache = new Set<string>();
+  const unavailableBooks: { slug: string; url: string; error: string }[] = [];
+
+  for (const { spec, discovered } of booksBySlug.values()) {
+    let lastError: unknown;
+    let ingested = false;
+    for (
+      let attempt = 1;
+      attempt <= MAX_BOOK_ATTEMPTS && !ingested;
+      attempt += 1
+    ) {
+      try {
+        const { html, sha256 } = await fetchBookStackHtmlBounded(
+          spec.url,
+          opts.fetchImpl,
+        );
+        const parsed = parseBookStackSinglePageHtml(
+          spec,
+          html,
+          sha256,
+          anchorLookup,
+        );
+
+        bookSummaries.push({
+          slug: spec.slug,
+          title: spec.title,
+          url: spec.url,
+          domain: spec.domain,
+          discoveredFromLibrary: discovered,
+          sourceSha256: sha256,
+          sectionCount: parsed.length,
+        });
+
+        for (let j = 0; j < parsed.length; j++) {
+          const sec = parsed[j]!;
+          allSections.push(sec);
+          seenAnchorKeys.add(`${sec.bookSlug}:${sec.anchorId}`);
+          for (const id of sec.entityIds) globalIds.add(id);
+          for (const k of sec.zcacheKeys) globalZCache.add(k);
+        }
+        ingested = true;
+      } catch (error) {
+        lastError = error;
+        // A required book gets one retry: transient Cloudflare challenge pages parse empty.
+        if (spec.required && attempt < MAX_BOOK_ATTEMPTS) {
+          await Bun.sleep(BOOK_RETRY_DELAY_MS);
+          continue;
+        }
+        break;
+      }
+    }
+    if (!ingested) {
+      if (spec.required) throw lastError;
+      unavailableBooks.push({
+        slug: spec.slug,
+        url: spec.url,
+        error:
+          lastError instanceof Error ? lastError.message : String(lastError),
+      });
+    }
+  }
+
+  // Assert all 11 configured Manager Tools anchors were resolved
+  for (const requiredKey of anchorLookup.keys()) {
+    if (!seenAnchorKeys.has(requiredKey)) {
+      throw new Error(`${ERR_LP_MISSING_REQUIRED_ANCHOR}:${requiredKey}`);
+    }
+  }
+
+  const encoder = new TextEncoder();
+  const payloadBytes = encoder.encode(JSON.stringify(allSections));
+  const payloadSha256 = new Bun.CryptoHasher("sha256")
+    .update(payloadBytes)
+    .digest("hex");
+
+  if (
+    opts.skipIfUnchanged === true &&
+    opts.transport.readManifest !== undefined
+  ) {
+    try {
+      const existingText = await opts.transport.readManifest(
+        LINEPROS_MANIFEST_KEY,
       );
-      for (const section of sorted) {
-        const document = LineprosHtmlSections.toDocument(book, section);
-        payloadSections.push({
-          key: `${book.slug}:${section.anchor}`,
-          book: book.slug,
-          anchor: section.anchor,
-          title: section.title,
-          sourceUrl: document.sourceUrl,
-          sourceSha256: document.sourceSha256,
-          markdown: document.markdown,
-          bookGroup: book.group,
-          bookUrl: book.url,
-          bookSha256,
-          ...(section.role === undefined ? {} : { role: section.role }),
-          ...(section.subsystem === undefined
-            ? {}
-            : { subsystem: section.subsystem }),
+      if (existingText !== null) {
+        const existing: unknown = JSON.parse(existingText);
+        if (
+          typeof existing === "object" &&
+          existing !== null &&
+          Reflect.get(existing, "payloadSha256") === payloadSha256 &&
+          typeof Reflect.get(existing, "generationU32") === "number" &&
+          typeof Reflect.get(existing, "totalBooks") === "number"
+        ) {
+          return { ...(existing as LineProsDocsManifest), unchanged: true };
+        }
+      }
+    } catch {
+      // Unreadable/older manifest: fall through to a normal publish.
+    }
+  }
+
+  const chunkKeys: string[] = [];
+  const writeId = generateWriteIdHex();
+  for (
+    let offset = 0;
+    offset < payloadBytes.byteLength;
+    offset += R2_CHUNK_BYTES
+  ) {
+    const slice = payloadBytes.subarray(
+      offset,
+      Math.min(offset + R2_CHUNK_BYTES, payloadBytes.byteLength),
+    );
+    const chunkSha = new Bun.CryptoHasher("sha256").update(slice).digest("hex");
+    const chunkKey = `chunks/${chunkSha}.bin`;
+    await opts.transport.putChunk(chunkKey, slice, writeId);
+    chunkKeys.push(chunkKey);
+  }
+
+  for (let attempt = 0; attempt <= MAX_CAS_RETRIES; attempt++) {
+    const head = await opts.transport.headManifest(LINEPROS_MANIFEST_KEY);
+    const nextGen = (head.generationU32 + 1) >>> 0;
+    const publishedAtMs = opts.clock.nowMs();
+
+    const manifest: LineProsDocsManifest = {
+      schemaVersion: 2,
+      versionTuple: opts.versionTuple,
+      bunVersion: Bun.version,
+      bunRevision: Bun.revision,
+      bunLockSha256: opts.bunLockSha256,
+      sourcesTomlSha256,
+      libraryRootSha256,
+      actor: opts.actor,
+      generationU32: nextGen,
+      publishedAtMs,
+      totalBooks: bookSummaries.length,
+      totalSections: allSections.length,
+      books: bookSummaries,
+      zcacheKeys: [...globalZCache].sort(),
+      entityIds: [...globalIds].sort((a, b) => a - b),
+      chunkKeys,
+      payloadSha256,
+      sections: allSections.map(({ markdown: _omit, ...meta }) => meta),
+      unavailableBooks,
+    };
+
+    const manifestBytes = encoder.encode(JSON.stringify(manifest));
+    const idempotencyKey = `linepros-docs:${payloadSha256}:gen-${nextGen}`;
+
+    try {
+      await opts.transport.putManifestCas(
+        LINEPROS_MANIFEST_KEY,
+        manifestBytes,
+        head.etag,
+        idempotencyKey,
+        writeId,
+      );
+      return manifest;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isCasConflict =
+        msg.includes(String(HTTP_PRECONDITION_FAILED)) ||
+        msg.includes("PreconditionFailed");
+      if (!isCasConflict || attempt === MAX_CAS_RETRIES) {
+        throw new Error(`${ERR_CF_CAS_CONFLICT}:attempts=${attempt + 1}`, {
+          cause: err,
         });
       }
-    }
-
-    const knownSlugs = new Set(sources.books.map((book) => book.slug));
-    let discoveredBooks: LineprosDiscoveredBook[] = [];
-    if (discover) {
-      const libraryBytes = await LineprosDocsIngest.fetchHtml(
-        sources.libraryUrl,
-        fetchImpl,
-        maxHtmlBytes,
-        timeoutMs,
-      );
-      const libraryHtml = LineprosDocsIngest.decodeUtf8(
-        libraryBytes,
-        sources.libraryUrl,
-      );
-      if (LineprosHtmlSections.isAuthDocument(libraryHtml)) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_AUTH_REDIRECT,
-          `${ERR_LP_AUTH_REDIRECT}: ${sources.libraryUrl} returned a login page instead of the library`,
-          {
-            url: sources.libraryUrl,
-            status: 200,
-            bytes: libraryBytes.byteLength,
-          },
-        );
-      }
-      discoveredBooks = LineprosHtmlSections.discover(
-        libraryHtml,
-        sources.libraryUrl,
-        knownSlugs,
-      );
-    }
-
-    const encoder = new TextEncoder();
-    const parts: Uint8Array[] = [];
-    let total = 0;
-    for (const section of payloadSections) {
-      const encoded = encoder.encode(section.markdown);
-      parts.push(encoded);
-      total += encoded.byteLength;
-    }
-    if (total === 0) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_EMPTY_PAYLOAD,
-        `${ERR_LP_EMPTY_PAYLOAD}: no section bytes to publish`,
-      );
-    }
-    const payload = LineprosDocsIngest.concat(parts, total);
-    const payloadSha256 = sha256Hex(payload);
-    const slices = LineprosDocsIngest.splitPayload(payload, chunkBytes);
-    const chunkKeys: string[] = [];
-    const written = new Set<string>();
-    for (const slice of slices) {
-      const key = `chunks/${sha256Hex(slice)}.bin`;
-      chunkKeys.push(key);
-      if (written.has(key)) continue;
-      written.add(key);
-      await options.transport.putChunk(key, slice, writeId);
-    }
-
-    const committed = await LineprosDocsIngest.putManifestWithRetry({
-      transport: options.transport,
-      manifestKey: sources.publish.manifestKey,
-      casMaxRetries,
-      sleep,
-      randomUnit,
-      casWrite: writeId,
-      buildBody: (generationU32) =>
-        LineprosDocsIngest.encodeManifest({
-          sections: payloadSections,
-          discoveredBooks,
-          generationU32,
-          writtenAt,
-          sourceManifestSha256: sources.sourceManifestSha256,
-          manifestKey: sources.publish.manifestKey,
-          chunkBytes,
-          payloadSha256,
-          chunkKeys,
-        }),
-    });
-
-    return {
-      manifestKey: sources.publish.manifestKey,
-      generationU32: committed.generationU32,
-      etag: committed.etag,
-      sourceManifestSha256: sources.sourceManifestSha256,
-      payloadSha256,
-      chunkKeys,
-      sections: payloadSections.map((section) => ({
-        key: section.key,
-        book: section.book,
-        anchor: section.anchor,
-        title: section.title,
-        sourceUrl: section.sourceUrl,
-        sourceSha256: section.sourceSha256,
-        markdown: section.markdown,
-        ...(section.role === undefined ? {} : { role: section.role }),
-        ...(section.subsystem === undefined
-          ? {}
-          : { subsystem: section.subsystem }),
-      })),
-      discoveredBooks,
-      casWrite: writeId,
-    };
-  }
-
-  private static async putManifestWithRetry(input: {
-    readonly transport: LineprosDocsR2Transport;
-    readonly manifestKey: string;
-    readonly casMaxRetries: number;
-    readonly sleep: (milliseconds: number) => Promise<void>;
-    readonly randomUnit: () => number;
-    readonly casWrite: string;
-    readonly buildBody: (generationU32: number) => Uint8Array;
-  }): Promise<{ readonly etag: string; readonly generationU32: number }> {
-    let retry = 0;
-    for (;;) {
-      const head = await input.transport.headManifest(input.manifestKey);
-      const etag = LineprosDocsIngest.normalizeEtag(head.etag);
-      const current =
-        etag === null ? 0 : LineprosDocsIngest.readGeneration(head.body);
-      if (current >= UINT32_MAX) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_GENERATION_RANGE,
-          `${ERR_LP_GENERATION_RANGE}: generation_u32 ${current} cannot increment`,
-          { bytes: current },
-        );
-      }
-      const generationU32 = current + 1;
-      const body = input.buildBody(generationU32);
-      const idempotencyKey = sha256Hex(body);
-      try {
-        const written = await input.transport.putManifestCas(
-          input.manifestKey,
-          body,
-          etag,
-          idempotencyKey,
-          input.casWrite,
-        );
-        return { etag: written.etag, generationU32 };
-      } catch (error) {
-        if (!LineprosDocsIngest.isManifestPreconditionFailure(error)) {
-          throw error;
-        }
-        if (retry >= input.casMaxRetries) {
-          throw new LineprosDocsIngestError(
-            ERR_CF_CAS_CONFLICT,
-            `${ERR_CF_CAS_CONFLICT}: ${input.manifestKey} after ${input.casMaxRetries} retries`,
-            { status: 412, cause: error },
-          );
-        }
-        const delay = LineprosDocsIngest.fullJitterDelayMs(
-          retry,
-          input.randomUnit(),
-        );
-        await input.sleep(delay);
-        retry += 1;
+      const jitterMs = computeFullJitterBackoffMs(attempt);
+      if (jitterMs > 0) {
+        await new Promise((r) => setTimeout(r, jitterMs));
       }
     }
   }
 
-  private static encodeManifest(input: {
-    readonly sections: readonly PayloadSection[];
-    readonly discoveredBooks: readonly LineprosDiscoveredBook[];
-    readonly generationU32: number;
-    readonly writtenAt: string;
-    readonly sourceManifestSha256: string;
-    readonly manifestKey: string;
-    readonly chunkBytes: number;
-    readonly payloadSha256: string;
-    readonly chunkKeys: readonly string[];
-  }): Uint8Array {
-    const books: {
-      slug: string;
-      group: string;
-      source_url: string;
-      source_sha256: string;
-      sections: Record<string, unknown>[];
-    }[] = [];
-    const encoder = new TextEncoder();
-    let byteOffset = 0;
-    for (const section of input.sections) {
-      let book = books[books.length - 1];
-      if (book === undefined || book.slug !== section.book) {
-        book = {
-          slug: section.book,
-          group: section.bookGroup,
-          source_url: section.bookUrl,
-          source_sha256: section.bookSha256,
-          sections: [],
-        };
-        books.push(book);
-      }
-      const byteLength = encoder.encode(section.markdown).byteLength;
-      const record: Record<string, unknown> = {
-        key: section.key,
-        anchor: section.anchor,
-        title: section.title,
-        source_url: section.sourceUrl,
-        source_sha256: section.sourceSha256,
-        byte_offset: byteOffset,
-        byte_length: byteLength,
-      };
-      if (section.role !== undefined) record.role = section.role;
-      if (section.subsystem !== undefined) record.subsystem = section.subsystem;
-      book.sections.push(record);
-      byteOffset += byteLength;
-    }
-    const manifest = {
-      schema: "linepros-docs/v1",
-      generation_u32: input.generationU32,
-      source_manifest_sha256: input.sourceManifestSha256,
-      written_at: input.writtenAt,
-      manifest_key: input.manifestKey,
-      chunk_bytes: input.chunkBytes,
-      payload_sha256: input.payloadSha256,
-      chunk_keys: input.chunkKeys,
-      books,
-      discovered_books: input.discoveredBooks,
-    };
-    return encoder.encode(`${JSON.stringify(manifest, null, 2)}\n`);
-  }
-
-  private static readGeneration(body: Uint8Array | null): number {
-    if (body === null || body.byteLength === 0) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_MANIFEST_CORRUPT,
-        `${ERR_LP_MANIFEST_CORRUPT}: manifest etag without a body`,
-      );
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(LineprosDocsIngest.decodeUtf8(body, "manifest"));
-    } catch (cause) {
-      if (cause instanceof LineprosDocsIngestError) throw cause;
-      throw new LineprosDocsIngestError(
-        ERR_LP_MANIFEST_CORRUPT,
-        `${ERR_LP_MANIFEST_CORRUPT}: manifest body is not JSON`,
-        { cause },
-      );
-    }
-    if (!isRecord(parsed) || typeof parsed.generation_u32 !== "number") {
-      throw new LineprosDocsIngestError(
-        ERR_LP_MANIFEST_CORRUPT,
-        `${ERR_LP_MANIFEST_CORRUPT}: generation_u32 missing`,
-      );
-    }
-    return LineprosDocsIngest.assertUint32(parsed.generation_u32);
-  }
-
-  private static assertUint32(value: number): number {
-    if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_GENERATION_RANGE,
-        `${ERR_LP_GENERATION_RANGE}: ${String(value)} is not a u32`,
-      );
-    }
-    return value;
-  }
-
-  private static normalizeEtag(etag: string | null): string | null {
-    if (etag === null) return null;
-    const trimmed = etag.trim();
-    if (trimmed.length === 0) return null;
-    if (/^W\//i.test(trimmed)) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_WEAK_ETAG,
-        `${ERR_LP_WEAK_ETAG}: ${trimmed}`,
-      );
-    }
-    return trimmed;
-  }
-
-  static async fetchHtml(
-    url: string,
-    fetchImpl: LineprosDocsFetch,
-    maxBytes: number,
-    timeoutMs: number,
-    book?: string,
-  ): Promise<Uint8Array> {
-    const signal = AbortSignal.timeout(timeoutMs);
-    const where = book === undefined ? { url } : { url, book };
-    let response: Response;
-    try {
-      response = await fetchImpl(url, { redirect: "manual", signal });
-    } catch (error) {
-      if (isTimeoutOrAbortError(error) || signal.aborted) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_TIMEOUT,
-          `${ERR_LP_TIMEOUT}: ${url}`,
-          { ...where, cause: error },
-        );
-      }
-      throw error;
-    }
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location") ?? "";
-      await response.body?.cancel();
-      if (LOGIN_LOCATION.test(location)) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_AUTH_REDIRECT,
-          `${ERR_LP_AUTH_REDIRECT}: ${url} redirected to ${location}`,
-          { ...where, status: response.status },
-        );
-      }
-      throw new LineprosDocsIngestError(
-        ERR_LP_FETCH_FAILED,
-        `${ERR_LP_FETCH_FAILED}: ${url} status ${response.status}`,
-        { ...where, status: response.status },
-      );
-    }
-    if (response.status < 200 || response.status >= 300) {
-      await response.body?.cancel();
-      throw new LineprosDocsIngestError(
-        ERR_LP_FETCH_FAILED,
-        `${ERR_LP_FETCH_FAILED}: ${url} status ${response.status}`,
-        { ...where, status: response.status },
-      );
-    }
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.toLowerCase().includes("text/html")) {
-      await response.body?.cancel();
-      throw new LineprosDocsIngestError(
-        ERR_LP_CONTENT_TYPE,
-        `${ERR_LP_CONTENT_TYPE}: ${url} ${contentType}`,
-        { ...where, status: response.status },
-      );
-    }
-    try {
-      return await LineprosDocsIngest.readCapped(
-        response,
-        maxBytes,
-        signal,
-        where,
-      );
-    } catch (error) {
-      if (error instanceof LineprosDocsIngestError) throw error;
-      if (isTimeoutOrAbortError(error) || signal.aborted) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_TIMEOUT,
-          `${ERR_LP_TIMEOUT}: ${url}`,
-          { ...where, cause: error },
-        );
-      }
-      throw error;
-    }
-  }
-
-  private static async readCapped(
-    response: Response,
-    maxBytes: number,
-    signal: AbortSignal,
-    where: { readonly url: string; readonly book?: string },
-  ): Promise<Uint8Array> {
-    const declared = response.headers.get("content-length");
-    if (
-      declared !== null &&
-      /^\d+$/.test(declared) &&
-      Number(declared) > maxBytes
-    ) {
-      await response.body?.cancel();
-      const bytes = Number(declared);
-      throw new LineprosDocsIngestError(
-        ERR_LP_OVERSIZE,
-        `${ERR_LP_OVERSIZE}: content-length ${declared} exceeds ${maxBytes}`,
-        { ...where, bytes, status: response.status },
-      );
-    }
-    const stream = response.body;
-    if (stream === null) {
-      const buffered = new Uint8Array(await response.arrayBuffer());
-      if (buffered.byteLength > maxBytes) {
-        throw new LineprosDocsIngestError(
-          ERR_LP_OVERSIZE,
-          `${ERR_LP_OVERSIZE}: body exceeded ${maxBytes} bytes`,
-          { ...where, bytes: buffered.byteLength, status: response.status },
-        );
-      }
-      return buffered;
-    }
-    const reader: HtmlByteReader = stream.getReader();
-    const parts: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      let next: HtmlByteRead;
-      try {
-        next = await LineprosDocsIngest.readChunk(reader, signal);
-      } catch (error) {
-        try {
-          await reader.cancel();
-        } catch (cancelError) {
-          // ignore: cancelling an already closed body reader during abort
-          void cancelError;
-        }
-        throw error;
-      }
-      if (next.done) {
-        reader.releaseLock();
-        return LineprosDocsIngest.concat(parts, total);
-      }
-      const chunk = next.value;
-      if (chunk === undefined) {
-        reader.releaseLock();
-        throw new LineprosDocsIngestError(
-          ERR_LP_HTML_STRUCTURE,
-          `${ERR_LP_HTML_STRUCTURE}: stream chunk was empty`,
-          { ...where, bytes: total, status: response.status },
-        );
-      }
-      total += chunk.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        throw new LineprosDocsIngestError(
-          ERR_LP_OVERSIZE,
-          `${ERR_LP_OVERSIZE}: body exceeded ${maxBytes} bytes`,
-          { ...where, bytes: total, status: response.status },
-        );
-      }
-      parts.push(chunk);
-    }
-  }
-
-  private static readChunk(
-    reader: HtmlByteReader,
-    signal: AbortSignal,
-  ): Promise<HtmlByteRead> {
-    if (signal.aborted) {
-      return Promise.reject(LineprosDocsIngest.abortError(signal));
-    }
-    return new Promise((resolveRead, rejectRead) => {
-      let settled = false;
-      const settle = (error: Error | null, result: HtmlByteRead | null) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener("abort", onAbort);
-        if (error !== null) rejectRead(error);
-        else if (result !== null) resolveRead(result);
-      };
-      const onAbort = () => {
-        settle(LineprosDocsIngest.abortError(signal), null);
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      reader.read().then(
-        (result) => {
-          settle(null, result);
-        },
-        (error: unknown) => {
-          settle(
-            error instanceof Error ? error : new Error(errorMessage(error)),
-            null,
-          );
-        },
-      );
-    });
-  }
-
-  private static abortError(signal: AbortSignal): Error {
-    const reason = signal.reason;
-    if (reason instanceof Error && isTimeoutOrAbortError(reason)) return reason;
-    const error = new Error("The operation was aborted");
-    error.name = "TimeoutError";
-    return error;
-  }
-
-  private static decodeUtf8(
-    bytes: Uint8Array,
-    url: string,
-    book?: string,
-  ): string {
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch (cause) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_CHARSET,
-        `${ERR_LP_CHARSET}: ${url} is not utf-8`,
-        {
-          url,
-          bytes: bytes.byteLength,
-          cause,
-          ...(book === undefined ? {} : { book }),
-        },
-      );
-    }
-  }
-
-  private static concat(
-    parts: readonly Uint8Array[],
-    total: number,
-  ): Uint8Array {
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const part of parts) {
-      out.set(part, offset);
-      offset += part.byteLength;
-    }
-    return out;
-  }
-
-  private static splitPayload(
-    payload: Uint8Array,
-    chunkBytes: number,
-  ): Uint8Array[] {
-    const slices: Uint8Array[] = [];
-    for (let offset = 0; offset < payload.byteLength; offset += chunkBytes) {
-      slices.push(payload.slice(offset, offset + chunkBytes));
-    }
-    return slices;
-  }
-
-  private static optionInt(
-    override: number | undefined,
-    fallback: number,
-    what: string,
-    min: number,
-    max: number,
-  ): number {
-    if (override === undefined) return fallback;
-    if (
-      typeof override !== "number" ||
-      !Number.isInteger(override) ||
-      override < min ||
-      override > max
-    ) {
-      throw new LineprosDocsIngestError(
-        ERR_LP_OPTION_INVALID,
-        `${ERR_LP_OPTION_INVALID}: ${what}`,
-      );
-    }
-    return override;
-  }
-
-  private static requireCasWrite(casWrite: string): string {
-    if (casWrite.trim() === "") {
-      throw new LineprosDocsIngestError(
-        ERR_LP_OPTION_INVALID,
-        `${ERR_LP_OPTION_INVALID}: casWrite`,
-      );
-    }
-    return casWrite;
-  }
+  throw new Error(ERR_CF_CAS_CONFLICT);
 }
