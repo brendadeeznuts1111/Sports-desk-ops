@@ -1673,8 +1673,11 @@ function sumTickerCents(rows, key) {
   let sum = 0;
   for (const row of rows) {
     const raw = row[key];
+    // Check the fractional digits before Number can round a sub-cent amount.
     const value =
-      typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+      typeof raw === "string" && /^[+-]?\d+(?:\.0+)?$/.test(raw.trim())
+        ? Number(raw)
+        : raw;
     if (
       !Number.isSafeInteger(value) ||
       value < 0 ||

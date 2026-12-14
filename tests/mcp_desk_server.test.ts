@@ -150,6 +150,28 @@ describe("sportsdesk-desk MCP server", () => {
         });
       }
       await save("live-wagers", {
+        LIST: [{ ...wager, AmountWagered: "5000.0", ToWinAmount: "2500.00" }],
+      });
+      expect(await read("wagers")).toMatchObject({
+        wagered: 5000,
+        toWin: 2500,
+      });
+      expect(await read("reconcile")).toMatchObject({
+        magnitudeGapWagered: 0.04,
+        wagers: { wagered: 5000, toWin: 2500 },
+      });
+      for (const invalid of [
+        "5000.01",
+        "5000.00000000000001",
+        "-1.0",
+        "9007199254740992.0",
+      ]) {
+        await save("live-wagers", {
+          LIST: [{ ...wager, AmountWagered: invalid }],
+        });
+        expect(await read("wagers")).toMatchObject({ wagered: null });
+      }
+      await save("live-wagers", {
         LIST: [{ ...wager, WagerNumber: "42", AmountWagered: 0.1 }],
         observedAt: "2026-11-05T00:05:00.000Z",
       });
