@@ -1073,9 +1073,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.CSRF",
     evidence: [
       "surface:CSRF",
-      "test:tests/bun_csrf_contract.test.ts",
       "test:tests/bun_v144_hardened_surfaces.test.ts",
       "test:tests/csrf_verify_options.test.ts",
+      "test:tests/http_auth.test.ts",
     ],
   },
   {
