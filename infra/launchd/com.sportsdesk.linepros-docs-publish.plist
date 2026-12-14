@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LinePros docs registry publisher LaunchAgent (template).
+
+  Runs `scripts/linepros_docs_ingest_cli.ts` once a day: fetch docs.linepros.com, validate the
+  11 Manager Tools anchors, and CAS-promote manifests/linepros-docs/latest (content-addressed
+  64 KiB chunks in the same bucket). Docs change rarely, so daily is ample; set StartInterval to
+  3600 if a faster cadence is wanted.
+
+  Credentials come from a materialized 0600 env file passed via Bun's --env-file:
+  R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME (default sportsdesk-ops-reports),
+  CLOUDFLARE_ACCOUNT_ID (or R2_ENDPOINT). The runtime never invokes the interactive op CLI and
+  never touches the Keychain. Regenerate that file interactively when any credential rotates.
+
+  Substitute these placeholders before loading (see scripts/install_session_refresh_agent.sh
+  for the house pattern):
+    __OPERATOR_HOME__  absolute path to $HOME on the target machine
+    __REPO_PATH__      absolute path to the sportsdesk-ops working copy
+    __BUN_BIN__        absolute path to `bun` (`$(which bun)`)
+    __BUN_BIN_DIR__    directory containing `__BUN_BIN__`
+    __ENV_FILE__       absolute path to the 0600 runtime env file
+                       (__OPERATOR_HOME__/.local/state/sportsdesk/linepros-docs.env)
+
+  Validate with `plutil -lint`, then load with
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`.
+  Failure exits are logged; re-running is idempotent (same payload → same chunks; manifest CAS).
+-->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.sportsdesk.linepros-docs-publish</string>
+
+    <key>ProgramArguments</key>
+    <array>
+      <string>__BUN_BIN__</string>
+      <string>--no-orphans</string>
+      <string>--env-file=__ENV_FILE__</string>
+      <string>run</string>
+      <string>scripts/linepros_docs_ingest_cli.ts</string>
+      <string>ingest</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>__REPO_PATH__</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+      <key>HOME</key>
+      <string>__OPERATOR_HOME__</string>
+      <key>PATH</key>
+      <string>__BUN_BIN_DIR__:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+      <key>NO_PROXY</key>
+      <string>127.0.0.1,localhost,::1</string>
+    </dict>
+
+    <!-- Once a day. StartInterval is wall-clock seconds. -->
+    <key>StartInterval</key>
+    <integer>86400</integer>
+
+    <!-- Also run once immediately after loading so the first tick is not a day away. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Rate-limit retries if docs.linepros.com or R2 is failing. -->
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <key>StandardOutPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/linepros-docs.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>__OPERATOR_HOME__/.local/state/sportsdesk/linepros-docs.stderr.log</string>
+
+    <key>Nice</key>
+    <integer>5</integer>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+  </dict>
+</plist>

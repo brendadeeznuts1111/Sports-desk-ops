@@ -226,6 +226,8 @@ describe("scripts/audit_hostnames", () => {
     expect(hosts.has("gamma-api.polymarket.com")).toBe(true);
     expect(hosts.has("api.elections.kalshi.com")).toBe(true);
     expect(hosts.has("bun.sh")).toBe(true);
+    expect(hosts.has("docs.linepros.com")).toBe(true);
+    expect(classifyHostname("docs.linepros.com").role).toBe("doc");
     expect(rows.every((r) => r.role !== "unclassified")).toBe(true);
   });
 

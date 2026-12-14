@@ -1,10 +1,10 @@
 {
   "countsByKind": {
-    "doc": 121,
+    "doc": 122,
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 26,
-    "script": 419,
+    "script": 421,
     "skill": 11
   },
   "entries": [
@@ -2066,6 +2066,40 @@
       "name": "Bridge 3d — Fantasy402 Graded / Settled (design, no implementation)",
       "path": "docs/design/bridge3d_f402_graded.md",
       "summary": "Bridge 3d — Fantasy402 Graded / Settled (design, no implementation) — Status: design only. Batch snapshot `f402-graded/<YYYY-MM-DD>/rollup.json` plus",
+      "surface": "architecture"
+    },
+    {
+      "id": "doc:docs/design/linepros-docs-registry.md",
+      "keywords": [
+        "12",
+        "13",
+        "14",
+        "2026",
+        "2026-12-13",
+        "2026-12-14",
+        "against",
+        "anchors",
+        "architecture",
+        "com",
+        "contract",
+        "decision",
+        "design",
+        "doc",
+        "docs",
+        "documentation",
+        "flow",
+        "implemented",
+        "ingestion",
+        "library",
+        "linepros",
+        "linepros-docs-registry",
+        "live",
+        "manifest"
+      ],
+      "kind": "doc",
+      "name": "LinePros documentation registry (docs.linepros.com)",
+      "path": "docs/design/linepros-docs-registry.md",
+      "summary": "LinePros documentation registry (docs.linepros.com) — Status: implemented and verified against the live documentation library on 2026-12-13; live R2 manifest published 2026-12-14.",
       "surface": "architecture"
     },
     {
@@ -10817,6 +10851,47 @@
       "summary": "bun run cli/sportsdesk_layoff_risk_cli.ts"
     },
     {
+      "id": "script:linepros:docs:ingest",
+      "keywords": [
+        "bun",
+        "cli",
+        "docs",
+        "ingest",
+        "linepros",
+        "linepros:docs:ingest",
+        "linepros_docs_ingest_cli",
+        "run",
+        "script",
+        "scripts",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "linepros:docs:ingest",
+      "path": "package.json",
+      "summary": "bun run scripts/linepros_docs_ingest_cli.ts"
+    },
+    {
+      "id": "script:linepros:docs:status",
+      "keywords": [
+        "bun",
+        "cli",
+        "docs",
+        "ingest",
+        "linepros",
+        "linepros:docs:status",
+        "linepros_docs_ingest_cli",
+        "run",
+        "script",
+        "scripts",
+        "status",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "linepros:docs:status",
+      "path": "package.json",
+      "summary": "bun run scripts/linepros_docs_ingest_cli.ts status"
+    },
+    {
       "id": "script:lint",
       "keywords": [
         "--fix",
@@ -15281,5 +15356,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 671
+  "totalEntries": 674
 }
