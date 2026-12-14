@@ -56,6 +56,28 @@ export const MAX_CAS_RETRIES = 3 as const;
 export const CAS_JITTER_BASE_MS = 120 as const;
 export const MAX_BOOK_ATTEMPTS = 2 as const;
 const BOOK_RETRY_DELAY_MS = 300 as const;
+
+/**
+ * One retry is worth it for transit failures (network errors, timeouts, 5xx/408/429,
+ * challenge pages that parse empty). Oversize/auth/content-type/other 4xx responses are
+ * deterministic and fail immediately.
+ */
+function isTransientBookError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  if (
+    message.startsWith(ERR_LP_OVERSIZE) ||
+    message.startsWith(ERR_LP_AUTH_REDIRECT) ||
+    message.startsWith(ERR_LP_CONTENT_TYPE)
+  ) {
+    return false;
+  }
+  const status = /status=(\d+)/.exec(message);
+  if (status !== null) {
+    const code = Number(status[1]);
+    return code >= 500 || code === 408 || code === 429;
+  }
+  return true;
+}
 /**
  * A healthy library root links 16 single-page exports today. A reduced index page (observed once
  * live as a transient served variant) would silently publish a smaller manifest; retry once and
@@ -756,10 +778,27 @@ export async function ingestLineProsLibraryToR2(opts: {
   const minDiscoveredBooks = opts.minDiscoveredBooks ?? MIN_DISCOVERED_BOOKS;
   let libraryRootSha256: string | null = null;
   if (cfg.meta.discover_additional_books) {
-    const rootRes = await fetchBookStackHtmlBounded(
-      cfg.meta.library_root_url,
-      opts.fetchImpl,
-    );
+    // The index fetch gets the same transient retry as a book: a single network blip on the
+    // root must not fail the whole scheduled run.
+    let rootRes: { html: string; sha256: string } | null = null;
+    let rootError: unknown = null;
+    for (let attempt = 1; attempt <= MAX_BOOK_ATTEMPTS; attempt += 1) {
+      try {
+        rootRes = await fetchBookStackHtmlBounded(
+          cfg.meta.library_root_url,
+          opts.fetchImpl,
+        );
+        break;
+      } catch (error) {
+        rootError = error;
+        if (attempt < MAX_BOOK_ATTEMPTS && isTransientBookError(error)) {
+          await Bun.sleep(BOOK_RETRY_DELAY_MS);
+          continue;
+        }
+        break;
+      }
+    }
+    if (rootRes === null) throw rootError;
     libraryRootSha256 = rootRes.sha256;
     let discoveredBooks = discoverLibraryBookExports(
       cfg.meta.library_root_url,
@@ -843,8 +882,9 @@ export async function ingestLineProsLibraryToR2(opts: {
         ingested = true;
       } catch (error) {
         lastError = error;
-        // A required book gets one retry: transient Cloudflare challenge pages parse empty.
-        if (spec.required && attempt < MAX_BOOK_ATTEMPTS) {
+        // One retry for transient failures (challenge pages, 5xx, timeouts, network blips);
+        // this covers optional discovered books too. Required books throw if it still fails.
+        if (attempt < MAX_BOOK_ATTEMPTS && isTransientBookError(error)) {
           await Bun.sleep(BOOK_RETRY_DELAY_MS);
           continue;
         }

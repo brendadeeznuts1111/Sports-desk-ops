@@ -759,3 +759,162 @@ describe("manifest write failure classification", () => {
     expect(casCalls).toBe(1);
   });
 });
+
+describe("library root retry and transient policy", () => {
+  const ROOT_URL = "https://docs.linepros.com/";
+  const FLAKY_URL = "https://docs.linepros.com/books/flaky-book.html";
+  const EXTRA_URL = "https://docs.linepros.com/books/extra-book.html";
+  const rootWithFourLinks =
+    '<a href="/books/manager-tools-users-guide.html">M</a>' +
+    '<a href="/books/pam-manual-v2.html">P</a>' +
+    '<a href="/books/create-an-issue.html">I</a>' +
+    '<a href="/books/extra-book.html">Extra</a>';
+  const [config, routes] = (() => {
+    const cfg = fullConfig(true);
+    return [
+      cfg,
+      {
+        [ROOT_URL]: rootWithFourLinks,
+        [MANAGER_BOOK_URL]: managerHtml(),
+        [PAM_BOOK_URL]: '<div id="page-464"><h1>PAM</h1></div>',
+        [ISSUE_BOOK_URL]: '<div id="page-1"><h1>Issue</h1></div>',
+        [EXTRA_URL]: '<div id="page-1"><h1>Extra</h1></div>',
+      } as Record<string, string | { status: number }>,
+    ] as const;
+  })();
+
+  function urlOf(input: string | URL | Request): string {
+    return typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  }
+
+  test("retries a transient library root failure, then publishes", async () => {
+    let rootCalls = 0;
+    const base = mockFetchFor(routes);
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      if (urlOf(input) === ROOT_URL) {
+        rootCalls += 1;
+        if (rootCalls === 1)
+          throw new Error("simulated transient root failure");
+      }
+      return base(input as never, init as never);
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    const manifest = await ingestLineProsLibraryToR2({
+      ...BASE_OPTS,
+      transport,
+      manifestConfig: config,
+      minDiscoveredBooks: 1,
+      fetchImpl,
+    });
+    expect(rootCalls).toBe(2);
+    expect(manifest.totalBooks).toBe(4);
+    expect(manifest.unavailableBooks).toEqual([]);
+  });
+
+  test("retries a persistent library root failure once, then throws the original error", async () => {
+    let rootCalls = 0;
+    const fetchImpl = (async (input: string | URL | Request) => {
+      if (urlOf(input) === ROOT_URL) {
+        rootCalls += 1;
+        throw new Error("root unavailable");
+      }
+      throw new Error("unexpected fetch " + urlOf(input));
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    await expect(
+      ingestLineProsLibraryToR2({
+        ...BASE_OPTS,
+        transport,
+        manifestConfig: config,
+        fetchImpl,
+      }),
+    ).rejects.toThrow("root unavailable");
+    expect(rootCalls).toBe(2);
+  });
+
+  test("retries a transient optional book failure and recovers", async () => {
+    const flakyRoutes: Record<string, string | { status: number }> = {
+      ...routes,
+      [ROOT_URL]: rootWithFourLinks.replace(
+        '<a href="/books/extra-book.html">Extra</a>',
+        '<a href="/books/flaky-book.html">Flaky</a>',
+      ),
+    };
+    delete flakyRoutes[EXTRA_URL];
+    let flakyCalls = 0;
+    const base = mockFetchFor(flakyRoutes);
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      if (urlOf(input) === FLAKY_URL) {
+        flakyCalls += 1;
+        if (flakyCalls === 1) {
+          return new Response("error", {
+            status: 503,
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response('<div id="page-1"><h1>Flaky</h1></div>', {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return base(input as never, init as never);
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    const manifest = await ingestLineProsLibraryToR2({
+      ...BASE_OPTS,
+      transport,
+      manifestConfig: config,
+      minDiscoveredBooks: 1,
+      fetchImpl,
+    });
+    expect(flakyCalls).toBe(2);
+    expect(manifest.totalBooks).toBe(4);
+    expect(manifest.unavailableBooks).toEqual([]);
+  });
+
+  test("does not retry a deterministic 404 on an optional book", async () => {
+    const missingUrl = "https://docs.linepros.com/books/gone-book.html";
+    let missingCalls = 0;
+    const base = mockFetchFor({
+      ...routes,
+      [ROOT_URL]: rootWithFourLinks.replace(
+        '<a href="/books/extra-book.html">Extra</a>',
+        '<a href="/books/gone-book.html">Gone</a>',
+      ),
+    });
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      if (urlOf(input) === missingUrl) {
+        missingCalls += 1;
+        return new Response("Not Found", {
+          status: 404,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return base(input as never, init as never);
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    const manifest = await ingestLineProsLibraryToR2({
+      ...BASE_OPTS,
+      transport,
+      manifestConfig: config,
+      minDiscoveredBooks: 1,
+      fetchImpl,
+    });
+    expect(missingCalls).toBe(1);
+    expect(manifest.totalBooks).toBe(3);
+    expect(manifest.unavailableBooks).toHaveLength(1);
+  });
+});
