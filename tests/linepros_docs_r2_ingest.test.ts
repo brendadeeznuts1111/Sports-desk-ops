@@ -194,7 +194,7 @@ function publish(
     transport,
     fetchImpl,
     nowMs: () => NOW,
-    writeId: "write-1",
+    casWrite: "write-1",
     ...extra,
   });
 }
@@ -418,7 +418,7 @@ describe("LinePros docs publish", () => {
     expect(result.generationU32).toBe(1);
     expect(result.etag).toBe('"etag-1"');
     expect(result.manifestKey).toBe(LINEPROS_DOCS_MANIFEST_KEY);
-    expect(result.writeId).toBe("write-1");
+    expect(result.casWrite).toBe("write-1");
     expect(result.discoveredBooks).toEqual([]);
     expect(result.sourceManifestSha256).toBe(
       LINEPROS_SOURCES.sourceManifestSha256,
@@ -529,7 +529,7 @@ describe("LinePros docs publish", () => {
       fetchImpl,
       maxHtmlBytes: 32,
       nowMs: () => NOW,
-      writeId: "write-1",
+      casWrite: "write-1",
     }).catch((caught: unknown) => caught);
     expect(error).toMatchObject({
       code: ERR_LP_OVERSIZE,
@@ -568,7 +568,7 @@ describe("LinePros docs publish", () => {
       fetchImpl,
       timeoutMs: 40,
       nowMs: () => NOW,
-      writeId: "write-1",
+      casWrite: "write-1",
     });
     const raced = await Promise.race([
       pending.then(
@@ -719,7 +719,7 @@ describe("LinePros docs publish", () => {
       fetchImpl,
       discoverLibrary: true,
       nowMs: () => NOW,
-      writeId: "write-1",
+      casWrite: "write-1",
       chunkBytes: 65_536,
     });
     expect(result.discoveredBooks).toEqual([
@@ -785,7 +785,7 @@ describe("LinePros error codes", () => {
           }),
         ),
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({
@@ -808,7 +808,7 @@ describe("LinePros error codes", () => {
           }),
         ),
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({
@@ -832,7 +832,7 @@ describe("LinePros error codes", () => {
           }),
         ),
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(formError).toMatchObject({
@@ -852,7 +852,7 @@ describe("LinePros error codes", () => {
           }),
         ),
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(redirectError).toMatchObject({
@@ -879,7 +879,7 @@ describe("LinePros error codes", () => {
         ),
         maxHtmlBytes: 32,
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({
@@ -952,7 +952,7 @@ describe("LinePros error codes", () => {
         ),
         timeoutMs: 30,
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({
@@ -1026,7 +1026,7 @@ describe("LinePros error codes", () => {
         },
         sources: { ...LINEPROS_SOURCES, books: [] },
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({ code: ERR_LP_EMPTY_PAYLOAD });
@@ -1089,7 +1089,7 @@ describe("LinePros error codes", () => {
           }),
         ),
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({
@@ -1110,7 +1110,7 @@ describe("LinePros error codes", () => {
         },
         maxHtmlBytes: 0,
         nowMs: () => NOW,
-        writeId: "write-1",
+        casWrite: "write-1",
       }),
     );
     expect(error).toMatchObject({ code: ERR_LP_OPTION_INVALID });

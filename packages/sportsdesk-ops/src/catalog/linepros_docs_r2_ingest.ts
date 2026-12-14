@@ -172,7 +172,7 @@ export interface LineprosDocsPublishResult {
   readonly chunkKeys: readonly string[];
   readonly sections: readonly LineprosPublishedSection[];
   readonly discoveredBooks: readonly LineprosDiscoveredBook[];
-  readonly writeId: string;
+  readonly casWrite: string;
 }
 
 export type LineprosDocsFetch = (
@@ -203,7 +203,7 @@ export interface LineprosDocsPublishOptions {
   readonly nowMs?: () => number;
   readonly sleep?: (milliseconds: number) => Promise<void>;
   readonly randomUnit?: () => number;
-  readonly writeId?: string;
+  readonly casWrite?: string;
 }
 
 export interface LineprosExtractedSection {
@@ -933,9 +933,9 @@ export class LineprosDocsIngest {
       8,
     );
     const writeId =
-      options.writeId === undefined
+      options.casWrite === undefined
         ? crypto.randomUUID()
-        : LineprosDocsIngest.requireWriteId(options.writeId);
+        : LineprosDocsIngest.requireCasWrite(options.casWrite);
     const writtenAt = new Date(nowMs()).toISOString();
 
     const payloadSections: PayloadSection[] = [];
@@ -1050,7 +1050,7 @@ export class LineprosDocsIngest {
       casMaxRetries,
       sleep,
       randomUnit,
-      writeId,
+      casWrite: writeId,
       buildBody: (generationU32) =>
         LineprosDocsIngest.encodeManifest({
           sections: payloadSections,
@@ -1086,7 +1086,7 @@ export class LineprosDocsIngest {
           : { subsystem: section.subsystem }),
       })),
       discoveredBooks,
-      writeId,
+      casWrite: writeId,
     };
   }
 
@@ -1096,7 +1096,7 @@ export class LineprosDocsIngest {
     readonly casMaxRetries: number;
     readonly sleep: (milliseconds: number) => Promise<void>;
     readonly randomUnit: () => number;
-    readonly writeId: string;
+    readonly casWrite: string;
     readonly buildBody: (generationU32: number) => Uint8Array;
   }): Promise<{ readonly etag: string; readonly generationU32: number }> {
     let retry = 0;
@@ -1121,7 +1121,7 @@ export class LineprosDocsIngest {
           body,
           etag,
           idempotencyKey,
-          input.writeId,
+          input.casWrite,
         );
         return { etag: written.etag, generationU32 };
       } catch (error) {
@@ -1515,13 +1515,13 @@ export class LineprosDocsIngest {
     return override;
   }
 
-  private static requireWriteId(writeId: string): string {
-    if (writeId.trim() === "") {
+  private static requireCasWrite(casWrite: string): string {
+    if (casWrite.trim() === "") {
       throw new LineprosDocsIngestError(
         ERR_LP_OPTION_INVALID,
-        `${ERR_LP_OPTION_INVALID}: writeId`,
+        `${ERR_LP_OPTION_INVALID}: casWrite`,
       );
     }
-    return writeId;
+    return casWrite;
   }
 }
