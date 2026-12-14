@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
   createScopedR2S3Client,
   mapR2ErrorExitCode,
@@ -142,7 +143,7 @@ function parseArgs(argv: readonly string[]): CliOptions | null {
 
 function gitShortRevision(): string {
   try {
-    const proc = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
+    const proc = spawnSyncBounded(["git", "rev-parse", "--short", "HEAD"], {
       cwd: ROOT,
       stdout: "pipe",
       stderr: "ignore",
