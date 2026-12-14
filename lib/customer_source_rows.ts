@@ -16,6 +16,12 @@ import type {
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { positionIdentity } from "./position_identity.ts";
 import { isF402VipFlag } from "./f402_vip_flag.ts";
+import {
+  ERR_SD_JOIN_CUSTOMER_CONFLICT,
+  WagerIntegrityError,
+  joinPendingToGSLiveTicker,
+  liveIdentifier,
+} from "./wager_integrity.ts";
 import { extractRotationFromText } from "./rotation_normalizer.ts";
 import { usdFromWireCents } from "./wire_money.ts";
 import { asRecord as asRow } from "./json_fetch.ts";
@@ -45,16 +51,88 @@ export function liveWagerRows(raw: unknown): readonly JsonRow[] {
   return [];
 }
 
-/** The customer login on one live wager row; the capture trims nothing, so trailing spaces are normal. */
+const liveAliases = {
+  owner: ["CustomerID", "customerID", "customerId"],
+  writer: ["TicketWriter", "ticketWriter"],
+  ticker: ["WagerNumber", "wagerNumber"],
+  pending: ["ticketNumber", "ticket_number", "TicketNumber"],
+} as const;
+
+/** Use the same evidence for joining and projecting. Ticket IDs are opaque. */
+function readLiveAlias(
+  row: JsonRow,
+  field: keyof typeof liveAliases,
+): string | null {
+  let found: string | null = null;
+  for (const key of liveAliases[field]) {
+    const value =
+      field === "writer" ? text(row[key]) : liveIdentifier(row[key]);
+    if (value === null) continue;
+    if (found === null) {
+      found = value;
+      continue;
+    }
+    const matches =
+      field === "owner" || field === "writer"
+        ? found.toUpperCase() === value.toUpperCase()
+        : found === value;
+    if (!matches) {
+      throw new WagerIntegrityError(
+        ERR_SD_JOIN_CUSTOMER_CONFLICT,
+        `Conflicting ${field} aliases`,
+      );
+    }
+  }
+  return found;
+}
+
+function liveWagerWriter(row: JsonRow): string | null {
+  return readLiveAlias(row, "writer");
+}
+
+/** A login can group an unmatched row, but cannot verify a shared ticket's owner. */
 export function liveWagerCustomerId(row: JsonRow): string | null {
-  return (
-    (
-      text(row.CustomerID) ??
-      text(row.customerId) ??
-      text(row.Login) ??
-      text(row.login)
-    )?.toUpperCase() ?? null
-  );
+  const id = readLiveAlias(row, "owner") ?? text(row.Login) ?? text(row.login);
+  return id?.toUpperCase() ?? null;
+}
+
+/** The wire sometimes serializes integer cents as text with a zero fractional part. */
+function wireCents(value: unknown): number | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[+-]?\d+(?:\.0+)?$/.test(trimmed)) return null;
+    value = Number(trimmed);
+  }
+  return typeof value === "number" && Number.isSafeInteger(value)
+    ? value
+    : null;
+}
+
+/** Count all observed book rows, using the same writer and owner as the positions. */
+export function liveChannelEvidence(raw: unknown) {
+  const writerExclusions = { alert: 0, blocked: 0 };
+  const channelEvidence = new Map<
+    string,
+    Record<string, { n: number; riskUsd: number }>
+  >();
+  for (const row of liveWagerRows(raw)) {
+    const writer = liveWagerWriter(row) ?? "unknown";
+    const disposition = ticketWriterDisposition(writer);
+    if (disposition !== "book") {
+      writerExclusions[disposition]++;
+      continue;
+    }
+    const customerId = liveWagerCustomerId(row);
+    if (customerId === null) continue;
+    const cents = wireCents(row.AmountWagered) ?? wireCents(row.amountWagered);
+    const byWriter = channelEvidence.get(customerId) ?? Object.create(null);
+    const bucket = byWriter[writer] ?? { n: 0, riskUsd: 0 };
+    bucket.n++;
+    if (cents !== null && cents > 0) bucket.riskUsd += usdFromWireCents(cents);
+    byWriter[writer] = bucket;
+    channelEvidence.set(customerId, byWriter);
+  }
+  return { channelEvidence, writerExclusions };
 }
 
 /** A sample wager from a harvested profile: stake and net are measured, the win amount is not. */
@@ -84,10 +162,13 @@ function harvestedTicket(value: unknown): TicketRow | null {
 
 /** An open ticket from the live wagers capture; it is unsettled by definition, so it carries no result. */
 function liveTicket(row: JsonRow): TicketRow {
-  const risk = finite(row.AmountWagered) ?? finite(row.amountWagered);
-  const toWin = finite(row.ToWinAmount) ?? finite(row.toWinAmount);
-  const number = finite(row.WagerNumber) ?? finite(row.wagerNumber);
-  const writer = text(row.TicketWriter) ?? text(row.ticketWriter);
+  const risk = wireCents(row.AmountWagered) ?? wireCents(row.amountWagered);
+  const toWin = wireCents(row.ToWinAmount) ?? wireCents(row.toWinAmount);
+  const ticket = readLiveAlias(row, "ticker");
+  const rawNumber = finite(row.WagerNumber) ?? finite(row.wagerNumber);
+  const number =
+    rawNumber !== null && String(rawNumber) === ticket ? rawNumber : ticket;
+  const writer = liveWagerWriter(row);
   const placedAt = text(row.InsertDateTime) ?? text(row.insertedAt);
   const selection = text(row.ShortDesc) ?? text(row.shortDesc);
   return {
@@ -140,15 +221,13 @@ function harvestedPosition(value: unknown): PositionRow | null {
 
 /** One open position from a live-wagers capture row. `AmountWagered`/`ToWinAmount` are wire cents. */
 function livePosition(row: JsonRow): PositionRow | null {
-  if (
-    ticketWriterDisposition(row.TicketWriter ?? row.ticketWriter) !== "book"
-  ) {
+  const writer = liveWagerWriter(row);
+  if (ticketWriterDisposition(writer) !== "book") {
     return null;
   }
-  const risk = finite(row.AmountWagered) ?? finite(row.amountWagered);
-  const toWin = finite(row.ToWinAmount) ?? finite(row.toWinAmount);
-  const number = finite(row.WagerNumber) ?? finite(row.wagerNumber);
-  const writer = text(row.TicketWriter) ?? text(row.ticketWriter);
+  const risk = wireCents(row.AmountWagered) ?? wireCents(row.amountWagered);
+  const toWin = wireCents(row.ToWinAmount) ?? wireCents(row.toWinAmount);
+  const number = readLiveAlias(row, "ticker");
   const placedAt = text(row.InsertDateTime) ?? text(row.insertedAt);
   const selection = text(row.ShortDesc) ?? text(row.shortDesc);
   const sport = sportOfDescription(selection);
@@ -163,7 +242,7 @@ function livePosition(row: JsonRow): PositionRow | null {
       ? null
       : Math.max(1, (selection.match(/#\d+/g) ?? []).length);
   return {
-    ...(number === null ? {} : { wager_number: String(number) }),
+    ...(number === null ? {} : { wager_number: number }),
     ...(sport === null ? {} : { sport }),
     ...(market === null ? {} : { market }),
     ...(selection === null ? {} : { selection }),
@@ -240,7 +319,7 @@ export function customerRowFromLiveWagers(
   for (const row of rows) {
     if (
       liveWagerCustomerId(row) === id &&
-      ticketWriterDisposition(row.TicketWriter ?? row.ticketWriter) === "book"
+      ticketWriterDisposition(liveWagerWriter(row)) === "book"
     ) {
       mine.push(row);
     }
@@ -283,21 +362,17 @@ export function liveBetsRows(raw: unknown): readonly JsonRow[] {
   return [];
 }
 
-function liveBetCustomerId(row: JsonRow): string | null {
-  return (
-    (
-      text(row.customerID) ??
-      text(row.customerId) ??
-      text(row.Login)
-    )?.toUpperCase() ?? null
-  );
-}
-
-/** One pending wager as a position. `wagered`/`toWin` are wire cents. */
+/** Wire amounts are cents. The legacy riskUsd and toWinUsd fields already contain dollars. */
 function liveBetPosition(row: JsonRow): PositionRow {
-  const risk = finite(row.wagered) ?? finite(row.riskUsd);
-  const toWin = finite(row.toWin) ?? finite(row.toWinAmount);
-  const ticket = text(row.ticketNumber) ?? text(row.ticket_number);
+  const risk = wireCents(row.wagered) ?? wireCents(row.AmountWagered);
+  const toWin =
+    wireCents(row.toWin) ??
+    wireCents(row.toWinAmount) ??
+    wireCents(row.ToWinAmount);
+  const riskUsd = risk === null ? finite(row.riskUsd) : usdFromWireCents(risk);
+  const toWinUsd =
+    toWin === null ? finite(row.toWinUsd) : usdFromWireCents(toWin);
+  const ticket = readLiveAlias(row, "pending");
   const number = text(row.wagerNumber) ?? text(row.wager_number);
   const sport = text(row.sport);
   const market = text(row.wagerType) ?? text(row.subSport);
@@ -310,8 +385,8 @@ function liveBetPosition(row: JsonRow): PositionRow {
     ...(sport === null ? {} : { sport }),
     ...(market === null ? {} : { market }),
     ...(selection === null ? {} : { selection }),
-    ...(risk === null ? {} : { risk_usd: usdFromWireCents(risk) }),
-    ...(toWin === null ? {} : { to_win_usd: usdFromWireCents(toWin) }),
+    ...(riskUsd === null ? {} : { risk_usd: riskUsd }),
+    ...(toWinUsd === null ? {} : { to_win_usd: toWinUsd }),
     ...(picks === null ? {} : { legs: Math.max(1, picks) }),
     ...(placedAt === null ? {} : { placed_at: placedAt }),
     status: "open",
@@ -326,7 +401,7 @@ export function customerRowFromLiveBets(
 ): CustomerRow | null {
   const id = customerId.trim().toUpperCase();
   if (id === "") return null;
-  const mine = rows.filter((row) => liveBetCustomerId(row) === id);
+  const mine = rows.filter((row) => liveWagerCustomerId(row) === id);
   if (mine.length === 0) return null;
   let agent: string | null = null;
   const tickets: TicketRow[] = [];
@@ -371,6 +446,48 @@ export function customerRowFromLiveBets(
 }
 
 /**
+ * Combine positions for one customer. The first row owns its identity and measured values
+ * (including zero). A second snapshot can supply missing terms without adding the stake again.
+ * The raw union keeps unkeyed rows until the profile builder counts and refuses them.
+ */
+export function mergeCustomerPositions(
+  existing: readonly PositionRow[],
+  incoming: readonly PositionRow[],
+  refusals?: { nullTicket: number; nullWager: number },
+): PositionRow[] {
+  const positions = [...existing];
+  const byKey = new Map<string, number>();
+  for (const [index, position] of positions.entries()) {
+    const { key } = positionIdentity(position);
+    if (key !== null) byKey.set(key, index);
+  }
+  for (const position of incoming) {
+    const { key, refusal } = positionIdentity(position);
+    if (key === null) {
+      if (!refusals) positions.push(position);
+      else if (refusal === "null_ticket") refusals.nullTicket++;
+      else refusals.nullWager++;
+      continue;
+    }
+    const index = byKey.get(key);
+    if (index === undefined) {
+      byKey.set(key, positions.length);
+      positions.push(position);
+      continue;
+    }
+    // Pending wager_number is an item number, never a ticker identifier.
+    const {
+      wager_number: _wager,
+      ticket_number: _ticket,
+      source: _source,
+      ...terms
+    } = position;
+    positions[index] = { ...terms, ...positions[index] };
+  }
+  return positions;
+}
+
+/**
  * Every customer that appears in either live capture, with their open positions unioned across
  * the two snapshots. This is the book-independent customer set: a ranked harvest is not required
  * for a wager to reach a profile.
@@ -381,9 +498,19 @@ export function customerRowsFromLiveCaptures(
 ): CustomerRow[] {
   const byId = new Map<string, CustomerRow>();
   const wagerRows = liveWagerRows(wagersRaw);
+  // Check shared tickets before grouping by customer. Otherwise conflicting
+  // owners land in separate groups and the disagreement is invisible.
+  const tickerOwners = new Map<string, string | null>();
   const wagerIds = new Set<string>();
   for (const row of wagerRows) {
     const id = liveWagerCustomerId(row);
+    if (liveWagerWriter(row)?.toUpperCase() === "GSLIVE") {
+      const ticket = readLiveAlias(row, "ticker");
+      if (ticket !== null) {
+        const owner = readLiveAlias(row, "owner");
+        tickerOwners.set(ticket, tickerOwners.has(ticket) ? null : owner);
+      }
+    }
     if (id !== null) wagerIds.add(id);
   }
   for (const id of wagerIds) {
@@ -394,7 +521,22 @@ export function customerRowsFromLiveCaptures(
   const betRows = liveBetsRows(betsRaw);
   const betIds = new Set<string>();
   for (const row of betRows) {
-    const id = liveBetCustomerId(row);
+    const id = liveWagerCustomerId(row);
+    const ticket = readLiveAlias(row, "pending");
+    if (ticket !== null && tickerOwners.has(ticket)) {
+      const owner = tickerOwners.get(ticket);
+      const customerId = readLiveAlias(row, "owner");
+      if (!owner || !customerId) {
+        throw new WagerIntegrityError(
+          ERR_SD_JOIN_CUSTOMER_CONFLICT,
+          "Missing or ambiguous GSLIVE owner",
+        );
+      }
+      joinPendingToGSLiveTicker(
+        { ticketNumber: ticket, customerId },
+        { WagerNumber: ticket, customerId: owner },
+      );
+    }
     if (id !== null) betIds.add(id);
   }
   for (const id of betIds) {
@@ -405,18 +547,10 @@ export function customerRowsFromLiveCaptures(
       byId.set(id, pending);
       continue;
     }
-    const positions = [...(existing.open_positions ?? [])];
-    const seen = new Set(
-      positions
-        .map((position) => positionIdentity(position).key)
-        .filter((key): key is string => key !== null),
+    const positions = mergeCustomerPositions(
+      existing.open_positions ?? [],
+      pending.open_positions ?? [],
     );
-    for (const position of pending.open_positions ?? []) {
-      const key = positionIdentity(position).key;
-      if (key !== null && seen.has(key)) continue;
-      if (key !== null) seen.add(key);
-      positions.push(position);
-    }
     const recentTickets =
       (pending.recent_tickets?.length ?? 0) > 0
         ? pending.recent_tickets

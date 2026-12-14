@@ -17,7 +17,7 @@
  *
  *  Canonical order is the observed GSLive vocabulary (`pending` -> `cancel after confirmation`);
  *  states outside that set follow alphabetically so a new/renamed state is visible, not lost.
- *  Numeric state codes are mapped through the observed table (see `fetch-bet-tally.ts`) and every
+ *  Partner 118 lifecycle codes are separate from generic outcome codes. Every
  *  observed code is reported; unmapped codes stay visible as `(code N)` and count as unknown.
  *
  *  The contract this file produces is `scratch/wagers-by-state.schema.v2.json` (input to
@@ -51,7 +51,10 @@ import {
   parseBetReportRequest,
   parseDateFilterBy,
   requireManagerSession,
+  resolvePartner118Leg,
+  rowStateField,
   sessionGateFromEnv,
+  sharedPartner118Tickets,
   stateLabel,
   type DateFilterBy,
 } from "./fetch-bet-tally.ts";
@@ -608,8 +611,9 @@ export function toLiveWagers(rows: readonly unknown[]): LiveWager[] {
   const objects = liveObjects(rows);
   const field = bestField(objects, LIVE_STATE_FIELD_CANDIDATES) ?? "state";
   const ticketField = bestField(objects, TICKET_FIELD_CANDIDATES);
-  return objects.map((object) => ({
-    state: stateLabel(object, field),
+  const shared = sharedPartner118Tickets(objects);
+  return objects.map((object, index) => ({
+    state: stateLabel(object, field, shared(index)),
     ticket: ticketField === null ? null : ticketText(object[ticketField]),
     raw: object,
   }));
@@ -1283,6 +1287,7 @@ export function analyzeLegs(
 /** Profile a live row set into v2 legs: state, ticket, money, bet/grade times, numeric codes. */
 export interface LiveLegProfile {
   readonly legs: readonly WagerLeg[];
+  readonly unverifiedResults: number;
   readonly ticketField: string | null;
   readonly ticketCoveragePct: number;
   readonly betTimeField: string | null;
@@ -1322,19 +1327,27 @@ export function toLiveWagerLegs(wagers: readonly LiveWager[]): LiveLegProfile {
   const resultField = bestField(objects, RESULT_FIELD_CANDIDATES);
   const gradeField = bestField(objects, GRADE_FIELD_CANDIDATES);
 
+  const shared = sharedPartner118Tickets(objects);
+  let unverifiedResults = 0;
   const legs = objects.map((object, index) => {
-    const resolved = resolveLiveState(object[stateField]);
+    const field = rowStateField(object, stateField);
+    const resolved = resolveLiveState(object[field]);
+    const partnerLeg =
+      field === "state" && String(object.partnerID) === "118"
+        ? resolvePartner118Leg(object, shared(index))
+        : null;
+    if (partnerLeg?.resultCents === null) unverifiedResults++;
     return {
-      // Partner 118 sends lifecycle codes. Retain its raw code for diagnostics,
-      // but classify the parent result just as the live row view does.
-      state:
-        stateField === "state" && String(object.partnerID) === "118"
-          ? stateLabel(object, stateField)
-          : resolved.state,
+      state: partnerLeg?.state ?? resolved.state,
       ticket: ticketField === null ? null : ticketText(object[ticketField]),
       risk: riskField === null ? 0 : liveNumber(object[riskField]),
       toWin: toWinField === null ? 0 : liveNumber(object[toWinField]),
-      result: resultField === null ? 0 : liveNumber(object[resultField]),
+      result:
+        partnerLeg !== null
+          ? fromCents(partnerLeg.resultCents ?? 0)
+          : resultField === null
+            ? 0
+            : liveNumber(object[resultField]),
       betTimeMs: bestTimes[index] ?? null,
       gradeTimeMs:
         gradeField === null ? null : parseLiveTime(object[gradeField]),
@@ -1344,6 +1357,7 @@ export function toLiveWagerLegs(wagers: readonly LiveWager[]): LiveLegProfile {
 
   return {
     legs,
+    unverifiedResults,
     ticketField,
     ticketCoveragePct:
       objects.length === 0
@@ -1374,6 +1388,11 @@ export function buildLiveWagerReport(
     options.nowMs ?? (Number.isFinite(capturedMs) ? capturedMs : Date.now());
   const anchorMs = Number.isFinite(capturedMs) ? capturedMs : nowMs;
   const notes: string[] = [];
+  if (profile.unverifiedResults > 0) {
+    notes.push(
+      `Excluded ${profile.unverifiedResults} unverified leg result${profile.unverifiedResults === 1 ? "" : "s"} from legResult totals.`,
+    );
+  }
   if (profile.betTimeField === null && wagers.length > 0) {
     notes.push(
       "live rows expose no parseable bet-time field; the observed window is unknown and " +
@@ -1681,12 +1700,7 @@ export function formatWagerQuality(report: WagerReport): string {
       }; numeric state codes = ${
         quality.numericStateCodes.length === 0
           ? "none"
-          : quality.numericStateCodes
-              .map(
-                (code) =>
-                  `${code}->${GSLIVE_NUMERIC_STATE_MAP[code] ?? "unmapped"}`,
-              )
-              .join(", ")
+          : quality.numericStateCodes.join(", ")
       }`,
   );
   lines.push(

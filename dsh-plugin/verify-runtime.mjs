@@ -646,7 +646,7 @@ await check(
         identity: {},
         totals: { legs: 2, wagers: 2 },
         quality: {},
-        states: [],
+        states: [{ state: "pending", legs: 2, wagers: 2 }],
         moneyScope: "fixture",
         notes: [],
       };
@@ -661,7 +661,7 @@ await check(
         dateFilterBy: null,
         legs: ok ? 2 : null,
         wagers: ok ? 2 : null,
-        states: ok ? 0 : null,
+        states: ok ? 1 : null,
         error,
       });
       const success = run(true, "2026-11-03T19:45:00.000Z");
