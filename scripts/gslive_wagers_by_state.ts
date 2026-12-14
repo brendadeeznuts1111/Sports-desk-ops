@@ -17,7 +17,7 @@
  *
  *  Canonical order is the observed GSLive vocabulary (`pending` -> `cancel after confirmation`);
  *  states outside that set follow alphabetically so a new/renamed state is visible, not lost.
- *  Numeric state codes are mapped through the observed table (see `fetch-bet-tally.ts`) and every
+ *  Partner 118 lifecycle codes are separate from generic outcome codes. Every
  *  observed code is reported; unmapped codes stay visible as `(code N)` and count as unknown.
  *
  *  The contract this file produces is `scratch/wagers-by-state.schema.v2.json` (input to
@@ -51,6 +51,7 @@ import {
   parseBetReportRequest,
   parseDateFilterBy,
   requireManagerSession,
+  resolvePartner118Leg,
   sessionGateFromEnv,
   stateLabel,
   type DateFilterBy,
@@ -1324,17 +1325,21 @@ export function toLiveWagerLegs(wagers: readonly LiveWager[]): LiveLegProfile {
 
   const legs = objects.map((object, index) => {
     const resolved = resolveLiveState(object[stateField]);
+    const partnerLeg =
+      stateField === "state" && String(object.partnerID) === "118"
+        ? resolvePartner118Leg(object)
+        : null;
     return {
-      // Partner 118 sends lifecycle codes. Retain its raw code for diagnostics,
-      // but classify the parent result just as the live row view does.
-      state:
-        stateField === "state" && String(object.partnerID) === "118"
-          ? stateLabel(object, stateField)
-          : resolved.state,
+      state: partnerLeg?.state ?? resolved.state,
       ticket: ticketField === null ? null : ticketText(object[ticketField]),
       risk: riskField === null ? 0 : liveNumber(object[riskField]),
       toWin: toWinField === null ? 0 : liveNumber(object[toWinField]),
-      result: resultField === null ? 0 : liveNumber(object[resultField]),
+      result:
+        partnerLeg?.resultCents != null
+          ? fromCents(partnerLeg.resultCents)
+          : resultField === null
+            ? 0
+            : liveNumber(object[resultField]),
       betTimeMs: bestTimes[index] ?? null,
       gradeTimeMs:
         gradeField === null ? null : parseLiveTime(object[gradeField]),
@@ -1681,12 +1686,7 @@ export function formatWagerQuality(report: WagerReport): string {
       }; numeric state codes = ${
         quality.numericStateCodes.length === 0
           ? "none"
-          : quality.numericStateCodes
-              .map(
-                (code) =>
-                  `${code}->${GSLIVE_NUMERIC_STATE_MAP[code] ?? "unmapped"}`,
-              )
-              .join(", ")
+          : quality.numericStateCodes.join(", ")
       }`,
   );
   lines.push(

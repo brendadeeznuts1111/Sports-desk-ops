@@ -34,7 +34,15 @@ import {
   loadProjectedUsersRoster,
   normalizeRosterId,
 } from "../lib/users_roster.ts";
-import { fetchLiveFeedObject } from "../lib/live_feed_source.ts";
+import {
+  classifyR2Report,
+  fetchLiveFeedObject,
+  type R2ReportPresence,
+} from "../lib/live_feed_source.ts";
+import {
+  ERR_SD_R2_REPORT_UNAVAILABLE,
+  WagerIntegrityError,
+} from "../lib/wager_integrity.ts";
 import {
   loadAgentDownline,
   treeCollisionIndex,
@@ -126,10 +134,24 @@ async function loadLiveArtifact(
   localPath: string,
 ): Promise<unknown> {
   if (values.feed !== "local") {
+    let remotePresence: R2ReportPresence | undefined;
     try {
       const object = await fetchLiveFeedObject(key);
+      remotePresence = object.presence;
+      if (
+        remotePresence.status === "EMPTY_OBJECT" ||
+        remotePresence.status === "UNAVAILABLE"
+      ) {
+        throw new WagerIntegrityError(
+          ERR_SD_R2_REPORT_UNAVAILABLE,
+          remotePresence.status === "EMPTY_OBJECT"
+            ? "Empty report object"
+            : remotePresence.reason,
+        );
+      }
       liveFeedProvenance[label] = {
         source: "r2",
+        presence: remotePresence,
         key: object.key,
         url: object.url,
         observedAt: object.observedAtIso,
@@ -144,6 +166,11 @@ async function loadLiveArtifact(
         .catch(() => null);
       liveFeedProvenance[label] = {
         source: "local-fallback",
+        remotePresence: remotePresence ?? {
+          status: "UNAVAILABLE",
+          reason: message,
+        },
+        presence: classifyR2Report(key, local),
         key,
         localPath: localPath.replace(REPO, "."),
         error: message,
@@ -156,6 +183,7 @@ async function loadLiveArtifact(
     .catch(() => null);
   liveFeedProvenance[label] = {
     source: "local",
+    presence: classifyR2Report(key, local),
     localPath: localPath.replace(REPO, "."),
   };
   return local;
