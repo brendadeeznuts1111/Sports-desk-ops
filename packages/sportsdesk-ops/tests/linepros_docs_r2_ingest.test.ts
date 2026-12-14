@@ -918,3 +918,79 @@ describe("library root retry and transient policy", () => {
     expect(manifest.unavailableBooks).toHaveLength(1);
   });
 });
+
+describe("allowDiscoveryFailure policy", () => {
+  const ROOT_URL = "https://docs.linepros.com/";
+
+  function urlOf(input: string | URL | Request): string {
+    return typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.toString()
+        : input.url;
+  }
+
+  test("continues with the explicit books when the root fetch keeps failing", async () => {
+    const config = fullConfig(true);
+    const base = mockFetchFor(routesFor(config));
+    let rootCalls = 0;
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      if (urlOf(input) === ROOT_URL) {
+        rootCalls += 1;
+        throw new Error("root down");
+      }
+      return base(input as never, init as never);
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    const manifest = await ingestLineProsLibraryToR2({
+      ...BASE_OPTS,
+      transport,
+      manifestConfig: config,
+      allowDiscoveryFailure: true,
+      fetchImpl,
+    });
+    expect(rootCalls).toBe(2);
+    expect(manifest.totalBooks).toBe(3);
+    expect(manifest.totalSections).toBe(13);
+    expect(manifest.libraryRootSha256).toBeNull();
+    expect(manifest.unavailableBooks).toEqual([]);
+  });
+
+  test("the same root failure still fails closed without the opt-in", async () => {
+    const config = fullConfig(true);
+    const fetchImpl = (async (input: string | URL | Request) => {
+      if (urlOf(input) === ROOT_URL) throw new Error("root down");
+      return new Response("Not Found", { status: 404 });
+    }) as unknown as typeof fetch;
+    const { transport } = transportHarness();
+    await expect(
+      ingestLineProsLibraryToR2({
+        ...BASE_OPTS,
+        transport,
+        manifestConfig: config,
+        fetchImpl,
+      }),
+    ).rejects.toThrow("root down");
+  });
+
+  test("continues with the explicit books when the index is persistently reduced", async () => {
+    const config = fullConfig(true);
+    const routes = routesFor(config);
+    routes[ROOT_URL] =
+      '<a href="/books/manager-tools-users-guide.html">Manager</a>';
+    const { transport } = transportHarness();
+    const manifest = await ingestLineProsLibraryToR2({
+      ...BASE_OPTS,
+      transport,
+      manifestConfig: config,
+      allowDiscoveryFailure: true,
+      fetchImpl: mockFetchFor(routes),
+    });
+    expect(manifest.totalBooks).toBe(3);
+    expect(manifest.totalSections).toBe(13);
+    expect(manifest.libraryRootSha256).toBeNull();
+  });
+});

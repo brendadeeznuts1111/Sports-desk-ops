@@ -739,6 +739,8 @@ export async function ingestLineProsLibraryToR2(opts: {
   readonly minDiscoveredBooks?: number;
   /** If the payload hash equals the published manifest's, return it without writing anything. */
   readonly skipIfUnchanged?: boolean;
+  /** Continue with the explicit books when root discovery fails or lands below the floor. */
+  readonly allowDiscoveryFailure?: boolean;
 }): Promise<LineProsDocsManifest> {
   const rawToml = opts.rawManifestText ?? rawSourcesTomlText;
   const injected = opts.manifestConfig;
@@ -778,51 +780,60 @@ export async function ingestLineProsLibraryToR2(opts: {
   const minDiscoveredBooks = opts.minDiscoveredBooks ?? MIN_DISCOVERED_BOOKS;
   let libraryRootSha256: string | null = null;
   if (cfg.meta.discover_additional_books) {
-    // The index fetch gets the same transient retry as a book: a single network blip on the
-    // root must not fail the whole scheduled run.
-    let rootRes: { html: string; sha256: string } | null = null;
-    let rootError: unknown = null;
-    for (let attempt = 1; attempt <= MAX_BOOK_ATTEMPTS; attempt += 1) {
-      try {
-        rootRes = await fetchBookStackHtmlBounded(
-          cfg.meta.library_root_url,
-          opts.fetchImpl,
-        );
-        break;
-      } catch (error) {
-        rootError = error;
-        if (attempt < MAX_BOOK_ATTEMPTS && isTransientBookError(error)) {
-          await Bun.sleep(BOOK_RETRY_DELAY_MS);
-          continue;
+    let discoveredBooks: LineProsBookSourceToml[] = [];
+    try {
+      // The index fetch gets the same transient retry as a book: a single network blip on the
+      // root must not fail the whole scheduled run.
+      let rootRes: { html: string; sha256: string } | null = null;
+      let rootError: unknown = null;
+      for (let attempt = 1; attempt <= MAX_BOOK_ATTEMPTS; attempt += 1) {
+        try {
+          rootRes = await fetchBookStackHtmlBounded(
+            cfg.meta.library_root_url,
+            opts.fetchImpl,
+          );
+          break;
+        } catch (error) {
+          rootError = error;
+          if (attempt < MAX_BOOK_ATTEMPTS && isTransientBookError(error)) {
+            await Bun.sleep(BOOK_RETRY_DELAY_MS);
+            continue;
+          }
+          break;
         }
-        break;
       }
-    }
-    if (rootRes === null) throw rootError;
-    libraryRootSha256 = rootRes.sha256;
-    let discoveredBooks = discoverLibraryBookExports(
-      cfg.meta.library_root_url,
-      rootRes.html,
-      cfg.meta.max_discovered_books,
-    );
-    if (discoveredBooks.length < minDiscoveredBooks) {
-      // A reduced/partial index page must not silently shrink the registry: retry once, then fail.
-      await Bun.sleep(BOOK_RETRY_DELAY_MS);
-      const retryRes = await fetchBookStackHtmlBounded(
-        cfg.meta.library_root_url,
-        opts.fetchImpl,
-      );
-      libraryRootSha256 = retryRes.sha256;
+      if (rootRes === null) throw rootError;
+      libraryRootSha256 = rootRes.sha256;
       discoveredBooks = discoverLibraryBookExports(
         cfg.meta.library_root_url,
-        retryRes.html,
+        rootRes.html,
         cfg.meta.max_discovered_books,
       );
       if (discoveredBooks.length < minDiscoveredBooks) {
-        throw new Error(
-          `${ERR_LP_DISCOVERY_DEGRADED}:discovered=${discoveredBooks.length}:min=${minDiscoveredBooks}`,
+        // A reduced/partial index page must not silently shrink the registry: retry once, then fail.
+        await Bun.sleep(BOOK_RETRY_DELAY_MS);
+        const retryRes = await fetchBookStackHtmlBounded(
+          cfg.meta.library_root_url,
+          opts.fetchImpl,
         );
+        libraryRootSha256 = retryRes.sha256;
+        discoveredBooks = discoverLibraryBookExports(
+          cfg.meta.library_root_url,
+          retryRes.html,
+          cfg.meta.max_discovered_books,
+        );
+        if (discoveredBooks.length < minDiscoveredBooks) {
+          throw new Error(
+            `${ERR_LP_DISCOVERY_DEGRADED}:discovered=${discoveredBooks.length}:min=${minDiscoveredBooks}`,
+          );
+        }
       }
+    } catch (error) {
+      // Explicit opt-in: keep the explicit books when discovery fails or is degraded.
+      // libraryRootSha256 stays null so the manifest records that discovery was not used.
+      if (opts.allowDiscoveryFailure !== true) throw error;
+      libraryRootSha256 = null;
+      discoveredBooks = [];
     }
     for (let i = 0; i < discoveredBooks.length; i++) {
       const d = discoveredBooks[i]!;

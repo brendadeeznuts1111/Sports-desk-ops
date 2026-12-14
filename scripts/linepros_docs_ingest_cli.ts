@@ -36,11 +36,13 @@ const USAGE = `linepros-docs — publish the docs.linepros.com registry to R2
 
 Usage:
   bun run linepros:docs:ingest [ingest] [--dry-run] [--json] [--actor <name>] [--version <ref>]
+                                [--force] [--min-discovered-books <n>] [--allow-discovery-failure]
   bun run linepros:docs:status [--json]
 
 Subcommands:
   ingest    Fetch the library root + books, verify the 11 Manager Tools anchors, chunk the
             markdown payload and CAS-promote ${LINEPROS_MANIFEST_KEY}. --dry-run skips R2.
+            A run whose manifest identity matches the published one is a no-op (unchanged).
   status    Read the published manifest and print its generation/provenance (needs R2 creds).
 
 Flags:
@@ -48,6 +50,12 @@ Flags:
   --json             Machine-readable output.
   --actor <name>     Manifest actor (default: SPORTSDESK_ACTOR or linepros-docs-ingest).
   --version <ref>    Version tuple commit/tag (default: git short HEAD).
+  --force            Ingest even when the manifest identity is unchanged (new generation).
+  --min-discovered-books <n>
+                     Fail if the library index lists fewer than n books (default 8; 0 = off).
+  --allow-discovery-failure
+                     If the index cannot be fetched or is below the floor, continue with the
+                     three explicit books (manifest libraryRootSha256 is null).
   -h, --help         This help.
 `;
 
@@ -57,6 +65,20 @@ interface CliOptions {
   readonly json: boolean;
   readonly actor: string;
   readonly version: string | null;
+  readonly force: boolean;
+  readonly minDiscoveredBooks: number | null;
+  readonly allowDiscoveryFailure: boolean;
+}
+
+function parseNonNegativeInt(value: string, flag: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new Error(flag + " needs a non-negative integer, got: " + value);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(flag + " is out of range: " + value);
+  }
+  return parsed;
 }
 
 function parseArgs(argv: readonly string[]): CliOptions | null {
@@ -65,12 +87,24 @@ function parseArgs(argv: readonly string[]): CliOptions | null {
   let json = false;
   let actor = Bun.env.SPORTSDESK_ACTOR ?? "linepros-docs-ingest";
   let version: string | null = null;
+  let force = false;
+  let minDiscoveredBooks: number | null = null;
+  let allowDiscoveryFailure = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--help" || arg === "-h") return null;
     if (arg === "--dry-run") dryRun = true;
     else if (arg === "--json") json = true;
-    else if (arg === "--actor") {
+    else if (arg === "--force") force = true;
+    else if (arg === "--allow-discovery-failure") allowDiscoveryFailure = true;
+    else if (arg === "--min-discovered-books") {
+      const value = argv[index + 1];
+      if (value === undefined) {
+        throw new Error("--min-discovered-books needs a value");
+      }
+      minDiscoveredBooks = parseNonNegativeInt(value, "--min-discovered-books");
+      index += 1;
+    } else if (arg === "--actor") {
       const value = argv[index + 1];
       if (value === undefined) throw new Error("--actor needs a value");
       actor = value;
@@ -86,9 +120,24 @@ function parseArgs(argv: readonly string[]): CliOptions | null {
       throw new Error("unknown argument: " + arg);
     }
   }
-  if (command === "status" && dryRun)
-    throw new Error("--dry-run only applies to ingest");
-  return { command, dryRun, json, actor, version };
+  if (
+    command === "status" &&
+    (dryRun || force || minDiscoveredBooks !== null || allowDiscoveryFailure)
+  ) {
+    throw new Error(
+      "--dry-run/--force/--min-discovered-books/--allow-discovery-failure only apply to ingest",
+    );
+  }
+  return {
+    command,
+    dryRun,
+    json,
+    actor,
+    version,
+    force,
+    minDiscoveredBooks,
+    allowDiscoveryFailure,
+  };
 }
 
 function gitShortRevision(): string {
@@ -136,6 +185,7 @@ function printManifest(
           chunkKeys: manifest.chunkKeys.length,
           payloadSha256: manifest.payloadSha256,
           sourcesTomlSha256: manifest.sourcesTomlSha256,
+          libraryRootSha256: manifest.libraryRootSha256,
           unavailableBooks: manifest.unavailableBooks,
           unchanged: manifest.unchanged === true,
         },
@@ -159,12 +209,13 @@ function printManifest(
   console.log("  chunks: " + manifest.chunkKeys.length);
   console.log("  payloadSha256: " + manifest.payloadSha256);
   console.log("  sourcesTomlSha256: " + manifest.sourcesTomlSha256);
+  console.log("  libraryRootSha256: " + (manifest.libraryRootSha256 ?? "null"));
   console.log(
     "  unavailableBooks: " + (manifest.unavailableBooks?.length ?? 0),
   );
   if (manifest.unchanged === true) {
     console.log(
-      "  (payload identical to the published manifest; no chunks or manifest written)",
+      "  (manifest identical to the published one; no chunks or manifest written)",
     );
   } else if (opts.dryRun) {
     console.log("  (no R2 writes: in-memory transport)");
@@ -193,6 +244,7 @@ async function runStatus(opts: CliOptions): Promise<number> {
     totalSections: manifest.totalSections ?? null,
     payloadSha256: manifest.payloadSha256 ?? null,
     sourcesTomlSha256: manifest.sourcesTomlSha256 ?? null,
+    libraryRootSha256: manifest.libraryRootSha256 ?? null,
     actor: manifest.actor ?? null,
     unavailableBooks: manifest.unavailableBooks?.length ?? 0,
     chunkKeys: manifest.chunkKeys?.length ?? 0,
@@ -255,7 +307,11 @@ async function main(): Promise<number> {
       ],
       bunLockSha256: bunLockSha256(),
       actor: opts.actor,
-      skipIfUnchanged: true,
+      skipIfUnchanged: !opts.force,
+      allowDiscoveryFailure: opts.allowDiscoveryFailure,
+      ...(opts.minDiscoveredBooks === null
+        ? {}
+        : { minDiscoveredBooks: opts.minDiscoveredBooks }),
     });
     printManifest(manifest, { json: opts.json, dryRun: opts.dryRun });
     if (!opts.json) console.log("  elapsed: " + (Date.now() - started) + "ms");

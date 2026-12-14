@@ -576,3 +576,37 @@ describe("skip identity covers provenance and manifest shape", () => {
     expect(second.payloadSha256).toBe(first.payloadSha256);
   });
 });
+
+describe("LinePros ingest CLI flags", () => {
+  const ROOT = resolve(import.meta.dir, "../../..");
+  const runCli = (args: readonly string[]) =>
+    Bun.spawnSync(
+      ["bun", "run", "scripts/linepros_docs_ingest_cli.ts", ...args],
+      { cwd: ROOT, stdout: "pipe", stderr: "pipe" },
+    );
+
+  test("help lists the policy flags", () => {
+    const help = runCli(["--help"]);
+    expect(help.exitCode).toBe(0);
+    const text = help.stdout.toString();
+    expect(text).toContain("--force");
+    expect(text).toContain("--min-discovered-books");
+    expect(text).toContain("--allow-discovery-failure");
+  });
+
+  test("rejects invalid --min-discovered-books values and ingest-only flags on status", () => {
+    for (const args of [
+      ["--min-discovered-books"],
+      ["--min-discovered-books", "abc"],
+      ["--min-discovered-books", "-1"],
+      ["--min-discovered-books", "1.5"],
+    ]) {
+      const res = runCli(args);
+      expect(res.exitCode).toBe(2);
+      expect(res.stderr.toString()).toContain("--min-discovered-books");
+    }
+    const status = runCli(["status", "--force"]);
+    expect(status.exitCode).toBe(2);
+    expect(status.stderr.toString()).toContain("only apply to ingest");
+  });
+});
