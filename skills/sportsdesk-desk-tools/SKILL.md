@@ -76,6 +76,11 @@ questions.
   With `pending_ticker_replay` the pending sample does. `unverified` leaves
   independence unknown. Require a separate raw `Report/Pending` response to
   verify open tickets. Overlap alone cannot prove a grade.
+- For an authorized live verification, use the separate read-only command
+  `bun run verify:ticker-pending --live`. It checks the ticker and open GSLive
+  groups against `Manager/getPending` for explicit ownership, then checks the
+  customer report. Quote `verified` with `checked`, `unchecked` and the read
+  times. A null result means unavailable. The command does not dispatch alerts.
 - In `customer_investigation_pack`, only the manager links target the customer.
   Weblog counts cover the corpus. Pending counts cover the agent or desk.
 

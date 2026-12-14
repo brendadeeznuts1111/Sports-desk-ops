@@ -30,6 +30,7 @@ import {
 } from "./f402_replay_transport.ts";
 import { readF402Session, type F402Session } from "./f402_session.ts";
 import { readPendingRows, type PendingRow } from "./live_bets.ts";
+import { isRawPendingReport } from "./pending_evidence.ts";
 import {
   errorMessage,
   isTimeoutOrAbortError as isTimeout,
@@ -73,6 +74,8 @@ const NO_CUSTOMER_SCOPE_HINT = [
 ].join("\n");
 
 export interface LivePendingFetchOptions {
+  /** Reconciliation requires the entire raw envelope, with no skipped rows. */
+  readonly requireRawReport?: boolean;
   /** Customer scope for the fan-out; sanitized and deduped here. */
   readonly customers: readonly string[];
   /** Cap on distinct customers read per call; default 25, clamped to 1..50. */
@@ -241,6 +244,7 @@ async function fetchCustomerPending(
   index: number,
   headers: Record<string, string>,
   timeoutMs: number,
+  requireRawReport: boolean,
 ): Promise<CustomerOutcome> {
   let response: Response;
   try {
@@ -288,12 +292,24 @@ async function fetchCustomerPending(
         "response body is not JSON (a login page or an error envelope was returned instead of the pending book)",
     };
   }
+  const rows = readPendingRows(payload);
+  if (
+    requireRawReport &&
+    (!isRawPendingReport(payload) || rows.length !== payload.Pending.length)
+  ) {
+    return {
+      index,
+      kind: "parse_error",
+      status: response.status,
+      message: "Expected an intact Report/Pending response.",
+    };
+  }
   // A 200 with zero rows is a valid empty book for that customer; `readPendingRows` returns [].
   return {
     index,
     kind: "ok",
     status: response.status,
-    rows: readPendingRows(payload),
+    rows,
   };
 }
 
@@ -465,6 +481,7 @@ export async function fetchLivePending(
         index,
         headers,
         timeoutMs,
+        options.requireRawReport === true,
       );
       outcomes.push(outcome);
       if (outcome.kind === "unauthorized") aborted = true;
