@@ -810,9 +810,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.Archive",
     evidence: [
       "surface:Archive",
+      "test:lib/incident_artifacts.test.ts",
       "test:scripts/diff-bun-docs-vs-types.test.ts",
       "test:tests/bun_archive_contract.test.ts",
-      "test:tests/bun_builtin_replacements.test.ts",
     ],
   },
   {
@@ -1321,10 +1321,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.zstdDecompress",
     status: "declared-only",
     evidence: [
+      "test:lib/incident_artifacts.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/clv_slab.test.ts",
-      "test:tests/compression_stream.test.ts",
     ],
   },
   {
@@ -1616,7 +1616,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
       "surface:Image",
       "test:lib/f402_agent_graph_webp.test.ts",
       "test:lib/image_errors.test.ts",
-      "test:scripts/bun_docs_mcp.test.ts",
+      "test:lib/incident_artifacts.test.ts",
     ],
   },
   {

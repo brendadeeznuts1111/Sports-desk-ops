@@ -1362,6 +1362,8 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
   const routes = {
     ...staticRoutes,
     ...paramRoutes,
+    "/incident/*": (req: Request) => fetch(req),
+    "/heatmap/*": (req: Request) => fetch(req),
     // A method a `Bun.serve` route does not declare (a POST to a GET route) still has to reach
     // the dispatcher: otherwise the wildcard answers 404 and the 405/`Allow` contract is lost.
     "/api/*": (req: Request) => fetch(req),
@@ -1371,6 +1373,15 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
   const fetch = async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const method = req.method.toUpperCase() as HttpMethod;
+
+    if (/^\/(?:api\/)?(?:incident|heatmap)\//.test(url.pathname)) {
+      const denied = await enforceAuth(req);
+      if (denied) return denied;
+      const response = deps.incidentArtifact
+        ? await deps.incidentArtifact(req)
+        : new Response(null, { status: 404 });
+      return method === "HEAD" ? headOnly(response) : response;
+    }
 
     const exact = (staticRoutes as Record<string, SimpleMethodHandlers>)[
       url.pathname

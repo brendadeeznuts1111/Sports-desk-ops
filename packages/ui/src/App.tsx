@@ -1087,6 +1087,7 @@ export function App(): React.ReactElement {
 
   const fetchShiftSummary = async (operatorId = shiftOperator) => {
     setShiftLoading(true);
+    fetchAlerts(alertFilter);
     try {
       const res = await trackedFetch(
         `/api/shift/summary?operatorId=${encodeURIComponent(operatorId)}`,
@@ -3508,6 +3509,7 @@ export function App(): React.ReactElement {
       {/* Operator Shift Summary & Handoff Modal */}
       {isShiftModalOpen && (
         <ShiftHandoffModal
+          alerts={alertRecords}
           shiftOperator={shiftOperator}
           onShiftOperatorChange={setShiftOperator}
           shiftLoading={shiftLoading}

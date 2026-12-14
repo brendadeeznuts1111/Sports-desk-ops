@@ -260,6 +260,47 @@ function buildMockDeps(
 }
 
 describe("@sportsdesk-ops/api in-memory router (zero port bind)", () => {
+  test("incident reads and upload paths check access before rendering", async () => {
+    let renders = 0;
+    const api = createDashboardApi(
+      buildMockDeps({
+        enforceAuth: async (req) =>
+          req.headers.get("x-test-session") === "allowed"
+            ? null
+            : new Response(null, { status: 403 }),
+        incidentArtifact: async () => {
+          renders++;
+          return new Response("image", {
+            headers: { "Content-Type": "image/png" },
+          });
+        },
+      }),
+    );
+    for (const path of [
+      "/api/incident/test/card.png",
+      "/incident/test/card.png",
+      "/heatmap/test.png",
+      "/api/incident/normalize/avatar",
+    ]) {
+      const resp = await api.fetch(
+        new Request("http://dashboard.local" + path, {
+          method: path.endsWith("avatar") ? "POST" : "GET",
+        }),
+      );
+      expect(resp.status).toBe(403);
+    }
+    expect(renders).toBe(0);
+    const head = await api.fetch(
+      new Request("http://dashboard.local/incident/test/card.png", {
+        method: "HEAD",
+        headers: { "x-test-session": "allowed" },
+      }),
+    );
+    expect(head.headers.get("content-type")).toBe("image/png");
+    expect(await head.text()).toBe("");
+    expect(renders).toBe(1);
+  });
+
   test("dispatches all HTTP endpoints in-memory including :id params and 404 fallback", async () => {
     const api = createDashboardApi(buildMockDeps());
     const call = (path: string, init?: RequestInit) =>

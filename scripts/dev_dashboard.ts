@@ -47,6 +47,7 @@ import {
 } from "../lib/alerts.ts";
 import { containedAssetPath, isSafeAssetName } from "../lib/asset_path.ts";
 import { bunImageAssetSnapshot } from "../lib/bun_image_asset_snapshot.ts";
+import { IncidentArtifacts } from "../lib/incident_artifacts.ts";
 import { buildAutomationsSnapshot } from "../lib/automations_status.ts";
 import {
   benchmarkResolverLatency,
@@ -900,9 +901,11 @@ export function startDashboardServer(
     return inflightLegacyBundle;
   };
 
+  const artifacts = new IncidentArtifacts(() => listAlerts("all"));
   const api = createDashboardApi<ServerWebSocket<undefined>>(
     {
       enforceAuth: enforceOptionalAuth,
+      incidentArtifact: (req) => artifacts.handle(req),
       auth: {
         login: (req) => handleLogin(req, serverRef!),
         logout: (req) => handleLogout(req),

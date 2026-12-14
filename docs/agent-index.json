@@ -3,7 +3,7 @@
     "doc": 122,
     "dx_command": 66,
     "mcp_tool": 28,
-    "runbook": 26,
+    "runbook": 27,
     "script": 421,
     "skill": 11
   },
@@ -6146,6 +6146,36 @@
       "name": "Recover the graded inputs for a BookLedger publish",
       "path": "docs/runbooks/graded_archive.md",
       "summary": "Recover the graded inputs for a BookLedger publish — The publisher archives both captures before any ledger POST. Prune-only bypasses the archive. A dry run reports hashes under `archivePreview` without changing R2, t...",
+      "surface": "runbook"
+    },
+    {
+      "id": "runbook:docs/runbooks/incident_artifacts.md",
+      "keywords": [
+        "alert",
+        "api",
+        "artifacts",
+        "bun",
+        "dashboard",
+        "docs",
+        "evidence",
+        "export",
+        "handoff",
+        "images",
+        "incident",
+        "incident_artifacts",
+        "its",
+        "locally",
+        "preview",
+        "read",
+        "runbook",
+        "runbooks",
+        "shift",
+        "use"
+      ],
+      "kind": "runbook",
+      "name": "Incident images and shift handoff",
+      "path": "docs/runbooks/incident_artifacts.md",
+      "summary": "Incident images and shift handoff — Use Shift Handoff → Incident artifacts in the Bun dashboard to preview an alert and export its",
       "surface": "runbook"
     },
     {
@@ -15356,5 +15386,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 674
+  "totalEntries": 675
 }
