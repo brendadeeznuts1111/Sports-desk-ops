@@ -323,6 +323,81 @@ describe("recordedTime", () => {
 });
 
 describe("readCustomerBookSummary", () => {
+  function bookWithFeeds(liveFeed: unknown) {
+    const value = readCustomerBookSummary({
+      generatedAt: NOW.toISOString(),
+      source: { book: "./book.json", syntheticRowsExcluded: 1, liveFeed },
+      summary: { customers: 4, tickets: 9, lifetimeNetUsd: 12.34 },
+    });
+    if (!value) throw new Error("Customer book fixture was rejected");
+    return deriveDeskKpis({ ...none, customerBook: { value, mtime: NOW } }, NOW)
+      .customerBook;
+  }
+
+  const data = {
+    source: "r2",
+    complete: true,
+    totalCount: 1,
+    presence: { status: "VERIFIED_DATA", recordCount: 1 },
+  };
+  const zero = {
+    source: "r2",
+    complete: true,
+    totalCount: 0,
+    presence: { status: "VERIFIED_ZERO", recordCount: 0 },
+  };
+  const failed = {
+    source: "local-fallback",
+    remotePresence: data.presence,
+    presence: { status: "UNAVAILABLE", reason: "private failure detail" },
+  };
+
+  test("unavailable or malformed feed metadata cannot promote the book to a capture", () => {
+    for (const liveFeed of [
+      {
+        liveBets: failed,
+        liveWagers: {
+          source: "r2",
+          presence: { status: "EMPTY_OBJECT", recordCount: 0 },
+        },
+      },
+      { liveBets: { ...data, totalCount: 0 } },
+      { liveBets: { ...zero, complete: false } },
+      {
+        liveWagers: {
+          ...data,
+          presence: { status: "VERIFIED_DATA", recordCount: 0 },
+        },
+      },
+      { liveBets: { source: "local-fallback" } },
+      { arbitrary: data },
+      [data],
+    ]) {
+      expect(bookWithFeeds(liveFeed)?.provenance.basis).toBe("fixture");
+    }
+  });
+
+  test("only both complete feeds clear the partial label, including a confirmed zero", () => {
+    expect(
+      bookWithFeeds({ liveBets: zero, liveWagers: data })?.provenance,
+    ).toMatchObject({ basis: "capture", partial: false });
+    for (const liveWagers of [
+      failed,
+      undefined,
+      { ...data, complete: false, totalCount: 30 },
+      { ...data, complete: null },
+      { source: "r2" },
+    ]) {
+      const book = bookWithFeeds({ liveBets: data, liveWagers });
+      expect(book?.provenance).toMatchObject({
+        basis: "capture",
+        partial: true,
+      });
+      expect(book?.customerNetCents).toBe(1234);
+      expect(JSON.stringify(book)).not.toContain("private failure detail");
+    }
+  });
+
   test("rejects a file without a summary", () => {
     expect(readCustomerBookSummary({ profiles: [] })).toBeNull();
     expect(readCustomerBookSummary(null)).toBeNull();

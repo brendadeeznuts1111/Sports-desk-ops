@@ -1,5 +1,92 @@
 import { describe, expect, test } from "bun:test";
-import { fetchLiveFeedObject } from "./live_feed_source.ts";
+import { fetchLiveFeedObject, inspectR2Report } from "./live_feed_source.ts";
+import { buildGsliveTallyRollup } from "./gslive_tally_rollup.ts";
+
+describe("report coverage integrity", () => {
+  test("invalid live flags and conflicting completion signals cannot verify a report", () => {
+    for (const doc of [
+      { games: [], _meta: { complete: true, live: "false" } },
+      { games: [{ ticketNumber: "1" }], complete: true, partial: true },
+      {
+        games: [{ ticketNumber: "1" }],
+        complete: true,
+        _meta: { totalCount: 2 },
+      },
+      {
+        games: [{ ticketNumber: "1" }],
+        complete: true,
+        _meta: { complete: false },
+      },
+    ]) {
+      expect(inspectR2Report("live-bets/latest.json", doc)).toMatchObject({
+        presence: { status: "UNAVAILABLE" },
+        complete: null,
+        totalCount: null,
+      });
+    }
+  });
+
+  test("counts only accepted tally legs and rejects an entirely malformed capture", async () => {
+    const key = "gslive-tally/day/rollup.json";
+    const valid = {
+      betGroupId: "2",
+      ticketNumber: "7",
+      type: "0",
+      state: "1",
+      bet: "1.00",
+    };
+    const mixed = await buildGsliveTallyRollup({
+      from: 100,
+      to: 200,
+      bets: [{}, valid],
+    });
+    expect(inspectR2Report(key, mixed)).toMatchObject({
+      presence: { status: "VERIFIED_DATA", recordCount: 1 },
+      complete: false,
+    });
+    const rejected = await buildGsliveTallyRollup({
+      from: 100,
+      to: 200,
+      bets: [{}],
+    });
+    for (const doc of [
+      rejected,
+      { ...mixed, _meta: { complete: true } },
+      { ...mixed, malformedRowCount: -1 },
+      { ...mixed, totals: { ...mixed.totals, legCount: 2 } },
+      { ...mixed, totals: { ...mixed.totals, ticketCount: 2 } },
+    ])
+      expect(inspectR2Report(key, doc).presence.status).toBe("UNAVAILABLE");
+  });
+
+  test("state counts allow overlapping and unidentified tickets but reject impossible counts", () => {
+    const key = "wagers-by-state/latest.json";
+    const report = (wagers: number | null, first: number | null) => ({
+      kind: "gslive-wagers",
+      totals: { legs: 2, wagers },
+      states: [
+        { legs: 1, wagers: first },
+        { legs: 1, wagers: 1 },
+      ],
+    });
+    for (const doc of [report(1, 1), report(null, null)]) {
+      expect(inspectR2Report(key, doc).presence.status).toBe("VERIFIED_DATA");
+    }
+    for (const doc of [
+      report(3, 1),
+      report(2, 2),
+      report(0, 1),
+      report(2, 0),
+      {
+        kind: "gslive-wagers",
+        totals: { legs: 0, wagers: 1 },
+        states: [],
+        _meta: { complete: true },
+      },
+    ])
+      expect(inspectR2Report(key, doc).presence.status).toBe("UNAVAILABLE");
+  });
+});
 
 describe("fetchLiveFeedObject", () => {
   test("reads the key, URL, observedAt and byte count", async () => {

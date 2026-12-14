@@ -34,6 +34,10 @@ export interface ReportInspection {
   readonly totalCount: number | null;
 }
 
+function validCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 /** Presence refers to the returned rows only. A sample with no rows cannot prove zero. */
 export function inspectR2Report(key: string, doc: unknown): ReportInspection {
   const unavailable = (reason: string): ReportInspection => ({
@@ -61,6 +65,7 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
     return unavailable("Report refused or offline");
   if (
     (envelope._meta !== undefined && !isRecord(envelope._meta)) ||
+    (meta.live !== undefined && typeof meta.live !== "boolean") ||
     (meta.complete !== undefined && typeof meta.complete !== "boolean") ||
     (envelope.partial !== undefined && typeof envelope.partial !== "boolean") ||
     (envelope.complete !== undefined && typeof envelope.complete !== "boolean")
@@ -79,14 +84,30 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
     envelope.source ===
       `${LIVE_TICKER_SOURCE_PREFIX}${BET_TICKER_OPERATION}@${envelope.observedAt}`;
   const full = meta.complete === true || directTicker;
-  const partial =
+  let partial =
     meta.complete === false ||
     envelope.partial === true ||
     envelope.complete === false;
-  if (full && partial) return unavailable("Conflicting coverage metadata");
-  let count: unknown;
+  let count: number;
   if (key.startsWith("gslive-tally/") && envelope.kind === "gslive-tally") {
-    count = envelope.rowCount;
+    // The producer increments rowCount before validating each input leg.
+    const rejected =
+      envelope.malformedRowCount === undefined ? 0 : envelope.malformedRowCount;
+    if (
+      !validCount(envelope.rowCount) ||
+      !validCount(rejected) ||
+      rejected > envelope.rowCount
+    )
+      return unavailable("Malformed tally counts");
+    count = envelope.rowCount - rejected;
+    if (envelope.totals !== undefined) {
+      if (!isRecord(envelope.totals) || envelope.totals.legCount !== count)
+        return unavailable("Inconsistent tally leg count");
+      const tickets = envelope.totals.ticketCount;
+      if (tickets !== undefined && (!validCount(tickets) || tickets > count))
+        return unavailable("Inconsistent tally ticket count");
+    }
+    if (rejected > 0) partial = true;
   } else if (
     key.startsWith("wagers-by-state/") &&
     envelope.kind === "gslive-wagers"
@@ -94,19 +115,29 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
     // Distinct tickets can span several buckets. Only the leg counts add up.
     if (!isRecord(envelope.totals) || !Array.isArray(envelope.states))
       return unavailable("Missing state report");
-    count = envelope.totals.legs;
+    const { legs: totalLegs, wagers } = envelope.totals;
+    if (!validCount(totalLegs) || (wagers != null && !validCount(wagers)))
+      return unavailable("Malformed report totals");
+    count = totalLegs;
     let legs = 0;
+    let maxWagers = 0;
     for (const row of envelope.states) {
-      if (
-        !isRecord(row) ||
-        typeof row.legs !== "number" ||
-        !Number.isSafeInteger(row.legs) ||
-        row.legs < 0
-      )
+      if (!isRecord(row) || !validCount(row.legs))
         return unavailable("Malformed state totals");
+      if (
+        row.wagers != null &&
+        (!validCount(row.wagers) ||
+          row.wagers > row.legs ||
+          (wagers != null && row.wagers > wagers))
+      )
+        return unavailable("Inconsistent state ticket count");
+      // Overlap makes the sum an upper bound. Unknown buckets can hold at most one ticket per leg.
+      maxWagers += row.wagers ?? row.legs;
       legs += row.legs;
     }
     if (count !== legs) return unavailable("Inconsistent leg counts");
+    if (wagers != null && wagers > maxWagers)
+      return unavailable("Inconsistent report ticket count");
   } else if (ticker || pending) {
     if (
       (ticker && envelope.LIST != null && envelope.wagers != null) ||
@@ -125,19 +156,18 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
       return unavailable("Missing or malformed report rows");
     count = rows.length;
   } else return unavailable("Unrecognized report shape");
+  const claimsFull = full || envelope.complete === true;
+  if (claimsFull && partial)
+    return unavailable("Conflicting coverage metadata");
   if (
-    typeof count !== "number" ||
-    !Number.isSafeInteger(count) ||
-    count < 0 ||
     (pending &&
       envelope.pendingCount !== undefined &&
       envelope.pendingCount !== count) ||
     (meta.returnedCount !== undefined && meta.returnedCount !== count) ||
     (meta.totalCount !== undefined &&
-      (typeof meta.totalCount !== "number" ||
-        !Number.isSafeInteger(meta.totalCount) ||
+      (!validCount(meta.totalCount) ||
         meta.totalCount < count ||
-        (full && meta.totalCount !== count)))
+        (claimsFull && meta.totalCount !== count)))
   ) {
     return unavailable("Inconsistent report counts");
   }
