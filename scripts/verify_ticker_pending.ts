@@ -1,7 +1,12 @@
 /** One opt-in live comparison, without publishing, persisting or dispatching. */
 import { fetchBetReportRows } from "./fetch-bet-tally.ts";
 import { fetchLiveBetTicker } from "../lib/f402_live_ticker.ts";
-import { fetchLivePending } from "../lib/f402_live_pending.ts";
+import {
+  fetchLivePending,
+  REPORT_PENDING_OPERATION,
+} from "../lib/f402_live_pending.ts";
+import { BET_TICKER_OPERATION } from "../lib/live_wagers.ts";
+import { resolvePullBaseUrl } from "../lib/f402_readonly_puller.ts";
 import {
   fetchF402Pending,
   validateF402Token,
@@ -16,6 +21,25 @@ import {
 } from "../lib/secrets.ts";
 import { verifyTickerPending } from "../lib/ticker_reconciliation.ts";
 
+// The live readers predate the shared portal origin. Keep all three reads on
+// the same validated session host, retaining only their read-only paths.
+export function tickerProofEndpoints(env: Record<string, string | undefined>) {
+  const baseUrl = resolvePullBaseUrl(undefined, env);
+  return {
+    baseUrl,
+    endpoint(url: string) {
+      const { pathname } = new URL(url);
+      if (
+        pathname !== BET_TICKER_OPERATION &&
+        pathname !== REPORT_PENDING_OPERATION &&
+        pathname !== "/cloud/api/Manager/getPending"
+      )
+        throw new Error("ERR_TICKER_ENDPOINT");
+      return baseUrl + pathname;
+    },
+  };
+}
+
 async function liveComparison() {
   // A configured replay proxy may serve an old sample. Do not label it live or
   // bypass the operator's routing policy.
@@ -27,6 +51,7 @@ async function liveComparison() {
       stage: "session",
       reason: "replay_proxy",
     } as const;
+  const portal = tickerProofEndpoints(Bun.env);
   const session = readF402Session();
   const token = validateF402Token(session?.authorizationHeader ?? "");
   const agent =
@@ -42,7 +67,7 @@ async function liveComparison() {
   });
   try {
     const fetchImpl = (url: string, init: RequestInit) =>
-      transport.fetch(url, { ...init, redirect: "manual" });
+      transport.fetch(portal.endpoint(url), { ...init, redirect: "manual" });
     const summary = await verifyTickerPending({
       async ticker() {
         const result = await fetchLiveBetTicker({
@@ -72,7 +97,7 @@ async function liveComparison() {
           date: new Date(fromMs).toLocaleDateString("en-CA", {
             timeZone: "America/Chicago",
           }),
-          baseUrl: "https://fantasy402.com",
+          baseUrl: portal.baseUrl,
           fetchImpl,
         });
         return result.legs;
