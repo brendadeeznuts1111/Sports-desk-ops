@@ -42,6 +42,7 @@ import {
   BuildMatrixDrawer,
   BunAssetsTabPanel,
   CustomersTabPanel,
+  IncidentExport,
   LiveWagersTabPanel,
   R2PipelineTabPanel,
   RankingsTabPanel,
@@ -3509,7 +3510,7 @@ export function App(): React.ReactElement {
       {/* Operator Shift Summary & Handoff Modal */}
       {isShiftModalOpen && (
         <ShiftHandoffModal
-          alerts={alertRecords}
+          footer={<IncidentExport alerts={alertRecords} />}
           shiftOperator={shiftOperator}
           onShiftOperatorChange={setShiftOperator}
           shiftLoading={shiftLoading}

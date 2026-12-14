@@ -22,6 +22,7 @@ import {
   BuildMatrixDrawer,
   CustomersTabPanel,
   HOUDINI_TOKENS,
+  IncidentExport,
   LiveWagersTabPanel,
   R2PipelineTabPanel,
   RankingsTabPanel,
@@ -1378,6 +1379,7 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     const noop = () => {};
     const html = renderToStaticMarkup(
       React.createElement(ShiftHandoffModal, {
+        footer: React.createElement(IncidentExport, { alerts: [] }),
         shiftOperator: "nolarose",
         onShiftOperatorChange: noop,
         shiftLoading: false,
