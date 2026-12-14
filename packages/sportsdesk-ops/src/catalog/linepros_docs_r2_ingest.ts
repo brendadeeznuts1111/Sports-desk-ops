@@ -283,9 +283,14 @@ export interface LineProsBookSummary {
   readonly sectionCount: number;
 }
 
+/** Anchor id (`page-N` / `chapter-N`), branded so a raw string cannot pose as a section id. */
+export type LineProsAnchorId = string & {
+  readonly __brand: "LineProsAnchorId";
+};
+
 export interface LineProsDocSection {
   readonly bookSlug: string;
-  readonly anchorId: string;
+  readonly anchorId: LineProsAnchorId;
   readonly kind: "chapter" | "page";
   readonly numericId: number;
   readonly profileDomainRole: string | null;
@@ -646,7 +651,8 @@ export function parseBookStackSinglePageHtml(
   for (let i = 0; i < matches.length; i++) {
     const current = matches[i]!;
     const next = matches[i + 1];
-    const anchorId = current[1]!;
+    // The anchor regex above guarantees the `(chapter|page)-N` shape.
+    const anchorId = current[1]! as LineProsAnchorId;
     const kind = current[2]!.toLowerCase() as "chapter" | "page";
     const numericId = Number.parseInt(current[3]!, 10);
     const startIdx = current.index ?? 0;

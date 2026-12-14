@@ -106,10 +106,13 @@ describe("LinePros full documentation library & 11-anchor R2 ingestion", () => {
       new Bun.CryptoHasher("sha256").update(sourceBytes).digest("hex"),
     );
 
-    const roles = new Map(
+    const roles = new Map<string, string | null>(
       manifest.sections
         .filter((s) => s.bookSlug === "manager-tools-users-guide")
-        .map((s) => [s.anchorId, s.profileDomainRole]),
+        .map((s): [string, string | null] => [
+          s.anchorId as string,
+          s.profileDomainRole,
+        ]),
     );
     expect(roles.get("page-157")).toBe("sub_agent_configuration");
     expect(roles.get("page-311")).toBe("last_bets_dashboard");
