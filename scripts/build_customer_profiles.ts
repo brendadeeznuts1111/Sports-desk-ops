@@ -25,8 +25,8 @@ import {
   customerRowFromHarvestedProfile,
   customerRowsFromLiveCaptures,
   liveChannelEvidence,
+  mergeCustomerPositions,
 } from "../lib/customer_source_rows.ts";
-import { positionIdentity } from "../lib/position_identity.ts";
 import {
   loadProjectedUsersRoster,
   normalizeRosterId,
@@ -202,27 +202,16 @@ const rowById = new Map(
 );
 for (const live of liveRows) {
   const existing = rowById.get(live.customer_id);
-  if (existing === undefined) {
-    rows.push(live);
-    rowById.set(live.customer_id, live);
-    continue;
-  }
-  const positions = [...(existing.open_positions ?? [])];
-  const seen = new Set(
-    positions
-      .map((position) => positionIdentity(position).key)
-      .filter((key): key is string => key !== null),
+  const positions = mergeCustomerPositions(
+    existing?.open_positions ?? [],
+    live.open_positions ?? [],
+    positionRefusals,
   );
-  for (const position of live.open_positions ?? []) {
-    const identity = positionIdentity(position);
-    if (identity.key === null) {
-      if (identity.refusal === "null_ticket") positionRefusals.nullTicket++;
-      else positionRefusals.nullWager++;
-      continue;
-    }
-    if (seen.has(identity.key)) continue;
-    seen.add(identity.key);
-    positions.push(position);
+  if (existing === undefined) {
+    const added = { ...live, open_positions: positions };
+    rows.push(added);
+    rowById.set(live.customer_id, added);
+    continue;
   }
   const recentTickets = existing.recent_tickets ?? live.recent_tickets;
   const merged = {

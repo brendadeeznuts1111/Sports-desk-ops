@@ -1020,6 +1020,23 @@ describe("live v2 report", () => {
     capturedAt: FIXTURE_MTIME,
   } as const;
 
+  test("a partial group uses the leg decision even when the ticket lost", () => {
+    const settled = {
+      partnerID: 118,
+      state: 2,
+      sequenceNumber: "2",
+      betGroupResult: "-5",
+    };
+    const rows = toLiveWagers([
+      { ...settled, betGroupId: "11", isWin: 1, result: "1.25" },
+      { ...settled, betGroupId: "12", isWin: 0 },
+    ]);
+    expect(rows.map((row) => row.state)).toEqual(["win", "other"]);
+    const report = buildLiveWagerReport(rows, observedWindow);
+    expect(report.totals.legResult).toBe(1.25);
+    expect(report.notes.join(" ")).toContain("1 unverified leg result");
+  });
+
   test("a shared ticket without a type keeps per-leg results apart from the ticket loss", () => {
     const ticket = {
       partnerID: "118",

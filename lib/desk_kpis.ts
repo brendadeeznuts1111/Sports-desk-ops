@@ -13,6 +13,7 @@
 import { isFixtureAgentTreeGraphSource } from "./agent_tree.ts";
 import type { LiveBetsArtifact } from "./live_bets.ts";
 import { summarizeLiveWagers, type WagerListArtifact } from "./live_wagers.ts";
+import { R2_PUBLIC_BASE } from "./r2_staleness.ts";
 import { isRecord } from "./shared_primitives.ts";
 
 /** `fixture` is demo data; it is shown so the card is not empty, never as the book. */
@@ -23,9 +24,17 @@ export function kpiBasisFromSource(source: string): KpiBasis {
   if (source.startsWith("paste:")) return "paste";
   if (source.startsWith("capture:") || source.startsWith("live:"))
     return "capture";
-  // Bridge rollups may stamp the public R2 mirror URL on downstream artifacts.
-  if (source.startsWith("https://") && source.includes(".r2.dev/"))
-    return "capture";
+  // Only a key on the configured mirror is a bridge capture.
+  if (source.startsWith("https://")) {
+    const url = URL.parse(source);
+    if (
+      url?.origin === R2_PUBLIC_BASE &&
+      !url.username &&
+      !url.password &&
+      url.pathname !== "/"
+    )
+      return "capture";
+  }
   if (source.startsWith("data/")) return "capture";
   return "fixture";
 }
@@ -228,7 +237,7 @@ export function deriveDeskKpis(inputs: DeskKpiInputs, now: Date): DeskKpis {
         artifact.capturedAt,
         liveBets.mtime,
         STALE_AFTER_SECONDS.liveBets,
-        false,
+        artifact.partial === true,
         now,
       ),
     };

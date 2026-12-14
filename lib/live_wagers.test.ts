@@ -4,11 +4,13 @@ import { resolve } from "node:path";
 import {
   betTickerFile,
   isTickerNoise,
+  liveTickerFile,
   parseBetTickerXml,
   countShortDescLegs,
   parseShortDesc,
   readWagerList,
   readWagerListArtifact,
+  replayTickerFile,
   summarizeLiveWagers,
   toLiveWager,
   writerOf,
@@ -527,6 +529,43 @@ describe("readWagerListArtifact", () => {
     expect(
       readWagerListArtifact({ LIST: [{ WagerNumber: 7 }] }).wagers,
     ).toHaveLength(1);
+  });
+});
+
+describe("replayTickerFile", () => {
+  const streamTime = "2026-11-02T04:10:00.000Z";
+  const clock = {
+    streamMtimeMs: Date.parse(streamTime),
+    generatedAtIso: "2026-11-02T06:10:00.000Z",
+  };
+
+  test("returns the latest 300 rows newest first without advancing a stalled stream", () => {
+    const rows = Array.from({ length: 301 }, (_, index) => ({
+      WagerNumber: index + 1,
+    }));
+    const file = replayTickerFile(rows, clock);
+    expect(file.LIST).toHaveLength(300);
+    expect(file.LIST[0]).toEqual(rows[300]);
+    expect(file.LIST.at(-1)).toEqual(rows[1]);
+    expect(file.sourceStreamMtimeIso).toBe(streamTime);
+    expect(file.generatedAtIso).toBe(clock.generatedAtIso);
+    expect(readWagerListArtifact(file).provenance).toMatchObject({
+      source: `capture:replay:f402-bets.jsonl@${streamTime}`,
+      observedAt: streamTime,
+      partial: true,
+    });
+  });
+
+  test("an empty replay stays partial even when regenerated", () => {
+    const file = replayTickerFile([], clock);
+    expect(file.partial).toBe(true);
+    expect(file.observedAt).toBe(streamTime);
+    expect(file.LIST).toEqual([]);
+    expect(liveTickerFile({ LIST: [] }, streamTime).partial).toBe(false);
+    expect(betTickerFile({ LIST: [] }, streamTime).partial).toBe(false);
+    expect(() =>
+      replayTickerFile([], { ...clock, streamMtimeMs: NaN }),
+    ).toThrow();
   });
 });
 

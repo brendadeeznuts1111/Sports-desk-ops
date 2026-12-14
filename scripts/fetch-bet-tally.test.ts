@@ -180,6 +180,45 @@ const WINDOW = {
   toEpochSec: 1_793_771_999,
 } as const;
 
+describe("manager redirect handling", () => {
+  for (const label of ["signin", "getBetReport"]) {
+    const request = (
+      fetchImpl: ReturnType<typeof queuedFetch>["fetchImpl"],
+    ) => {
+      const options = { cookieHeader: "GSID=fixture-session", fetchImpl };
+      return label === "signin"
+        ? bootstrapGanchrowSession(options)
+        : fetchBetReportRows({ ...WINDOW, ...options });
+    };
+
+    test(`${label} stops at a redirect without disclosing its destination`, async () => {
+      const response = new Response("<html>login</html>", {
+        status: 307,
+        headers: { location: "https://example.test/login?reason=timeout" },
+      });
+      const { calls, fetchImpl } = queuedFetch([response]);
+      await expect(request(fetchImpl)).rejects.toMatchObject({
+        message: `${label} returned HTTP 307 (redirect refused). Check whether the session expired`,
+      });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.init.redirect).toBe("manual");
+      expect(response.bodyUsed).toBe(false);
+    });
+
+    test(`${label} rejects already-followed responses even with valid JSON`, async () => {
+      const response = mislabeledJsonResponse({
+        bets: [],
+        ganchrowSessionId: "fixture",
+      });
+      Object.defineProperty(response, "redirected", { value: true });
+      const { calls, fetchImpl } = queuedFetch([response]);
+      await expect(request(fetchImpl)).rejects.toThrow("redirect refused");
+      expect(calls).toHaveLength(1);
+      expect(response.bodyUsed).toBe(false);
+    });
+  }
+});
+
 describe("buildBetReportPayload", () => {
   test("sends state:'' for All and keeps group null so rows are bets, not grouped rows", () => {
     const payload = buildBetReportPayload(WINDOW);
@@ -410,6 +449,20 @@ describe("state labels", () => {
 });
 
 describe("tallyRows and formatTally", () => {
+  test("an isolated leg needs straight evidence to use ticket money", () => {
+    const settled = { partnerID: 118, state: 2, betGroupResult: "8" };
+    expect(
+      tallyRows([
+        { ...settled, betGroupId: "11", sequenceNumber: "2" },
+        { ...settled, betGroupId: "12", sequenceNumber: 0 },
+        { ...settled, openParlay: "1" },
+        { ...settled, openSpots: 2 },
+        { ...settled, sequenceNumber: "1", type: "0" },
+        { ...settled, openSpots: "0", openParlay: false },
+      ]).counts,
+    ).toEqual({ other: 4, win: 2 });
+  });
+
   test("an untyped shared group or ticket cannot repeat its net as a leg grade", () => {
     const settled = { partnerID: 118, state: 2, betGroupResult: "12" };
     expect(

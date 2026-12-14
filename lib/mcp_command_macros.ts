@@ -296,7 +296,7 @@ export const MCP_COMMAND_MACROS: readonly McpCommandMacroSpec[] = [
     name: "customer_investigation_pack",
     version: "1.0.0",
     description:
-      "Combine canonical manager deep links (sportsdesk_links), count-only weblog evidence (sportsdesk_weblogs), and captured pending ticker counts (sportsdesk_ticker) for one customer without live API calls.",
+      "Return customer-specific manager links with corpus-wide weblog counts and agent or desk pending activity. These counts cannot establish a customer grade.",
     readOnly: true,
     allowedTools: [
       "sportsdesk_links",
@@ -328,15 +328,17 @@ export const MCP_COMMAND_MACROS: readonly McpCommandMacroSpec[] = [
         agent: input.agent || null,
         links: links?.links ?? links ?? null,
         weblogs: {
+          scope: "corpus",
           available: weblogs?.available ?? null,
           corpus: weblogs?.corpus ?? null,
           counts: weblogs?.counts ?? null,
         },
         pendingTicker: {
+          scope: input.agent ? "agent" : "desk",
           available: ticker?.available ?? null,
           reason: ticker?.reason ?? null,
-          totals: ticker?.totals ?? null,
-          rowCount: Array.isArray(ticker?.rows) ? ticker.rows.length : 0,
+          totals: ticker?.available === true ? (ticker.totals ?? { wagered: ticker.wagered ?? null, toWin: ticker.toWin ?? null }) : null,
+          rowCount: ticker?.available === true ? (ticker.returnedGames ?? null) : null,
         },
       };
     `,

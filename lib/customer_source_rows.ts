@@ -446,6 +446,48 @@ export function customerRowFromLiveBets(
 }
 
 /**
+ * Combine positions for one customer. The first row owns its identity and measured values
+ * (including zero). A second snapshot can supply missing terms without adding the stake again.
+ * The raw union keeps unkeyed rows until the profile builder counts and refuses them.
+ */
+export function mergeCustomerPositions(
+  existing: readonly PositionRow[],
+  incoming: readonly PositionRow[],
+  refusals?: { nullTicket: number; nullWager: number },
+): PositionRow[] {
+  const positions = [...existing];
+  const byKey = new Map<string, number>();
+  for (const [index, position] of positions.entries()) {
+    const { key } = positionIdentity(position);
+    if (key !== null) byKey.set(key, index);
+  }
+  for (const position of incoming) {
+    const { key, refusal } = positionIdentity(position);
+    if (key === null) {
+      if (!refusals) positions.push(position);
+      else if (refusal === "null_ticket") refusals.nullTicket++;
+      else refusals.nullWager++;
+      continue;
+    }
+    const index = byKey.get(key);
+    if (index === undefined) {
+      byKey.set(key, positions.length);
+      positions.push(position);
+      continue;
+    }
+    // Pending wager_number is an item number, never a ticker identifier.
+    const {
+      wager_number: _wager,
+      ticket_number: _ticket,
+      source: _source,
+      ...terms
+    } = position;
+    positions[index] = { ...terms, ...positions[index] };
+  }
+  return positions;
+}
+
+/**
  * Every customer that appears in either live capture, with their open positions unioned across
  * the two snapshots. This is the book-independent customer set: a ranked harvest is not required
  * for a wager to reach a profile.
@@ -505,18 +547,10 @@ export function customerRowsFromLiveCaptures(
       byId.set(id, pending);
       continue;
     }
-    const positions = [...(existing.open_positions ?? [])];
-    const seen = new Set(
-      positions
-        .map((position) => positionIdentity(position).key)
-        .filter((key): key is string => key !== null),
+    const positions = mergeCustomerPositions(
+      existing.open_positions ?? [],
+      pending.open_positions ?? [],
     );
-    for (const position of pending.open_positions ?? []) {
-      const key = positionIdentity(position).key;
-      if (key !== null && seen.has(key)) continue;
-      if (key !== null) seen.add(key);
-      positions.push(position);
-    }
     const recentTickets =
       (pending.recent_tickets?.length ?? 0) > 0
         ? pending.recent_tickets

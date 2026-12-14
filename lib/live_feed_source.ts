@@ -59,6 +59,7 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
     envelope.error ||
     envelope.ok === false ||
     envelope.success === false ||
+    envelope.live === false ||
     meta.live === false ||
     (envelope.e != null && envelope.e !== 0 && envelope.e !== "0")
   )
@@ -66,6 +67,8 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
   if (
     (envelope._meta !== undefined && !isRecord(envelope._meta)) ||
     (meta.live !== undefined && typeof meta.live !== "boolean") ||
+    (envelope.live !== undefined && typeof envelope.live !== "boolean") ||
+    (meta.partial !== undefined && typeof meta.partial !== "boolean") ||
     (meta.complete !== undefined && typeof meta.complete !== "boolean") ||
     (envelope.partial !== undefined && typeof envelope.partial !== "boolean") ||
     (envelope.complete !== undefined && typeof envelope.complete !== "boolean")
@@ -85,6 +88,7 @@ export function inspectR2Report(key: string, doc: unknown): ReportInspection {
       `${LIVE_TICKER_SOURCE_PREFIX}${BET_TICKER_OPERATION}@${envelope.observedAt}`;
   const full = meta.complete === true || directTicker;
   let partial =
+    meta.partial === true ||
     meta.complete === false ||
     envelope.partial === true ||
     envelope.complete === false;

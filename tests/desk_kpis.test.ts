@@ -11,6 +11,7 @@ import {
 } from "../lib/desk_kpis.ts";
 import { buildArtifact, readPendingRows } from "../lib/live_bets.ts";
 import { readWagerListArtifact } from "../lib/live_wagers.ts";
+import { R2_PUBLIC_BASE } from "../lib/r2_staleness.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const NOW = new Date("2026-11-02T04:00:00.000Z");
@@ -117,6 +118,24 @@ describe("deriveDeskKpis", () => {
     );
   });
 
+  test("only the configured R2 mirror can label a URL as a capture", () => {
+    const key = "live-wagers/latest.json";
+    const mirror = new URL(R2_PUBLIC_BASE);
+    expect(kpiBasisFromSource(`${R2_PUBLIC_BASE}/${key}`)).toBe("capture");
+    for (const source of [
+      `https://example.test/${mirror.host}/${key}`,
+      `https://example.test/?source=${R2_PUBLIC_BASE}/${key}`,
+      `https://other.r2.dev/${key}`,
+      `https://operator@${mirror.host}/${key}`,
+      `${R2_PUBLIC_BASE}:8080/${key}`,
+      `http://${mirror.host}/${key}`,
+      `${R2_PUBLIC_BASE}/`,
+      "https://[invalid",
+    ]) {
+      expect(kpiBasisFromSource(source)).toBe("fixture");
+    }
+  });
+
   test("pending totals sum the capture and go stale after an hour", async () => {
     const sample = await Bun.file(
       resolve(ROOT, "tests/f402-pending-wager-sample.json"),
@@ -142,6 +161,27 @@ describe("deriveDeskKpis", () => {
       STALE_AFTER_SECONDS.liveBets,
     );
     expect(pending?.provenance.stale).toBe(true);
+  });
+
+  test("a pending replay stays partial and ages from the source even after a fresh write", () => {
+    const value = {
+      ...buildArtifact([], {
+        operation: "replay",
+        capturedAt: hoursBefore(2).toISOString(),
+      }),
+      dataSource: "capture:replay:stream",
+      partial: true,
+      generatedAtIso: NOW.toISOString(),
+    };
+    expect(
+      deriveDeskKpis({ ...none, liveBets: { value, mtime: NOW } }, NOW).pending
+        ?.provenance,
+    ).toMatchObject({
+      basis: "capture",
+      partial: true,
+      stale: true,
+      ageSeconds: 7200,
+    });
   });
 
   test("a pasted, partial ticker says so", () => {

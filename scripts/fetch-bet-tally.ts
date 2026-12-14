@@ -436,8 +436,17 @@ export function resolvePartner118Leg(
     return { state: "pending", resultCents: cents };
   }
   if (code !== "2") return unresolved;
+  // A filtered window may contain just one leg. sequenceNumber identifies
+  // a leg (see reportLegKey), but cannot establish the size of its ticket.
+  const legacySingle =
+    row.type == null &&
+    row.sequenceNumber == null &&
+    (row.openParlay == null ||
+      row.openParlay === false ||
+      scalarTextOrNull(row.openParlay) === "0") &&
+    (row.openSpots == null || scalarTextOrNull(row.openSpots) === "0");
   const straight =
-    !sharedTicket && (row.type == null || String(row.type) === "0");
+    !sharedTicket && (legacySingle || scalarTextOrNull(row.type) === "0");
   const parent = straight ? resultCents(row.betGroupResult) : null;
   const cents = resultCents(row.result) ?? parent;
   if (cents === null) return unresolved;
@@ -532,13 +541,22 @@ async function readManagerJson(
   response: Response,
   label: string,
 ): Promise<unknown> {
+  // An injected transport may already have followed a redirect. Never echo Location.
+  if (
+    response.redirected ||
+    (response.status >= 300 && response.status < 400)
+  ) {
+    throw new Error(
+      `${label} returned HTTP ${response.status} (redirect refused). Check whether the session expired`,
+    );
+  }
   const contentType = response.headers.get("content-type") ?? "";
   if (!response.ok) {
     throw new Error(
       `${label} returned HTTP ${response.status} (${contentType || "no content-type"})` +
-        (contentType.includes("html")
-          ? "; an HTML login page means the session expired"
-          : ""),
+        (label === "signin"
+          ? "; an HTML response means the GSID session is expired"
+          : "; an HTML login page means the session expired"),
     );
   }
   const text = await response.text();
@@ -583,19 +601,12 @@ async function postBetReport(opts: {
   assertManagerRequestAllowed({ method: "POST", url, body: opts.payload });
   const response = await opts.fetchImpl(url, {
     method: "POST",
+    redirect: "manual",
     headers,
     body: JSON.stringify(opts.payload),
     signal: AbortSignal.timeout(opts.timeoutMs),
   });
 
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!response.ok) {
-    // Never echo the request headers or body: the cookie is in them.
-    throw new Error(
-      `getBetReport returned HTTP ${response.status} (${contentType || "no content-type"}); ` +
-        "an HTML login page means the session expired",
-    );
-  }
   return await readManagerJson(response, "getBetReport");
 }
 
@@ -812,6 +823,7 @@ export async function bootstrapGanchrowSession(
   });
   const response = await (opts.fetchImpl ?? fetch)(SIGNIN_URL, {
     method: "POST",
+    redirect: "manual",
     headers: {
       accept: "application/json",
       "content-type": "application/json",
@@ -822,13 +834,6 @@ export async function bootstrapGanchrowSession(
     body: JSON.stringify(probeBody),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
   });
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!response.ok) {
-    throw new Error(
-      `signin returned HTTP ${response.status} (${contentType || "no content-type"}); ` +
-        "an HTML response means the GSID session is expired",
-    );
-  }
   const parsed = signinResponseSchema.safeParse(
     await readManagerJson(response, "signin"),
   );

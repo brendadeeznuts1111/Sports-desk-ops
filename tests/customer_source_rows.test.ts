@@ -9,8 +9,12 @@ import {
   customerRowFromLiveBets,
   customerRowsFromLiveCaptures,
   liveBetsRows,
+  mergeCustomerPositions,
 } from "../lib/customer_source_rows.ts";
-import { summarizeTickets } from "../lib/customer_profile.ts";
+import {
+  buildCustomerProfile,
+  summarizeTickets,
+} from "../lib/customer_profile.ts";
 import { ERR_SD_JOIN_CUSTOMER_CONFLICT } from "../lib/wager_integrity.ts";
 
 // Shape of the open-wager capture written tonight: a `LIST` envelope, untrimmed logins, wire
@@ -321,6 +325,25 @@ describe("live ticket aliases", () => {
   };
   const pending = { ticketNumber: "0042", customerID: "ONE", wagerNumber: "1" };
 
+  test("a shared position keeps ticker evidence and fills missing pending terms once", () => {
+    const [row] = customerRowsFromLiveCaptures(
+      [{ ...ticker, AmountWagered: 0, VIP: 1 }],
+      [{ ...pending, sport: "Soccer", wagered: 1500, toWin: 2250, picks: 3 }],
+    );
+    const profile = buildCustomerProfile(row!, { nodes: {} });
+    expect(profile.positions).toHaveLength(1);
+    expect(profile.positions[0]).toMatchObject({
+      wager_number: "0042",
+      writer: "GSLIVE",
+      source: "live-wagers",
+      risk_usd: 0,
+      to_win_usd: 22.5,
+      sport: "Soccer",
+      legs: 3,
+      vip: true,
+    });
+  });
+
   test("wire cents in decimal strings agree across channels, samples and positions", () => {
     const wager = { ...ticker, AmountWagered: " 5000.0 ", ToWinAmount: "2500" };
     const customer = customerRowFromLiveWagers("ONE", [wager]);
@@ -340,6 +363,53 @@ describe("live ticket aliases", () => {
         { ...pending, wagered: "5000", toWin: "2500.00" },
       ])?.open_positions?.[0],
     ).toMatchObject({ risk_usd: 50, to_win_usd: 25 });
+  });
+
+  test("book overlays keep the original identity and enrich only missing terms", () => {
+    const book = { ticket_number: "0042", source: "live-bets", risk_usd: 25 };
+    const positions = mergeCustomerPositions(
+      [book],
+      [
+        {
+          wager_number: "0042",
+          source: "live-wagers",
+          risk_usd: 56,
+          writer: "Phone",
+          to_win_usd: 31,
+        },
+        {
+          ticket_number: "0042",
+          source: "live-bets",
+          wager_number: "1",
+          sport: "Soccer",
+        },
+        { ticket_number: "42", source: "live-bets", wager_number: "1" },
+      ],
+    );
+    expect(positions).toHaveLength(2);
+    expect(positions[0]).toEqual({
+      ...book,
+      writer: "Phone",
+      to_win_usd: 31,
+      sport: "Soccer",
+    });
+    expect(book).not.toHaveProperty("writer");
+  });
+
+  test("the profile builder refuses unkeyed positions even for a new customer", () => {
+    const refusals = { nullTicket: 0, nullWager: 0 };
+    const positions = mergeCustomerPositions(
+      [],
+      [
+        { source: "live-bets", wager_number: "1" },
+        { source: "live-wagers" },
+        { source: "live-bets", ticket_number: "0042", wager_number: "1" },
+      ],
+      refusals,
+    );
+    expect(refusals).toEqual({ nullTicket: 1, nullWager: 1 });
+    expect(positions).toHaveLength(1);
+    expect(positions[0]?.ticket_number).toBe("0042");
   });
 
   test("pending USD amounts and equivalent wire cents convert exactly once", () => {

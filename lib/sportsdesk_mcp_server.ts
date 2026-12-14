@@ -1733,6 +1733,17 @@ const DATA_BASIS_ENUM_VALUES = [
   "none",
 ] as const;
 
+type SnapshotBasis = (typeof DATA_BASIS_ENUM_VALUES)[number];
+
+/** An explicitly supplied empty list is an observation. A provenance label alone is not. */
+function snapshotBasis(
+  declared: SnapshotBasis | undefined,
+  supplied: boolean,
+): SnapshotBasis {
+  if (!supplied) return declared === "fixture" ? "fixture" : "none";
+  return declared ?? "caller_snapshot";
+}
+
 const POLYMARKET_ASK_LEVEL_SCHEMA = z.object({
   price: z.number().gt(0).lt(1),
   size: z.number().positive().max(1_000_000_000_000),
@@ -1886,6 +1897,7 @@ const GET_TRADING_DESK_KPIS_AND_SPORT_TREE_OUTPUT = {
   readOnlySnapshot: z.literal(true),
   mutationActionsAvailable: z.literal(false),
   dataBasis: z.enum(DATA_BASIS_ENUM_VALUES),
+  inputPresence: z.object({ kpisSnapshot: z.boolean(), games: z.boolean() }),
   kpis: z.object({
     marginBasisPoints: z.number().int().nullable(),
     marginPct: z.number().nullable(),
@@ -1917,12 +1929,17 @@ export function runGetTradingDeskKpisAndSportTreeTool(
   input: GetTradingDeskKpisAndSportTreeInput,
 ): CallToolResult {
   try {
-    const hasCallerData =
-      input.kpisSnapshot !== undefined || input.games !== undefined;
-    const effectiveBasis =
-      input.dataBasis ?? (hasCallerData ? "caller_snapshot" : "none");
-
     const kpiIn = input.kpisSnapshot;
+    const inputPresence = {
+      kpisSnapshot:
+        kpiIn !== undefined &&
+        Object.values(kpiIn).some((value) => value !== undefined),
+      games: input.games !== undefined,
+    };
+    const effectiveBasis = snapshotBasis(
+      input.dataBasis,
+      inputPresence.kpisSnapshot || inputPresence.games,
+    );
     if (kpiIn?.polymarketAsks !== undefined) {
       validateAskLevelsOrThrow(
         kpiIn.polymarketAsks,
@@ -2145,6 +2162,7 @@ export function runGetTradingDeskKpisAndSportTreeTool(
       readOnlySnapshot: true as const,
       mutationActionsAvailable: false as const,
       dataBasis: effectiveBasis,
+      inputPresence,
       kpis: {
         marginBasisPoints,
         marginPct,
@@ -2435,9 +2453,10 @@ export function runGetLiveLineTradingBoardTool(
   input: GetLiveLineTradingBoardInput,
 ): CallToolResult {
   try {
-    const effectiveBasis =
-      input.dataBasis ??
-      (input.matches !== undefined ? "caller_snapshot" : "none");
+    const effectiveBasis = snapshotBasis(
+      input.dataBasis,
+      input.matches !== undefined,
+    );
     const leagueFilterNorm = input.leagueFilter?.trim().toLowerCase() ?? "";
     const statusFilter = input.statusFilter ?? "all";
     const callerMatches = input.matches ?? [];
@@ -2845,6 +2864,10 @@ const GET_ACTIVE_BET_BLOTTER_OUTPUT = {
   readOnlySnapshot: z.literal(true),
   mutationActionsAvailable: z.literal(false),
   dataBasis: z.enum(DATA_BASIS_ENUM_VALUES),
+  inputPresence: z.object({
+    tickets: z.boolean(),
+    otcQuoteSnapshots: z.boolean(),
+  }),
   summary: z.object({
     totalRows: z.number().int(),
     returnedRows: z.number().int(),
@@ -2907,10 +2930,14 @@ export function runGetActiveBetBlotterTool(
   input: GetActiveBetBlotterInput,
 ): CallToolResult {
   try {
-    const hasCallerData =
-      input.tickets !== undefined || input.otcQuoteSnapshots !== undefined;
-    const effectiveBasis =
-      input.dataBasis ?? (hasCallerData ? "caller_snapshot" : "none");
+    const inputPresence = {
+      tickets: input.tickets !== undefined,
+      otcQuoteSnapshots: input.otcQuoteSnapshots !== undefined,
+    };
+    const effectiveBasis = snapshotBasis(
+      input.dataBasis,
+      inputPresence.tickets || inputPresence.otcQuoteSnapshots,
+    );
     const statusFilter = input.statusFilter ?? "all";
     const channelFilter = input.channelFilter;
     const sportFilterNorm = input.sportFilter?.trim().toLowerCase() ?? "";
@@ -3134,6 +3161,7 @@ export function runGetActiveBetBlotterTool(
       readOnlySnapshot: true as const,
       mutationActionsAvailable: false as const,
       dataBasis: effectiveBasis,
+      inputPresence,
       summary: {
         totalRows: normalizedRows.length,
         returnedRows: returnedRows.length,
@@ -3275,9 +3303,10 @@ export function runGetLiabilityAndPolymarketLiquidityTool(
   policyEnv: Readonly<Record<string, string | undefined>> = Bun.env,
 ): CallToolResult {
   try {
-    const effectiveBasis =
-      input.dataBasis ??
-      (input.exposures !== undefined ? "caller_snapshot" : "none");
+    const effectiveBasis = snapshotBasis(
+      input.dataBasis,
+      input.exposures !== undefined,
+    );
     const league = (input.league ?? "NBA").trim().toUpperCase() || "NBA";
     const unhedgedOnly = input.unhedgedOnly === true;
     const softLimitBps = input.softLimitBps ?? SOR_DEFAULT_SOFT_LIMIT_BPS;
