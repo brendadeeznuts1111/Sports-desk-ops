@@ -6,6 +6,7 @@
 
 import {
   auditWager,
+  PIPE_BUF_LIMIT,
   readAuditEntries,
   writeAuditEntry,
   type AuditEntry,
@@ -130,6 +131,48 @@ export function isDuplicatePayload(
  * If deduplicate is enabled (default: true), returns the existing deliveryId
  * when an in-flight alert with an identical payload already exists.
  */
+/** Details of the durable alert_queued record; bounded to one atomic PIPE_BUF write. */
+function alertQueueDetails(
+  params: { tier: AlertTier; wagerId: string },
+  payload: AlertPayload,
+  deliveryId: string,
+  createdAt: string,
+  flags: { telemetryOmitted: boolean; retriedFrom?: string | undefined },
+): Record<string, unknown> {
+  return {
+    deliveryId,
+    tier: params.tier,
+    wagerId: params.wagerId,
+    payload,
+    createdAt,
+    ...(flags.telemetryOmitted ? { telemetryOmitted: "pipe_buf_budget" } : {}),
+    ...(flags.retriedFrom ? { retriedFrom: flags.retriedFrom } : {}),
+  };
+}
+
+function enqueueAlertRecord(
+  params: { tier: AlertTier; wagerId: string },
+  payload: AlertPayload,
+  deliveryId: string,
+  createdAt: string,
+  flags: { telemetryOmitted: boolean; retriedFrom?: string | undefined },
+): AuditEntry {
+  return {
+    ts: createdAt,
+    category: "alert_queued",
+    action: "enqueue",
+    success: true,
+    target: params.wagerId,
+    details: alertQueueDetails(params, payload, deliveryId, createdAt, flags),
+  };
+}
+
+function enqueueAlertRecordFits(record: AuditEntry): boolean {
+  return (
+    Buffer.byteLength(JSON.stringify(record) + "\n", "utf8") < PIPE_BUF_LIMIT
+  );
+}
+
 export async function enqueueAlert(
   params: {
     tier: AlertTier;
@@ -138,6 +181,33 @@ export async function enqueueAlert(
   },
   options?: EnqueueAlertOptions,
 ): Promise<string> {
+  const deliveryId = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  // The audit log truncates an over-PIPE_BUF record to { _truncated }, which would drop
+  // deliveryId and the payload and make the queued alert unrecoverable. Optional telemetry
+  // must not be able to do that: drop telemetry before the write when the record would not
+  // fit, and refuse (instead of silently losing the alert) if the base record still cannot fit.
+  let payload: AlertPayload = params.payload;
+  let telemetryOmitted = false;
+  let record = enqueueAlertRecord(params, payload, deliveryId, createdAt, {
+    telemetryOmitted,
+    retriedFrom: options?.retriedFrom,
+  });
+  if (!enqueueAlertRecordFits(record)) {
+    const withoutTelemetry: AlertPayload = { ...payload };
+    delete withoutTelemetry.telemetry;
+    payload = withoutTelemetry;
+    telemetryOmitted = true;
+    record = enqueueAlertRecord(params, payload, deliveryId, createdAt, {
+      telemetryOmitted,
+      retriedFrom: options?.retriedFrom,
+    });
+    if (!enqueueAlertRecordFits(record)) {
+      throw new Error("ERR_ALERT_RECORD_TOO_LARGE");
+    }
+  }
+
   const shouldDedupe = options?.deduplicate ?? true;
   if (shouldDedupe) {
     const isStrict = options?.strict ?? false;
@@ -146,42 +216,25 @@ export async function enqueueAlert(
       if (
         existing.wagerId === params.wagerId &&
         existing.tier === params.tier &&
-        Bun.deepEquals(existing.payload, params.payload, isStrict)
+        Bun.deepEquals(existing.payload, payload, isStrict)
       ) {
         return existing.deliveryId;
       }
     }
   }
 
-  const deliveryId = crypto.randomUUID();
-  const createdAt = new Date().toISOString();
-
-  writeAuditEntry({
-    ts: createdAt,
-    category: "alert_queued",
-    action: "enqueue",
-    success: true,
-    target: params.wagerId,
-    details: {
-      deliveryId,
-      tier: params.tier,
-      wagerId: params.wagerId,
-      payload: params.payload,
-      createdAt,
-      ...(options?.retriedFrom ? { retriedFrom: options.retriedFrom } : {}),
-    },
-  });
+  writeAuditEntry(record);
 
   // Primary hook for wager action auditing
   auditWager({
     action: "alert_enqueued",
-    customerId: params.payload.customerId,
+    customerId: payload.customerId,
     ticketId: params.wagerId,
-    amount: params.payload.amountUsd,
+    amount: payload.amountUsd,
     tier: params.tier,
     details: {
       deliveryId,
-      directive: params.payload.directive,
+      directive: payload.directive,
     },
   });
 

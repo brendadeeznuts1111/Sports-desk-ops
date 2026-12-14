@@ -106,6 +106,67 @@ describe("Surveillance Alert Queue & DLQ Substrate (lib/alerts.ts)", () => {
     expect(JSON.stringify(snapshot)).not.toContain("private-");
   });
 
+  it("bounds oversized telemetry at enqueue so the durable alert survives", async () => {
+    const telemetry = {
+      liabilitySeriesCents: Array.from({ length: 240 }, () => 1_000_000_000),
+      rail: Array.from({ length: 256 }, (_, index): "P0" | "P1" =>
+        index % 2 === 0 ? "P0" : "P1",
+      ),
+      venueShareBps: ["A", "B", "C", "D"].map((venue) => ({
+        venue,
+        values: Array<number>(12).fill(10000),
+      })),
+      depth: Array.from({ length: 8 }, (_, index) => ({
+        venue: "V" + String(index),
+        size: 1_000_000_000,
+      })),
+    };
+    const id = await enqueueAlert({
+      tier: "STEAM",
+      wagerId: "00043",
+      payload: {
+        customerId: "private-customer",
+        amountUsd: 50,
+        telemetry,
+      },
+    });
+    const entry = readAuditEntries({ category: "alert_queued" }).find(
+      (candidate) =>
+        (candidate.details as Record<string, unknown> | undefined)
+          ?.deliveryId === id,
+    );
+    expect(entry).toBeDefined();
+    const details = entry!.details as Record<string, unknown>;
+    expect(details.telemetryOmitted).toBe("pipe_buf_budget");
+    expect(
+      (details.payload as Record<string, unknown>).telemetry,
+    ).toBeUndefined();
+    expect(details.deliveryId).toBe(id);
+    expect(recoverAlertState().queued.has(id)).toBe(true);
+    const alerts = listAlerts("all");
+    expect(alerts.some((alert) => alert.deliveryId === id)).toBe(true);
+    expect(incidentSnapshot(alerts, id)).toMatchObject({
+      seriesUnit: "recorded-alerts-per-5m",
+      heatmapUnit: "recorded-alerts-per-5m",
+      liabilityCents: null,
+      gapCents: null,
+      depth: null,
+    });
+    // The bounded payload is what dedupe compares against.
+    expect(
+      await enqueueAlert({
+        tier: "STEAM",
+        wagerId: "00043",
+        payload: {
+          customerId: "private-customer",
+          amountUsd: 50,
+          telemetry,
+        },
+      }),
+    ).toBe(id);
+    expect(JSON.stringify(entry)).not.toContain("_truncated");
+  });
+
   it("2. dispatches queued alert and records alert_delivered on success", async () => {
     const deliveryId = await enqueueAlert({
       tier: "STEAM",
