@@ -22,6 +22,7 @@ import {
   type WagerCandidate,
 } from "../lib/alerts.ts";
 import { readAuditEntries } from "../lib/audit_log.ts";
+import { incidentSnapshot } from "../lib/incident_snapshot.ts";
 import { formatWagerAlertHtml, sendTelegramAlert } from "../lib/telegram.ts";
 
 const TEST_AUDIT_DIR = "scratch/test_alerts_audit";
@@ -79,6 +80,30 @@ describe("Surveillance Alert Queue & DLQ Substrate (lib/alerts.ts)", () => {
     const wagerEntries = readAuditEntries({ category: "wager" });
     expect(wagerEntries.length).toBe(1);
     expect(wagerEntries[0]!.target).toBe("GP301");
+  });
+
+  it("replays incident telemetry without exporting operator notes or customer data", async () => {
+    const id = await enqueueAlert({
+      tier: "STEAM",
+      wagerId: "00042",
+      payload: {
+        customerId: "private-customer",
+        notes: "private-note",
+        amountUsd: 50,
+        telemetry: { gapCents: -120, hedge: "PARTIAL", tcaBps: 0 },
+      },
+    });
+    const snapshot = incidentSnapshot(listAlerts("all"), id);
+    expect(snapshot).toMatchObject({
+      source: "alert-ledger",
+      ticket: "00042",
+      stakeUsd: 50,
+      liabilityCents: null,
+      gapCents: -120,
+      hedge: "PARTIAL",
+      tcaBps: 0,
+    });
+    expect(JSON.stringify(snapshot)).not.toContain("private-");
   });
 
   it("2. dispatches queued alert and records alert_delivered on success", async () => {

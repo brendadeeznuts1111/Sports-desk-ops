@@ -23,6 +23,7 @@ Evidence ledger and OpenAPI citations use **filename only** (for example `operat
 | [f402_ticker_telegram.md](./f402_ticker_telegram.md)                                               | Dedicated Telegram bot alerting instantly on new live bets from watched logins             |
 | [fetch_content_type_wire_contract.md](./fetch_content_type_wire_contract.md)                       | Fetch `Content-Type` wire contract and R2 SigV4 hardening                                  |
 | [graded_archive.md](./graded_archive.md)                                                           | Archive both raw graded exports to R2 and recover a verified ledger batch                  |
+| [incident_artifacts.md](./incident_artifacts.md)                                                   | Incident cards, chart evidence, media uploads and shift handoff bundles                    |
 | [live_desk_reads_runbook.md](./live_desk_reads_runbook.md)                                         | Live desk reads — bet ticker and pending wagers                                            |
 | [operational_guardrails_runbook.md](./operational_guardrails_runbook.md)                           | Fantasy402 Manager wire evidence, capture guardrails, getWebLog modes                      |
 | [os_bun_cron_integration_guide.md](./os_bun_cron_integration_guide.md)                             | Crontab / systemd / native Bun cron schedules for `bun run reports`                        |

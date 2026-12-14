@@ -13,6 +13,7 @@ import {
 import { sendTelegramAlert } from "./telegram.ts";
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
 import { loadTomlConfig, type WagerTiersConfig } from "./wager_config.ts";
+import type { IncidentTelemetry } from "./incident_snapshot.ts";
 
 const ALERT_DELIVERY_STATES = [
   "queued",
@@ -56,6 +57,7 @@ export const ALERT_DISPATCHER_GRAPH = defineStateGraph(
 type AlertTier = "CRITICAL" | "STEAM" | "LATENCY" | "RECREATIONAL";
 
 interface AlertPayload {
+  telemetry?: IncidentTelemetry | undefined;
   customerId: string;
   sport?: string | undefined;
   event?: string | undefined;

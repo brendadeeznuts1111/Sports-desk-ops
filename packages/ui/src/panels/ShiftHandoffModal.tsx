@@ -1,5 +1,6 @@
 import type React from "react";
-import type { ShiftSummaryData } from "../types.ts";
+import type { DashboardAlertRecord, ShiftSummaryData } from "../types.ts";
+import { IncidentExport } from "./IncidentExport.tsx";
 import { flexRow, textSize, textTone, tint } from "../style_primitives.ts";
 
 /** One handoff KPI card (six per summary): defined once instead of six inline bags. */
@@ -16,6 +17,7 @@ const KPI_LABEL: React.CSSProperties = {
 };
 
 export interface ShiftHandoffModalProps {
+  readonly alerts?: readonly DashboardAlertRecord[];
   readonly shiftOperator: string;
   readonly onShiftOperatorChange: (operatorId: string) => void;
   readonly shiftLoading: boolean;
@@ -25,6 +27,7 @@ export interface ShiftHandoffModalProps {
 }
 
 export function ShiftHandoffModal({
+  alerts = [],
   shiftOperator,
   onShiftOperatorChange,
   shiftLoading,
@@ -60,7 +63,8 @@ export function ShiftHandoffModal({
           border: "1px solid var(--sd-palette-slate-800)",
           borderRadius: "12px",
           boxShadow: `0 25px 50px -12px ${tint("--sd-palette-black", 50)}`,
-          overflow: "hidden",
+          maxHeight: "calc(100dvh - 40px)",
+          overflowY: "auto",
         }}
       >
         {/* Modal Header */}
@@ -259,6 +263,8 @@ export function ShiftHandoffModal({
               </div>
             </div>
           </div>
+
+          <IncidentExport alerts={alerts} />
 
           {/* Handoff Status Note */}
           <div

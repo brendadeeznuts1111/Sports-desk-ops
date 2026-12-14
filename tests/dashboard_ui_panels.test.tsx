@@ -1397,6 +1397,7 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(html).toContain("Operator Shift Handoff Summary");
+    expect(html).toContain("Incident artifacts");
     expect(html).toContain("2026-11-12");
     expect(html).toContain("2 dead alert(s) in DLQ");
   });

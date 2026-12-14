@@ -104,6 +104,8 @@ export interface DashboardServerTelemetry {
 }
 
 export interface DashboardApiDeps {
+  /** Local Bun renderer. Authentication runs in the dashboard router. */
+  readonly incidentArtifact?: (req: Request) => Promise<Response>;
   readonly enforceAuth?:
     ((req: Request) => Promise<Response | null>) | undefined;
   readonly auth: {
