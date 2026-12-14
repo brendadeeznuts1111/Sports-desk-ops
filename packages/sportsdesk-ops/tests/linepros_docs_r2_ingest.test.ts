@@ -10,6 +10,8 @@ import {
   ERR_LP_FETCH_FAILED,
   ERR_LP_MANIFEST_INVALID,
   ERR_LP_MISSING_REQUIRED_ANCHOR,
+  ERR_LP_OVERSIZE,
+  ERR_LP_TIMEOUT,
   ERR_LP_TOML_DRIFT,
   FETCH_DEADLINE_MS,
   htmlFragmentToMarkdown,
@@ -639,5 +641,92 @@ describe("degraded library index", () => {
       }),
     ).rejects.toThrow(ERR_LP_DISCOVERY_DEGRADED);
     expect(rootCalls).toBe(2);
+  });
+});
+
+describe("bounded HTML fetch", () => {
+  test("enforces the byte cap while streaming and does not await a stuck cancel", async () => {
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 50) controller.close();
+        else controller.enqueue(new Uint8Array(64));
+      },
+      cancel() {
+        return new Promise<void>(() => {});
+      },
+    });
+    const fetchImpl = (async () =>
+      new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      })) as unknown as typeof fetch;
+    await expect(
+      fetchBookStackHtmlBounded(
+        "https://docs.linepros.com/books/big.html",
+        fetchImpl,
+        5000,
+        100,
+      ),
+    ).rejects.toThrow(ERR_LP_OVERSIZE);
+    expect(pulls).toBeLessThan(20);
+  });
+
+  test("the deadline covers a body that stalls after the headers", async () => {
+    let aborted = false;
+    let cancelled = false;
+    const fetchImpl = (async (
+      _input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const signal = init?.signal ?? undefined;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode('<div id="page-1"><h1>Slow</h1></div>'),
+          );
+          signal?.addEventListener("abort", () => {
+            aborted = true;
+            controller.error(new DOMException("aborted", "AbortError"));
+          });
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+    }) as unknown as typeof fetch;
+    const started = performance.now();
+    await expect(
+      fetchBookStackHtmlBounded(
+        "https://docs.linepros.com/books/slow.html",
+        fetchImpl,
+        40,
+      ),
+    ).rejects.toThrow(ERR_LP_TIMEOUT);
+    expect(aborted).toBe(true);
+    expect(cancelled).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("streams a normal page to the same hash as its raw bytes", async () => {
+    const html = '<div id="page-1"><h1>Hello</h1><p>World</p></div>';
+    const fetchImpl = (async () =>
+      new Response(new Blob([html]).stream(), {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      })) as unknown as typeof fetch;
+    const res = await fetchBookStackHtmlBounded(
+      "https://docs.linepros.com/books/ok.html",
+      fetchImpl,
+    );
+    expect(res.html).toBe(html);
+    expect(res.sha256).toBe(
+      new Bun.CryptoHasher("sha256").update(html).digest("hex"),
+    );
   });
 });

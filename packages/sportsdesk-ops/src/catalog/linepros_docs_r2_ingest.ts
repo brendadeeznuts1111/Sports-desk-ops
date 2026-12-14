@@ -18,6 +18,7 @@ export const ERR_LP_FETCH_FAILED = "ERR_LP_FETCH_FAILED" as const;
 export const ERR_LP_CONTENT_TYPE = "ERR_LP_CONTENT_TYPE" as const;
 export const ERR_LP_AUTH_REDIRECT = "ERR_LP_AUTH_REDIRECT" as const;
 export const ERR_LP_OVERSIZE = "ERR_LP_OVERSIZE" as const;
+export const ERR_LP_TIMEOUT = "ERR_LP_TIMEOUT" as const;
 export const ERR_LP_PARSE_EMPTY = "ERR_LP_PARSE_EMPTY" as const;
 export const ERR_LP_MANIFEST_INVALID = "ERR_LP_MANIFEST_INVALID" as const;
 export const ERR_LP_MISSING_REQUIRED_ANCHOR =
@@ -455,48 +456,106 @@ export function canonicalizeDocsHtml(html: string): string {
     .replace(/(\/cdn-cgi\/l\/email-protection#)[0-9a-f]+/gi, "$1");
 }
 
+/**
+ * Fetch a docs page with the byte cap enforced while the body streams and one deadline covering
+ * both the headers and the whole body read. Cleanup never awaits an unbounded stream cancel.
+ */
 export async function fetchBookStackHtmlBounded(
   url: string,
   fetchImpl: typeof fetch = fetch,
   deadlineMs: number = FETCH_DEADLINE_MS,
+  maxBytes: number = MAX_HTML_BYTES,
 ): Promise<{ html: string; sha256: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deadlineMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, deadlineMs);
 
-  let res: Response;
   try {
-    res = await fetchImpl(url, {
-      method: "GET",
-      headers: { Accept: "text/html" },
-      signal: controller.signal,
-    });
+    const timedOutError = (cause?: unknown) =>
+      new Error(`${ERR_LP_TIMEOUT}:url=${url}:deadlineMs=${deadlineMs}`, {
+        cause,
+      });
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        method: "GET",
+        headers: { Accept: "text/html" },
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut || controller.signal.aborted) throw timedOutError(error);
+      throw error;
+    }
+
+    if (res.status < HTTP_OK_MIN || res.status > HTTP_OK_MAX) {
+      void res.body?.cancel().catch(() => {});
+      throw new Error(`${ERR_LP_FETCH_FAILED}:url=${url}:status=${res.status}`);
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("text/html")) {
+      void res.body?.cancel().catch(() => {});
+      throw new Error(`${ERR_LP_CONTENT_TYPE}:url=${url}:got=${contentType}`);
+    }
+
+    const body = res.body;
+    let rawBuf: Uint8Array;
+    if (body === null) {
+      rawBuf = new Uint8Array(0);
+    } else {
+      const reader = body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      let oversize = false;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > maxBytes) {
+            oversize = true;
+            break;
+          }
+          chunks.push(value);
+        }
+      } catch (error) {
+        if (timedOut || controller.signal.aborted) throw timedOutError(error);
+        throw error;
+      } finally {
+        if (oversize) {
+          // Best-effort: an unbounded cancel() must not defeat the cap/deadline.
+          void reader.cancel().catch(() => {});
+        }
+        try {
+          reader.releaseLock();
+        } catch {
+          // The stream is already cancelling; the lock is released when cancel settles.
+        }
+      }
+      if (oversize) {
+        throw new RangeError(`${ERR_LP_OVERSIZE}:url=${url}:bytes>${maxBytes}`);
+      }
+      rawBuf = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        rawBuf.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    }
+
+    const html = canonicalizeDocsHtml(new TextDecoder("utf-8").decode(rawBuf));
+    if (/<form[^>]+action=["'][^"']*\/login["']/i.test(html)) {
+      throw new Error(`${ERR_LP_AUTH_REDIRECT}:url=${url}`);
+    }
+
+    const sha256 = new Bun.CryptoHasher("sha256").update(html).digest("hex");
+    return { html, sha256 };
   } finally {
     clearTimeout(timer);
   }
-
-  if (res.status < HTTP_OK_MIN || res.status > HTTP_OK_MAX) {
-    throw new Error(`${ERR_LP_FETCH_FAILED}:url=${url}:status=${res.status}`);
-  }
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!contentType.toLowerCase().includes("text/html")) {
-    throw new Error(`${ERR_LP_CONTENT_TYPE}:url=${url}:got=${contentType}`);
-  }
-
-  const rawBuf = new Uint8Array(await res.arrayBuffer());
-  if (rawBuf.byteLength > MAX_HTML_BYTES) {
-    throw new RangeError(
-      `${ERR_LP_OVERSIZE}:url=${url}:bytes=${rawBuf.byteLength}`,
-    );
-  }
-
-  const html = canonicalizeDocsHtml(new TextDecoder("utf-8").decode(rawBuf));
-  if (/<form[^>]+action=["'][^"']*\/login["']/i.test(html)) {
-    throw new Error(`${ERR_LP_AUTH_REDIRECT}:url=${url}`);
-  }
-
-  const sha256 = new Bun.CryptoHasher("sha256").update(html).digest("hex");
-  return { html, sha256 };
 }
 
 /**
