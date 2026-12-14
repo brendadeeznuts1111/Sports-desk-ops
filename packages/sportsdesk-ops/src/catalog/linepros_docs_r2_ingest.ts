@@ -309,6 +309,47 @@ export interface LineProsDocsManifest {
   readonly unchanged?: boolean;
 }
 
+/** Everything a manifest records except the per-publish generation/timestamp and the skip flag. */
+export type LineProsDocsManifestContent = Omit<
+  LineProsDocsManifest,
+  "generationU32" | "publishedAtMs" | "unchanged"
+>;
+
+/**
+ * Identity of a manifest for skip-if-unchanged: everything it records except the per-publish
+ * generation/timestamp and the version tuple's run date. The date changes daily and must not
+ * force a republish on its own; a new commit, TOML hash, lockfile, Bun build, library root page,
+ * book list, or payload all change this identity and trigger a new generation.
+ */
+function manifestIdentity(manifest: LineProsDocsManifest): unknown {
+  const {
+    generationU32: _generation,
+    publishedAtMs: _publishedAt,
+    unchanged: _unchanged,
+    versionTuple,
+    ...rest
+  } = manifest;
+  const tuple: readonly unknown[] = Array.isArray(versionTuple)
+    ? versionTuple
+    : [];
+  return {
+    ...rest,
+    versionName: tuple[0] ?? null,
+    versionCommit: tuple[1] ?? null,
+  };
+}
+
+function manifestContentIdentity(
+  content: LineProsDocsManifestContent,
+): unknown {
+  const { versionTuple, ...rest } = content;
+  return {
+    ...rest,
+    versionName: versionTuple[0],
+    versionCommit: versionTuple[1],
+  };
+}
+
 let csprngScratch: Uint32Array | null = null;
 
 function generateWriteIdHex(): string {
@@ -775,33 +816,7 @@ export async function ingestLineProsLibraryToR2(opts: {
     .update(payloadBytes)
     .digest("hex");
 
-  if (
-    opts.skipIfUnchanged === true &&
-    opts.transport.readManifest !== undefined
-  ) {
-    try {
-      const existingText = await opts.transport.readManifest(
-        LINEPROS_MANIFEST_KEY,
-      );
-      if (existingText !== null) {
-        const existing: unknown = JSON.parse(existingText);
-        if (
-          typeof existing === "object" &&
-          existing !== null &&
-          Reflect.get(existing, "payloadSha256") === payloadSha256 &&
-          typeof Reflect.get(existing, "generationU32") === "number" &&
-          typeof Reflect.get(existing, "totalBooks") === "number"
-        ) {
-          return { ...(existing as LineProsDocsManifest), unchanged: true };
-        }
-      }
-    } catch {
-      // Unreadable/older manifest: fall through to a normal publish.
-    }
-  }
-
-  const chunkKeys: string[] = [];
-  const writeId = generateWriteIdHex();
+  const chunkSlices: { key: string; bytes: Uint8Array }[] = [];
   for (
     let offset = 0;
     offset < payloadBytes.byteLength;
@@ -812,9 +827,73 @@ export async function ingestLineProsLibraryToR2(opts: {
       Math.min(offset + R2_CHUNK_BYTES, payloadBytes.byteLength),
     );
     const chunkSha = new Bun.CryptoHasher("sha256").update(slice).digest("hex");
-    const chunkKey = `chunks/${chunkSha}.bin`;
-    await opts.transport.putChunk(chunkKey, slice, writeId);
-    chunkKeys.push(chunkKey);
+    chunkSlices.push({ key: `chunks/${chunkSha}.bin`, bytes: slice });
+  }
+  const chunkKeys = chunkSlices.map((chunk) => chunk.key);
+
+  const candidateContent: LineProsDocsManifestContent = {
+    schemaVersion: 2,
+    versionTuple: opts.versionTuple,
+    bunVersion: Bun.version,
+    bunRevision: Bun.revision,
+    bunLockSha256: opts.bunLockSha256,
+    sourcesTomlSha256,
+    libraryRootSha256,
+    actor: opts.actor,
+    totalBooks: bookSummaries.length,
+    totalSections: allSections.length,
+    books: bookSummaries,
+    zcacheKeys: [...globalZCache].sort(),
+    entityIds: [...globalIds].sort((a, b) => a - b),
+    chunkKeys,
+    payloadSha256,
+    sections: allSections.map(({ markdown: _omit, ...meta }) => meta),
+    unavailableBooks,
+  };
+
+  let existingManifest: LineProsDocsManifest | null = null;
+  if (
+    opts.skipIfUnchanged === true &&
+    opts.transport.readManifest !== undefined
+  ) {
+    try {
+      const existingText = await opts.transport.readManifest(
+        LINEPROS_MANIFEST_KEY,
+      );
+      if (existingText !== null) {
+        const parsed: unknown = JSON.parse(existingText);
+        if (typeof parsed === "object" && parsed !== null) {
+          const existing = parsed as LineProsDocsManifest;
+          // Comparing the whole identity (not just payloadSha256) proves the existing manifest
+          // is both current and well-formed before returning it as unchanged.
+          if (
+            Bun.deepEquals(
+              manifestIdentity(existing),
+              manifestContentIdentity(candidateContent),
+            )
+          ) {
+            return { ...existing, unchanged: true };
+          }
+          existingManifest = existing;
+        }
+      }
+    } catch {
+      // Unreadable/older/corrupt manifest: fall through to a normal publish.
+    }
+  }
+
+  // The payload bytes may already be published even when manifest metadata changed (TOML hash,
+  // commit, library root page, ...): reuse their content-addressed chunk keys and skip uploads.
+  const reuseChunks =
+    existingManifest !== null &&
+    existingManifest.payloadSha256 === payloadSha256 &&
+    Array.isArray(existingManifest.chunkKeys) &&
+    Bun.deepEquals(existingManifest.chunkKeys, chunkKeys);
+  const writeId = generateWriteIdHex();
+  if (!reuseChunks) {
+    for (const chunk of chunkSlices) {
+      await opts.transport.putChunk(chunk.key, chunk.bytes, writeId);
+    }
   }
 
   for (let attempt = 0; attempt <= MAX_CAS_RETRIES; attempt++) {
@@ -823,25 +902,9 @@ export async function ingestLineProsLibraryToR2(opts: {
     const publishedAtMs = opts.clock.nowMs();
 
     const manifest: LineProsDocsManifest = {
-      schemaVersion: 2,
-      versionTuple: opts.versionTuple,
-      bunVersion: Bun.version,
-      bunRevision: Bun.revision,
-      bunLockSha256: opts.bunLockSha256,
-      sourcesTomlSha256,
-      libraryRootSha256,
-      actor: opts.actor,
+      ...candidateContent,
       generationU32: nextGen,
       publishedAtMs,
-      totalBooks: bookSummaries.length,
-      totalSections: allSections.length,
-      books: bookSummaries,
-      zcacheKeys: [...globalZCache].sort(),
-      entityIds: [...globalIds].sort((a, b) => a - b),
-      chunkKeys,
-      payloadSha256,
-      sections: allSections.map(({ markdown: _omit, ...meta }) => meta),
-      unavailableBooks,
     };
 
     const manifestBytes = encoder.encode(JSON.stringify(manifest));
