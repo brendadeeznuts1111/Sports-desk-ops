@@ -112,7 +112,13 @@ export async function handleReplayProxyRequest(
   const responseHeaders = new Headers();
   for (const [name, value] of upstreamResponse.headers) {
     const lower = name.toLowerCase();
-    if (lower !== "content-length" && lower !== "transfer-encoding") {
+    // The body below is the already-decompressed bytes; forwarding the
+    // upstream content-encoding would make clients decompress twice.
+    if (
+      lower !== "content-length" &&
+      lower !== "transfer-encoding" &&
+      lower !== "content-encoding"
+    ) {
       responseHeaders.set(name, value);
     }
   }

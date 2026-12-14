@@ -143,6 +143,28 @@ describe("handleReplayProxyRequest", () => {
     expect(calls).toHaveLength(1);
   });
 
+  test("content-encoding is stripped: the body is forwarded decoded, not re-encoded", async () => {
+    // Bun's fetch decompresses upstream, so forwarding `content-encoding:
+    // gzip` with plaintext bytes makes clients decompress twice (ZlibError).
+    const { fetchImpl } = stubFetch(
+      () =>
+        new Response(JSON.stringify({ LIST: [] }), {
+          status: 200,
+          headers: {
+            "content-encoding": "gzip",
+            "content-type": "application/json",
+          },
+        }),
+    );
+    const res = await handleReplayProxyRequest(request({ token: TOKEN }), {
+      token: TOKEN,
+      fetchImpl,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(await res.json()).toEqual({ LIST: [] });
+  });
+
   test("methods other than GET/POST are rejected", async () => {
     const { calls, fetchImpl } = stubFetch(
       () => new Response("ok", { status: 200 }),
