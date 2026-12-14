@@ -25,8 +25,10 @@ function isBooleanArrayType(node: ts.Node): boolean {
 /**
  * Token pre-filter for the boolean-array walk. Trivia is skipped, so a
  * newline or comment between the tokens still counts: this over-approximates
- * `boolean[]` and `Array`/`ReadonlyArray<boolean>`. The AST walk is the
- * contract; this only decides whether that walk is worth running.
+ * `boolean[]` and `Array`/`ReadonlyArray<boolean>`. `scan()` treats the
+ * closing backtick of an interpolated template as a new template and would
+ * swallow a later declaration, so each substitution `}` is rescanned with
+ * `reScanTemplateToken`. The AST walk is the contract.
  */
 function tokenWindowMayContainBooleanArray(
   source: string,
@@ -40,13 +42,33 @@ function tokenWindowMayContainBooleanArray(
       : ts.LanguageVariant.Standard,
     source,
   );
+  /** Brace depth of the expression in each open template substitution. */
+  const templateBraces: number[] = [];
   let kind0 = ts.SyntaxKind.Unknown;
   let kind1 = ts.SyntaxKind.Unknown;
   let text0 = "";
   let text1 = "";
   while (true) {
-    const kind2 = scanner.scan();
+    let kind2 = scanner.scan();
     if (kind2 === ts.SyntaxKind.EndOfFileToken) return false;
+    const openTemplate = templateBraces.length - 1;
+    if (kind2 === ts.SyntaxKind.CloseBraceToken && openTemplate >= 0) {
+      const depth = templateBraces[openTemplate] ?? 0;
+      if (depth > 0) {
+        templateBraces[openTemplate] = depth - 1;
+      } else {
+        kind2 = scanner.reScanTemplateToken(false);
+        if (kind2 === ts.SyntaxKind.TemplateTail) {
+          templateBraces.pop();
+        } else if (kind2 !== ts.SyntaxKind.TemplateMiddle) {
+          return true;
+        }
+      }
+    } else if (kind2 === ts.SyntaxKind.OpenBraceToken && openTemplate >= 0) {
+      templateBraces[openTemplate] = (templateBraces[openTemplate] ?? 0) + 1;
+    } else if (kind2 === ts.SyntaxKind.TemplateHead) {
+      templateBraces.push(0);
+    }
     const booleanArray =
       kind0 === ts.SyntaxKind.BooleanKeyword &&
       kind1 === ts.SyntaxKind.OpenBracketToken &&
@@ -174,6 +196,24 @@ describe("runtime data-handling contract", () => {
     ).toEqual([1, 2, 3, 4, 5, 6]);
     expect(
       booleanArrayLines("export const flags: boolean\n[] = [];\n", "lib/nl.ts"),
+    ).toEqual([]);
+    expect(
+      booleanArrayLines(
+        "const label = `${1}`;\nexport const flags: boolean[] = [];\n",
+        "lib/template.ts",
+      ),
+    ).toEqual([2]);
+    expect(
+      booleanArrayLines(
+        "const label = `${1}`;\nexport const flags: Array<boolean> = [];\n",
+        "lib/template-generic.ts",
+      ),
+    ).toEqual([2]);
+    expect(
+      booleanArrayLines(
+        "const label = `${ { x: `${1}` } }`;\nexport const n = 1;\n",
+        "lib/template-ok.ts",
+      ),
     ).toEqual([]);
   });
 });
