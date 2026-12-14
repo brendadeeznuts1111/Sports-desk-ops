@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { loadDeskToolDefinitions } from "../dsh-plugin/index.js";
+import { inspectR2Report } from "../lib/live_feed_source.ts";
+import {
+  betTickerFile,
+  liveTickerFile,
+  replayTickerFile,
+} from "../lib/live_wagers.ts";
 import {
   DESK_MCP_CLOSED_TOOLS,
   DESK_MCP_RELATIVE_SCRIPT,
@@ -65,6 +72,197 @@ function parameterNames(tool: DeskToolShape): string[] {
 }
 
 describe("sportsdesk-desk MCP server", () => {
+  test("ticker distinguishes missing, malformed, ambiguous and complete captures", async () => {
+    const repoPath = await mkdtemp(join(tmpdir(), "desk-ticker-"));
+    await mkdir(join(repoPath, "data"));
+    await writeFile(
+      join(repoPath, "package.json"),
+      '{"name":"sportsdesk-ops"}',
+    );
+    const client = await connectedClient({ repoPath });
+    const save = (key: string, value: unknown) =>
+      writeFile(join(repoPath, "data", key + ".json"), JSON.stringify(value));
+    const read = async (report: string) =>
+      jsonObject(
+        await client.callTool({
+          name: "sportsdesk_ticker",
+          arguments: { report },
+        }),
+      );
+    const game = { ticketNumber: "0042", customerID: "EXAMPLE", wagered: 100 };
+    const wager = {
+      WagerNumber: "0042",
+      CustomerID: " example ",
+      TicketWriter: "GSLIVE",
+      AmountWagered: 100,
+    };
+    try {
+      const at = "2026-11-05T00:00:00.000Z";
+      await save("live-bets", { games: [game, game], capturedAt: at });
+      expect(await read("reconcile")).toMatchObject({
+        measured: false,
+        overlapKeys: null,
+        verdict: "unavailable",
+      });
+      for (const bad of [
+        {},
+        { games: [] },
+        { LIST: [null] },
+        { LIST: [] },
+        betTickerFile({ LIST: [] }, at),
+        { LIST: [], complete: true },
+        { LIST: [], wagers: [wager], _meta: { complete: true } },
+        { LIST: [wager], live: false },
+        { LIST: [wager], _meta: { partial: true, complete: true } },
+        { LIST: [wager], _meta: { live: "true" } },
+        { LIST: [wager], _meta: { totalCount: 0 } },
+        { LIST: [wager], _meta: { returnedCount: 0 } },
+        { LIST: [wager], success: false },
+      ]) {
+        expect(
+          inspectR2Report("live-wagers/latest.json", bad).presence.status,
+        ).not.toMatch(/^VERIFIED/);
+        await save("live-wagers", bad);
+        expect(await read("wagers")).toMatchObject({ available: false });
+        expect(await read("pending")).toMatchObject({
+          tickerOverlap: { measured: false, keys: null },
+        });
+        expect(await read("reconcile")).toMatchObject({
+          available: false,
+          measured: false,
+          verdict: "unavailable",
+        });
+      }
+      for (const capture of [
+        liveTickerFile({ LIST: [] }, at),
+        { LIST: [wager], _meta: { partial: true } },
+        { LIST: [wager] },
+        { LIST: [wager], _meta: { complete: true } },
+      ]) {
+        const expected = inspectR2Report("live-wagers/latest.json", capture);
+        await save("live-wagers", capture);
+        expect(await read("wagers")).toMatchObject({
+          available: true,
+          source: {
+            complete: expected.complete,
+            totalCount: expected.totalCount,
+          },
+        });
+      }
+      await save("live-wagers", {
+        LIST: [{ ...wager, AmountWagered: "5000.0", ToWinAmount: "2500.00" }],
+      });
+      expect(await read("wagers")).toMatchObject({
+        wagered: 5000,
+        toWin: 2500,
+      });
+      expect(await read("reconcile")).toMatchObject({
+        magnitudeGapWagered: 0.04,
+        wagers: { wagered: 5000, toWin: 2500 },
+      });
+      for (const invalid of [
+        "5000.01",
+        "5000.00000000000001",
+        "-1.0",
+        "9007199254740992.0",
+      ]) {
+        await save("live-wagers", {
+          LIST: [{ ...wager, AmountWagered: invalid }],
+        });
+        expect(await read("wagers")).toMatchObject({ wagered: null });
+      }
+      await save("live-wagers", {
+        LIST: [{ ...wager, WagerNumber: "42", AmountWagered: 0.1 }],
+        observedAt: "2026-11-05T00:05:00.000Z",
+      });
+      expect(await read("reconcile")).toMatchObject({
+        measured: true,
+        verdict: "disjoint",
+        captureGapMinutes: 5,
+        magnitudeGapWagered: null,
+      });
+      await save("live-wagers", { LIST: [{ ...wager, WagerNumber: null }] });
+      expect(await read("reconcile")).toMatchObject({
+        measured: false,
+        overlapKeys: null,
+      });
+      await save("live-wagers", {
+        LIST: [wager],
+        _meta: { complete: false, totalCount: 12 },
+      });
+      expect(await read("reconcile")).toMatchObject({
+        measured: true,
+        overlapKeys: 1,
+        verdict: "overlapping",
+        overlapShare: 1,
+      });
+      expect(await read("pending")).toMatchObject({
+        tickerOverlap: { keys: 1, shareOfPending: 1 },
+      });
+      expect(await read("wagers")).toMatchObject({
+        pendingOverlap: { keys: 1 },
+        source: { complete: false, totalCount: 12 },
+        toWin: null,
+      });
+      for (const rows of [
+        [{ ...wager, CustomerID: "CONFLICT" }],
+        [{ ...wager, customerId: "OTHER" }],
+        [{ ...wager, ticketWriter: "INTERNET" }],
+        [wager, wager],
+        [{ ...wager, CustomerID: null }],
+      ]) {
+        await save("live-wagers", { LIST: rows });
+        const comparison = await read("reconcile");
+        expect(comparison).toMatchObject({
+          measured: false,
+          overlapKeys: null,
+          reason: "ERR_SD_JOIN_CUSTOMER_CONFLICT",
+        });
+        expect(JSON.stringify(comparison)).not.toContain("0042");
+      }
+      await save("live-wagers", {
+        LIST: [],
+        _meta: { complete: true, totalCount: 0 },
+      });
+      expect(await read("wagers")).toMatchObject({
+        available: true,
+        totalWagers: 0,
+        source: { complete: true },
+      });
+      await save("live-bets", {});
+      expect(await read("pending")).toMatchObject({ available: false });
+      expect(await read("wagers")).toMatchObject({
+        pendingOverlap: { measured: false, keys: null },
+      });
+      const generatedAtIso = "2026-11-05T02:00:00.000Z";
+      const replay = replayTickerFile([wager], {
+        streamMtimeMs: Date.parse(at),
+        generatedAtIso,
+      });
+      await save("live-wagers", replay);
+      await save("live-bets", {
+        games: [game],
+        capturedAt: at,
+        partial: true,
+        sourceStreamMtimeIso: at,
+        generatedAtIso,
+        dataSource: replay.source,
+      });
+      for (const report of ["pending", "wagers"]) {
+        expect(await read(report)).toMatchObject({
+          source: {
+            complete: false,
+            replay: true,
+            sourceStreamMtimeIso: at,
+            generatedAtIso,
+          },
+        });
+      }
+    } finally {
+      await client.close();
+      await rm(repoPath, { recursive: true, force: true });
+    }
+  });
   test("lists the read-only desk tools, with the DSH argument names", async () => {
     const client = await connectedClient();
     const { tools } = await client.listTools();

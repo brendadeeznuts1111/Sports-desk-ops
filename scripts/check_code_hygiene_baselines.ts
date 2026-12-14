@@ -7,6 +7,11 @@
  * Usage:
  *   bun scripts/check_code_hygiene_baselines.ts           # check (default, fails on growth)
  *   bun scripts/check_code_hygiene_baselines.ts --update  # regenerate committed baselines
+ *
+ * This CLI is the only repo-wide scan. Tests pass fixture source to the
+ * `scan*` functions. A test that calls `scanRepoHygieneMetrics` or
+ * `scanRepoHandwrittenVenueUnions` is a second copy of this gate
+ * (`ERR_HYGIENE_DOUBLE_SCAN`).
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -407,7 +412,33 @@ function readBaseline(filePath: string): RatchetBaseline {
   return JSON.parse(readFileSync(filePath, "utf8")) as RatchetBaseline;
 }
 
+function assertNoDuplicateRepoScans(repoRoot = REPO_ROOT): void {
+  const res = spawnSyncBounded(
+    [
+      "git",
+      "grep",
+      "-n",
+      "-E",
+      "scanRepoHygieneMetrics\\(|scanRepoHandwrittenVenueUnions\\(",
+      "--",
+      "*.test.ts",
+    ],
+    { cwd: repoRoot, stdout: "pipe", stderr: "pipe", timeout: 15_000 },
+  );
+  if (res.exitCode === 1) return;
+  if (res.exitCode !== 0) {
+    throw new Error(`git grep failed with exit ${res.exitCode}`);
+  }
+  const hits = new TextDecoder().decode(res.stdout).trim();
+  console.error(
+    "[hygiene-baseline] FAIL ERR_HYGIENE_DOUBLE_SCAN: a test calls the repo scanner. Repo hygiene is enforced by `bun run check:hygiene-baselines`. Pass fixture source to scanUnknownCasts, scanHardcodedLoopbackLiterals, scanRawStringIdFields, or scanHandwrittenVenueUnions instead.",
+  );
+  console.error(hits);
+  process.exit(1);
+}
+
 function main(): void {
+  assertNoDuplicateRepoScans();
   const update = Bun.argv.includes("--update");
   const {
     unknownCasts,

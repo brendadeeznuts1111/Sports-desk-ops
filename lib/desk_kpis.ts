@@ -13,6 +13,8 @@
 import { isFixtureAgentTreeGraphSource } from "./agent_tree.ts";
 import type { LiveBetsArtifact } from "./live_bets.ts";
 import { summarizeLiveWagers, type WagerListArtifact } from "./live_wagers.ts";
+import { R2_PUBLIC_BASE } from "./r2_staleness.ts";
+import { isRecord } from "./shared_primitives.ts";
 
 /** `fixture` is demo data; it is shown so the card is not empty, never as the book. */
 export type KpiBasis = "capture" | "paste" | "fixture";
@@ -22,9 +24,17 @@ export function kpiBasisFromSource(source: string): KpiBasis {
   if (source.startsWith("paste:")) return "paste";
   if (source.startsWith("capture:") || source.startsWith("live:"))
     return "capture";
-  // Bridge rollups may stamp the public R2 mirror URL on downstream artifacts.
-  if (source.startsWith("https://") && source.includes(".r2.dev/"))
-    return "capture";
+  // Only a key on the configured mirror is a bridge capture.
+  if (source.startsWith("https://")) {
+    const url = URL.parse(source);
+    if (
+      url?.origin === R2_PUBLIC_BASE &&
+      !url.username &&
+      !url.password &&
+      url.pathname !== "/"
+    )
+      return "capture";
+  }
   if (source.startsWith("data/")) return "capture";
   return "fixture";
 }
@@ -65,6 +75,8 @@ export interface CustomerBookSummary {
   readonly syntheticRowsExcluded?: number;
   /** Whether the generator read a live wager feed (R2 or captured) for this artifact. */
   readonly liveFeedBacked?: boolean;
+  /** At least one of the two profile feeds lacks verified full coverage. */
+  readonly liveFeedPartial?: boolean;
 }
 
 export interface DeskKpiInputs {
@@ -225,7 +237,7 @@ export function deriveDeskKpis(inputs: DeskKpiInputs, now: Date): DeskKpis {
         artifact.capturedAt,
         liveBets.mtime,
         STALE_AFTER_SECONDS.liveBets,
-        false,
+        artifact.partial === true,
         now,
       ),
     };
@@ -273,7 +285,7 @@ export function deriveDeskKpis(inputs: DeskKpiInputs, now: Date): DeskKpis {
         summary.generatedAt,
         customerBook.mtime,
         null,
-        false,
+        summary.liveFeedPartial === true,
         now,
       ),
     };
@@ -285,6 +297,39 @@ export function deriveDeskKpis(inputs: DeskKpiInputs, now: Date): DeskKpis {
 function finite(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Only the selected feed contributes evidence. Never forward raw failure details to /api/kpis. */
+function bookFeedCoverage(feed: unknown): "complete" | "partial" | null {
+  if (!isRecord(feed)) return null;
+  const { source, presence, complete, totalCount } = feed;
+  if (source !== "r2" && source !== "local" && source !== "local-fallback")
+    return null;
+  // Older builders recorded a successful R2 read without counts or completeness.
+  if (
+    presence === undefined &&
+    complete === undefined &&
+    totalCount === undefined
+  )
+    return source === "r2" ? "partial" : null;
+  if (!isRecord(presence)) return null;
+  const { status, recordCount } = presence;
+  if (typeof recordCount !== "number" || !Number.isSafeInteger(recordCount))
+    return null;
+  if (status === "VERIFIED_ZERO")
+    return complete === true && recordCount === 0 && totalCount === 0
+      ? "complete"
+      : null;
+  if (status !== "VERIFIED_DATA" || recordCount <= 0) return null;
+  if (
+    totalCount != null &&
+    (typeof totalCount !== "number" ||
+      !Number.isSafeInteger(totalCount) ||
+      totalCount < recordCount)
+  )
+    return null;
+  if (complete === true) return totalCount === recordCount ? "complete" : null;
+  return complete == null || complete === false ? "partial" : null;
 }
 
 /** Boundary parse for `data/customer-profiles.json`; `null` when the file is not that shape. */
@@ -306,6 +351,10 @@ export function readCustomerBookSummary(
     };
   };
   if (typeof file.summary !== "object" || file.summary === null) return null;
+  const feeds = file.source?.liveFeed;
+  const pending = bookFeedCoverage(isRecord(feeds) ? feeds.liveBets : null);
+  const ticker = bookFeedCoverage(isRecord(feeds) ? feeds.liveWagers : null);
+  const liveFeedBacked = pending !== null || ticker !== null;
   return {
     generatedAt: typeof file.generatedAt === "string" ? file.generatedAt : null,
     book:
@@ -316,9 +365,8 @@ export function readCustomerBookSummary(
     tickets: finite(file.summary.tickets),
     lifetimeNetUsd: finite(file.summary.lifetimeNetUsd),
     syntheticRowsExcluded: finite(file.source?.syntheticRowsExcluded),
-    liveFeedBacked:
-      typeof file.source?.liveFeed === "object" &&
-      file.source.liveFeed !== null &&
-      Object.keys(file.source.liveFeed as object).length > 0,
+    liveFeedBacked,
+    liveFeedPartial:
+      liveFeedBacked && (pending !== "complete" || ticker !== "complete"),
   };
 }

@@ -6,8 +6,8 @@
  * Bridges the active Fantasy402 live bet-ticker stream (`$HOME/4c-odds-intergration/probes/out13/f402-bets.jsonl`
  * and `f402-open-export.jsonl`) and the 88-section DOD6 v5.4 binary spine (`data/sportsdesk_unified_baseline_v54.dodbin`)
  * into `sportsdesk-ops`:
- *   1. Rebuilds `data/live-wagers.json` (`getBetTicker` window) and `data/live-bets.json` (`Report/Pending` open positions)
- *      plus `data/capture-health.json` so `/api/kpis`, `/api/live-bets`, and `/api/live-wagers` never go stale.
+ *   1. Rebuilds partial ticker and pending snapshots from the stream tail. Both retain the stream
+ *      file's modification time while `data/capture-health.json` records the job time.
  *   2. Tracks an incremental 10-minute watermark (`scratch/live-positions-watermark.json`) over `f402-bets.jsonl`
  *      to compute exact 10m / 1h / 24h / cumulative volume updates (deduplicating `ALERT` mirrors and `BLOCKED` rows).
  *   3. Summarizes open positions by Sport, Market/WagerType, Channel (`GSLIVE`, `GSBUILDER`, `Internet`), Top Sub-Agents,
@@ -60,8 +60,8 @@ import {
   type R2PublishResult,
 } from "../lib/live_positions_r2_publisher.ts";
 import {
-  betTickerFile,
   isTickerNoise,
+  replayTickerFile,
   toLiveWager,
   type LiveWager,
 } from "../lib/live_wagers.ts";
@@ -910,8 +910,11 @@ export async function runLivePositionsPulse(options?: {
     });
 
   // 1. Rebuild data/live-wagers.json from latest 300 raw rows in f402-bets.jsonl
-  const latestRawList = rawObjects.slice(-300).reverse();
-  const liveWagersPayload = betTickerFile({ LIST: latestRawList }, nowIso);
+  const liveWagersPayload = replayTickerFile(rawObjects, {
+    streamMtimeMs: streamStat.mtimeMs,
+    generatedAtIso: nowIso,
+  });
+  const { sourceStreamMtimeIso } = liveWagersPayload;
   const liveWagersPath = resolve(REPO_ROOT, "data/live-wagers.json");
   await Bun.write(
     liveWagersPath,
@@ -936,18 +939,24 @@ export async function runLivePositionsPulse(options?: {
   const pendingRows: PendingRow[] = recentOpenSlice.map(({ raw, wager }) =>
     toPendingRowFromLiveWager(raw, wager),
   );
-  const liveBetsArtifact = buildArtifact(pendingRows, {
-    operation: "/cloud/api/Report/Pending",
-    capturedAt: nowIso,
-    ...(hierarchyIndex !== undefined ? { hierarchyIndex } : {}),
-  });
+  const liveBetsArtifact = {
+    ...buildArtifact(pendingRows, {
+      operation: "/cloud/api/Report/Pending",
+      capturedAt: sourceStreamMtimeIso,
+      ...(hierarchyIndex !== undefined ? { hierarchyIndex } : {}),
+    }),
+    dataSource: liveWagersPayload.source,
+    partial: true,
+    sourceStreamMtimeIso,
+    generatedAtIso: nowIso,
+  };
   const liveBetsPath = resolve(REPO_ROOT, "data/live-bets.json");
   await Bun.write(
     liveBetsPath,
     `${JSON.stringify(liveBetsArtifact, null, 2)}\n`,
   );
 
-  // 3. Update data/capture-health.json so /api/kpis and freshness gates see fresh captures
+  // 3. Capture health tracks the local replay job. It has no upstream HTTP response.
   const healthPath = resolve(REPO_ROOT, CAPTURE_HEALTH_PATH);
   const prevHealth = await readCaptureHealth(healthPath);
   const liveBetsText = JSON.stringify(liveBetsArtifact);
@@ -964,14 +973,13 @@ export async function runLivePositionsPulse(options?: {
       finishedAt: nowIso,
       outcome: "captured",
       transport: "f402-live-stream-bridge",
-      httpStatus: 200,
+      httpStatus: null,
       rows: liveBetsArtifact.pendingCount,
       bytes: liveBetsText.length,
       bodySha256: sha256Hex(liveBetsText),
       artifactWritten: true,
       keptPreviousArtifact: false,
       error: null,
-      provenanceClass: "api",
     },
     {
       source: "getBetTicker",
@@ -981,14 +989,13 @@ export async function runLivePositionsPulse(options?: {
       finishedAt: nowIso,
       outcome: "captured",
       transport: "f402-live-stream-bridge",
-      httpStatus: 200,
-      rows: latestRawList.length,
+      httpStatus: null,
+      rows: liveWagersPayload.LIST.length,
       bytes: liveWagersText.length,
       bodySha256: sha256Hex(liveWagersText),
       artifactWritten: true,
       keptPreviousArtifact: false,
       error: null,
-      provenanceClass: "api",
     },
   ];
   const mergedHealth = mergeCaptureHealth(
@@ -1021,7 +1028,8 @@ export async function runLivePositionsPulse(options?: {
           liveWagersText,
           liveBetsText,
           captureHealthText: JSON.stringify(mergedHealth),
-          observedAtIso: nowIso,
+          observedAtIso: sourceStreamMtimeIso,
+          captureHealthObservedAtIso: mergedHealth.updatedAt,
           schemaVersions: {
             liveWagers: liveWagersPayload.schemaVersion,
             liveBets: liveBetsArtifact.schemaVersion,
@@ -1126,7 +1134,7 @@ export async function runLivePositionsPulse(options?: {
     schedule,
     sourceStreamPath: betsJsonlPath,
     sourceStreamBytes: streamStat.size,
-    sourceStreamMtimeIso: new Date(streamStat.mtimeMs).toISOString(),
+    sourceStreamMtimeIso,
     dodSpine: dodSpineHeader,
     cumulative: {
       rawRows: watermark.cumulativeRawRows,
@@ -1168,7 +1176,7 @@ export async function runLivePositionsPulse(options?: {
     },
     artifactsSynced: {
       liveWagersPath: "data/live-wagers.json",
-      liveWagersCount: latestRawList.length,
+      liveWagersCount: liveWagersPayload.LIST.length,
       liveBetsPath: "data/live-bets.json",
       liveBetsCount: liveBetsArtifact.pendingCount,
       captureHealthPath: CAPTURE_HEALTH_PATH,

@@ -1574,6 +1574,203 @@ function parseJson(text) {
   }
 }
 
+// This plugin also runs standalone in Electron. Mirror inspectR2Report's
+// coverage rules here for the two on-disk producer formats.
+function readTickerCapture(repoPath, pending) {
+  const path = pending ? "data/live-bets.json" : "data/live-wagers.json";
+  const absolute = repoPath + "/" + path;
+  const stats = statFile(absolute);
+  const data = parseJson(readText(absolute)).value;
+  const invalid = {
+    available: false,
+    reason: stats.exists ? "ticker_unparseable" : "ticker_missing",
+    message: "Missing or inconsistent capture. Report counts are unavailable.",
+    source: { path, ...stats },
+  };
+  const record = (v) =>
+    v !== null && typeof v === "object" && !Array.isArray(v);
+  if (!record(data) || (data._meta !== undefined && !record(data._meta)))
+    return invalid;
+  const meta = data._meta ?? {};
+  const rows = pending ? data.games : data.LIST;
+  if (
+    !Array.isArray(rows) ||
+    !rows.every((row) => record(row) && Object.keys(row).length > 0) ||
+    (pending ? data.rows : data.wagers) != null ||
+    data.error ||
+    data.ok === false ||
+    data.success === false ||
+    data.live === false ||
+    meta.live === false ||
+    (data.e != null && data.e !== 0 && data.e !== "0") ||
+    [
+      meta.live,
+      data.live,
+      meta.complete,
+      meta.partial,
+      data.partial,
+      data.complete,
+    ].some((v) => v !== undefined && typeof v !== "boolean")
+  )
+    return invalid;
+
+  const direct =
+    !pending &&
+    data.schemaVersion === 1 &&
+    data.partial === false &&
+    typeof data.observedAt === "string" &&
+    Number.isFinite(Date.parse(data.observedAt)) &&
+    data.source === "live:/cloud/api/Manager/getBetTicker@" + data.observedAt;
+  const full = meta.complete === true || direct;
+  const partial =
+    meta.complete === false ||
+    meta.partial === true ||
+    data.partial === true ||
+    data.complete === false;
+  const total = meta.totalCount;
+  const claimsFull = full || data.complete === true;
+  if (
+    (rows.length === 0 && !full) ||
+    (claimsFull && partial) ||
+    (pending &&
+      data.pendingCount !== undefined &&
+      data.pendingCount !== rows.length) ||
+    (meta.returnedCount !== undefined && meta.returnedCount !== rows.length) ||
+    (total !== undefined &&
+      (!Number.isSafeInteger(total) ||
+        total < rows.length ||
+        (claimsFull && total !== rows.length)))
+  )
+    return invalid;
+
+  const complete = full ? true : partial || total > rows.length ? false : null;
+  const stamp = pending ? data.capturedAt : data.observedAt;
+  const replay =
+    typeof stamp === "string" &&
+    data.sourceStreamMtimeIso === stamp &&
+    (pending ? data.dataSource : data.source) ===
+      "capture:replay:f402-bets.jsonl@" + stamp;
+  return {
+    available: true,
+    data,
+    rows,
+    stats: {
+      ...stats,
+      replay,
+      ...(replay
+        ? {
+            sourceStreamMtimeIso: stamp,
+            generatedAtIso: data.generatedAtIso ?? null,
+          }
+        : {}),
+      complete,
+      totalCount: total ?? (full ? rows.length : null),
+    },
+  };
+}
+
+function sumTickerCents(rows, key) {
+  let sum = 0;
+  for (const row of rows) {
+    const raw = row[key];
+    // Check the fractional digits before Number can round a sub-cent amount.
+    const value =
+      typeof raw === "string" && /^[+-]?\d+(?:\.0+)?$/.test(raw.trim())
+        ? Number(raw)
+        : raw;
+    if (
+      !Number.isSafeInteger(value) ||
+      value < 0 ||
+      !Number.isSafeInteger(sum + value)
+    )
+      return null;
+    sum += value;
+  }
+  return sum;
+}
+
+// Ticket numbers are opaque. Fold the case of customer and writer aliases only.
+function tickerIdentity(row, aliases, fold = false) {
+  let id = null;
+  for (const name of aliases) {
+    const value = row[name];
+    if (value == null) continue;
+    if (
+      typeof value !== "string" &&
+      !(Number.isSafeInteger(value) && value > 0)
+    )
+      return null;
+    const text = String(value).trim();
+    const next = fold ? text.toUpperCase() : text;
+    if (!next || /^0+$/.test(next) || (id !== null && next !== id)) return null;
+    id = next;
+  }
+  return id;
+}
+
+function measureTickerOverlap(pending, ticker) {
+  const unavailable = (reason) => ({
+    measured: false,
+    reason,
+    keys: null,
+    shareOfPending: null,
+    shareOfTicker: null,
+    note: "Ticket overlap could not be verified for these captures.",
+  });
+  if (!pending.available || !ticker.available)
+    return unavailable(pending.reason ?? ticker.reason);
+  const customer = (row) =>
+    tickerIdentity(
+      row,
+      ["customerID", "CustomerID", "customerId", "CustomerId"],
+      true,
+    );
+  const owners = new Map();
+  for (const row of pending.rows) {
+    const key = tickerIdentity(row, [
+      "ticketNumber",
+      "ticket_number",
+      "TicketNumber",
+    ]);
+    if (!key) return unavailable("ticket_identity_unavailable");
+    const owner = customer(row);
+    owners.set(
+      key,
+      owners.has(key) && owners.get(key) !== owner ? null : owner,
+    );
+  }
+  const seen = new Map();
+  let keys = 0;
+  for (const row of ticker.rows) {
+    const key = tickerIdentity(row, ["WagerNumber", "wagerNumber"]);
+    if (!key) return unavailable("ticket_identity_unavailable");
+    const writer = tickerIdentity(row, ["TicketWriter", "ticketWriter"], true);
+    const live = writer === "GSLIVE";
+    if (owners.has(key)) {
+      if (
+        (!writer && (row.TicketWriter != null || row.ticketWriter != null)) ||
+        (live &&
+          (!owners.get(key) ||
+            owners.get(key) !== customer(row) ||
+            seen.has(key))) ||
+        seen.get(key) === true
+      )
+        return unavailable("ERR_SD_JOIN_CUSTOMER_CONFLICT");
+      if (!seen.has(key)) keys++;
+    }
+    seen.set(key, live);
+  }
+  return {
+    measured: true,
+    keys,
+    shareOfPending: owners.size ? keys / owners.size : null,
+    shareOfTicker: seen.size ? keys / seen.size : null,
+    note: keys
+      ? "The captures share ticket numbers. Sample totals can differ."
+      : "No shared ticket numbers in these captures.",
+  };
+}
+
 /**
  * Trim a captured stream for transport.
  *
@@ -2263,6 +2460,8 @@ function loadWagersArtifact(absolute, staleAfterMinutes) {
     ageMinutes: stats.ageMinutes,
     stale:
       stats.ageMinutes === null ? null : stats.ageMinutes > staleAfterMinutes,
+    captureAgeMinutes: null,
+    captureStale: null,
     bytes: stats.bytes,
     schemaVersion: null,
     note: "Snapshot artifact on disk; not a live feed.",
@@ -2320,16 +2519,49 @@ function loadWagersArtifact(absolute, staleAfterMinutes) {
   if (typeof value.moneyScope !== "string") missingFields.push("moneyScope");
   if (!Array.isArray(value.notes)) missingFields.push("notes");
   if (missingFields.length === 0) {
+    const { legs, wagers } = value.totals;
+    const validCount = (value) => Number.isSafeInteger(value) && value >= 0;
+    if (!validCount(legs)) missingFields.push("totals.legs");
+    if (wagers !== null && (!validCount(wagers) || wagers > legs)) {
+      missingFields.push("totals.wagers");
+    }
+    if (
+      value.identity.distinctWagers !== undefined &&
+      value.identity.distinctWagers !== wagers
+    ) {
+      missingFields.push("identity.distinctWagers");
+    }
+    const labels = new Set();
+    let totalLegs = 0;
+    let ticketMemberships = 0;
     for (let index = 0; index < value.states.length; index += 1) {
       const row = value.states[index];
       if (
         typeof row !== "object" ||
         row === null ||
-        typeof row.state !== "string"
+        typeof row.state !== "string" ||
+        !row.state.trim() ||
+        labels.has(row.state) ||
+        !validCount(row.legs) ||
+        (wagers === null
+          ? row.wagers !== null
+          : !validCount(row.wagers) ||
+            row.wagers > row.legs ||
+            row.wagers > wagers)
       ) {
         missingFields.push(`states[${index}]`);
         break;
       }
+      labels.add(row.state);
+      totalLegs += row.legs;
+      ticketMemberships += row.wagers ?? 0;
+    }
+    // A ticket can belong to several states. Only the leg count is additive.
+    if (
+      missingFields.length === 0 &&
+      (totalLegs !== legs || (wagers !== null && wagers > ticketMemberships))
+    ) {
+      missingFields.push("states");
     }
   }
   if (missingFields.length > 0) {
@@ -2343,6 +2575,16 @@ function loadWagersArtifact(absolute, staleAfterMinutes) {
         `${missingFields.join(", ")} ${missingFields.length === 1 ? "is" : "are"} missing or malformed. ` +
         "This is NOT an empty table — the contract is not satisfied.",
     };
+  }
+  // Copying a snapshot changes file freshness, never the original capture time.
+  const capturedAt = value.source.capturedAt;
+  if (value.source.kind === "live-ajax.php" && typeof capturedAt === "string") {
+    const elapsed = Date.now() - Date.parse(capturedAt);
+    if (Number.isFinite(elapsed) && elapsed >= 0) {
+      const minutes = Math.round(elapsed / 60_000);
+      source.captureAgeMinutes = minutes;
+      source.captureStale = minutes > staleAfterMinutes;
+    }
   }
   return { ok: true, value, source };
 }
@@ -5892,19 +6134,15 @@ export function apply(ctx, config) {
     defineReadTool({
       name: "sportsdesk_ticker",
       description:
-        'Read-only, derived view of the bet ticker: "pending" (data/live-bets.json — the ' +
-        "captured /Report/Pending snapshot: pending count, summed wagered/to-win, by sport, " +
-        'sub-sport and wager type, plus the game rows) and "wagers" (data/live-wagers.json — ' +
-        "the clipboard ticker rows: count, summed amount/to-win, by agent and wager type). " +
-        "Every number is summed at call time; the answer carries the file's capturedAt/observedAt " +
-        "and age, because a ticker is a point-in-time sample, not a live feed. Filters: agentId, " +
-        "sport, subSport (pending only). limit caps each returned list.",
+        "Read LinePros / SportsWidgets captures. Pending and wagers summarize the selected rows in cents. " +
+        "Reconcile compares distinct ticket numbers across both full captures regardless of filters, verifies GSLive customers and reports unavailable when evidence is missing. " +
+        "Overlap is independent of settlement. The limit caps returned lists only.",
       parameters: {
         type: "object",
         properties: {
           report: {
             type: "string",
-            description: "One of: pending, wagers.",
+            description: "One of: pending, wagers, reconcile.",
           },
           agentId: {
             type: "string",
@@ -5953,27 +6191,12 @@ export function apply(ctx, config) {
         }
         const filter = (value) =>
           typeof value === "string" && value !== "" ? value.toUpperCase() : "";
+        const pending = readTickerCapture(repoPath, true);
+        const ticker = readTickerCapture(repoPath, false);
+        const match = measureTickerOverlap(pending, ticker);
         if (request.report === "pending") {
-          const absolute = `${repoPath}/data/live-bets.json`;
-          const stats = statFile(absolute);
-          const parsed = parseJson(readText(absolute));
-          if (
-            !stats.exists ||
-            !parsed.ok ||
-            typeof parsed.value !== "object" ||
-            parsed.value === null
-          ) {
-            return {
-              available: false,
-              reason: stats.exists ? "ticker_unparseable" : "ticker_missing",
-              message: stats.exists
-                ? `${absolute} exists but is not a JSON object. This is NOT an empty ticker.`
-                : `${absolute} does not exist. This is NOT an empty ticker — no capture has run.`,
-              source: { path: "data/live-bets.json", ...stats },
-            };
-          }
-          const data = parsed.value;
-          const games = Array.isArray(data.games) ? data.games : [];
+          if (!pending.available) return pending;
+          const { data, stats, rows: games } = pending;
           const wantedAgent = filter(request.agentId);
           const wantedSport = filter(request.sport);
           const wantedSub = filter(request.subSport);
@@ -5986,63 +6209,37 @@ export function apply(ctx, config) {
               (wantedSub === "" ||
                 String(game?.subSport ?? "").toUpperCase() === wantedSub),
           );
-          const sum = (key) =>
-            filtered.reduce((total, game) => {
-              const value = Number(game?.[key]);
-              return total + (Number.isFinite(value) ? value : 0);
-            }, 0);
+          const sum = (key) => sumTickerCents(filtered, key);
           const agentList = Array.isArray(data.agents?.agents)
             ? data.agents.agents
             : [];
-          // The clipboard ticker shares ticket ids with this feed when both captures are
-          // contemporaneous (measured 221/250 on the 2026-11-04 capture). The relationship is
-          // MEASURED per capture, not asserted: a stale or missing ticker is its own state, and
-          // the note never claims disjointness the two files do not show.
-          const tickerAbsolute = `${repoPath}/data/live-wagers.json`;
-          const tickerParsed = parseJson(readText(tickerAbsolute));
-          const tickerList =
-            tickerParsed.ok && Array.isArray(tickerParsed.value?.LIST)
-              ? tickerParsed.value.LIST
-              : [];
-          const tickerKeys = new Set(
-            tickerList
-              .map((wager) => String(wager?.WagerNumber ?? ""))
-              .filter((key) => key !== ""),
-          );
-          const gameKeys = games
-            .map((game) => String(game?.ticketNumber ?? ""))
-            .filter((key) => key !== "");
-          const tickerOverlapKeys = gameKeys.filter((key) =>
-            tickerKeys.has(key),
-          ).length;
-          const tickerOverlapShare =
-            gameKeys.length === 0 ? null : tickerOverlapKeys / gameKeys.length;
-          const scopeNote =
-            tickerKeys.size === 0
-              ? "Agent /Report/Pending snapshot; the clipboard ticker capture is missing or empty, so ticket overlap cannot be measured. That is not a measured zero."
-              : tickerOverlapKeys === 0
-                ? `Agent /Report/Pending snapshot; measured 0 of ${gameKeys.length} pending ticket ids in the current clipboard ticker (${tickerKeys.size} rows). The feeds are disjoint in this capture.`
-                : `Agent /Report/Pending snapshot; measured ${tickerOverlapKeys} of ${gameKeys.length} pending ticket ids also appear in the current clipboard ticker (${tickerKeys.size} rows). The feeds describe the same wager stream from two screens; the pending report is agent-scoped and the ticker is a sample, so totals need not agree.`;
           return {
             available: true,
             ok: true,
             report: request.report,
-            scope: "agent-pending-report",
-            scopeNote,
+            scope: stats.replay
+              ? "pending-stream-replay"
+              : "agent-pending-report",
+            scopeNote: match.note,
             tickerOverlap: {
-              keys: tickerOverlapKeys,
-              shareOfPending: tickerOverlapShare,
-              tickerRows: tickerList.length,
-              measured: tickerKeys.size > 0,
+              keys: match.keys,
+              shareOfPending: match.shareOfPending,
+              tickerRows: ticker.rows?.length ?? null,
+              measured: match.measured,
+              reason: match.reason,
             },
             capturedAt: data.capturedAt ?? null,
             ageMinutes: stats.ageMinutes,
             source: {
               path: "data/live-bets.json",
-              role: "Captured /Report/Pending snapshot.",
+              role: stats.replay
+                ? "Pending positions derived from the bounded stream."
+                : "Captured /Report/Pending snapshot.",
               ...stats,
               capturedAt: data.capturedAt ?? null,
-              note: "Point-in-time capture, not a live feed.",
+              note: stats.replay
+                ? "Capture time uses the source file modification time."
+                : "Point-in-time capture.",
             },
             pendingCount: data.pendingCount ?? null,
             returnedGames: filtered.length,
@@ -6079,107 +6276,59 @@ export function apply(ctx, config) {
           };
         }
         if (request.report === "reconcile") {
-          const pendingPath = `${repoPath}/data/live-bets.json`;
-          const wagersPath = `${repoPath}/data/live-wagers.json`;
-          const pStats = statFile(pendingPath);
-          const wStats = statFile(wagersPath);
-          const pParsed = parseJson(readText(pendingPath));
-          const wParsed = parseJson(readText(wagersPath));
-          const pGames =
-            pParsed.ok && Array.isArray(pParsed.value?.games)
-              ? pParsed.value.games
-              : [];
-          const wList =
-            wParsed.ok && Array.isArray(wParsed.value?.LIST)
-              ? wParsed.value.LIST
-              : [];
-          const sumNum = (rows, key) =>
-            rows.reduce((total, row) => {
-              const value = Number(row?.[key]);
-              return total + (Number.isFinite(value) ? value : 0);
-            }, 0);
-          const pendingWagered = sumNum(pGames, "wagered");
-          const wagersWagered = sumNum(wList, "AmountWagered");
-          const pendingKeys = new Set(
-            pGames.map((game) => String(game?.ticketNumber ?? "")),
-          );
-          const wagerKeys = new Set(
-            wList.map((wager) => String(wager?.WagerNumber ?? "")),
-          );
-          let overlap = 0;
-          for (const key of pendingKeys) {
-            if (key !== "" && wagerKeys.has(key)) overlap += 1;
-          }
-          const pendingKeysCount = [...pendingKeys].filter(
-            (key) => key !== "",
-          ).length;
-          const overlapShare =
-            pendingKeysCount === 0 ? null : overlap / pendingKeysCount;
-          const measuredBothSides =
-            pStats.exists && wStats.exists && pendingKeysCount > 0;
-          const scope = overlap > 0 ? "overlapping" : "disjoint";
-          const note =
-            overlap > 0
-              ? `The two feeds are NOT disjoint in this capture: measured ${overlap} of ${pendingKeysCount} pending ticket ids also appear as ticker WagerNumbers. They describe the same wager stream from two screens (pending is agent-scoped, the ticker is a sample), so ticket ids may be matched while totals need not agree.`
-              : measuredBothSides
-                ? `Measured 0 of ${pendingKeysCount} pending ticket ids as ticker WagerNumbers in this capture: the feeds are disjoint here. A later contemporaneous capture may measure overlap; the scope is re-derived per capture.`
-                : "At least one capture is missing, so overlap cannot be measured. That is not a measured zero; do not treat the feeds as disjoint until both files are present.";
-          return {
-            available: true,
-            ok: true,
+          const scope = !match.measured
+            ? "unavailable"
+            : match.keys
+              ? "overlapping"
+              : "disjoint";
+          const result = {
+            available: match.measured,
+            ok: match.measured,
             report: request.report,
             scope,
             verdict: scope,
-            note,
-            overlapShare,
-            measured: measuredBothSides,
+            note: match.note,
+            reason: match.reason,
+            overlapShare: match.shareOfPending,
+            measured: match.measured,
+            overlapKeys: match.keys,
+          };
+          if (!match.measured) return result;
+          const pendingWagered = sumTickerCents(pending.rows, "wagered");
+          const wagersWagered = sumTickerCents(ticker.rows, "AmountWagered");
+          const capturedAt = pending.data.capturedAt ?? null;
+          const observedAt = ticker.data.observedAt ?? null;
+          const gap =
+            typeof capturedAt === "string" && typeof observedAt === "string"
+              ? Math.abs(Date.parse(capturedAt) - Date.parse(observedAt))
+              : NaN;
+          return {
+            ...result,
             pending: {
-              capturedAt: pParsed.ok
-                ? (pParsed.value?.capturedAt ?? null)
-                : null,
-              ageMinutes: pStats.ageMinutes,
-              tickets: pGames.length,
+              capturedAt,
+              ageMinutes: pending.stats.ageMinutes,
+              complete: pending.stats.complete,
+              tickets: pending.rows.length,
               wagered: pendingWagered,
-              toWin: sumNum(pGames, "toWin"),
+              toWin: sumTickerCents(pending.rows, "toWin"),
             },
             wagers: {
-              observedAt: wParsed.ok
-                ? (wParsed.value?.observedAt ?? null)
-                : null,
-              ageMinutes: wStats.ageMinutes,
-              tickets: wList.length,
+              observedAt,
+              ageMinutes: ticker.stats.ageMinutes,
+              complete: ticker.stats.complete,
+              tickets: ticker.rows.length,
               wagered: wagersWagered,
-              toWin: sumNum(wList, "ToWinAmount"),
+              toWin: sumTickerCents(ticker.rows, "ToWinAmount"),
             },
-            overlapKeys: overlap,
             magnitudeGapWagered:
-              wagersWagered === 0 ? null : pendingWagered / wagersWagered,
-            captureGapMinutes:
-              pStats.ageMinutes === null || wStats.ageMinutes === null
-                ? null
-                : Math.abs(pStats.ageMinutes - wStats.ageMinutes),
+              pendingWagered !== null && wagersWagered
+                ? pendingWagered / wagersWagered
+                : null,
+            captureGapMinutes: Number.isFinite(gap) ? gap / 60000 : null,
           };
         }
-        const absolute = `${repoPath}/data/live-wagers.json`;
-        const stats = statFile(absolute);
-        const parsed = parseJson(readText(absolute));
-        if (
-          !stats.exists ||
-          !parsed.ok ||
-          typeof parsed.value !== "object" ||
-          parsed.value === null
-        ) {
-          return {
-            available: false,
-            reason: stats.exists ? "ticker_unparseable" : "ticker_missing",
-            message: stats.exists
-              ? `${absolute} exists but is not a JSON object. This is NOT an empty ticker.`
-              : `${absolute} does not exist. This is NOT an empty ticker — no ticker rows were pasted.`,
-            source: { path: "data/live-wagers.json", ...stats },
-          };
-        }
-        const data = parsed.value;
-        const list = Array.isArray(data.LIST) ? data.LIST : [];
+        if (!ticker.available) return ticker;
+        const { data, stats, rows: list } = ticker;
         const wantedAgent = filter(request.agentId);
         const wantedSport = filter(request.sport);
         let parseWarnings = 0;
@@ -6198,50 +6347,21 @@ export function apply(ctx, config) {
             (wantedSport === "" ||
               (wager.sport ?? "").toUpperCase() === wantedSport),
         );
-        const sum = (key) =>
-          filtered.reduce((total, wager) => {
-            const value = Number(wager?.[key]);
-            return total + (Number.isFinite(value) ? value : 0);
-          }, 0);
-        // Overlap with the pending capture is measured, never asserted (see the reconcile
-        // report): contemporaneous captures share ticket ids on the 2026-11-04 data.
-        const pendingParsed = parseJson(
-          readText(`${repoPath}/data/live-bets.json`),
-        );
-        const pendingGames =
-          pendingParsed.ok && Array.isArray(pendingParsed.value?.games)
-            ? pendingParsed.value.games
-            : [];
-        const pendingTicketKeys = new Set(
-          pendingGames
-            .map((game) => String(game?.ticketNumber ?? ""))
-            .filter((key) => key !== ""),
-        );
-        const wagerKeys = list
-          .map((wager) => String(wager?.WagerNumber ?? ""))
-          .filter((key) => key !== "");
-        const pendingOverlapKeys = wagerKeys.filter((key) =>
-          pendingTicketKeys.has(key),
-        ).length;
-        const pendingOverlapShare =
-          wagerKeys.length === 0 ? null : pendingOverlapKeys / wagerKeys.length;
-        const scopeNote =
-          pendingTicketKeys.size === 0
-            ? "Clipboard paste sample; the agent /Report/Pending capture is missing or empty, so ticket overlap cannot be measured. That is not a measured zero."
-            : pendingOverlapKeys === 0
-              ? `Clipboard paste sample; measured 0 of ${wagerKeys.length} ticker wager ids in the current pending capture (${pendingTicketKeys.size} tickets). Disjoint in this capture.`
-              : `Clipboard paste sample; measured ${pendingOverlapKeys} of ${wagerKeys.length} ticker wager ids in the current pending capture (${pendingTicketKeys.size} tickets). The feeds describe the same wager stream from two screens; the ticker is a sample and the pending report is agent-scoped, so totals need not agree.`;
+        const sum = (key) => sumTickerCents(filtered, key);
         return {
           available: true,
           ok: true,
           report: request.report,
-          scope: "clipboard-ticker-sample",
-          scopeNote,
+          scope: stats.replay
+            ? "ticker-stream-replay"
+            : "clipboard-ticker-sample",
+          scopeNote: match.note,
           pendingOverlap: {
-            keys: pendingOverlapKeys,
-            shareOfTicker: pendingOverlapShare,
-            pendingTickets: pendingGames.length,
-            measured: pendingTicketKeys.size > 0,
+            keys: match.keys,
+            shareOfTicker: match.shareOfTicker,
+            pendingTickets: pending.rows?.length ?? null,
+            measured: match.measured,
+            reason: match.reason,
           },
           observedAt: data.observedAt ?? null,
           ageMinutes: stats.ageMinutes,
@@ -6256,11 +6376,15 @@ export function apply(ctx, config) {
           wagerTypeLegend: TICKER_WAGER_TYPE_FACTS,
           source: {
             path: "data/live-wagers.json",
-            role: "Clipboard bet-ticker rows.",
+            role: stats.replay
+              ? "Bounded ticker replay."
+              : "Captured bet-ticker rows.",
             ...stats,
             observedAt: data.observedAt ?? null,
             partial: data.partial ?? null,
-            note: "Point-in-time sample, not a live feed.",
+            note: stats.replay
+              ? "Observation time uses the source file modification time."
+              : "Point-in-time sample.",
           },
           returnedWagers: filtered.length,
           totalWagers: list.length,

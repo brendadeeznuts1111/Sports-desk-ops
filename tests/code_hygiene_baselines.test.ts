@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   buildBaseline,
   compareRatchetBaseline,
-  HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH,
-  LOOPBACK_LITERALS_BASELINE_PATH,
-  RAW_STRING_ID_FIELDS_BASELINE_PATH,
-  type RatchetBaseline,
   scanHandwrittenVenueUnions,
   scanHardcodedLoopbackLiterals,
   scanRawStringIdFields,
-  scanRepoHygieneMetrics,
   scanUnknownCasts,
-  UNKNOWN_CAST_BASELINE_PATH,
 } from "../scripts/check_code_hygiene_baselines.ts";
 
 describe("code hygiene baseline scanners (unit)", () => {
@@ -100,56 +93,4 @@ describe("code hygiene baseline scanners (unit)", () => {
     expect(newFile.ok).toBe(false);
     expect(newFile.regressions[0]).toContain("lib/c.ts");
   });
-});
-
-describe("code hygiene baselines (repo-wide ratchet)", () => {
-  test("committed hygiene baselines pass with zero regressions", () => {
-    const unknownBaseline = JSON.parse(
-      readFileSync(UNKNOWN_CAST_BASELINE_PATH, "utf8"),
-    ) as RatchetBaseline;
-    const loopbackBaseline = JSON.parse(
-      readFileSync(LOOPBACK_LITERALS_BASELINE_PATH, "utf8"),
-    ) as RatchetBaseline;
-    const rawIdBaseline = JSON.parse(
-      readFileSync(RAW_STRING_ID_FIELDS_BASELINE_PATH, "utf8"),
-    ) as RatchetBaseline;
-    const venueUnionBaseline = JSON.parse(
-      readFileSync(HANDWRITTEN_VENUE_UNIONS_BASELINE_PATH, "utf8"),
-    ) as RatchetBaseline;
-
-    expect(unknownBaseline.schemaVersion).toBe(1);
-    expect(unknownBaseline.metric).toBe("as-unknown-as");
-    expect(loopbackBaseline.schemaVersion).toBe(1);
-    expect(loopbackBaseline.metric).toBe("hardcoded-loopback-literals");
-    expect(rawIdBaseline.schemaVersion).toBe(1);
-    expect(rawIdBaseline.metric).toBe("raw-string-id-fields");
-    expect(venueUnionBaseline.schemaVersion).toBe(1);
-    expect(venueUnionBaseline.metric).toBe("handwritten-venue-unions");
-
-    const {
-      unknownCasts,
-      loopbackLiterals,
-      rawStringIdFields,
-      handwrittenVenueUnions,
-    } = scanRepoHygieneMetrics();
-    const unknownDiff = compareRatchetBaseline(unknownBaseline, unknownCasts);
-    const loopbackDiff = compareRatchetBaseline(
-      loopbackBaseline,
-      loopbackLiterals,
-    );
-    const rawIdDiff = compareRatchetBaseline(rawIdBaseline, rawStringIdFields);
-    const venueUnionDiff = compareRatchetBaseline(
-      venueUnionBaseline,
-      handwrittenVenueUnions,
-    );
-
-    expect(unknownDiff.regressions).toEqual([]);
-    expect(unknownDiff.ok).toBe(true);
-    expect(loopbackDiff.regressions).toEqual([]);
-    expect(loopbackDiff.ok).toBe(true);
-    expect(rawIdDiff.regressions).toEqual([]);
-    expect(rawIdDiff.ok).toBe(true);
-    expect(venueUnionDiff.regressions).toEqual([]);
-    expect(venueUnionDiff.ok).toBe(true);
-  }, 30_000);
 });
