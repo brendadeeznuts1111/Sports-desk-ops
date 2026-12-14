@@ -66,6 +66,8 @@ declare module "bun" {
     readonly F402_BEARER_TOKEN?: string;
     readonly F402_WEBVIEW_PROFILE?: string;
     readonly F402_REPLAY_PROXY_URL?: string;
+    /** Shared auth token for the replay proxy (see lib/secret_manifest.ts). */
+    readonly F402_REPLAY_PROXY_TOKEN?: string;
     /** document-proxy origin (default `http://127.0.0.1:3100`); plain http only on loopback. */
     readonly DOCPROXY_BASE_URL?: string;
     /** document-proxy app Bearer for `/api/f402/*`; wins over `F402_API_TOKEN`. */
