@@ -1775,8 +1775,14 @@ await checkAsync(
       pending.wagered === expectedWagered,
       `wagered ${pending.wagered} != source ${expectedWagered}`,
     );
+    const isReplay = (capture) =>
+      capture._meta?.producer === "live_positions_cron" ||
+      capture.sourceStreamMtimeIso !== undefined;
     assert(
-      pending.scope === "agent-pending-report",
+      pending.scope ===
+        (isReplay(pendingSource)
+          ? "pending-stream-replay"
+          : "agent-pending-report"),
       `pending scope ${pending.scope}`,
     );
     assert(
@@ -1806,7 +1812,10 @@ await checkAsync(
       `wagered ${wagers.wagered} != source ${expectedAmount}`,
     );
     assert(
-      wagers.scope === "clipboard-ticker-sample",
+      wagers.scope ===
+        (isReplay(wagersSource)
+          ? "ticker-stream-replay"
+          : "clipboard-ticker-sample"),
       `wagers scope ${wagers.scope}`,
     );
     // The ticker capture rotates between verifier runs, so an absolute "0 warnings" assertion
@@ -1845,6 +1854,12 @@ await checkAsync(
     );
 
     const reconcile = await tool.execute({ report: "reconcile" });
+    if (isReplay(pendingSource) && isReplay(wagersSource)) {
+      assert(
+        reconcile.lineage === "shared_ticker_replay",
+        "reconciliation lost the shared ticker source",
+      );
+    }
     // The relationship between the two captures is MEASURED, not asserted: the fresh
     // 2026-11-04 captures share 221 of 250 pending ticket ids with the ticker. Derive the
     // expected overlap from the sources and require the tool to report exactly that.

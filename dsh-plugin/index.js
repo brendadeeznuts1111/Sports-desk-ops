@@ -1645,11 +1645,29 @@ function readTickerCapture(repoPath, pending) {
 
   const complete = full ? true : partial || total > rows.length ? false : null;
   const stamp = pending ? data.capturedAt : data.observedAt;
-  const replay =
-    typeof stamp === "string" &&
-    data.sourceStreamMtimeIso === stamp &&
-    (pending ? data.dataSource : data.source) ===
-      "capture:replay:f402-bets.jsonl@" + stamp;
+  const label = pending ? data.dataSource : data.source;
+  const prefix = "capture:replay:f402-bets.jsonl@";
+  const stamped = typeof label === "string" && label.startsWith(prefix);
+  if (
+    ((typeof label === "string" && label.startsWith("capture:replay:")) ||
+      data.sourceStreamMtimeIso !== undefined) &&
+    (!stamped ||
+      typeof stamp !== "string" ||
+      !Number.isFinite(Date.parse(stamp)) ||
+      data.sourceStreamMtimeIso !== stamp ||
+      label !== prefix + stamp)
+  )
+    return invalid;
+  // Older cron output reused the endpoint labels and wrote job time into
+  // both clocks. Only its producer metadata identifies the underlying tape.
+  const legacy = meta.producer === "live_positions_cron" && !stamped;
+  if (
+    legacy &&
+    meta.source !== "f402-bets.jsonl" &&
+    meta.source !== "f402-bets.jsonl (24h open window)"
+  )
+    return invalid;
+  const replay = stamped || legacy;
   return {
     available: true,
     data,
@@ -1659,8 +1677,10 @@ function readTickerCapture(repoPath, pending) {
       replay,
       ...(replay
         ? {
-            sourceStreamMtimeIso: stamp,
-            generatedAtIso: data.generatedAtIso ?? null,
+            sourceStreamMtimeIso: stamped ? stamp : null,
+            generatedAtIso: stamped
+              ? (data.generatedAtIso ?? null)
+              : (stamp ?? null),
           }
         : {}),
       complete,
@@ -1709,7 +1729,13 @@ function tickerIdentity(row, aliases, fold = false) {
 }
 
 function measureTickerOverlap(pending, ticker) {
+  const lineage = pending.stats?.replay
+    ? ticker.stats?.replay
+      ? "shared_ticker_replay"
+      : "pending_ticker_replay"
+    : "unverified";
   const unavailable = (reason) => ({
+    lineage,
     measured: false,
     reason,
     keys: null,
@@ -1760,14 +1786,22 @@ function measureTickerOverlap(pending, ticker) {
     }
     seen.set(key, live);
   }
+  const evidenceNote =
+    lineage === "shared_ticker_replay"
+      ? "Both samples come from the same ticker. They cannot independently verify pending status."
+      : lineage === "pending_ticker_replay"
+        ? "The pending sample comes from the ticker and cannot independently verify pending status."
+        : "Ticket overlap alone cannot establish pending status.";
   return {
+    lineage,
     measured: true,
     keys,
     shareOfPending: owners.size ? keys / owners.size : null,
     shareOfTicker: seen.size ? keys / seen.size : null,
-    note: keys
-      ? "The captures share ticket numbers. Sample totals can differ."
-      : "No shared ticket numbers in these captures.",
+    note:
+      (keys
+        ? "The captures share ticket numbers. Sample totals can differ. "
+        : "No shared ticket numbers in these captures. ") + evidenceNote,
   };
 }
 
@@ -6136,7 +6170,7 @@ export function apply(ctx, config) {
       description:
         "Read LinePros / SportsWidgets captures. Pending and wagers summarize the selected rows in cents. " +
         "Reconcile compares distinct ticket numbers across both full captures regardless of filters, verifies GSLive customers and reports unavailable when evidence is missing. " +
-        "Overlap is independent of settlement. The limit caps returned lists only.",
+        "Check lineage for shared ticker replays. Overlap alone cannot verify pending status or settlement. The limit caps returned lists only.",
       parameters: {
         type: "object",
         properties: {
@@ -6222,6 +6256,7 @@ export function apply(ctx, config) {
               : "agent-pending-report",
             scopeNote: match.note,
             tickerOverlap: {
+              lineage: match.lineage,
               keys: match.keys,
               shareOfPending: match.shareOfPending,
               tickerRows: ticker.rows?.length ?? null,
@@ -6237,9 +6272,11 @@ export function apply(ctx, config) {
                 : "Captured /Report/Pending snapshot.",
               ...stats,
               capturedAt: data.capturedAt ?? null,
-              note: stats.replay
+              note: stats.sourceStreamMtimeIso
                 ? "Capture time uses the source file modification time."
-                : "Point-in-time capture.",
+                : stats.replay
+                  ? "Capture time dates the replay job. Stream time is unknown."
+                  : "Point-in-time capture.",
             },
             pendingCount: data.pendingCount ?? null,
             returnedGames: filtered.length,
@@ -6287,6 +6324,7 @@ export function apply(ctx, config) {
             report: request.report,
             scope,
             verdict: scope,
+            lineage: match.lineage,
             note: match.note,
             reason: match.reason,
             overlapShare: match.shareOfPending,
@@ -6306,6 +6344,7 @@ export function apply(ctx, config) {
             ...result,
             pending: {
               capturedAt,
+              replay: pending.stats.replay,
               ageMinutes: pending.stats.ageMinutes,
               complete: pending.stats.complete,
               tickets: pending.rows.length,
@@ -6314,6 +6353,7 @@ export function apply(ctx, config) {
             },
             wagers: {
               observedAt,
+              replay: ticker.stats.replay,
               ageMinutes: ticker.stats.ageMinutes,
               complete: ticker.stats.complete,
               tickets: ticker.rows.length,
@@ -6357,6 +6397,7 @@ export function apply(ctx, config) {
             : "clipboard-ticker-sample",
           scopeNote: match.note,
           pendingOverlap: {
+            lineage: match.lineage,
             keys: match.keys,
             shareOfTicker: match.shareOfTicker,
             pendingTickets: pending.rows?.length ?? null,
@@ -6382,9 +6423,11 @@ export function apply(ctx, config) {
             ...stats,
             observedAt: data.observedAt ?? null,
             partial: data.partial ?? null,
-            note: stats.replay
+            note: stats.sourceStreamMtimeIso
               ? "Observation time uses the source file modification time."
-              : "Point-in-time sample.",
+              : stats.replay
+                ? "Observation time dates the replay job. Stream time is unknown."
+                : "Point-in-time sample.",
           },
           returnedWagers: filtered.length,
           totalWagers: list.length,

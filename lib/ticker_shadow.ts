@@ -116,16 +116,25 @@ function cents(value: unknown): number | null {
   return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
 }
 
+// Deleted legs can retain P on both status fields. A refund or a settled
+// amount also contradicts P, including when another leg looks open.
+function hasOpenAmounts(row: Record<string, unknown>) {
+  return (
+    !("DeleteDateTime" in row || "DeletedBy" in row) &&
+    (row.AmountWon == null || cents(row.AmountWon) === 0) &&
+    (row.AmountLost == null || cents(row.AmountLost) === 0) &&
+    (row.AmountRefunded == null || cents(row.AmountRefunded) === 0) &&
+    (row.netResultCents === undefined || row.netResultCents === 0)
+  );
+}
+
 // The positions cron reconstructs its "live-bets" artifact from this same ticker.
-// Accept only the raw Report/Pending envelope. Leg identifiers never substitute for tickets.
+// Accept only the raw single-key Report/Pending envelope, never a mixed report.
 function indexEvidence(db: Database, report: unknown, book: unknown) {
   if (
     !isRecord(report) ||
     !Array.isArray(report.Pending) ||
-    "dataSource" in report ||
-    "sourceStreamMtimeIso" in report ||
-    "games" in report ||
-    report.partial === true
+    Object.keys(report).length !== 1
   )
     throw new Error("ERR_SHADOW_PENDING_REPORT");
   if (!Array.isArray(book)) throw new Error("ERR_SHADOW_SCORE_BOOK");
@@ -152,7 +161,7 @@ function indexEvidence(db: Database, report: unknown, book: unknown) {
       (row.Outcome == null || pending(row.Outcome)) &&
       (row.CustomerID == null ||
         liveIdentifier(row.CustomerID)?.toUpperCase() === customer) &&
-      (row.netResultCents === undefined || row.netResultCents === 0);
+      hasOpenAmounts(row);
     insert.run(ticket, customer ?? null, stake, toWin, valid ? 0 : 1);
   }
   const score = db.query(`INSERT INTO scores VALUES (?,?)
