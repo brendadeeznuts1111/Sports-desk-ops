@@ -122,6 +122,10 @@ export async function createF402ReplayTransport(
           headers.set(F402_BROWSER_HEADER, F402_BROWSER_HEADER_VALUE);
         }
         headers.set("x-f402-upstream", url);
+        const proxyToken = env.F402_REPLAY_PROXY_TOKEN?.trim() ?? "";
+        if (proxyToken !== "" && !headers.has("x-replay-proxy-token")) {
+          headers.set("x-replay-proxy-token", proxyToken);
+        }
         return fetch(proxyUrl, { ...init, headers });
       },
       async close(): Promise<void> {

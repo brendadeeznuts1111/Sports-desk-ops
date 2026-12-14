@@ -138,8 +138,9 @@ egress IP and point the daemon at it over an SSH tunnel.
 F402_REPLAY_PROXY_TOKEN=<32+ random chars> bun scripts/f402_replay_proxy.ts
 # daemon host:
 ssh -N -L 8795:127.0.0.1:8795 <proxy-host>
-# add to the daemon env file (0600):
+# add to the daemon env file (0600), same token value as the proxy host:
 F402_REPLAY_PROXY_URL=http://127.0.0.1:8795
+F402_REPLAY_PROXY_TOKEN=<same token>
 ```
 
 The proxy requires the same token (`x-replay-proxy-token`), allows only
