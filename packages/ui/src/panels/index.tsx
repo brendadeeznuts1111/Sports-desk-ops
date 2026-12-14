@@ -7,6 +7,7 @@ export {
   type AlertAuditDetailProps,
 } from "./AlertAuditDetail.tsx";
 export { ApiUsageCard } from "./ApiUsageCard.tsx";
+export { IncidentExport } from "./IncidentExport.tsx";
 export { AlertsTabPanel, type AlertsTabPanelProps } from "./AlertsTabPanel.tsx";
 export {
   BetTickerTabPanel,
