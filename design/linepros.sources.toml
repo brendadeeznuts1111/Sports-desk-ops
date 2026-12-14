@@ -1,0 +1,105 @@
+# Compiled via dual import attributes: with { type: "toml" } + with { type: "text" }
+
+[meta]
+schema_version = 1
+library_root_url = "https://docs.linepros.com/"
+discover_additional_books = true
+max_discovered_books = 32
+
+[[book]]
+slug = "manager-tools-users-guide"
+title = "LinePros Manager Tools — User's Guide"
+url = "https://docs.linepros.com/books/manager-tools-users-guide.html"
+domain = "GSLIVE"
+required = true
+
+[[book]]
+slug = "pam-manual-v2"
+title = "Player Account Manager — V2 Manual (2026)"
+url = "https://docs.linepros.com/books/pam-manual-v2.html"
+domain = "GSLIVE"
+required = true
+
+[[book]]
+slug = "create-an-issue"
+title = "Incident reporting and support"
+url = "https://docs.linepros.com/books/create-an-issue.html"
+domain = "OPS"
+required = true
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "chapter-33"
+label = "Player profiles and limits"
+role = "player_profiles_and_limits"
+subsystem = "gslive_profile_edit"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-146"
+label = "Global blocking"
+role = "global_blocking"
+subsystem = "gslive_profile_edit"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-147"
+label = "Detailed market and event limits"
+role = "detailed_market_and_event_limits"
+subsystem = "gslive_profile_edit"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-156"
+label = "Vigorish and pricing"
+role = "vigorish_and_pricing"
+subsystem = "gslive_profile_edit"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-157"
+label = "Sub-agent configuration"
+role = "sub_agent_configuration"
+subsystem = "sportsdesk_hierarchy_ingest"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-161"
+label = "Bulk profile changes"
+role = "bulk_profile_changes"
+subsystem = "gslive_profile_edit"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-311"
+label = "Last Bets dashboard"
+role = "last_bets_dashboard"
+subsystem = "fantasy402_ticker_watch"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-453"
+label = "Player reports"
+role = "player_reports"
+subsystem = "wagers_by_state"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-454"
+label = "Bot detection reports"
+role = "bot_detection_reports"
+subsystem = "syndicate_rings"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-455"
+label = "Bettor reports"
+role = "bettor_reports"
+subsystem = "customer_drilldown"
+
+[[anchor]]
+book_slug = "manager-tools-users-guide"
+anchor_id = "page-456"
+label = "Weekly player reports"
+role = "weekly_player_reports"
+subsystem = "gslive_tally"

@@ -397,6 +397,8 @@
     "xml:status": "bun run scripts/xml_ingest_cli.ts status",
     "xml:ingest": "bun run scripts/xml_ingest_cli.ts ingest",
     "xml:taxonomy": "bun run scripts/xml_ingest_cli.ts taxonomy",
+    "linepros:docs:ingest": "bun run scripts/linepros_docs_ingest_cli.ts",
+    "linepros:docs:status": "bun run scripts/linepros_docs_ingest_cli.ts status",
     "sync:board": "bun run scripts/sync_board.ts",
     "bun:surface": "bun run bin/bun_surface.ts",
     "bun:dts-snapshot": "bun run packages/sportsdesk-ops/src/bin/bun-dts-snapshot.ts",
