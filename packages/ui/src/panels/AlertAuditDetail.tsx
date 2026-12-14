@@ -69,6 +69,7 @@ export function AlertAuditDetail({
       : null,
   );
   const payload = alert.payload;
+  const shadow = alert.status === "shadow";
   return (
     <div
       data-alert-detail={alert.deliveryId}
@@ -96,6 +97,8 @@ export function AlertAuditDetail({
         {field("Selection", payload.selection ?? "—")}
         {field("Odds", payload.oddsAmerican ?? "—")}
         {field("Amount", `$${payload.amountUsd?.toLocaleString() ?? "—"}`)}
+        {payload.toWinUsd != null &&
+          field("To win", `$${payload.toWinUsd.toLocaleString()}`)}
         {field("CLV", payload.clvCents == null ? "—" : `${payload.clvCents}¢`)}
         {field("Directive", payload.directive ?? "—")}
       </div>
@@ -110,16 +113,23 @@ export function AlertAuditDetail({
             marginBottom: "6px",
           }}
         >
-          DELIVERY &amp; LINEAGE
+          {shadow ? "TICKER SHADOW · NO SEND" : "DELIVERY & LINEAGE"}
         </div>
-        {field("Delivery ID", <code>{alert.deliveryId}</code>)}
+        {field(
+          shadow ? "Shadow ID" : "Delivery ID",
+          <code>{alert.deliveryId}</code>,
+        )}
         {field("Ticket", alert.wagerId || "—")}
         {field("Status", alert.status.toUpperCase())}
         {field("Tier", alert.tier)}
-        {field("Attempts", `${alert.attempts ?? 1} / 5`)}
-        {field("Message ID", alert.messageId ?? "—")}
-        {field("Final error", alert.finalError ?? "—")}
-        {field("Retried from", alert.retriedFrom ?? "—")}
+        {!shadow && (
+          <>
+            {field("Attempts", `${alert.attempts ?? 1} / 5`)}
+            {field("Message ID", alert.messageId ?? "—")}
+            {field("Final error", alert.finalError ?? "—")}
+            {field("Retried from", alert.retriedFrom ?? "—")}
+          </>
+        )}
       </div>
 
       <div style={card()}>
@@ -132,7 +142,7 @@ export function AlertAuditDetail({
             marginBottom: "6px",
           }}
         >
-          TIMESTAMPS &amp; ACK
+          {shadow ? "TIMESTAMPS" : "TIMESTAMPS & ACK"}
         </div>
         {field("Created", <code>{alert.createdAt}</code>)}
         {field("Updated", <code>{alert.updatedAt}</code>)}
@@ -140,8 +150,8 @@ export function AlertAuditDetail({
           "Age",
           <span data-alert-detail-age="true">{age ?? "unknown"}</span>,
         )}
-        {field("Acked by", alert.acknowledgedBy ?? "—")}
-        {field("Ack notes", alert.acknowledgedNotes ?? "—")}
+        {!shadow && field("Acked by", alert.acknowledgedBy ?? "—")}
+        {!shadow && field("Ack notes", alert.acknowledgedNotes ?? "—")}
       </div>
     </div>
   );

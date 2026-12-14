@@ -238,6 +238,17 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
     return deps.enforceAuth(req);
   };
 
+  const enforceAlertMutation = async (req: Request) => {
+    const denied = await enforceAuth(req);
+    if (denied) return denied;
+    return deps.alerts.tickerShadow
+      ? Response.json(
+          { error: "ERR_SHADOW_READ_ONLY" },
+          { status: 403, headers: NO_STORE_HEADERS },
+        )
+      : null;
+  };
+
   const encodeResponse = (
     req: Request,
     spec: EncodedResponseSpec,
@@ -768,7 +779,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
 
     "/api/alerts/sweep": {
       POST: async (req: Request): Promise<Response> => {
-        const denied = await enforceAuth(req);
+        const denied = await enforceAlertMutation(req);
         if (denied) return denied;
         const sweep = await deps.alerts.sweepOnce();
         emitAlertsUpdated();
@@ -789,12 +800,16 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
 
         if (rawCursor === null && rawLimit === null) {
           const alerts = deps.alerts.list(statusParam);
-          return Response.json({
-            alerts,
-            total: alerts.length,
-            status: statusParam,
-            timestamp: new Date().toISOString(),
-          });
+          return Response.json(
+            {
+              alerts,
+              total: alerts.length,
+              tickerShadow: deps.alerts.tickerShadow?.(),
+              status: statusParam,
+              timestamp: new Date().toISOString(),
+            },
+            { headers: NO_STORE_HEADERS },
+          );
         }
 
         const safeStatusScope = encodeURIComponent(statusParam) || "empty";
@@ -1244,7 +1259,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       POST: async (
         req: RouteRequestWithParams<{ readonly id: string }>,
       ): Promise<Response> => {
-        const denied = await enforceAuth(req);
+        const denied = await enforceAlertMutation(req);
         if (denied) return denied;
         const deliveryId = req.params.id;
         let body: { operatorId?: string; notes?: string } = {};
@@ -1272,7 +1287,7 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
       POST: async (
         req: RouteRequestWithParams<{ readonly id: string }>,
       ): Promise<Response> => {
-        const denied = await enforceAuth(req);
+        const denied = await enforceAlertMutation(req);
         if (denied) return denied;
         const deliveryId = req.params.id;
         let body: { operatorId?: string } = {};

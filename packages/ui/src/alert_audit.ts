@@ -9,6 +9,13 @@
 
 import type { DashboardAlertRecord } from "./types.ts";
 
+/** Keep the common shadow prefix from obscuring the identifying part of an ID. */
+export function alertReference(alert: DashboardAlertRecord): string {
+  return alert.status === "shadow"
+    ? alert.deliveryId.replace(/^shadow-/, "").slice(0, 8)
+    : alert.deliveryId.slice(0, 8);
+}
+
 /** One alert as it appears in an exported audit line; key order is the contract. */
 export interface AlertAuditLine {
   readonly deliveryId: string;
@@ -132,7 +139,7 @@ export function countAlerts(
     if (alert.status === "dead") dead += 1;
     else if (alert.status === "queued") queued += 1;
     else if (alert.status === "delivered") delivered += 1;
-    else acknowledged += 1;
+    else if (alert.status === "acknowledged") acknowledged += 1;
   }
   return {
     total: alerts.length,

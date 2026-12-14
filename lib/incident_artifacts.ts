@@ -1,6 +1,11 @@
 import { IncidentCharts } from "./incident_charts.ts";
-import { incidentSnapshot, InvalidIncident } from "./incident_snapshot.ts";
+import {
+  incidentSnapshot,
+  InvalidIncident,
+  type IncidentSource,
+} from "./incident_snapshot.ts";
 import { imageErrorCode } from "./image_errors.ts";
+import { normalizeUploadImage } from "./image_artifacts.ts";
 import { sha256Hex } from "./shared_primitives.ts";
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -48,20 +53,19 @@ async function normalized(req: Request, edge: number) {
     }
   }
   if (!count) return failure(400, "ERR_IMAGE_EMPTY");
-  const input = new Bun.Image(bytes.subarray(0, count), {
-    autoOrient: true,
+  const output = await normalizeUploadImage(bytes.subarray(0, count), {
+    maxEdge: edge,
     maxPixels: MAX_PIXELS,
+    quality: 86,
   });
-  const { width, height } = await input.metadata();
-  if (width * height > MAX_PIXELS)
-    return failure(413, "ERR_IMAGE_TOO_MANY_PIXELS");
-  return input
-    .resize(edge, edge, { fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 86 })
-    .bytes();
+  return output.bytes;
 }
 
-async function handoff(charts: IncidentCharts, shot?: Uint8Array) {
+async function handoff(
+  charts: IncidentCharts,
+  revision: string,
+  shot?: Uint8Array,
+) {
   const files: Record<string, Uint8Array> = {
     "card.png": await charts.card().png({ compressionLevel: 6 }).bytes(),
     "heatmap.png": await charts.heatmap().png().bytes(),
@@ -73,6 +77,7 @@ async function handoff(charts: IncidentCharts, shot?: Uint8Array) {
   if (shot) files["screenshot.webp"] = shot;
   const manifest = {
     schemaVersion: 1,
+    revision,
     snapshot: charts.snapshot,
     files: Object.entries(files).map(([name, bytes]) => ({
       name,
@@ -88,7 +93,7 @@ async function handoff(charts: IncidentCharts, shot?: Uint8Array) {
     headers: {
       ...guard,
       "Content-Type": "application/zstd",
-      "Content-Disposition": 'attachment; filename="incident.tar.zst"',
+      "Content-Disposition": `attachment; filename="incident-${charts.snapshot.deliverySha256.slice(0, 12)}.tar.zst"`,
     },
   });
 }
@@ -105,7 +110,7 @@ export class IncidentArtifacts {
   #active = 0;
   constructor(
     private readonly list: () => readonly unknown[],
-    private readonly source: "alert-ledger" | "synthetic" = "alert-ledger",
+    private readonly source: IncidentSource = "alert-ledger",
   ) {}
   async handle(req: Request): Promise<Response> {
     if (this.#active >= 2)
@@ -195,6 +200,11 @@ export class IncidentArtifacts {
           {
             revision,
             source: snapshot.source,
+            reference: snapshot.deliverySha256.slice(0, 12),
+            telemetryStatus: snapshot.telemetryStatus,
+            updatedAt: snapshot.updatedAt,
+            failedAttempts: snapshot.failedAttempts,
+            retriedFrom: snapshot.retriedFromSha256?.slice(0, 12) ?? null,
             observedAt: snapshot.observedAt,
             heatmapUnit: snapshot.heatmapUnit,
             seriesUnit: snapshot.seriesUnit,
@@ -215,7 +225,9 @@ export class IncidentArtifacts {
           req.method === "POST"
             ? await normalized(req, sizes.screenshot)
             : undefined;
-        return shot instanceof Response ? shot : handoff(charts, shot);
+        return shot instanceof Response
+          ? shot
+          : handoff(charts, revision, shot);
       }
     }
   }

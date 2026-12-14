@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { projectLiveWagerRow } from "@sportsdesk-ops/backend";
+import { normalizeHydratedWagerRow } from "../packages/ui/src/hydration.ts";
 import { parseShortDesc } from "../lib/live_wagers.ts";
 
 /**
@@ -34,6 +35,24 @@ const deps = {
 };
 
 const projected = projectLiveWagerRow({ ...RAW_PARLAY }, 0, deps);
+
+test("missing or malformed identities remain display-only through projection and hydration", () => {
+  for (const input of [
+    { WagerNumber: "24" },
+    { CustomerID: "CUST-123" },
+    { WagerNumber: Number.MAX_SAFE_INTEGER + 1, CustomerID: "VALID" },
+    { WagerNumber: "24", CustomerID: [] },
+    { WagerNumber: "24", CustomerID: "UNKNOWN" },
+  ]) {
+    const row = projectLiveWagerRow(input, 0, deps);
+    expect(row.displayOnlyIdentity).toBe(true);
+    expect(normalizeHydratedWagerRow(row, 0).displayOnlyIdentity).toBe(true);
+  }
+  expect(normalizeHydratedWagerRow({}, 0).displayOnlyIdentity).toBe(true);
+  expect(
+    normalizeHydratedWagerRow(projected, 0).displayOnlyIdentity,
+  ).toBeUndefined();
+});
 
 describe("ticket 769414122 — parlay vs straight", () => {
   test("the leg parse wins over the wire's single-leg WagerType", () => {

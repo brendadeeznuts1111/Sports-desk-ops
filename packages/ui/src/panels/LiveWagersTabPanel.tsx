@@ -13,7 +13,7 @@ import {
   gameKeyOf,
 } from "../gslive_game_log.ts";
 import { GsliveGameLogSection } from "./GsliveGameLogSection.tsx";
-import { findAlertForWager } from "../ticket_inspector.ts";
+import { findWagerByTicketParam } from "../ticket_inspector.ts";
 import { sanitizeCaptureText } from "../capture_text.ts";
 import { formatWagerSelection } from "../wager_display.ts";
 import { TicketInspectorPanel } from "./TicketInspectorPanel.tsx";
@@ -273,13 +273,6 @@ export function LiveWagersTabPanel({
       )
       .slice(0, 8);
   }, [wagers, selectedWager]);
-
-  const inspectorMatchedAlert = useMemo(() => {
-    if (selectedWager === null) {
-      return null;
-    }
-    return findAlertForWager(alertRecords, selectedWager);
-  }, [alertRecords, selectedWager]);
 
   // A game selection belongs to the GSLIVE scope; leaving it must not silently keep
   // filtering another channel's table.
@@ -911,8 +904,8 @@ export function LiveWagersTabPanel({
           selectedGame={selectedGame}
           onSelectGame={setSelectedGame}
           onSelectEvent={(ticketId) => {
-            const wager = activeWagers.find((w) => w.ticketId === ticketId);
-            if (wager !== undefined) onSelectWager(wager);
+            const wager = findWagerByTicketParam(activeWagers, ticketId);
+            if (wager) onSelectWager(wager);
           }}
           lastUpdatedAt={wagersLastUpdatedAt}
           newTicketIds={newTicketIds}
@@ -1202,9 +1195,12 @@ export function LiveWagersTabPanel({
             <tbody>
               {visibleWagers.map((w) => (
                 <tr
-                  key={w.ticketId}
+                  key={JSON.stringify([w.customerId, w.ticketId])}
                   style={{
-                    ...styles.wagerRow(selectedWager?.ticketId === w.ticketId),
+                    ...styles.wagerRow(
+                      selectedWager?.ticketId === w.ticketId &&
+                        selectedWager.customerId === w.customerId,
+                    ),
                     ...(newTicketIds?.has(w.ticketId) === true
                       ? { backgroundColor: tint("--sd-state-ok", 10) }
                       : {}),
@@ -1479,7 +1475,12 @@ export function LiveWagersTabPanel({
         <TicketInspectorPanel
           wager={selectedWager}
           relatedWagers={inspectorRelatedWagers}
-          matchedAlert={inspectorMatchedAlert}
+          alertRecords={
+            activeProvenance.kind === "capture" ||
+            activeProvenance.kind === "live"
+              ? alertRecords
+              : []
+          }
           copiedTicketId={copiedTicketId}
           onCopyText={onCopyText}
           onSelectCustomerById={onSelectCustomerById}

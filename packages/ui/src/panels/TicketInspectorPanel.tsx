@@ -4,12 +4,16 @@
  */
 
 import type React from "react";
+import { useMemo } from "react";
+import { alertReference } from "../alert_audit.ts";
+import { IncidentExport } from "./IncidentExport.tsx";
 import { styles } from "../dashboard_styles.ts";
 import { clvEdgeTone } from "../config/wagers.ts";
 import { DASHBOARD_THRESHOLDS } from "../config/dashboard.ts";
 import { sanitizeCaptureText } from "../capture_text.ts";
 import { formatWagerSelection } from "../wager_display.ts";
 import {
+  alertsForWager,
   buildAlertsTabTicketHref,
   buildBookdeskopsWeblogTraceHref,
   buildShadowSliceHrefFromWager,
@@ -42,6 +46,7 @@ export interface TicketInspectorPanelProps {
   readonly wager: LiveWager;
   readonly relatedWagers?: readonly LiveWager[] | undefined;
   readonly matchedAlert?: DashboardAlertRecord | null | undefined;
+  readonly alertRecords?: readonly DashboardAlertRecord[] | undefined;
   readonly copiedTicketId: string | null;
   readonly onCopyText: (ticketId: string, text: string) => void;
   readonly onSelectCustomerById: (customerId: string) => void;
@@ -65,7 +70,8 @@ const ACTION_BTN_SM: React.CSSProperties = {
 export function TicketInspectorPanel({
   wager,
   relatedWagers = [],
-  matchedAlert = null,
+  matchedAlert: singleAlert,
+  alertRecords,
   copiedTicketId,
   onCopyText,
   onSelectCustomerById,
@@ -74,6 +80,12 @@ export function TicketInspectorPanel({
   onRunPtyCommand,
   tiersConfig,
 }: TicketInspectorPanelProps): React.ReactElement {
+  const deliveries = useMemo(
+    () =>
+      alertsForWager(alertRecords ?? (singleAlert ? [singleAlert] : []), wager),
+    [alertRecords, singleAlert, wager],
+  );
+  const matchedAlert = deliveries[0];
   const shadowTax = mapWagerToShadowTaxonomy(wager);
   const shadowHref = buildShadowSliceHrefFromWager(wager);
   const regime = inferTicketInspectorRegime(wager);
@@ -432,9 +444,16 @@ export function TicketInspectorPanel({
           {matchedAlert ? (
             <>
               <div style={styles.radarRow}>
-                <span style={textTone("--sd-text-muted")}>Delivery:</span>
+                <span style={textTone("--sd-text-muted")}>
+                  {matchedAlert.status === "shadow"
+                    ? "Ticker shadow"
+                    : "Delivery:"}
+                </span>
                 <span style={textTone("--sd-palette-slate-50", undefined, 600)}>
-                  {matchedAlert.status} · {matchedAlert.deliveryId.slice(0, 8)}…
+                  {matchedAlert.status === "shadow"
+                    ? "No send"
+                    : matchedAlert.status}{" "}
+                  · {alertReference(matchedAlert)}…
                 </span>
               </div>
               {matchedAlert.finalError ? (
@@ -552,6 +571,13 @@ export function TicketInspectorPanel({
             Max Recommended Stake: ${wager.maxRecommendedStake.toLocaleString()}
           </div>
         </div>
+        {matchedAlert && (
+          <IncidentExport
+            key={JSON.stringify([wager.ticketId, wager.customerId])}
+            alerts={deliveries}
+            scope="ticket"
+          />
+        )}
       </div>
 
       <div

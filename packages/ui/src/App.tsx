@@ -97,6 +97,7 @@ import {
 } from "./url_state.ts";
 import {
   findWagerByTicketParam,
+  wagerMatchesTicketParam,
   syncTicketInspectorToLocation,
 } from "./ticket_inspector.ts";
 import { DEMO_CUSTOMER_COUNT } from "./data/demo_customers.ts";
@@ -128,6 +129,7 @@ import {
   type R2PipelineHistoryApiResponse,
   type RankingsFilter,
   type ShiftSummaryData,
+  type TickerShadowStatus,
   type ShowcaseCustomer,
   type StaticDirectoryProbeSummary,
   type TerminalCategory,
@@ -787,23 +789,24 @@ export function App(): React.ReactElement {
                 .get("ticket")
                 ?.trim() ?? "")
             : "";
-        const urlPick =
-          ticketFromUrl !== ""
-            ? findWagerByTicketParam(normalized.wagers, ticketFromUrl)
-            : null;
         setSelectedWager((prev) => {
-          if (urlPick !== null) {
-            return urlPick;
-          }
           if (
             prev &&
-            normalized.wagers.some((w) => w.ticketId === prev.ticketId)
+            (!ticketFromUrl || wagerMatchesTicketParam(prev, ticketFromUrl))
           ) {
-            return prev;
+            return (
+              normalized.wagers.find(
+                (w) =>
+                  w.ticketId === prev.ticketId &&
+                  w.customerId === prev.customerId,
+              ) ?? null
+            );
           }
-          return normalized.wagers[0] ?? null;
+          return ticketFromUrl
+            ? findWagerByTicketParam(normalized.wagers, ticketFromUrl)
+            : (normalized.wagers[0] ?? null);
         });
-      }
+      } else setSelectedWager(null);
     } catch (err) {
       failLiveWagers(
         `GET /api/wagers failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1042,7 +1045,11 @@ export function App(): React.ReactElement {
 
   // Alerts, DLQ, and Operator Shift state
   const [alertRecords, setAlertRecords] = useState<DashboardAlertRecord[]>([]);
+  // Undefined until the server identifies the ledger. Null is the live queue.
+  const [tickerShadow, setTickerShadow] = useState<TickerShadowStatus | null>();
   const [alertFilter, setAlertFilter] = useState<AlertFilter>("ALL");
+  const currentFilter = useRef<AlertFilter>("ALL");
+  const alertRequest = useRef(0);
   const [alertLoading, setAlertLoading] = useState(false);
   const [alertToast, setAlertToast] = useState<AlertToastState | null>(null);
   const [healthData, setHealthData] = useState<HealthData | null>(null);
@@ -1070,26 +1077,41 @@ export function App(): React.ReactElement {
       .catch(() => {});
   };
 
-  const fetchAlerts = (filter = alertFilter) => {
+  const fetchAlerts = (filter = currentFilter.current) => {
+    if (filter !== currentFilter.current) return;
+    const request = ++alertRequest.current;
     setAlertLoading(true);
     const param = filter.toLowerCase();
-    trackedFetch(`/api/alerts?status=${param}`)
+    return trackedFetch(`/api/alerts?status=${param}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((res) => {
-        if (res?.alerts) {
-          setAlertRecords(res.alerts);
+        if (request === alertRequest.current && Array.isArray(res?.alerts)) {
+          const shadow: TickerShadowStatus | null = res.tickerShadow ?? null;
+          setTickerShadow(shadow);
+          setAlertRecords(
+            shadow
+              ? res.alerts.filter(
+                  (record: DashboardAlertRecord) => record.status === "shadow",
+                )
+              : res.alerts,
+          );
+          return shadow === null;
         }
+        return false;
       })
       .catch((err) => {
         console.warn("[alerts] fetch failed:", err);
       })
-      .finally(() => setAlertLoading(false));
+      .finally(() => {
+        if (request === alertRequest.current) setAlertLoading(false);
+      });
   };
 
   const fetchShiftSummary = async (operatorId = shiftOperator) => {
     setShiftLoading(true);
-    fetchAlerts(alertFilter);
     try {
+      // Handoff may open before the first visit to Alerts. Discover the mode first.
+      if (!(await fetchAlerts(alertFilter))) return;
       const res = await trackedFetch(
         `/api/shift/summary?operatorId=${encodeURIComponent(operatorId)}`,
       );
@@ -1116,7 +1138,7 @@ export function App(): React.ReactElement {
           message: `Alert ${deliveryId.slice(0, 8)} acknowledged`,
           type: "success",
         });
-        fetchAlerts(alertFilter);
+        void fetchAlerts(alertFilter);
         fetchHealth();
       } else {
         const err = await res.json().catch(() => ({ error: "Failed" }));
@@ -1143,7 +1165,7 @@ export function App(): React.ReactElement {
           message: `DLQ Replayed! New UUID: ${payload.newDeliveryId?.slice(0, 8)}`,
           type: "success",
         });
-        fetchAlerts(alertFilter);
+        void fetchAlerts(alertFilter);
         fetchHealth();
       } else {
         const err = await res.json().catch(() => ({ error: "Failed" }));
@@ -1169,7 +1191,7 @@ export function App(): React.ReactElement {
           message: `Queue Swept: ${payload.sweep?.sent ?? 0} sent, ${payload.sweep?.failed ?? 0} failed, ${payload.sweep?.dead ?? 0} dead`,
           type: "info",
         });
-        fetchAlerts(alertFilter);
+        void fetchAlerts(alertFilter);
         fetchHealth();
       }
     } catch (e) {
@@ -1184,12 +1206,16 @@ export function App(): React.ReactElement {
     return () => clearInterval(interval);
   }, []);
 
-  // When switching to alerts tab, fetch alerts
+  // A direct Ticket Inspector deep link must work before opening the Alerts tab.
+  const inspectingCapture =
+    activeTab === "wagers" &&
+    selectedWager !== null &&
+    (wagersProvenance.kind === "capture" || wagersProvenance.kind === "live");
   useEffect(() => {
-    if (activeTab === "alerts") {
-      fetchAlerts(alertFilter);
+    if (activeTab === "alerts" || inspectingCapture) {
+      void fetchAlerts(alertFilter);
     }
-  }, [activeTab, alertFilter]);
+  }, [activeTab, alertFilter, inspectingCapture]);
 
   // While the R2 pipeline tab is open, sample freshness each minute so the
   // process-local history has a series to plot (the server throttles samples).
@@ -1639,7 +1665,7 @@ export function App(): React.ReactElement {
             }
             break;
           case "alerts-updated":
-            fetchAlerts();
+            void fetchAlerts();
             fetchHealth();
             break;
           case "automations-updated":
@@ -2150,7 +2176,7 @@ export function App(): React.ReactElement {
       const ticketId = params.get("ticket")?.trim() ?? "";
       if (ticketId !== "") {
         const pick = findWagerByTicketParam(liveWagers, ticketId);
-        if (pick !== null) setSelectedWager(pick);
+        setSelectedWager(pick);
       }
     };
     window.addEventListener("popstate", apply);
@@ -2480,11 +2506,15 @@ export function App(): React.ReactElement {
               }
             >
               <span>{systemHealthUi.label}</span>
-              {healthData?.alerts && (
-                <span style={textTone("--sd-text-muted", "10px")}>
-                  (DLQ: {healthData.alerts.dead} · Backlog:{" "}
-                  {healthData.alerts.backlog})
-                </span>
+              {tickerShadow ? (
+                <span> Ticker shadow · no send</span>
+              ) : (
+                healthData?.alerts && (
+                  <span style={textTone("--sd-text-muted", "10px")}>
+                    (DLQ: {healthData.alerts.dead} · Backlog:{" "}
+                    {healthData.alerts.backlog})
+                  </span>
+                )
               )}
             </button>
             <button
@@ -2650,12 +2680,19 @@ export function App(): React.ReactElement {
             }}
             onClick={() => {
               setActiveTab("alerts");
-              fetchAlerts();
+              void fetchAlerts();
             }}
-            title="Surveillance Alert Queue, Dead-Letter Queue (DLQ), and Replay Controls (Ctrl+6)"
+            title={
+              tickerShadow
+                ? "Read-only ticker shadow (Ctrl+6)"
+                : "Surveillance Alert Queue, Dead-Letter Queue (DLQ), and Replay Controls (Ctrl+6)"
+            }
           >
-            🚨 DLQ & Alerts ({alertRecords.length})
-            {healthData?.alerts?.dead && healthData.alerts.dead > 0 ? (
+            {tickerShadow ? "Ticker shadow" : "🚨 DLQ & Alerts"} (
+            {alertRecords.length})
+            {!tickerShadow &&
+            healthData?.alerts?.dead &&
+            healthData.alerts.dead > 0 ? (
               <span style={COUNT_BADGE}>{healthData.alerts.dead} DEAD</span>
             ) : null}
             <span style={styles.keyShortcutBadge}>Ctrl+6</span>
@@ -3271,21 +3308,26 @@ export function App(): React.ReactElement {
               onCopyDeliveryId={(deliveryId) => {
                 void copyText(deliveryId);
                 setAlertToast({
-                  message: `Copied delivery UUID: ${deliveryId}`,
+                  message: `Copied record ID: ${deliveryId}`,
                   type: "info",
                 });
               }}
               healthData={healthData}
+              tickerShadow={tickerShadow}
+              sourcePending={tickerShadow === undefined}
               alertFilter={alertFilter}
               onFilterChange={(filter) => {
+                if (filter === currentFilter.current) return;
+                currentFilter.current = filter;
+                alertRequest.current++;
+                setAlertRecords([]);
                 setAlertFilter(filter);
-                fetchAlerts(filter);
               }}
               alertLoading={alertLoading}
               onSweepAlerts={() => {
                 void handleSweepAlerts();
               }}
-              onRefreshAlerts={() => fetchAlerts(alertFilter)}
+              onRefreshAlerts={() => void fetchAlerts(alertFilter)}
               onOpenShiftModal={() => {
                 void fetchShiftSummary();
                 setIsShiftModalOpen(true);
@@ -3510,6 +3552,8 @@ export function App(): React.ReactElement {
       {/* Operator Shift Summary & Handoff Modal */}
       {isShiftModalOpen && (
         <ShiftHandoffModal
+          tickerShadow={tickerShadow}
+          sourcePending={tickerShadow === undefined}
           footer={<IncidentExport alerts={alertRecords} />}
           shiftOperator={shiftOperator}
           onShiftOperatorChange={setShiftOperator}

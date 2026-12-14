@@ -13,7 +13,7 @@ const tiers = ["CRITICAL", "STEAM", "LATENCY", "RECREATIONAL"] as const;
 const tier = z.enum(tiers);
 const venue = z.string().regex(/^[A-Z0-9-]{1,10}$/);
 const cents = z.int();
-const telemetry = z.object({
+export const incidentTelemetry = z.object({
   rotation: z
     .string()
     .regex(/^[0-9]{1,6}$/)
@@ -45,29 +45,42 @@ const telemetry = z.object({
     .max(8)
     .optional(),
 });
-export type IncidentTelemetry = z.infer<typeof telemetry>;
+export type IncidentTelemetry = z.infer<typeof incidentTelemetry>;
+const omission = z.enum(["pipe_buf_budget", "invalid_measurement"]);
+export type TelemetryOmission = z.infer<typeof omission>;
+const deliveryId = z.string().regex(/^[A-Za-z0-9_-]{1,96}$/);
+const usd = z
+  .number()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER / 100);
 
 const alertSchema = z.object({
-  deliveryId: z.string().regex(/^[A-Za-z0-9_-]{1,96}$/),
+  deliveryId,
+  retriedFrom: deliveryId.optional(),
+  attempts: z.int().nonnegative().optional(),
+  telemetryOmitted: omission.optional(),
+  verification: z
+    .object({ tickerUnit: z.enum(["cents", "dollars"]), capUsd: usd })
+    .optional(),
   wagerId: z.string(),
   tier,
-  status: z.enum(["queued", "delivered", "dead", "acknowledged"]),
+  status: z.enum(["queued", "delivered", "dead", "acknowledged", "shadow"]),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
   payload: z.object({
-    amountUsd: z
-      .number()
-      .nonnegative()
-      .max(Number.MAX_SAFE_INTEGER / 100)
-      .optional(),
-    telemetry: telemetry.optional(),
+    amountUsd: usd.optional(),
+    toWinUsd: usd.nullish(),
+    clvCents: z.number().nullish(),
+    telemetry: incidentTelemetry.optional(),
   }),
 });
+
+export type IncidentSource = "alert-ledger" | "synthetic" | "ticker-shadow";
 
 export function incidentSnapshot(
   rows: readonly unknown[],
   id: string,
-  source: "alert-ledger" | "synthetic" = "alert-ledger",
+  source: IncidentSource = "alert-ledger",
 ) {
   const matches = rows.filter((row) => isRecord(row) && row.deliveryId === id);
   if (matches.length === 0) return null;
@@ -81,6 +94,11 @@ export function incidentSnapshot(
     status,
     payload,
   } = validated.data;
+  if (
+    (source === "ticker-shadow") !== (status === "shadow") ||
+    (source === "ticker-shadow") !== Boolean(validated.data.verification)
+  )
+    throw new InvalidIncident();
   const end = Date.parse(createdAt);
   if (Date.parse(updatedAt) < end) throw new InvalidIncident();
   const buckets = tiers.map((label) => ({
@@ -89,13 +107,16 @@ export function incidentSnapshot(
   }));
   for (const row of rows) {
     if (!isRecord(row) || typeof row.createdAt !== "string") continue;
+    if ((row.status === "shadow") !== (status === "shadow")) continue;
     const age = end - Date.parse(row.createdAt);
     const bucket = buckets.find((b) => b.label === row.tier);
     if (!bucket || !Number.isFinite(age) || age < 0 || age >= 3600000) continue;
     const i = 11 - Math.floor(age / 300000);
     bucket.values[i] = (bucket.values[i] ?? 0) + 1;
   }
+  const { attempts, retriedFrom, telemetryOmitted } = validated.data;
   const t = payload.telemetry;
+  if (t && telemetryOmitted) throw new InvalidIncident();
   const series =
     t?.liabilitySeriesCents ??
     Array.from({ length: 12 }, (_, i) =>
@@ -104,13 +125,25 @@ export function incidentSnapshot(
   const stamp = new Date(end).toISOString();
   return {
     source,
+    ...(validated.data.verification
+      ? { verification: validated.data.verification }
+      : {}),
     deliverySha256: sha256Hex(id),
+    retriedFromSha256: retriedFrom ? sha256Hex(retriedFrom) : null,
+    failedAttempts: attempts ?? null,
+    telemetryStatus:
+      telemetryOmitted ??
+      (t && Object.keys(t).length ? "recorded" : "unreported"),
     observedAt: stamp,
     updatedAt: new Date(updatedAt).toISOString(),
-    ticket: /^\d{1,16}$/.test(wagerId) ? wagerId : null,
+    ticket: /^#?(?:W-)?\d{1,16}$/.test(wagerId)
+      ? wagerId.replace(/^#/, "")
+      : null,
     tier: category,
     status,
     stakeUsd: payload.amountUsd ?? null,
+    toWinUsd: payload.toWinUsd ?? null,
+    clvCents: payload.clvCents ?? null,
     rotation: t?.rotation ?? null,
     liabilityCents: t?.liabilityCents ?? null,
     gapCents: t?.gapCents ?? null,

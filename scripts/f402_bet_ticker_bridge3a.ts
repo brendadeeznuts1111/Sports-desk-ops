@@ -71,6 +71,9 @@ const HELP = [
   "  --once               run one poll and exit",
   "  --from-body <path>   replay a saved getBetTicker body (raw body or capture envelope)",
   "  --from-jsonl <path>  tail the live 4C ticker JSONL (new bytes only; no F402 session)",
+  "  --shadow-ledger <dir>  private GSLIVE surveillance only. Disables all network sinks.",
+  "  --pending-report <path>  raw, independent Report/Pending envelope for shadow checks",
+  "  --score-book <path>  enriched customer book for shadow checks (0-100 sharp_score)",
   "  --jsonl-window-bytes <n>  initial tail window for --from-jsonl (default 2000000)",
   "  --jsonl-state <path>  persisted offset/watermark for --from-jsonl",
   "                        (default scratch/f402-bet-ticker/jsonl-state.json)",
@@ -105,6 +108,9 @@ const { values } = (() => {
         "interval-ms": { type: "string" },
         "from-body": { type: "string" },
         "from-jsonl": { type: "string" },
+        "shadow-ledger": { type: "string" },
+        "pending-report": { type: "string" },
+        "score-book": { type: "string" },
         "jsonl-window-bytes": { type: "string" },
         "jsonl-state": { type: "string" },
         "jsonl-window-snapshot": { type: "boolean", default: false },
@@ -344,6 +350,54 @@ async function main(): Promise<number> {
   const fromJsonl = values["from-jsonl"];
   if (fromBody !== undefined && fromJsonl !== undefined) {
     usage("use either --from-body or --from-jsonl, not both");
+  }
+  const directory = values["shadow-ledger"];
+  const pendingReport = values["pending-report"];
+  const book = values["score-book"];
+  if (
+    directory !== undefined ||
+    pendingReport !== undefined ||
+    book !== undefined
+  ) {
+    if (!directory || !fromJsonl || !pendingReport || !book)
+      usage(
+        "shadow mode needs --shadow-ledger, --from-jsonl, --pending-report and --score-book",
+      );
+    if (
+      dryRun ||
+      values["publish-baseline"] ||
+      values["jsonl-state"] !== undefined ||
+      values["jsonl-window-snapshot"] ||
+      values["jsonl-window-bytes"] !== undefined
+    )
+      usage(
+        "shadow mode owns its private checkpoint and always takes a silent baseline",
+      );
+    // Deliberately return before constructing a session, gateway, R2 sink or dispatcher.
+    const { pollTickerShadow } = await import("../lib/ticker_shadow.ts");
+    do {
+      try {
+        console.log(
+          JSON.stringify(
+            await pollTickerShadow({
+              ticker: fromJsonl,
+              directory,
+              pendingReport,
+              book,
+            }),
+          ),
+        );
+      } catch (error) {
+        const code =
+          error instanceof Error && /^ERR_SHADOW_[A-Z_]+$/.test(error.message)
+            ? error.message
+            : "ERR_SHADOW_POLL";
+        console.error(code);
+        return 1;
+      }
+      if (intervalMs > 0) await Bun.sleep(intervalMs);
+    } while (intervalMs > 0);
+    return 0;
   }
   const fixture = fromBody === undefined ? null : fixtureProbe(fromBody);
   const session =

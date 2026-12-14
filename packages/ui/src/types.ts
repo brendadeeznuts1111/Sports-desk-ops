@@ -259,6 +259,7 @@ export interface ProxyConduit30d {
 }
 
 export interface LiveWager {
+  readonly displayOnlyIdentity?: true;
   readonly ticketId: string;
   readonly timestamp: string;
   readonly customerId: string;
@@ -292,11 +293,13 @@ export interface LiveWager {
   readonly autoExecute: false;
 }
 
+export type { TickerShadowStatus } from "@sportsdesk-ops/contracts";
+
 export interface DashboardAlertRecord {
   readonly deliveryId: string;
   readonly wagerId: string;
   readonly tier: WagerTier;
-  readonly status: "queued" | "delivered" | "dead" | "acknowledged";
+  readonly status: "queued" | "delivered" | "dead" | "acknowledged" | "shadow";
   readonly payload: {
     readonly customerId: string;
     readonly sport?: string | undefined;
@@ -304,7 +307,8 @@ export interface DashboardAlertRecord {
     readonly selection?: string | undefined;
     readonly oddsAmerican?: string | undefined;
     readonly amountUsd?: number | undefined;
-    readonly clvCents?: number | undefined;
+    readonly toWinUsd?: number | undefined;
+    readonly clvCents?: number | null | undefined;
     readonly directive?: string | undefined;
   };
   readonly createdAt: string;
@@ -606,6 +610,7 @@ export const ALERT_FILTERS = [
   "QUEUED",
   "DELIVERED",
   "ACKNOWLEDGED",
+  "SHADOW",
 ] as const;
 export type AlertFilter = (typeof ALERT_FILTERS)[number];
 

@@ -10,6 +10,7 @@ import {
   formatFooterTimestamp,
   summarizeDaemonDegradedCause,
 } from "../packages/ui/src/App.tsx";
+import { countAlerts } from "../packages/ui/src/alert_audit.ts";
 import { renderAnsiReact } from "../packages/ui/src/ansi.tsx";
 import * as uiBarrel from "../packages/ui/src/index.ts";
 import {
@@ -1022,6 +1023,7 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(html).toContain("Queue Swept: 1 sent");
+    expect(html).not.toContain("Ticker shadow");
     expect(html).toContain("1 Dead");
     expect(html).toContain("429 Too Many Requests");
     expect(html).toContain("Retry DLQ");
@@ -1037,6 +1039,152 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     expect(html).toContain('scope="col"');
     // Collapsed by default: the evidence block is not in the initial render.
     expect(html).not.toContain("data-alert-detail-row");
+  });
+
+  test("An empty shadow baseline keeps live controls and delivery counters out of alerts and handoff", () => {
+    const noop = () => {};
+    const tickerShadow = {
+      observedAt: "2026-11-15T22:27:24.000Z",
+      baseline: true,
+      recorded: 0,
+      excluded: 5,
+      skipped: 2,
+      waiting: 3,
+      held: 4,
+    };
+    const alerts = renderToStaticMarkup(
+      React.createElement(AlertsTabPanel, {
+        tickerShadow,
+        alertToast: null,
+        onDismissToast: noop,
+        onCopyDeliveryId: noop,
+        healthData: null,
+        alertFilter: "ALL",
+        onFilterChange: noop,
+        alertLoading: false,
+        onSweepAlerts: noop,
+        onRefreshAlerts: noop,
+        onOpenShiftModal: noop,
+        alertRecords: [],
+        tiersConfig: null,
+        onAckAlert: noop,
+        onRetryAlert: noop,
+      }),
+    );
+    const handoff = renderToStaticMarkup(
+      React.createElement(ShiftHandoffModal, {
+        tickerShadow,
+        footer: React.createElement(IncidentExport, { alerts: [] }),
+        shiftOperator: "operator",
+        onShiftOperatorChange: noop,
+        shiftLoading: false,
+        onRefresh: noop,
+        shiftSummary: null,
+        onClose: noop,
+      }),
+    );
+    expect(alerts).toContain("No shadow incidents recorded.");
+    expect(handoff).toContain("Incident artifacts");
+    for (const html of [alerts, handoff]) {
+      expect(html).toContain("Ticker shadow · no send");
+      expect(html).toContain("Last poll");
+      expect(html).toContain("2026-11-15 22:27:24 UTC");
+      expect(html).toContain("Baseline");
+      expect(html).toContain("0 new incidents");
+      expect(html).toContain("5 excluded rows");
+      expect(html).toContain("2 unreadable lines");
+      expect(html).toContain(
+        "3 waiting for a pending ticket or customer score",
+      );
+      expect(html).toContain("4 held for identity or amount conflicts");
+      for (const label of [
+        "Sweep Queue Now",
+        "Telegram",
+        "DLQ",
+        "Operator Actions",
+        "Queued",
+        "Shift Handoff Ready",
+        "All Alerts",
+      ]) {
+        expect(html).not.toContain(label);
+      }
+    }
+  });
+
+  test("Ticker shadow stays read-only and keeps absent CLV distinct from measured zero", () => {
+    const noop = () => {};
+    const record = {
+      status: "shadow",
+      deliveryId: "shadow-1234567890",
+      wagerId: "1101",
+      createdAt: "2026-11-15T22:27:24.000Z",
+      updatedAt: "2026-11-15T22:27:24.000Z",
+      tier: "CRITICAL",
+      payload: { customerId: "cust-test", amountUsd: 5500, clvCents: null },
+    } as const;
+    const panel = (filter: "ALL" | "SHADOW", clvCents: number | null) =>
+      renderToStaticMarkup(
+        React.createElement(AlertsTabPanel, {
+          alertToast: null,
+          onDismissToast: noop,
+          onCopyDeliveryId: noop,
+          healthData: null,
+          alertFilter: filter,
+          tickerShadow: {
+            observedAt: record.createdAt,
+            baseline: false,
+            recorded: 1,
+            excluded: 1,
+            skipped: 1,
+            waiting: 0,
+            held: 0,
+          },
+          onFilterChange: noop,
+          alertLoading: false,
+          onSweepAlerts: noop,
+          onRefreshAlerts: noop,
+          onOpenShiftModal: noop,
+          alertRecords: [
+            { ...record, payload: { ...record.payload, clvCents } },
+          ],
+          tiersConfig: null,
+          onAckAlert: noop,
+          onRetryAlert: noop,
+        }),
+      );
+    expect(countAlerts([record]).acknowledged).toBe(0);
+    expect(panel("ALL", 0)).toContain("CLV: 0¢");
+    expect(panel("ALL", 0)).toContain("Ticker shadow · no send");
+    const html = panel("SHADOW", null);
+    expect(html).toContain("Shadow records are read-only and never sent");
+    expect(html).toContain(
+      "1 new incident · 1 excluded row · 1 unreadable line",
+    );
+    expect(html).toContain("Inspect");
+    expect(html).not.toContain("Baseline");
+    expect(html).toContain("12345678...");
+    expect(html).toContain("CLV: —");
+    for (const action of [
+      "CLV: 0¢",
+      "Pending sweep",
+      "Sweep Queue Now",
+      "Retry DLQ",
+      "Ack / Clear",
+      "Re-queue",
+      "1 / 5",
+    ]) {
+      expect(html).not.toContain(action);
+    }
+    const detail = renderToStaticMarkup(
+      React.createElement(AlertAuditDetail, {
+        alert: record,
+        now: Date.parse(record.createdAt),
+      }),
+    );
+    expect(detail).toContain("TICKER SHADOW · NO SEND");
+    expect(detail).toContain("Shadow ID");
+    expect(detail).not.toContain("Message ID");
+    expect(detail).not.toContain("Acked by");
   });
 
   test("AlertAuditDetail renders payload, lineage and timestamps for one delivery", () => {
@@ -1056,6 +1204,7 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
             selection: "KC Chiefs -3.5",
             oddsAmerican: "-110",
             amountUsd: 5500,
+            toWinUsd: 5000,
             clvCents: 14.2,
             directive: "Clamp Max $250",
           },
@@ -1071,6 +1220,8 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(html).toContain("TICKET PAYLOAD");
+    expect(html).toContain("To win");
+    expect(html).toContain("$5,000");
     expect(html).toContain("Kansas City Chiefs @ Buffalo Bills");
     expect(html).toContain("KC Chiefs -3.5");
     expect(html).toContain("$5,500");
@@ -1370,6 +1521,49 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(withInspector).toContain("Pick: Steelers (Live) +27½ +100 (-110)");
+    const inspectorFor = (
+      customerId: string,
+      kind: "capture" | "fixture" = "capture",
+      status: "dead" | "shadow" = "dead",
+    ) =>
+      renderToStaticMarkup(
+        React.createElement(LiveWagersTabPanel, {
+          ...baseProps,
+          provenance: {
+            kind,
+            label: "test",
+            observedAt: ticket.timestamp,
+            sourcePath: null,
+          },
+          selectedWager: ticket,
+          alertRecords: [
+            {
+              deliveryId: "test-delivery",
+              wagerId: ticket.ticketId,
+              tier: ticket.alertTier,
+              payload: { customerId },
+              createdAt: ticket.timestamp,
+              updatedAt: ticket.timestamp,
+              status,
+              finalError: status === "dead" ? "delivery detail" : undefined,
+            },
+          ],
+        }),
+      );
+    expect(inspectorFor(ticket.customerId)).toContain("Incident artifacts");
+    const shadow = inspectorFor(ticket.customerId, "capture", "shadow");
+    expect(shadow).toContain("Ticker shadow");
+    expect(shadow).toContain("No send");
+    expect(shadow).toContain("Incident artifacts");
+    expect(inspectorFor("UNRELATED", "capture", "shadow")).not.toContain(
+      "Incident artifacts",
+    );
+    expect(inspectorFor(ticket.customerId, "fixture")).not.toContain(
+      "Incident artifacts",
+    );
+    const wrong = inspectorFor("UNRELATED");
+    expect(wrong).not.toContain("delivery detail");
+    expect(wrong).not.toContain("Incident artifacts");
     expect(withInspector).not.toContain(
       "Pick: Steelers (Live) +27½ +100 Steelers",
     );

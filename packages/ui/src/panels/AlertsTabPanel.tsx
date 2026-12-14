@@ -2,6 +2,7 @@ import type React from "react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   alertAuditJson,
+  alertReference,
   alertMatchesQuery,
   countAlerts,
   formatAlertAuditJsonl,
@@ -15,8 +16,11 @@ import type {
   DashboardAlertRecord,
   HealthData,
   TierStyleConfig,
+  TickerShadowStatus,
 } from "../types.ts";
 import { AlertAuditDetail } from "./AlertAuditDetail.tsx";
+import { TickerShadowSummary } from "./ShiftHandoffModal.tsx";
+import { IncidentExport } from "./IncidentExport.tsx";
 import {
   flexColumn,
   flexRow,
@@ -26,6 +30,8 @@ import {
 } from "../style_primitives.ts";
 
 export interface AlertsTabPanelProps {
+  readonly tickerShadow?: TickerShadowStatus | null | undefined;
+  readonly sourcePending?: boolean | undefined;
   readonly alertToast: AlertToastState | null;
   readonly onDismissToast: () => void;
   readonly onCopyDeliveryId: (deliveryId: string) => void;
@@ -43,6 +49,8 @@ export interface AlertsTabPanelProps {
 }
 
 export function AlertsTabPanel({
+  tickerShadow,
+  sourcePending,
   alertToast,
   onDismissToast,
   onCopyDeliveryId,
@@ -81,6 +89,13 @@ export function AlertsTabPanel({
     [],
   );
 
+  const shadowOnly =
+    tickerShadow != null ||
+    alertFilter === "SHADOW" ||
+    (alertRecords.length > 0 &&
+      alertRecords.every((record) => record.status === "shadow"));
+  const showShadow =
+    shadowOnly || alertRecords.some((record) => record.status === "shadow");
   const visibleRecords = useMemo(
     () => alertRecords.filter((alert) => alertMatchesQuery(alert, query)),
     [alertRecords, query],
@@ -119,6 +134,19 @@ export function AlertsTabPanel({
       jsonTimer.current = setTimeout(() => setCopiedJsonId(null), 1_800);
     });
   };
+
+  if (sourcePending) {
+    return (
+      <div role="status">
+        {alertLoading
+          ? "Loading incident records…"
+          : "Incident source unavailable"}
+        <button type="button" onClick={onRefreshAlerts} disabled={alertLoading}>
+          Refresh
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div style={flexColumn("20px")}>
@@ -171,103 +199,120 @@ export function AlertsTabPanel({
         </div>
       )}
 
-      {/* Alert Health & DLQ KPI Grid */}
-      <div style={styles.kpiGrid}>
-        <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>Surveillance Status</div>
-          <div
-            style={{
-              ...styles.kpiVal,
-              color:
-                healthData?.alerts?.status === "degraded"
-                  ? "var(--sd-palette-red-400)"
-                  : healthData?.alerts?.status === "warning"
-                    ? "var(--sd-palette-amber-400)"
+      {tickerShadow ? (
+        <TickerShadowSummary poll={tickerShadow} />
+      ) : (
+        <div style={styles.kpiGrid}>
+          <div style={styles.kpiCard}>
+            <div style={styles.kpiLabel}>Surveillance Status</div>
+            <div
+              style={{
+                ...styles.kpiVal,
+                color:
+                  healthData?.alerts?.status === "degraded"
+                    ? "var(--sd-palette-red-400)"
+                    : healthData?.alerts?.status === "warning"
+                      ? "var(--sd-palette-amber-400)"
+                      : "var(--sd-state-ok)",
+              }}
+            >
+              {healthData?.alerts?.status?.toUpperCase() ?? "OK"}
+            </div>
+            <div style={styles.kpiSub}>
+              O(1) in-memory probe · zero disk parse
+            </div>
+          </div>
+          <div style={styles.kpiCard}>
+            <div style={styles.kpiLabel}>Dead-Letter Queue (DLQ)</div>
+            <div
+              style={{
+                ...styles.kpiVal,
+                color:
+                  (healthData?.alerts?.dead ?? 0) > 0
+                    ? "var(--sd-palette-red-400)"
                     : "var(--sd-state-ok)",
-            }}
-          >
-            {healthData?.alerts?.status?.toUpperCase() ?? "OK"}
+              }}
+            >
+              {healthData?.alerts?.dead ?? 0} Dead
+            </div>
+            <div style={styles.kpiSub}>
+              Exceeded max attempts · operator ack or replay
+            </div>
           </div>
-          <div style={styles.kpiSub}>
-            O(1) in-memory probe · zero disk parse
+          <div style={styles.kpiCard}>
+            <div style={styles.kpiLabel}>Active Queue Backlog</div>
+            <div style={styles.kpiVal}>
+              {healthData?.alerts?.backlog ?? 0} Pending
+            </div>
+            <div style={styles.kpiSub}>Draining on 5s sweep interval</div>
           </div>
-        </div>
-        <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>Dead-Letter Queue (DLQ)</div>
-          <div
-            style={{
-              ...styles.kpiVal,
-              color:
-                (healthData?.alerts?.dead ?? 0) > 0
-                  ? "var(--sd-palette-red-400)"
-                  : "var(--sd-state-ok)",
-            }}
-          >
-            {healthData?.alerts?.dead ?? 0} Dead
-          </div>
-          <div style={styles.kpiSub}>
-            Exceeded max attempts · operator ack or replay
-          </div>
-        </div>
-        <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>Active Queue Backlog</div>
-          <div style={styles.kpiVal}>
-            {healthData?.alerts?.backlog ?? 0} Pending
-          </div>
-          <div style={styles.kpiSub}>Draining on 5s sweep interval</div>
-        </div>
-        <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>Telegram Dispatched</div>
-          <div style={{ ...styles.kpiVal, color: "var(--sd-state-accent)" }}>
-            {healthData?.alerts?.delivered ?? 0} Dispatched
-          </div>
-          <div style={styles.kpiSub}>
-            Auto-formatted HTML cards · autoExecute: false
+          <div style={styles.kpiCard}>
+            <div style={styles.kpiLabel}>Telegram Dispatched</div>
+            <div style={{ ...styles.kpiVal, color: "var(--sd-state-accent)" }}>
+              {healthData?.alerts?.delivered ?? 0} Dispatched
+            </div>
+            <div style={styles.kpiSub}>
+              Auto-formatted HTML cards · autoExecute: false
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Filter and Action Bar */}
       <div style={styles.filterBar}>
-        <div style={styles.tierFilterGroup}>
-          {(
-            [
-              { id: "ALL", label: "All Alerts" },
-              {
-                id: "DEAD",
-                label: `🚨 Dead DLQ (${healthData?.alerts?.dead ?? 0})`,
-              },
-              {
-                id: "QUEUED",
-                label: `⏳ Queued (${healthData?.alerts?.backlog ?? 0})`,
-              },
-              {
-                id: "DELIVERED",
-                label: `📬 Delivered (${healthData?.alerts?.delivered ?? 0})`,
-              },
-              {
-                id: "ACKNOWLEDGED",
-                label: `✅ Acknowledged (${healthData?.alerts?.acknowledged ?? 0})`,
-              },
-            ] as const
-          ).map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              style={styles.filterPill(alertFilter === pill.id)}
-              onClick={() => onFilterChange(pill.id)}
-            >
-              {pill.label}
-            </button>
-          ))}
-        </div>
+        {!tickerShadow && (
+          <div style={styles.tierFilterGroup}>
+            {(
+              [
+                { id: "ALL", label: "All Alerts" },
+                {
+                  id: "DEAD",
+                  label: `🚨 Dead DLQ (${healthData?.alerts?.dead ?? 0})`,
+                },
+                {
+                  id: "QUEUED",
+                  label: `⏳ Queued (${healthData?.alerts?.backlog ?? 0})`,
+                },
+                {
+                  id: "DELIVERED",
+                  label: `📬 Delivered (${healthData?.alerts?.delivered ?? 0})`,
+                },
+                {
+                  id: "ACKNOWLEDGED",
+                  label: `✅ Acknowledged (${healthData?.alerts?.acknowledged ?? 0})`,
+                },
+                { id: "SHADOW", label: "Ticker shadow · no send" },
+              ] as const
+            )
+              .filter((pill) => pill.id !== "SHADOW" || showShadow)
+              .map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={alertFilter === pill.id}
+                  style={styles.filterPill(alertFilter === pill.id)}
+                  onClick={() => onFilterChange(pill.id)}
+                >
+                  {pill.label}
+                </button>
+              ))}
+          </div>
+        )}
 
         <div style={flexRow("8px", { wrap: true, center: true })}>
           <input
             type="search"
             data-alert-search="true"
-            aria-label="Filter alerts by delivery id, ticket, customer, tier or error"
-            placeholder="delivery id, ticket, customer, error…"
+            aria-label={
+              tickerShadow
+                ? "Filter shadow incidents by record, ticket, customer or tier"
+                : "Filter alerts by delivery id, ticket, customer, tier or error"
+            }
+            placeholder={
+              tickerShadow
+                ? "record, ticket, customer, tier…"
+                : "delivery id, ticket, customer, error…"
+            }
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             style={{
@@ -280,23 +325,25 @@ export function AlertsTabPanel({
               fontSize: "11px",
             }}
           />
-          <button
-            type="button"
-            onClick={onSweepAlerts}
-            style={{
-              padding: "7px 14px",
-              borderRadius: "6px",
-              fontSize: "12px",
-              fontWeight: 600,
-              background: tint("--sd-state-accent", 15),
-              border: "1px solid var(--sd-state-accent)",
-              color: "var(--sd-state-accent)",
-              cursor: "pointer",
-            }}
-            title="Immediately sweep active queue without waiting for 5s daemon tick"
-          >
-            ⚡ Sweep Queue Now
-          </button>
+          {!shadowOnly && (
+            <button
+              type="button"
+              onClick={onSweepAlerts}
+              style={{
+                padding: "7px 14px",
+                borderRadius: "6px",
+                fontSize: "12px",
+                fontWeight: 600,
+                background: tint("--sd-state-accent", 15),
+                border: "1px solid var(--sd-state-accent)",
+                color: "var(--sd-state-accent)",
+                cursor: "pointer",
+              }}
+              title="Immediately sweep active queue without waiting for 5s daemon tick"
+            >
+              ⚡ Sweep Queue Now
+            </button>
+          )}
           <button
             type="button"
             onClick={onRefreshAlerts}
@@ -337,13 +384,17 @@ export function AlertsTabPanel({
       <div style={styles.tableCard}>
         <div style={styles.tableHeader}>
           <h3 style={styles.tableTitle}>
-            🚨 Surveillance Alert Audit Stream & Dead-Letter Management
+            {tickerShadow
+              ? "Ticker shadow incidents"
+              : "🚨 Surveillance Alert Audit Stream & Dead-Letter Management"}
           </h3>
           <div style={flexRow("10px", { wrap: true, center: true })}>
             <span style={textTone("--sd-palette-slate-500", "11px")}>
               Showing {visibleRecords.length}/{alertRecords.length}
               {visibleCounts.dead > 0 ? ` · ${visibleCounts.dead} dead` : ""} ·
-              durable JSONL audit log · replay lineage via retriedFrom
+              {showShadow
+                ? "Shadow records are read-only and never sent"
+                : "durable JSONL audit log · replay lineage via retriedFrom"}
             </span>
             <button
               type="button"
@@ -389,7 +440,7 @@ export function AlertsTabPanel({
                   Status
                 </th>
                 <th scope="col" style={styles.th}>
-                  Delivery ID
+                  {showShadow ? "Record ID" : "Delivery ID"}
                 </th>
                 <th scope="col" style={styles.th}>
                   Ticket / Wager
@@ -404,18 +455,18 @@ export function AlertsTabPanel({
                   Amount / CLV
                 </th>
                 <th scope="col" style={styles.th}>
-                  Attempts
+                  {tickerShadow ? "To win" : "Attempts"}
                 </th>
                 <th scope="col" style={styles.th}>
-                  Directive / Final Error
+                  {tickerShadow ? "Delivery policy" : "Directive / Final Error"}
                 </th>
                 <th scope="col" style={styles.th}>
-                  Operator Actions
+                  {tickerShadow ? "Evidence" : "Operator Actions"}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {alertRecords.length === 0 ? (
+              {visibleRecords.length === 0 ? (
                 <tr>
                   <td
                     colSpan={10}
@@ -427,12 +478,15 @@ export function AlertsTabPanel({
                     }}
                   >
                     {alertRecords.length === 0
-                      ? `No alerts matching filter "${alertFilter}".`
+                      ? tickerShadow
+                        ? "No shadow incidents recorded."
+                        : `No alerts matching filter "${alertFilter}".`
                       : `No audit rows match "${query}" in this filter.`}
                   </td>
                 </tr>
               ) : (
                 visibleRecords.map((alert) => {
+                  const isShadow = alert.status === "shadow";
                   const isDead = alert.status === "dead";
                   const isAcked = alert.status === "acknowledged";
                   const isQueued = alert.status === "queued";
@@ -554,7 +608,7 @@ export function AlertsTabPanel({
                             title={`Click to copy: ${alert.deliveryId}`}
                             onClick={() => onCopyDeliveryId(alert.deliveryId)}
                           >
-                            {alert.deliveryId.slice(0, 8)}...
+                            {alertReference(alert)}...
                           </span>
                           {alert.retriedFrom && (
                             <div
@@ -615,21 +669,35 @@ export function AlertsTabPanel({
                             style={{
                               fontSize: "10px",
                               color:
-                                (alert.payload.clvCents ?? 0) >= 7
+                                alert.payload.clvCents != null &&
+                                alert.payload.clvCents >= 7
                                   ? "var(--sd-state-ok)"
                                   : "var(--sd-text-muted)",
                             }}
                           >
-                            CLV: {alert.payload.clvCents ?? 0}¢
+                            CLV:{" "}
+                            {alert.payload.clvCents == null
+                              ? "—"
+                              : `${alert.payload.clvCents}¢`}
                           </div>
                         </td>
                         <td style={styles.td}>
                           <span style={textTone("--sd-text-muted", "11px")}>
-                            {alert.attempts ?? 1} / 5
+                            {tickerShadow
+                              ? alert.payload.toWinUsd != null
+                                ? "$" + alert.payload.toWinUsd.toLocaleString()
+                                : "—"
+                              : isShadow
+                                ? "—"
+                                : `${alert.attempts ?? 1} / 5`}
                           </span>
                         </td>
                         <td style={styles.td}>
-                          {isDead ? (
+                          {isShadow ? (
+                            <span style={textTone("--sd-text-muted", "11px")}>
+                              Ticker shadow · no send
+                            </span>
+                          ) : isDead ? (
                             <div
                               style={monoText("--sd-palette-red-400", "11px")}
                             >
@@ -661,6 +729,17 @@ export function AlertsTabPanel({
                         </td>
                         <td style={styles.td}>
                           <div style={flexRow("6px")}>
+                            {tickerShadow && (
+                              <button
+                                type="button"
+                                style={styles.filterPill(isExpanded)}
+                                aria-expanded={isExpanded}
+                                aria-controls={`alert-detail-${alert.deliveryId}`}
+                                onClick={() => toggleExpanded(alert.deliveryId)}
+                              >
+                                {isExpanded ? "Hide" : "Inspect"}
+                              </button>
+                            )}
                             {isDead && (
                               <>
                                 <button
@@ -771,6 +850,11 @@ export function AlertsTabPanel({
                             }}
                           >
                             <AlertAuditDetail alert={alert} now={now} />
+                            <IncidentExport
+                              key={alert.deliveryId}
+                              alerts={[alert]}
+                              scope="delivery"
+                            />
                             <div
                               style={{
                                 display: "flex",

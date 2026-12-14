@@ -48,6 +48,12 @@ import {
 import { containedAssetPath, isSafeAssetName } from "../lib/asset_path.ts";
 import { bunImageAssetSnapshot } from "../lib/bun_image_asset_snapshot.ts";
 import { IncidentArtifacts } from "../lib/incident_artifacts.ts";
+import { LoopbackAddress } from "../lib/loopback.ts";
+import {
+  listShadowIncidents,
+  readShadowStatus,
+  shadowWagersPayload,
+} from "../lib/ticker_shadow.ts";
 import { buildAutomationsSnapshot } from "../lib/automations_status.ts";
 import {
   benchmarkResolverLatency,
@@ -113,6 +119,8 @@ export interface DashboardServerOptions {
   readonly development?:
     boolean | DashboardServerDevelopmentOptions | undefined;
   readonly shadowDbPath?: string | undefined;
+  /** Local replay only. Replaces the delivery list and disables alert mutations. */
+  readonly tickerShadowDirectory?: string | undefined;
   readonly forceShadowFixture?: boolean | undefined;
   readonly apiOnly?: boolean | undefined;
   readonly mcpStateless?: boolean | undefined;
@@ -295,6 +303,13 @@ export function startDashboardServer(
   // defaults when a library caller omits these.
   const port = options.port;
   const hostname = options.hostname;
+  const shadow = options.tickerShadowDirectory;
+  if (shadow !== undefined) {
+    if (!shadow || !LoopbackAddress.isHostname(hostname))
+      throw new Error("ERR_SHADOW_LOOPBACK_REQUIRED");
+    // Refuse to serve an absent or unreadable ledger as an empty report.
+    readShadowStatus(shadow);
+  }
   const apiOnly = options.apiOnly === true;
   const companionOrigin =
     options.companionOrigin ??
@@ -327,7 +342,7 @@ export function startDashboardServer(
   const alertDispatcher = new AlertDispatcher({
     sweepIntervalMs: 5000,
   });
-  if (options.watchFiles !== false) {
+  if (!shadow && options.watchFiles !== false) {
     alertDispatcher.start();
   }
 
@@ -901,10 +916,32 @@ export function startDashboardServer(
     return inflightLegacyBundle;
   };
 
-  const artifacts = new IncidentArtifacts(() => listAlerts("all"));
+  const operatorRecords = (status: string) =>
+    shadow
+      ? status === "all" || status === "shadow"
+        ? listShadowIncidents(shadow)
+        : []
+      : listAlerts(status);
+  const artifacts = new IncidentArtifacts(
+    () => operatorRecords("all"),
+    shadow ? "ticker-shadow" : "alert-ledger",
+  );
   const api = createDashboardApi<ServerWebSocket<undefined>>(
     {
-      enforceAuth: enforceOptionalAuth,
+      enforceAuth: async (req) => {
+        if (shadow) {
+          const origin = req.headers.get("origin");
+          if (
+            !LoopbackAddress.isHostHeader(req.headers.get("host")) ||
+            (origin !== null && !LoopbackAddress.isOrigin(origin))
+          )
+            return Response.json(
+              { error: "ERR_SHADOW_LOOPBACK_REQUIRED" },
+              { status: 403 },
+            );
+        }
+        return enforceOptionalAuth(req);
+      },
       incidentArtifact: (req) => artifacts.handle(req),
       auth: {
         login: (req) => handleLogin(req, serverRef!),
@@ -1136,7 +1173,8 @@ export function startDashboardServer(
           return data.topSubAgents.filter((s) => s.isProxyConduit);
         },
       },
-      getLiveWagersPayload: () => buildLiveWagersPayload(),
+      getLiveWagersPayload: async () =>
+        shadow ? shadowWagersPayload(shadow) : buildLiveWagersPayload(),
       // Stable ops probe: /api/wagers -> .policy_version (from wagers.toml at request time).
       getWagersTabPolicy: () => loadWagersTabPolicyStamp(),
       getBetTickerPayload: (filters) => betTickerService.getPayload(filters),
@@ -1188,8 +1226,9 @@ export function startDashboardServer(
         return loadTomlConfig();
       },
       alerts: {
+        ...(shadow ? { tickerShadow: () => readShadowStatus(shadow) } : {}),
         sweepOnce: () => alertDispatcher.sweepOnce(),
-        list: (status) => listAlerts(status),
+        list: operatorRecords,
         ack: async (input) => acknowledgeAlert(input),
         retry: async (input) => retryAlert(input),
         getShiftSummary: (operatorId) => getShiftSummary(operatorId),
@@ -1622,6 +1661,7 @@ export function startDashboardServer(
       if (
         (req.method === "GET" || req.method === "HEAD") &&
         url.searchParams.has("source") &&
+        !shadow &&
         !Bun.env.SPORTSDESK_LIVE_WAGERS_JSON
       ) {
         return proxy4020OrFallback(req, url, () => api.fetch(req));
@@ -2097,6 +2137,7 @@ if (import.meta.main) {
   const handle = startDashboardServer({
     port: flags.port,
     hostname: flags.hostname,
+    tickerShadowDirectory: Bun.env.SPORTSDESK_TICKER_SHADOW_DIR,
     companionOrigin: flags.companionOrigin,
     watchFiles: !flags.noDev && !flags.noWatch,
     apiOnly: flags.apiOnly,
