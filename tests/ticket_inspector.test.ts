@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   americanOddsImpliedProbability,
+  alertsForWager,
+  findAlertForWager,
   buildBookdeskopsWeblogTraceHref,
   buildShadowSliceHrefFromWager,
   buildTicketInspectorPageUrl,
@@ -16,6 +18,59 @@ import { FIXTURE_LIVE_WAGERS } from "./fixtures/dashboard_ui_fixtures.ts";
 
 describe("ticket inspector helpers", () => {
   const nfl = FIXTURE_LIVE_WAGERS[0]!;
+
+  test("matches deliveries by ticket and exact customer, keeping replays separate", () => {
+    const alert = {
+      deliveryId: "current",
+      wagerId: "#" + nfl.ticketId,
+      tier: nfl.alertTier,
+      status: "queued" as const,
+      payload: { customerId: nfl.customerId },
+      createdAt: nfl.timestamp,
+      updatedAt: nfl.timestamp,
+    };
+    const wrong = {
+      ...alert,
+      deliveryId: "wrong",
+      payload: { customerId: "OTHER" },
+    };
+    const replay = { ...alert, deliveryId: "retry", retriedFrom: "current" };
+    const pool = [
+      wrong,
+      replay,
+      alert,
+      { ...alert, wagerId: nfl.ticketId + "1" },
+    ];
+    expect(findAlertForWager(pool, nfl)).toBe(replay);
+    expect(alertsForWager(pool, nfl)).toEqual([replay, alert]);
+    expect(alertsForWager(pool, { ...nfl, displayOnlyIdentity: true })).toEqual(
+      [],
+    );
+    expect(
+      findWagerByTicketParam(
+        [nfl, { ...nfl, customerId: "OTHER" }],
+        nfl.ticketId,
+      ),
+    ).toBeNull();
+    expect(
+      findWagerByTicketParam(
+        [{ ...nfl, displayOnlyIdentity: true }],
+        nfl.ticketId,
+      ),
+    ).toBeNull();
+    expect(findAlertForWager([wrong], nfl)).toBeNull();
+    for (const customerId of ["", "UNKNOWN", "  "]) {
+      expect(
+        findAlertForWager([{ ...alert, payload: { customerId } }], {
+          ...nfl,
+          customerId,
+        }),
+      ).toBeNull();
+    }
+    expect(
+      findAlertForWager([{ ...alert, wagerId: "#" }], { ...nfl, ticketId: "" }),
+    ).toBeNull();
+  });
 
   test("maps NFL wager to Football / NFL shadow taxonomy", () => {
     const tax = mapWagerToShadowTaxonomy(nfl);

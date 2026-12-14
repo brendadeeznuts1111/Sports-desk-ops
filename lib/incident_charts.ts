@@ -169,21 +169,22 @@ export class IncidentCharts {
     this.matrix(r, 544, 313, 616, 178);
     r.rect(40, 524, 1120, 1, rule);
     const rail = s.rail ? "P0 " + s.rail.p0 + " / P1 " + s.rail.p1 : "N/A";
-    for (const [i, [label, value]] of (
-      [
-        ["RAIL EVENTS", rail],
-        ["WHAT-IF", bps(s.whatIfBps)],
-        ["HEDGE TCA", bps(s.tcaBps)],
-        ["L2 LEVELS", s.depth ? String(s.depth.length) : "N/A"],
-      ] as const
-    ).entries()) {
-      const x = 40 + i * 282;
+    const evidence = [
+      ["TO WIN", dollars(s.toWinUsd)],
+      ["CLV / CENTS", s.clvCents === null ? "N/A" : String(s.clvCents)],
+      ["RAIL EVENTS", rail],
+      ["WHAT-IF", bps(s.whatIfBps)],
+      ["HEDGE TCA", bps(s.tcaBps)],
+      ["L2 LEVELS", s.depth ? String(s.depth.length) : "N/A"],
+    ] as const;
+    for (const [i, [label, value]] of evidence.entries()) {
+      const x = 40 + i * 188;
       r.text(x, 548, label, 2, muted);
       r.text(
         x,
         579,
         value,
-        fit(value, 264, 3),
+        fit(value, 178, 3),
         value === "N/A" ? muted : white,
       );
     }

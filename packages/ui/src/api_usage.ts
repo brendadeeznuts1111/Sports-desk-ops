@@ -107,6 +107,8 @@ export function apiUsageKey(
     // ignore: malformed URL retains raw value as the API usage key
   }
   const normalized = pathname
+    .replace(/^(\/(?:api\/)?incident)\/(?!normalize\/)[^/]+\//, "$1/:id/")
+    .replace(/^(\/(?:api\/)?heatmap)\/[^/]+\.png$/, "$1/:id.png")
     .split("/")
     .map(normalizeSegment)
     .join("/")

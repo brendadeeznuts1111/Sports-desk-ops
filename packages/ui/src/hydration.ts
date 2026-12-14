@@ -5,6 +5,7 @@
  */
 
 import {
+  hasWagerSourceIds,
   wagerChannelOf,
   type SlabPolicySummary,
   type WagerTier,
@@ -272,6 +273,10 @@ export function normalizeHydratedWagerRow(
   const volumeUsd = Number(raw.volumeUsd);
   return {
     ticketId: String(raw.ticketId ?? `W-HYD-${idx}`),
+    ...(raw.displayOnlyIdentity === true ||
+    !hasWagerSourceIds(raw.ticketId, raw.customerId)
+      ? { displayOnlyIdentity: true as const }
+      : {}),
     timestamp: String(raw.timestamp ?? "—"),
     customerId: String(raw.customerId ?? `CUST-${idx}`),
     agentId: String(raw.agentId ?? "AG01"),

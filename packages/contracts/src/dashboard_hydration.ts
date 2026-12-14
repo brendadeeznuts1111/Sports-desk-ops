@@ -34,7 +34,18 @@ export interface DashboardSourceProvenance {
   readonly observedAt: string;
 }
 
+/** Only provider-supplied scalar identifiers can link a ticket to a delivery. */
+export function hasWagerSourceIds(ticket: unknown, customer: unknown): boolean {
+  const usable = (id: unknown) =>
+    (typeof id === "string" &&
+      id.trim() !== "" &&
+      id.trim().toUpperCase() !== "UNKNOWN") ||
+    (typeof id === "number" && Number.isSafeInteger(id) && id >= 0);
+  return usable(ticket) && usable(customer);
+}
+
 export interface HydratedWagerRow {
+  readonly displayOnlyIdentity?: true;
   readonly ticketId: string;
   readonly timestamp: string;
   readonly customerId: string;

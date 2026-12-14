@@ -3,6 +3,7 @@
  */
 
 import {
+  hasWagerSourceIds,
   WAGER_CHANNEL_LABELS,
   type WagerChannel,
   wagerChannelOf,
@@ -190,7 +191,14 @@ export function findWagerByTicketParam(
   if (trimmed === "") {
     return null;
   }
-  return wagers.find((w) => wagerMatchesTicketParam(w, trimmed)) ?? null;
+  let found: LiveWager | null = null;
+  for (const row of wagers) {
+    if (row.displayOnlyIdentity || !wagerMatchesTicketParam(row, trimmed))
+      continue;
+    if (found && found.customerId !== row.customerId) return null;
+    found ??= row;
+  }
+  return found;
 }
 
 export function buildTicketInspectorPageUrl(
@@ -269,18 +277,29 @@ export function payoutMultiple(
   return Number((toWinUsd / riskUsd).toFixed(2));
 }
 
+/** The same ticket number may occur on different accounts or on a DLQ replay. */
+export function alertsForWager(
+  alerts: readonly DashboardAlertRecord[],
+  wager: LiveWager,
+): DashboardAlertRecord[] {
+  const id = normalizeTicketIdParam(wager.ticketId);
+  if (wager.displayOnlyIdentity || !hasWagerSourceIds(id, wager.customerId))
+    return [];
+  const customer = wager.customerId.trim();
+  return alerts.filter(
+    (a) =>
+      typeof a.payload?.customerId === "string" &&
+      a.payload.customerId.trim() === customer &&
+      typeof a.wagerId === "string" &&
+      normalizeTicketIdParam(a.wagerId) === id,
+  );
+}
+
 export function findAlertForWager(
   alerts: readonly DashboardAlertRecord[],
   wager: LiveWager,
 ): DashboardAlertRecord | null {
-  const id = normalizeTicketIdParam(wager.ticketId);
-  return (
-    alerts.find(
-      (a) =>
-        normalizeTicketIdParam(a.wagerId) === id ||
-        a.wagerId === wager.ticketId,
-    ) ?? null
-  );
+  return alertsForWager(alerts, wager)[0] ?? null;
 }
 
 export function formatOperatorBrief(wager: LiveWager): string {

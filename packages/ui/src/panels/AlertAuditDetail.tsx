@@ -96,6 +96,8 @@ export function AlertAuditDetail({
         {field("Selection", payload.selection ?? "—")}
         {field("Odds", payload.oddsAmerican ?? "—")}
         {field("Amount", `$${payload.amountUsd?.toLocaleString() ?? "—"}`)}
+        {payload.toWinUsd != null &&
+          field("To win", `$${payload.toWinUsd.toLocaleString()}`)}
         {field("CLV", payload.clvCents == null ? "—" : `${payload.clvCents}¢`)}
         {field("Directive", payload.directive ?? "—")}
       </div>

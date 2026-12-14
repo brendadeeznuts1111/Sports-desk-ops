@@ -1056,6 +1056,7 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
             selection: "KC Chiefs -3.5",
             oddsAmerican: "-110",
             amountUsd: 5500,
+            toWinUsd: 5000,
             clvCents: 14.2,
             directive: "Clamp Max $250",
           },
@@ -1071,6 +1072,8 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(html).toContain("TICKET PAYLOAD");
+    expect(html).toContain("To win");
+    expect(html).toContain("$5,000");
     expect(html).toContain("Kansas City Chiefs @ Buffalo Bills");
     expect(html).toContain("KC Chiefs -3.5");
     expect(html).toContain("$5,500");
@@ -1370,6 +1373,41 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
       }),
     );
     expect(withInspector).toContain("Pick: Steelers (Live) +27½ +100 (-110)");
+    const inspectorFor = (
+      customerId: string,
+      kind: "capture" | "fixture" = "capture",
+    ) =>
+      renderToStaticMarkup(
+        React.createElement(LiveWagersTabPanel, {
+          ...baseProps,
+          provenance: {
+            kind,
+            label: "test",
+            observedAt: ticket.timestamp,
+            sourcePath: null,
+          },
+          selectedWager: ticket,
+          alertRecords: [
+            {
+              deliveryId: "test-delivery",
+              wagerId: ticket.ticketId,
+              tier: ticket.alertTier,
+              payload: { customerId },
+              createdAt: ticket.timestamp,
+              updatedAt: ticket.timestamp,
+              status: "dead",
+              finalError: "delivery detail",
+            },
+          ],
+        }),
+      );
+    expect(inspectorFor(ticket.customerId)).toContain("Incident artifacts");
+    expect(inspectorFor(ticket.customerId, "fixture")).not.toContain(
+      "Incident artifacts",
+    );
+    const wrong = inspectorFor("UNRELATED");
+    expect(wrong).not.toContain("delivery detail");
+    expect(wrong).not.toContain("Incident artifacts");
     expect(withInspector).not.toContain(
       "Pick: Steelers (Live) +27½ +100 Steelers",
     );

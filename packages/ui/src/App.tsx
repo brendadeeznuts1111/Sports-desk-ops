@@ -97,6 +97,7 @@ import {
 } from "./url_state.ts";
 import {
   findWagerByTicketParam,
+  wagerMatchesTicketParam,
   syncTicketInspectorToLocation,
 } from "./ticket_inspector.ts";
 import { DEMO_CUSTOMER_COUNT } from "./data/demo_customers.ts";
@@ -787,23 +788,24 @@ export function App(): React.ReactElement {
                 .get("ticket")
                 ?.trim() ?? "")
             : "";
-        const urlPick =
-          ticketFromUrl !== ""
-            ? findWagerByTicketParam(normalized.wagers, ticketFromUrl)
-            : null;
         setSelectedWager((prev) => {
-          if (urlPick !== null) {
-            return urlPick;
-          }
           if (
             prev &&
-            normalized.wagers.some((w) => w.ticketId === prev.ticketId)
+            (!ticketFromUrl || wagerMatchesTicketParam(prev, ticketFromUrl))
           ) {
-            return prev;
+            return (
+              normalized.wagers.find(
+                (w) =>
+                  w.ticketId === prev.ticketId &&
+                  w.customerId === prev.customerId,
+              ) ?? null
+            );
           }
-          return normalized.wagers[0] ?? null;
+          return ticketFromUrl
+            ? findWagerByTicketParam(normalized.wagers, ticketFromUrl)
+            : (normalized.wagers[0] ?? null);
         });
-      }
+      } else setSelectedWager(null);
     } catch (err) {
       failLiveWagers(
         `GET /api/wagers failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1043,6 +1045,8 @@ export function App(): React.ReactElement {
   // Alerts, DLQ, and Operator Shift state
   const [alertRecords, setAlertRecords] = useState<DashboardAlertRecord[]>([]);
   const [alertFilter, setAlertFilter] = useState<AlertFilter>("ALL");
+  const currentFilter = useRef<AlertFilter>("ALL");
+  const alertRequest = useRef(0);
   const [alertLoading, setAlertLoading] = useState(false);
   const [alertToast, setAlertToast] = useState<AlertToastState | null>(null);
   const [healthData, setHealthData] = useState<HealthData | null>(null);
@@ -1070,20 +1074,24 @@ export function App(): React.ReactElement {
       .catch(() => {});
   };
 
-  const fetchAlerts = (filter = alertFilter) => {
+  const fetchAlerts = (filter = currentFilter.current) => {
+    if (filter !== currentFilter.current) return;
+    const request = ++alertRequest.current;
     setAlertLoading(true);
     const param = filter.toLowerCase();
     trackedFetch(`/api/alerts?status=${param}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((res) => {
-        if (res?.alerts) {
+        if (request === alertRequest.current && Array.isArray(res?.alerts)) {
           setAlertRecords(res.alerts);
         }
       })
       .catch((err) => {
         console.warn("[alerts] fetch failed:", err);
       })
-      .finally(() => setAlertLoading(false));
+      .finally(() => {
+        if (request === alertRequest.current) setAlertLoading(false);
+      });
   };
 
   const fetchShiftSummary = async (operatorId = shiftOperator) => {
@@ -1184,12 +1192,16 @@ export function App(): React.ReactElement {
     return () => clearInterval(interval);
   }, []);
 
-  // When switching to alerts tab, fetch alerts
+  // A direct Ticket Inspector deep link must work before opening the Alerts tab.
+  const inspectingCapture =
+    activeTab === "wagers" &&
+    selectedWager !== null &&
+    (wagersProvenance.kind === "capture" || wagersProvenance.kind === "live");
   useEffect(() => {
-    if (activeTab === "alerts") {
+    if (activeTab === "alerts" || inspectingCapture) {
       fetchAlerts(alertFilter);
     }
-  }, [activeTab, alertFilter]);
+  }, [activeTab, alertFilter, inspectingCapture]);
 
   // While the R2 pipeline tab is open, sample freshness each minute so the
   // process-local history has a series to plot (the server throttles samples).
@@ -2150,7 +2162,7 @@ export function App(): React.ReactElement {
       const ticketId = params.get("ticket")?.trim() ?? "";
       if (ticketId !== "") {
         const pick = findWagerByTicketParam(liveWagers, ticketId);
-        if (pick !== null) setSelectedWager(pick);
+        setSelectedWager(pick);
       }
     };
     window.addEventListener("popstate", apply);
@@ -3278,8 +3290,11 @@ export function App(): React.ReactElement {
               healthData={healthData}
               alertFilter={alertFilter}
               onFilterChange={(filter) => {
+                if (filter === currentFilter.current) return;
+                currentFilter.current = filter;
+                alertRequest.current++;
+                setAlertRecords([]);
                 setAlertFilter(filter);
-                fetchAlerts(filter);
               }}
               alertLoading={alertLoading}
               onSweepAlerts={() => {

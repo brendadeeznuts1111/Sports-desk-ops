@@ -146,6 +146,7 @@ describe("Surveillance Alert Queue & DLQ Substrate (lib/alerts.ts)", () => {
     const alerts = listAlerts("all");
     expect(alerts.some((alert) => alert.deliveryId === id)).toBe(true);
     expect(incidentSnapshot(alerts, id)).toMatchObject({
+      telemetryStatus: "pipe_buf_budget",
       seriesUnit: "recorded-alerts-per-5m",
       heatmapUnit: "recorded-alerts-per-5m",
       liabilityCents: null,
@@ -487,6 +488,76 @@ describe("Surveillance Alert Queue & DLQ Substrate (lib/alerts.ts)", () => {
     const m3 = getAlertHealthMetrics();
     expect(m3.dead).toBeGreaterThanOrEqual(1);
     expect(m3.status).toBe("degraded");
+  });
+
+  it("preserves measured surveillance data through replay and strips unknown telemetry keys", async () => {
+    const telemetry = {
+      rotation: "0808",
+      liabilityCents: -320,
+      gapCents: 0,
+      liabilitySeriesCents: [-250, -320],
+      internalComment: "private-field",
+    };
+    const result = await processWagerSurveillance({
+      ticketId: "W-00042",
+      customerId: "SYNTHETIC",
+      riskUsd: 6000,
+      clvCents: 14.2,
+      toWinUsd: 5000,
+      telemetry,
+    });
+    expect(result.enqueued).toBe(true);
+    const rows = listAlerts("all");
+    expect(JSON.stringify(rows)).not.toContain("private-field");
+    expect(incidentSnapshot(rows, result.deliveryId!)).toMatchObject({
+      ticket: "W-00042",
+      stakeUsd: 6000,
+      toWinUsd: 5000,
+      clvCents: 14.2,
+      telemetryStatus: "recorded",
+      rotation: "0808",
+      gapCents: 0,
+      liabilityCents: -320,
+      series: [-250, -320],
+      seriesUnit: "liability-cents",
+      heatmapUnit: "recorded-alerts-per-5m",
+    });
+  });
+
+  it("retains delivery and omission reason across a DLQ retry after invalid telemetry", async () => {
+    const id = await enqueueAlert({
+      tier: "CRITICAL",
+      wagerId: "43001",
+      payload: {
+        customerId: "SYNTHETIC",
+        clvCents: 0,
+        telemetry: { gapCents: 0.1 },
+      },
+    });
+    const dispatcher = new AlertDispatcher({
+      sender: async () => ({ ok: false, error: "private-error" }),
+      maxAttempts: 1,
+      rateLimitMs: 0,
+    });
+    await dispatcher.sweepOnce();
+    const replay = await retryAlert({
+      deliveryId: id,
+      operatorId: "private-user",
+    });
+    expect(replay).toBeTruthy();
+    const rows = listAlerts("all");
+    const original = incidentSnapshot(rows, id)!;
+    const retried = incidentSnapshot(rows, replay!)!;
+    expect(original.failedAttempts).toBe(1);
+    expect(retried).toMatchObject({
+      failedAttempts: 0,
+      clvCents: 0,
+      gapCents: null,
+      telemetryStatus: "invalid_measurement",
+      retriedFromSha256: original.deliverySha256,
+    });
+    expect(JSON.stringify([original, retried])).not.toContain("private-");
+    expect(JSON.stringify(retried)).not.toContain(id);
   });
 
   it("evaluates wagers against TOML policies and enqueues alerts on high risk", async () => {

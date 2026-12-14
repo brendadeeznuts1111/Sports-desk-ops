@@ -6185,11 +6185,11 @@
     {
       "id": "runbook:docs/runbooks/incident_artifacts.md",
       "keywords": [
-        "alert",
         "api",
         "artifacts",
         "bun",
         "dashboard",
+        "delivery",
         "docs",
         "evidence",
         "export",
@@ -6199,17 +6199,17 @@
         "incident_artifacts",
         "its",
         "locally",
+        "open",
         "preview",
         "read",
         "runbook",
         "runbooks",
-        "shift",
-        "use"
+        "shift"
       ],
       "kind": "runbook",
       "name": "Incident images and shift handoff",
       "path": "docs/runbooks/incident_artifacts.md",
-      "summary": "Incident images and shift handoff — Use Shift Handoff → Incident artifacts in the Bun dashboard to preview an alert and export its",
+      "summary": "Incident images and shift handoff — Open Incident artifacts in the Bun dashboard to preview a delivery and export its evidence.",
       "surface": "runbook"
     },
     {

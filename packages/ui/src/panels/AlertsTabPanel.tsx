@@ -17,6 +17,7 @@ import type {
   TierStyleConfig,
 } from "../types.ts";
 import { AlertAuditDetail } from "./AlertAuditDetail.tsx";
+import { IncidentExport } from "./IncidentExport.tsx";
 import {
   flexColumn,
   flexRow,
@@ -771,6 +772,11 @@ export function AlertsTabPanel({
                             }}
                           >
                             <AlertAuditDetail alert={alert} now={now} />
+                            <IncidentExport
+                              key={alert.deliveryId}
+                              alerts={[alert]}
+                              scope="delivery"
+                            />
                             <div
                               style={{
                                 display: "flex",

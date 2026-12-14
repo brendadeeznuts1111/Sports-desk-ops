@@ -14,7 +14,11 @@ import {
 import { sendTelegramAlert } from "./telegram.ts";
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
 import { loadTomlConfig, type WagerTiersConfig } from "./wager_config.ts";
-import type { IncidentTelemetry } from "./incident_snapshot.ts";
+import {
+  incidentTelemetry,
+  type IncidentTelemetry,
+  type TelemetryOmission,
+} from "./incident_snapshot.ts";
 
 const ALERT_DELIVERY_STATES = [
   "queued",
@@ -63,6 +67,7 @@ interface AlertPayload {
   sport?: string | undefined;
   event?: string | undefined;
   amountUsd?: number | undefined;
+  toWinUsd?: number | undefined;
   clvCents?: number | undefined;
   directive?: string | undefined;
   oddsAmerican?: string | undefined;
@@ -111,6 +116,7 @@ interface EnqueueAlertOptions {
   deduplicate?: boolean | undefined;
   strict?: boolean | undefined;
   retriedFrom?: string | undefined;
+  telemetryOmitted?: TelemetryOmission | undefined;
 }
 
 /**
@@ -138,7 +144,7 @@ function alertQueueDetails(
   payload: AlertPayload,
   deliveryId: string,
   createdAt: string,
-  flags: { telemetryOmitted: boolean; retriedFrom?: string | undefined },
+  flags: Pick<EnqueueAlertOptions, "telemetryOmitted" | "retriedFrom">,
 ): Record<string, unknown> {
   return {
     deliveryId,
@@ -146,7 +152,9 @@ function alertQueueDetails(
     wagerId,
     payload,
     createdAt,
-    ...(flags.telemetryOmitted ? { telemetryOmitted: "pipe_buf_budget" } : {}),
+    ...(flags.telemetryOmitted
+      ? { telemetryOmitted: flags.telemetryOmitted }
+      : {}),
     ...(flags.retriedFrom ? { retriedFrom: flags.retriedFrom } : {}),
   };
 }
@@ -157,7 +165,7 @@ function enqueueAlertRecord(
   payload: AlertPayload,
   deliveryId: string,
   createdAt: string,
-  flags: { telemetryOmitted: boolean; retriedFrom?: string | undefined },
+  flags: Pick<EnqueueAlertOptions, "telemetryOmitted" | "retriedFrom">,
 ): AuditEntry {
   return {
     ts: createdAt,
@@ -198,7 +206,20 @@ export async function enqueueAlert(
   // must not be able to do that: drop telemetry before the write when the record would not
   // fit, and refuse (instead of silently losing the alert) if the base record still cannot fit.
   let payload: AlertPayload = params.payload;
-  let telemetryOmitted = false;
+  let telemetryOmitted = options?.telemetryOmitted;
+  // Optional evidence cannot invalidate a delivery. Strip unrecognized fields
+  // before the log write and mark rejected measurements explicitly.
+  if (payload.telemetry !== undefined) {
+    const parsed = incidentTelemetry.safeParse(payload.telemetry);
+    payload = { ...payload };
+    if (parsed.success) {
+      payload.telemetry = parsed.data;
+      telemetryOmitted = undefined;
+    } else {
+      delete payload.telemetry;
+      telemetryOmitted = "invalid_measurement";
+    }
+  }
   let record = enqueueAlertRecord(
     params.tier,
     params.wagerId,
@@ -211,7 +232,7 @@ export async function enqueueAlert(
     const withoutTelemetry: AlertPayload = { ...payload };
     delete withoutTelemetry.telemetry;
     payload = withoutTelemetry;
-    telemetryOmitted = true;
+    telemetryOmitted = "pipe_buf_budget";
     record = enqueueAlertRecord(
       params.tier,
       params.wagerId,
@@ -871,7 +892,12 @@ export async function retryAlert(params: {
   // Re-enqueue as fresh alert with linkage to previous delivery UUID
   const newDeliveryId = await enqueueAlert(
     { tier, wagerId, payload },
-    { deduplicate: false, retriedFrom: params.deliveryId },
+    {
+      deduplicate: false,
+      retriedFrom: params.deliveryId,
+      telemetryOmitted: details.telemetryOmitted as
+        TelemetryOmission | undefined,
+    },
   );
 
   await acknowledgeAlert({
@@ -884,6 +910,7 @@ export async function retryAlert(params: {
 }
 
 interface AlertRecord {
+  telemetryOmitted?: TelemetryOmission | undefined;
   deliveryId: string;
   wagerId: string;
   tier: AlertTier;
@@ -944,6 +971,8 @@ export function listAlerts(
           createdAt: (details?.createdAt as string) ?? entry.ts,
           updatedAt: entry.ts,
           retriedFrom: details?.retriedFrom as string | undefined,
+          telemetryOmitted: details?.telemetryOmitted as
+            TelemetryOmission | undefined,
           attempts: 0,
         });
       } else {
@@ -1134,6 +1163,8 @@ export function getShiftSummary(
 }
 
 export interface WagerCandidate {
+  telemetry?: IncidentTelemetry | undefined;
+  toWinUsd?: number | undefined;
   ticketId: string;
   customerId: string;
   sport?: string | undefined;
@@ -1208,6 +1239,8 @@ export async function processWagerSurveillance(
       selection: wager.selection,
       oddsAmerican: wager.oddsAmerican,
       amountUsd: wager.riskUsd,
+      ...(wager.toWinUsd !== undefined ? { toWinUsd: wager.toWinUsd } : {}),
+      ...(wager.telemetry !== undefined ? { telemetry: wager.telemetry } : {}),
       clvCents: wager.clvCents,
       directive: `${tierConfig.action} (autoExecute: false)`,
     };

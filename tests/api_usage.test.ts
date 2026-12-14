@@ -11,6 +11,13 @@ import {
 
 describe("api_usage · key normalization", () => {
   test("drops query strings and collapses ids/logins", () => {
+    expect(
+      apiUsageKey("/api/incident/demo-1/bundle.tar.zst?revision=x", "POST"),
+    ).toBe("POST /api/incident/:id/bundle.tar.zst");
+    expect(apiUsageKey("/heatmap/demo-1.png")).toBe("GET /heatmap/:id.png");
+    expect(apiUsageKey("/api/incident/normalize/feed", "POST")).toBe(
+      "POST /api/incident/normalize/feed",
+    );
     expect(apiUsageKey("/api/kpis?window=24", "GET")).toBe("GET /api/kpis");
     expect(apiUsageKey("http://127.0.0.1:4022/api/agent/GP301")).toBe(
       "GET /api/agent/:id",

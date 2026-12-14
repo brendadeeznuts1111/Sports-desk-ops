@@ -4,10 +4,11 @@
  */
 
 import { basename, relative, resolve } from "node:path";
-import type {
-  DashboardSourceProvenance,
-  LiveWagersClvSummary,
-  WagerTier,
+import {
+  hasWagerSourceIds,
+  type DashboardSourceProvenance,
+  type LiveWagersClvSummary,
+  type WagerTier,
 } from "@sportsdesk-ops/contracts";
 import { BoundedStampCache, statStamp } from "./cache.ts";
 
@@ -29,6 +30,7 @@ export function isSentinelTickerWriter(raw: unknown): boolean {
 }
 
 export interface ProjectedDevWagerRow {
+  readonly displayOnlyIdentity?: true;
   readonly ticketId: string;
   readonly timestamp: string;
   readonly customerId: string;
@@ -112,13 +114,10 @@ export function projectLiveWagerRow(
   const rawDesc = item.ShortDesc ?? item.shortDesc ?? item.description ?? "";
   const parsed = deps.parseShortDesc(rawDesc);
   const firstLeg = parsed.legs[0];
-  const customerId = String(
-    item.CustomerID ??
-      item.customerId ??
-      item.Login ??
-      item.login ??
-      `CUST-${idx}`,
-  ).trim();
+  const rawCustomer =
+    item.CustomerID ?? item.customerId ?? item.Login ?? item.login;
+  const rawTicket = item.WagerNumber ?? item.ticketId;
+  const customerId = String(rawCustomer ?? `CUST-${idx}`).trim();
   const riskUsd = Number(
     item.AmountWagered ?? item.amountWagered ?? item.riskUsd ?? 500,
   );
@@ -190,7 +189,11 @@ export function projectLiveWagerRow(
   const wagerTypeProjection = projectWagerType(item);
 
   return {
-    ticketId: String(item.WagerNumber ?? item.ticketId ?? `W-${109280 + idx}`),
+    ticketId: String(rawTicket ?? `W-${109280 + idx}`),
+    ...(item.displayOnlyIdentity === true ||
+    !hasWagerSourceIds(rawTicket, rawCustomer)
+      ? { displayOnlyIdentity: true as const }
+      : {}),
     timestamp:
       typeof item.InsertDateTime === "string" ||
       typeof item.InsertDateTime === "number"

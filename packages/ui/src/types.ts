@@ -259,6 +259,7 @@ export interface ProxyConduit30d {
 }
 
 export interface LiveWager {
+  readonly displayOnlyIdentity?: true;
   readonly ticketId: string;
   readonly timestamp: string;
   readonly customerId: string;
@@ -304,6 +305,7 @@ export interface DashboardAlertRecord {
     readonly selection?: string | undefined;
     readonly oddsAmerican?: string | undefined;
     readonly amountUsd?: number | undefined;
+    readonly toWinUsd?: number | undefined;
     readonly clvCents?: number | undefined;
     readonly directive?: string | undefined;
   };

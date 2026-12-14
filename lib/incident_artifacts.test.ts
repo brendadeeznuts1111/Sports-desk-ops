@@ -140,7 +140,36 @@ describe("incident artifact evidence", () => {
       ).status,
     ).toBe(404);
   });
+  test("a change to the evidence invalidates preview links and screenshot exports", async () => {
+    let attempts = 0;
+    const live = new IncidentArtifacts(() => [
+      { ...record, attempts, retriedFrom: "original-delivery" },
+    ]);
+    const url = "http://dashboard.local" + base;
+    const info = (await (
+      await live.handle(new Request(url + "manifest.json"))
+    ).json()) as { revision: string };
+    expect(info).toMatchObject({
+      telemetryStatus: "unreported",
+      failedAttempts: 0,
+      retriedFrom: sha256Hex("original-delivery").slice(0, 12),
+    });
+    expect(JSON.stringify(info)).not.toContain("original-delivery");
+    attempts++;
+    const stale = await live.handle(
+      new Request(url + "bundle.tar.zst?revision=" + info.revision, {
+        method: "POST",
+        body: "unreadable-image",
+      }),
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "ERR_INCIDENT_CHANGED" });
+  });
   test("bundle round-trips, omits raw customer data and binds checksums to bytes", async () => {
+    const preview = (await (await get(base + "manifest.json")).json()) as {
+      revision: string;
+      reference: string;
+    };
     const screenshot = await (await get(base + "card.png")).bytes();
     const response = await post(base + "bundle.tar.zst", screenshot);
     expect(response.headers.get("content-type")).toBe("application/zstd");
@@ -151,6 +180,14 @@ describe("incident artifact evidence", () => {
     expect(text).not.toContain(record.payload.customerId);
     expect(text).not.toContain(record.payload.notes);
     const manifest = JSON.parse(text);
+    expect(manifest.revision).toBe(preview.revision);
+    expect(manifest.revision).toBe(
+      sha256Hex(JSON.stringify(manifest.snapshot)),
+    );
+    expect(manifest.snapshot.telemetryStatus).toBe("recorded");
+    expect(response.headers.get("content-disposition")).toContain(
+      preview.reference,
+    );
     expect(manifest.snapshot.ticket).toBe("0042");
     expect(manifest.snapshot.deliverySha256).toBe(sha256Hex(record.deliveryId));
     expect(text).not.toContain(record.deliveryId);
