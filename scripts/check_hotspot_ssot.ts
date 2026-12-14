@@ -8,6 +8,9 @@
  *   bun scripts/check_hotspot_ssot.ts [--tokens-git-spec <ref:path>] [--json]
  *
  * Exit codes: 0 passed, 1 policy violation, 2 usage/git error.
+ *
+ * This CLI is the live-tree scan. Tests pass fixture text to
+ * `HotspotSsotPolicy.evaluate` and do not read `.github/CODEOWNERS`.
  */
 
 import { existsSync, readFileSync } from "node:fs";

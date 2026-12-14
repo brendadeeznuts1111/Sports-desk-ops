@@ -1,20 +1,14 @@
 /**
  * @file tests/hotspot_ssot_policy.test.ts
- * @description Tests for `scripts/check_hotspot_ssot.ts`, `.github/CODEOWNERS`, and
- * `design/tokens.toml` section-scope enforcement.
+ * @description Fixture tests for `scripts/check_hotspot_ssot.ts`. The live tree
+ * is scanned by `bun run check:hotspot-ssot`, not here.
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import {
-  DESIGN_TOKENS_SECTION_ALLOWLIST,
   HotspotSsotPolicy,
   REQUIRED_CODEOWNERS_PATTERNS,
 } from "../scripts/check_hotspot_ssot.ts";
-
-const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 describe("HotspotSsotPolicy", () => {
   test("rejects feature-local top-level tables added to design/tokens.toml", () => {
@@ -54,38 +48,5 @@ lease_ttl_ms = 600000
     expect(res.code).toBe("ERR_CODEOWNERS_DRIFT");
     expect(res.missingCodeownersPatterns).toContain("/lib/live_bets.ts");
     expect(res.staleCodeownersPatterns).toEqual(["/does/not/exist.ts"]);
-  });
-
-  test("current repository satisfies design/tokens.toml allowlist and .github/CODEOWNERS coverage", () => {
-    const tokensText = readFileSync(
-      path.resolve(REPO_ROOT, "design/tokens.toml"),
-      "utf8",
-    );
-    const codeownersText = readFileSync(
-      path.resolve(REPO_ROOT, ".github/CODEOWNERS"),
-      "utf8",
-    );
-    const listed = spawnSyncBounded(["git", "ls-files"], {
-      cwd: REPO_ROOT,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 15_000,
-    });
-    expect(listed.exitCode).toBe(0);
-    const trackedFiles = new TextDecoder()
-      .decode(listed.stdout)
-      .split(/\r?\n/)
-      .filter((l) => l !== "");
-
-    expect(DESIGN_TOKENS_SECTION_ALLOWLIST.length).toBeGreaterThan(0);
-    const result = HotspotSsotPolicy.evaluate({
-      tokensTomlText: tokensText,
-      codeownersText,
-      trackedFiles,
-    });
-    expect(result.ok).toBe(true);
-    expect(result.disallowedTokenSections).toEqual([]);
-    expect(result.missingCodeownersPatterns).toEqual([]);
-    expect(result.staleCodeownersPatterns).toEqual([]);
   });
 });
