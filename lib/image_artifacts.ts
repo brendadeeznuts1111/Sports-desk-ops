@@ -176,6 +176,20 @@ function packColor(color: ImageColor): number {
   return (0xff000000 | (color[0] << 16) | (color[1] << 8) | color[2]) >>> 0;
 }
 
+/** Iterative extrema: Math.min(...values) overflows the call stack on a full 1200x630 canvas. */
+function seriesExtrema(values: readonly number[]): {
+  readonly minimum: number;
+  readonly maximum: number;
+} {
+  let minimum = Number.POSITIVE_INFINITY;
+  let maximum = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    if (value < minimum) minimum = value;
+    if (value > maximum) maximum = value;
+  }
+  return { minimum, maximum };
+}
+
 function mixColor(
   low: ImageColor,
   high: ImageColor,
@@ -240,8 +254,9 @@ export function rasterizeSparkline(
   assertColor("sparkline line", line);
   if (fill !== null) assertColor("sparkline fill", fill);
 
-  const low = options.minimum ?? Math.min(...series);
-  const high = options.maximum ?? Math.max(...series);
+  const extrema = seriesExtrema(series);
+  const low = options.minimum ?? extrema.minimum;
+  const high = options.maximum ?? extrema.maximum;
   assertFinite("sparkline minimum", low);
   assertFinite("sparkline maximum", high);
   if (high < low) throw new Error("sparkline maximum must be >= minimum");
@@ -340,8 +355,9 @@ export function rasterizeHeatmap(
   assertColor("heatmap background", background);
   assertColor("heatmap low", lowColor);
   assertColor("heatmap high", highColor);
-  const low = options.minimum ?? Math.min(...values);
-  const high = options.maximum ?? Math.max(...values);
+  const extrema = seriesExtrema(values);
+  const low = options.minimum ?? extrema.minimum;
+  const high = options.maximum ?? extrema.maximum;
   assertFinite("heatmap minimum", low);
   assertFinite("heatmap maximum", high);
   if (high < low) throw new Error("heatmap maximum must be >= minimum");
@@ -414,7 +430,7 @@ export function rasterizeDepthBars(
     }
     values.push(item.valueMs);
   }
-  const maximum = options.maximumMs ?? Math.max(...values);
+  const maximum = options.maximumMs ?? seriesExtrema(values).maximum;
   assertFinite("depth-bars maximumMs", maximum);
   if (maximum < 0) throw new Error("depth-bars maximumMs must be >= 0");
   const scale = maximum === 0 ? 1 : maximum;
@@ -538,11 +554,14 @@ export async function normalizeUploadImage(
     maxPixels,
     autoOrient,
   }).metadata();
-  const pipeline = new Bun.Image(input, { maxPixels, autoOrient }).resize(
-    maxEdge,
-    maxEdge,
-    { fit: "inside", withoutEnlargement },
-  );
+  // Bun.Image also checks maxPixels against the resize OUTPUT: a source-sized cap would
+  // reject a legitimately enlarged result. Guard the input as requested, then allow the
+  // largest output this maxEdge can produce.
+  const pipelineLimit = Math.max(maxPixels, maxEdge * maxEdge);
+  const pipeline = new Bun.Image(input, {
+    maxPixels: pipelineLimit,
+    autoOrient,
+  }).resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement });
   const encoded =
     format === "webp"
       ? await pipeline.webp({ quality }).bytes()
@@ -550,7 +569,9 @@ export async function normalizeUploadImage(
         ? await pipeline.jpeg({ quality }).bytes()
         : await pipeline.png({ compressionLevel: 6 }).bytes();
   const bytes = new Uint8Array(encoded);
-  const output = new Bun.Image(bytes, { maxPixels });
+  // maxPixels guards the *input*; with enlargement allowed the generated output can be
+  // larger than that cap, so validate the output bytes against Bun's own default limit.
+  const output = new Bun.Image(bytes);
   const metadata = await output.metadata();
   const placeholder = await output.placeholder();
   return {

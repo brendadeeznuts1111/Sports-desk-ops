@@ -151,6 +151,12 @@ describe("sparkline artifacts", () => {
     expect(sameBytes(spark.bytes, lower.bytes)).toBe(false);
   });
 
+  test("handles a series larger than the spread-argument limit", () => {
+    const series = Array.from({ length: 756_000 }, (_, index) => index % 7);
+    const raster = rasterizeSparkline(series, { width: 1200, height: 64 });
+    expect([raster.width, raster.height]).toEqual([1200, 64]);
+  });
+
   test("rejects malformed series and options", () => {
     expect(() => rasterizeSparkline([])).toThrow("at least 2");
     expect(() => rasterizeSparkline([1])).toThrow("at least 2");
@@ -255,6 +261,12 @@ describe("heatmap artifacts", () => {
     expect(() => rasterizeHeatmap(rows, { cellSize: 30, gap: 2 })).toThrow(
       "width must be an integer in 1..1200",
     );
+  });
+
+  test("renders the full 1200x630 canvas without spreading extrema", () => {
+    const rows = Array.from({ length: 630 }, () => Array<number>(1200).fill(1));
+    const raster = rasterizeHeatmap(rows, { cellSize: 1, gap: 0 });
+    expect([raster.width, raster.height]).toEqual([1200, 630]);
   });
 });
 
@@ -453,6 +465,21 @@ describe("normalizeUploadImage", () => {
       withoutEnlargement: false,
     });
     expect([enlarged.width, enlarged.height]).toEqual([800, 400]);
+  });
+
+  test("validates the generated output separately from the input maxPixels", async () => {
+    const source = await sourceArtifact();
+    const out = await normalizeUploadImage(source, {
+      maxPixels: 80_000,
+      maxEdge: 800,
+      withoutEnlargement: false,
+      format: "webp",
+    });
+    expect([out.width, out.height]).toEqual([800, 400]);
+    expect(out.placeholder.startsWith("data:image/png;base64,")).toBe(true);
+    expect(
+      await errorCodeOf(normalizeUploadImage(source, { maxPixels: 79_999 })),
+    ).toBe("ERR_IMAGE_TOO_MANY_PIXELS");
   });
 
   test("guards maxPixels and garbage input with Bun.Image error codes", async () => {
