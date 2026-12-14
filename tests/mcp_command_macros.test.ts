@@ -188,8 +188,8 @@ describe("McpCommandMacroRegistry", () => {
     }),
     sportsdesk_ticker: async () => ({
       available: true,
-      totals: { count: 2 },
-      rows: [{ id: 1 }, { id: 2 }],
+      returnedGames: 7,
+      games: [{ id: 1 }, { id: 2 }],
     }),
     sportsdesk_markets: async (args: Readonly<Record<string, unknown>>) => ({
       available: true,
@@ -256,6 +256,24 @@ describe("McpCommandMacroRegistry", () => {
     );
     expect(customer.ok).toBe(true);
     expect(customer.toolCalls).toBe(3);
+    expect(customer.result).toMatchObject({
+      weblogs: { scope: "corpus" },
+      pendingTicker: { scope: "agent", rowCount: 7 },
+    });
+    const unavailable = await McpCommandMacroRegistry.execute(
+      "customer_investigation_pack",
+      { customerId: "DEMO001" },
+      {
+        ...stubBindings,
+        sportsdesk_ticker: async () => ({
+          available: false,
+          reason: "ticker_missing",
+        }),
+      },
+    );
+    expect(unavailable.result).toMatchObject({
+      pendingTicker: { scope: "desk", rowCount: null },
+    });
     expect((customer.result as { customerId: string }).customerId).toBe(
       "DEMO001",
     );

@@ -23,11 +23,11 @@ Mike Acton, [CppCon 2014](https://www.youtube.com/watch?v=rX0ItVEVjHc).
 | Multi-leg fanout                         | P50=1, P95=2, P99=3, P99.9=6, **P100=8**                                                                                                |
 | Fanout distribution                      | 1:21,261; 2:810; 3:360; 4:119; 5:38; 6:12; 7:9; 8:2                                                                                     |
 | `type` populations                       | `0`:21,261 (1-leg GSLIVE straight); `1`:3,517 (GSBUILDER multi-leg SGP)                                                                 |
-| State codes                              | `2` lose 24,544; `3` push 158; `1` win 76                                                                                               |
+| Raw lifecycle `state` by leg             | `1` pending 76, `2` complete 24,544, `3` early cashout 158                                                                              |
 | Period populations                       | `m` 19,950; `h1` 2,042; `s1` 964; `s2` 859; `s3` 501; `h2` 224; `s4` 83; `s5` 64; `s6` 21; `s7` 21; `s8` 16; `s9` 13; `s11` 11; `s12` 9 |
 | Sport IDs                                | 14 distinct; top 3/2/8 cover 16,806 rows                                                                                                |
 | MarketType                               | Main Lines 23,508; Game Props 593; Player Props 387; Score Props 253; Outrights 37                                                      |
-| FreePlayFlag / `isFreePlay`              | non-null/1 in **231** rows, all state `2` (lose)                                                                                        |
+| FreePlayFlag / `isFreePlay`              | non-null/1 in **231** rows, all state `2` (complete)                                                                                    |
 | `ifBet` / `reversedCredit`               | `ifBet` non-null **0**; `reversedCredit` non-null **733**                                                                               |
 | CLV fields                               | `betDetails.f` present **24,778/24,778**; `betDetails.fc` present **0/24,778**; `fc_zero` 0; malformed `betDetails` 0                   |
 | Identifier alphabets (bitmask/max bytes) | `agent` **85**/10 (`A-Z`, `0-9`, `.`, `-`); `userID` **4**/7 (digits); `partnerUserID` **29**/10; `playerId` **4**/1; non-ASCII 0       |
@@ -56,12 +56,21 @@ file, no row sample, and no raw field value was printed. The executable four-har
 | Metric                                                                                  | 3c value                                                                                                                                           |
 | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `B_max` distinct bounded buckets, natural dims `(channel,sport,period,settlementState)` | **118** (167 only if marketType is added; not the 3c key)                                                                                          |
-| Enum cardinalities                                                                      | channel/type **2**, sport **14**, period **14**, marketType **5**, settlementState **3**                                                           |
-| Dedup ticket counts by state                                                            | win 72; lose 22,384; push 158                                                                                                                      |
+| Enum cardinalities                                                                      | channel/type **2**, sport **14**, period **14**, marketType **5**, raw lifecycle `state` **3**                                                     |
+| Historical per-state ticket counts (unreconciled)                                       | 72, 22,384 and 158 sum to 22,614. Use the distinct ticket count of 22,611 for the population.                                                      |
 | Dedup ticket counts by type                                                             | `0` 21,261; `1` 1,350 (multi-leg groups)                                                                                                           |
 | Dedup ticket counts by top sport                                                        | 3:9,301; 2:4,682; 8:3,042; 5:2,847                                                                                                                 |
 | Dedup ticket counts by period                                                           | `m` 18,146; `h1` 1,924; `s1` 954; `h2` 222                                                                                                         |
 | 4-harness oracle                                                                        | `parse_cents_strict("-12,037.64") = -1_203_764`; `"+$4,719.695" = 471_970`; overflow raises; CRC32 byte-flip check; fixed 16-state predicate table |
+
+The [census](./census/2026-11-04.json) records raw lifecycle counts by leg. The historical
+ticket breakdown cannot establish win, loss or push counts. Under the
+[Partner 118 field contract](../evidence/manager-betreport-field-contract.md), `isWin` describes
+the individual leg. The [Bridge 3c rollup](../../lib/gslive_tally_rollup.ts) instead groups by
+`betGroupId` and counts the ticket result once. For groups entirely in state `2` with a recorded
+`betGroupResult`, positive, negative and zero net map to `win`, `lose` and `push` respectively.
+Every leg must pass `isOpenGsliveBet` for the group to be `open`. The remaining groups, including
+early cashouts and mixed lifecycle states, fall under `other`.
 
 **Header/control observations:** the committed `Pending.post.json` skeleton exposes only the
 `Pending` array; `getGrading.post.json` exposes `LIST` as a string;

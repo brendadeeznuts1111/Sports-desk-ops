@@ -219,8 +219,8 @@ const WAGERS_FIXTURE = {
     wagers: 17345,
     spanning: 571,
     legRisk: 3475096.5,
-    legToWin: 0,
-    legResult: 0,
+    legToWin: 2990466.16,
+    legResult: -415643.87,
     wagerRisk: 3356737.71,
   },
   states: [
@@ -245,6 +245,17 @@ const WAGERS_FIXTURE = {
       legResult: 1237089.43,
       pendingAgeMinutes: null,
       gradeLagMinutesP50: 61,
+    },
+    {
+      state: "lose",
+      legs: 9505,
+      wagers: 9118,
+      wagerRiskAttributed: 1489582.36,
+      legRisk: 1652733.3,
+      legToWin: 1500000,
+      legResult: -1652733.3,
+      pendingAgeMinutes: null,
+      gradeLagMinutesP50: 72,
     },
     {
       state: "cancel",
@@ -1879,7 +1890,7 @@ await checkAsync(
     );
     if (expectedOverlap > 0) {
       assert(
-        /NOT disjoint/.test(String(reconcile.note ?? "")),
+        reconcile.measured === true && reconcile.verdict === "overlapping",
         "an overlapping capture must not be described as disjoint",
       );
     }
