@@ -7,6 +7,24 @@
 import { describe, expect, test } from "bun:test";
 import { sha256Hex } from "../lib/shared_primitives.ts";
 import {
+  ERR_CF_CAS_CONFLICT,
+  ERR_LP_AUTH_REDIRECT,
+  ERR_LP_CHARSET,
+  ERR_LP_CONTENT_TYPE,
+  ERR_LP_DUPLICATE_ANCHOR,
+  ERR_LP_EMPTY_PAYLOAD,
+  ERR_LP_EMPTY_TITLE,
+  ERR_LP_FETCH_FAILED,
+  ERR_LP_GENERATION_RANGE,
+  ERR_LP_HTML_STRUCTURE,
+  ERR_LP_MANIFEST_CORRUPT,
+  ERR_LP_MISSING_REQUIRED_ANCHOR,
+  ERR_LP_OPTION_INVALID,
+  ERR_LP_OVERSIZE,
+  ERR_LP_PARSE_EMPTY,
+  ERR_LP_TIMEOUT,
+  ERR_LP_TOML_INVALID,
+  ERR_LP_WEAK_ETAG,
   LINEPROS_DOCS_CAS_MAX_RETRIES,
   LINEPROS_DOCS_CHUNK_BYTES,
   LINEPROS_DOCS_FETCH_TIMEOUT_MS,
@@ -240,7 +258,7 @@ describe("LinePros source manifest", () => {
           },
         ],
       }),
-    ).toThrow("ERR_DOCS_SOURCE_MANIFEST_INVALID");
+    ).toThrow(ERR_LP_TOML_INVALID);
   });
 
   test("accepts a subsystem only when the file exists", () => {
@@ -324,22 +342,33 @@ describe("LinePros section extract", () => {
         FIXTURE.replace('id="page-456"', 'id="dropped-456"'),
         book("manager-tools-users-guide"),
       ),
-    ).toThrow(/ERR_DOCS_REQUIRED_ANCHOR_MISSING:.*page-456/);
+    ).toThrow(ERR_LP_MISSING_REQUIRED_ANCHOR);
   });
 
-  test("a book with no chapter or page anchors becomes one document section", () => {
+  test("a book with no chapter or page anchors is ERR_LP_PARSE_EMPTY", () => {
     const notes: LineprosBookSpec = {
       slug: "notes",
       group: "OPS",
       url: "https://docs.linepros.com/books/notes.html",
       anchors: [],
     };
-    const extracted = LineprosHtmlSections.extract(
-      "<html><head><title>Desk notes</title></head><body><p>Hello</p></body></html>",
-      notes,
-    );
-    expect(extracted.map((section) => section.anchor)).toEqual(["document"]);
-    expect(extracted[0]?.title).toBe("Desk notes");
+    const error = (() => {
+      try {
+        LineprosHtmlSections.extract(
+          "<html><head><title>Desk notes</title></head><body><p>Hello</p></body></html>",
+          notes,
+        );
+        return undefined;
+      } catch (caught) {
+        return caught;
+      }
+    })();
+    expect(error).toBeInstanceOf(LineprosDocsIngestError);
+    expect(error).toMatchObject({
+      code: ERR_LP_PARSE_EMPTY,
+      book: "notes",
+      url: "https://docs.linepros.com/books/notes.html",
+    });
   });
 });
 
@@ -464,7 +493,11 @@ describe("LinePros docs publish", () => {
       harness.transport,
     ).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(LineprosDocsIngestError);
-    expect(error).toMatchObject({ code: "ERR_DOCS_REQUIRED_ANCHOR_MISSING" });
+    expect(error).toMatchObject({
+      code: ERR_LP_MISSING_REQUIRED_ANCHOR,
+      anchor: "page-311",
+      book: "manager-tools-users-guide",
+    });
     expect(harness.chunks).toHaveLength(0);
     expect(harness.manifests).toHaveLength(0);
   });
@@ -498,7 +531,11 @@ describe("LinePros docs publish", () => {
       nowMs: () => NOW,
       writeId: "write-1",
     }).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ code: "ERR_DOCS_HTML_TOO_LARGE" });
+    expect(error).toMatchObject({
+      code: ERR_LP_OVERSIZE,
+      url: book("manager-tools-users-guide").url,
+      bytes: 100,
+    });
     // The runtime may prefetch one extra chunk while the reader cancels.
     // Buffering the rest of the body would pull all 8 chunks.
     expect(pulls).toBeGreaterThan(0);
@@ -540,7 +577,10 @@ describe("LinePros docs publish", () => {
       ),
       Bun.sleep(200).then(() => "hung"),
     ]);
-    expect(raced).toMatchObject({ code: "ERR_DOCS_FETCH_TIMEOUT" });
+    expect(raced).toMatchObject({
+      code: ERR_LP_TIMEOUT,
+      url: book("manager-tools-users-guide").url,
+    });
     expect(harness.manifests).toHaveLength(0);
   });
 
@@ -589,7 +629,7 @@ describe("LinePros docs publish", () => {
       },
       randomUnit: () => units[draw++] ?? 0,
     }).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ code: "ERR_R2_MANIFEST_CAS_REJECTED" });
+    expect(error).toMatchObject({ code: ERR_CF_CAS_CONFLICT, status: 412 });
     expect(harness.manifests).toHaveLength(1 + LINEPROS_DOCS_CAS_MAX_RETRIES);
     expect(delays).toEqual([
       LineprosDocsIngest.fullJitterDelayMs(0, 0.25),
@@ -636,7 +676,7 @@ describe("LinePros docs publish", () => {
     const error = await publish(FIXTURE, overflow).catch(
       (caught: unknown) => caught,
     );
-    expect(error).toMatchObject({ code: "ERR_DOCS_GENERATION_RANGE" });
+    expect(error).toMatchObject({ code: ERR_LP_GENERATION_RANGE });
   });
 
   test("full jitter stays inside the exponential ceiling and the cap", () => {
@@ -703,5 +743,376 @@ describe("LinePros docs publish", () => {
       LINEPROS_SOURCES.libraryUrl,
     ]);
     expect(urls).not.toContain("https://docs.linepros.com/no-anchors-handbook");
+  });
+});
+
+const NOTES_BOOK: LineprosBookSpec = {
+  slug: "notes",
+  group: "OPS",
+  url: "https://docs.linepros.com/books/notes.html",
+  anchors: [{ id: "page-1", role: "needed_role" }],
+};
+
+function managerFetch(response: Response): LineprosDocsFetch {
+  return async (input) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url !== book("manager-tools-users-guide").url) {
+      throw new Error(`unexpected fetch ${url}`);
+    }
+    return response;
+  };
+}
+
+async function catchError(run: () => unknown): Promise<unknown> {
+  try {
+    await run();
+    return undefined;
+  } catch (caught) {
+    return caught;
+  }
+}
+
+describe("LinePros error codes", () => {
+  test("ERR_LP_FETCH_FAILED", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response("missing", {
+            status: 404,
+            headers: { "content-type": "text/html" },
+          }),
+        ),
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({
+      code: ERR_LP_FETCH_FAILED,
+      status: 404,
+      url: book("manager-tools-users-guide").url,
+      book: "manager-tools-users-guide",
+    });
+  });
+
+  test("ERR_LP_CONTENT_TYPE", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response('<h1 id="page-1">Nope</h1>', {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({
+      code: ERR_LP_CONTENT_TYPE,
+      status: 200,
+      url: book("manager-tools-users-guide").url,
+    });
+  });
+
+  test("ERR_LP_AUTH_REDIRECT", async () => {
+    const login =
+      '<html><body><form action="/login"><input type="password" name="password"></form></body></html>';
+    const harness = createTransport();
+    const formError = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response(login, {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+        ),
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(formError).toMatchObject({
+      code: ERR_LP_AUTH_REDIRECT,
+      book: "manager-tools-users-guide",
+      url: book("manager-tools-users-guide").url,
+      bytes: new TextEncoder().encode(login).byteLength,
+    });
+
+    const redirectError = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://docs.linepros.com/login" },
+          }),
+        ),
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(redirectError).toMatchObject({
+      code: ERR_LP_AUTH_REDIRECT,
+      status: 302,
+      url: book("manager-tools-users-guide").url,
+    });
+    expect(redirectError).not.toMatchObject({ code: ERR_LP_FETCH_FAILED });
+  });
+
+  test("ERR_LP_OVERSIZE", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response(new Uint8Array(80), {
+            status: 200,
+            headers: {
+              "content-type": "text/html",
+              "content-length": "80",
+            },
+          }),
+        ),
+        maxHtmlBytes: 32,
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({
+      code: ERR_LP_OVERSIZE,
+      bytes: 80,
+      url: book("manager-tools-users-guide").url,
+    });
+  });
+
+  test("ERR_LP_PARSE_EMPTY", () => {
+    let error: unknown;
+    try {
+      LineprosHtmlSections.extract("<p>No headings</p>", {
+        ...NOTES_BOOK,
+        anchors: [],
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: ERR_LP_PARSE_EMPTY,
+      book: "notes",
+      url: NOTES_BOOK.url,
+    });
+  });
+
+  test("ERR_LP_MISSING_REQUIRED_ANCHOR", () => {
+    let error: unknown;
+    try {
+      LineprosHtmlSections.extract('<h1 id="page-9">Other</h1>', NOTES_BOOK);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: ERR_LP_MISSING_REQUIRED_ANCHOR,
+      book: "notes",
+      anchor: "page-1",
+      url: NOTES_BOOK.url,
+    });
+  });
+
+  test("ERR_CF_CAS_CONFLICT", async () => {
+    const harness = createTransport("always");
+    const error = await catchError(() =>
+      publish(FIXTURE, harness.transport, {
+        casMaxRetries: 0,
+        sleep: async () => undefined,
+      }),
+    );
+    expect(error).toMatchObject({ code: ERR_CF_CAS_CONFLICT, status: 412 });
+    expect(harness.manifests).toHaveLength(1);
+  });
+
+  test("ERR_LP_TIMEOUT", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              async pull(controller) {
+                await Bun.sleep(300);
+                controller.enqueue(new Uint8Array([60]));
+                controller.close();
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/html" } },
+          ),
+        ),
+        timeoutMs: 30,
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({
+      code: ERR_LP_TIMEOUT,
+      url: book("manager-tools-users-guide").url,
+    });
+  });
+
+  test("ERR_LP_TOML_INVALID", () => {
+    let error: unknown;
+    try {
+      LineprosSourceManifest.parse({ books: [] });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(LineprosDocsIngestError);
+    expect(error).toMatchObject({ code: ERR_LP_TOML_INVALID });
+  });
+
+  test("ERR_LP_DUPLICATE_ANCHOR", () => {
+    let error: unknown;
+    try {
+      LineprosHtmlSections.extract(
+        '<h1 id="page-1">One</h1><h1 id="page-1">Two</h1>',
+        NOTES_BOOK,
+      );
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: ERR_LP_DUPLICATE_ANCHOR,
+      book: "notes",
+      anchor: "page-1",
+    });
+  });
+
+  test("ERR_LP_EMPTY_TITLE", () => {
+    let error: unknown;
+    try {
+      LineprosHtmlSections.extract('<h1 id="page-1">   </h1>', NOTES_BOOK);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: ERR_LP_EMPTY_TITLE,
+      book: "notes",
+      anchor: "page-1",
+    });
+  });
+
+  test("ERR_LP_HTML_STRUCTURE", () => {
+    let error: unknown;
+    try {
+      LineprosHtmlSections.extract('<h1 id="page-1">No close', NOTES_BOOK);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({
+      code: ERR_LP_HTML_STRUCTURE,
+      anchor: "page-1",
+    });
+  });
+
+  test("ERR_LP_EMPTY_PAYLOAD", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: async () => {
+          throw new Error("should not fetch");
+        },
+        sources: { ...LINEPROS_SOURCES, books: [] },
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({ code: ERR_LP_EMPTY_PAYLOAD });
+    expect(harness.chunks).toHaveLength(0);
+  });
+
+  test("ERR_LP_GENERATION_RANGE", async () => {
+    const transport: LineprosDocsR2Transport = {
+      headManifest: async () => ({
+        etag: '"full"',
+        body: new TextEncoder().encode(
+          `${JSON.stringify({ generation_u32: 4_294_967_295 })}\n`,
+        ),
+      }),
+      putChunk: async () => undefined,
+      putManifestCas: async () => {
+        throw new Error("must not write");
+      },
+    };
+    const error = await catchError(() => publish(FIXTURE, transport));
+    expect(error).toMatchObject({ code: ERR_LP_GENERATION_RANGE });
+  });
+
+  test("ERR_LP_MANIFEST_CORRUPT", async () => {
+    const transport: LineprosDocsR2Transport = {
+      headManifest: async () => ({
+        etag: '"present"',
+        body: new TextEncoder().encode("{"),
+      }),
+      putChunk: async () => undefined,
+      putManifestCas: async () => {
+        throw new Error("must not write");
+      },
+    };
+    const error = await catchError(() => publish(FIXTURE, transport));
+    expect(error).toMatchObject({ code: ERR_LP_MANIFEST_CORRUPT });
+  });
+
+  test("ERR_LP_WEAK_ETAG", async () => {
+    const transport: LineprosDocsR2Transport = {
+      headManifest: async () => ({ etag: 'W/"abc"', body: null }),
+      putChunk: async () => undefined,
+      putManifestCas: async () => {
+        throw new Error("must not write");
+      },
+    };
+    const error = await catchError(() => publish(FIXTURE, transport));
+    expect(error).toMatchObject({ code: ERR_LP_WEAK_ETAG });
+  });
+
+  test("ERR_LP_CHARSET", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: managerFetch(
+          new Response(new Uint8Array([0xff, 0xfe, 0x00]), {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+        ),
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({
+      code: ERR_LP_CHARSET,
+      url: book("manager-tools-users-guide").url,
+      book: "manager-tools-users-guide",
+      bytes: 3,
+    });
+  });
+
+  test("ERR_LP_OPTION_INVALID", async () => {
+    const harness = createTransport();
+    const error = await catchError(() =>
+      LineprosDocsIngest.publish({
+        transport: harness.transport,
+        fetchImpl: async () => {
+          throw new Error("should not fetch");
+        },
+        maxHtmlBytes: 0,
+        nowMs: () => NOW,
+        writeId: "write-1",
+      }),
+    );
+    expect(error).toMatchObject({ code: ERR_LP_OPTION_INVALID });
   });
 });

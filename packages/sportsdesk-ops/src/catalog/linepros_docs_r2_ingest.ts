@@ -39,14 +39,60 @@ const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ROLE = /^[a-z][a-z0-9_]*$/;
 const GROUP = /^[A-Z][A-Z0-9_]{0,31}$/;
 const DOCS_ORIGIN = "https://docs.linepros.com";
+const LOGIN_LOCATION = /(?:^|\/)(?:login|sign-in|signin|auth)(?:\/|$|\?|#)/i;
+
+export const ERR_LP_FETCH_FAILED = "ERR_LP_FETCH_FAILED";
+export const ERR_LP_CONTENT_TYPE = "ERR_LP_CONTENT_TYPE";
+export const ERR_LP_AUTH_REDIRECT = "ERR_LP_AUTH_REDIRECT";
+export const ERR_LP_OVERSIZE = "ERR_LP_OVERSIZE";
+export const ERR_LP_PARSE_EMPTY = "ERR_LP_PARSE_EMPTY";
+export const ERR_LP_MISSING_REQUIRED_ANCHOR = "ERR_LP_MISSING_REQUIRED_ANCHOR";
+export const ERR_CF_CAS_CONFLICT = "ERR_CF_CAS_CONFLICT";
+export const ERR_LP_TIMEOUT = "ERR_LP_TIMEOUT";
+export const ERR_LP_TOML_INVALID = "ERR_LP_TOML_INVALID";
+export const ERR_LP_DUPLICATE_ANCHOR = "ERR_LP_DUPLICATE_ANCHOR";
+export const ERR_LP_EMPTY_TITLE = "ERR_LP_EMPTY_TITLE";
+export const ERR_LP_HTML_STRUCTURE = "ERR_LP_HTML_STRUCTURE";
+export const ERR_LP_EMPTY_PAYLOAD = "ERR_LP_EMPTY_PAYLOAD";
+export const ERR_LP_GENERATION_RANGE = "ERR_LP_GENERATION_RANGE";
+export const ERR_LP_MANIFEST_CORRUPT = "ERR_LP_MANIFEST_CORRUPT";
+export const ERR_LP_WEAK_ETAG = "ERR_LP_WEAK_ETAG";
+export const ERR_LP_CHARSET = "ERR_LP_CHARSET";
+export const ERR_LP_OPTION_INVALID = "ERR_LP_OPTION_INVALID";
+
+export interface LineprosDocsErrorContext {
+  readonly url?: string;
+  readonly book?: string;
+  readonly anchor?: string;
+  readonly status?: number;
+  readonly bytes?: number;
+  readonly cause?: unknown;
+}
 
 export class LineprosDocsIngestError extends Error {
   readonly code: string;
+  readonly url?: string;
+  readonly book?: string;
+  readonly anchor?: string;
+  readonly status?: number;
+  readonly bytes?: number;
 
-  constructor(code: string, message: string, cause?: unknown) {
-    super(message, cause === undefined ? undefined : { cause });
+  constructor(
+    code: string,
+    message: string,
+    context: LineprosDocsErrorContext = {},
+  ) {
+    super(
+      message,
+      context.cause === undefined ? undefined : { cause: context.cause },
+    );
     this.name = "LineprosDocsIngestError";
     this.code = code;
+    if (context.url !== undefined) this.url = context.url;
+    if (context.book !== undefined) this.book = context.book;
+    if (context.anchor !== undefined) this.anchor = context.anchor;
+    if (context.status !== undefined) this.status = context.status;
+    if (context.bytes !== undefined) this.bytes = context.bytes;
   }
 }
 
@@ -170,8 +216,8 @@ export interface LineprosExtractedSection {
 
 function invalid(message: string): LineprosDocsIngestError {
   return new LineprosDocsIngestError(
-    "ERR_DOCS_SOURCE_MANIFEST_INVALID",
-    `ERR_DOCS_SOURCE_MANIFEST_INVALID: ${message}`,
+    ERR_LP_TOML_INVALID,
+    `${ERR_LP_TOML_INVALID}: ${message}`,
   );
 }
 
@@ -419,6 +465,22 @@ export const LINEPROS_DOCS_MAX_HTML_BYTES = LINEPROS_SOURCES.fetch.maxHtmlBytes;
 export const LINEPROS_DOCS_FETCH_TIMEOUT_MS = LINEPROS_SOURCES.fetch.timeoutMs;
 
 export class LineprosHtmlSections {
+  /** A login form or refresh, and no chapter/page heading, is not a docs book. */
+  static isAuthDocument(html: string): boolean {
+    if (/<h1\b[^>]*\bid\s*=\s*["'](?:chapter|page)-\d+["']/i.test(html)) {
+      return false;
+    }
+    if (/<input\b[^>]*\btype\s*=\s*["']password["']/i.test(html)) return true;
+    if (
+      /<form\b[^>]*\baction\s*=\s*["'][^"']*(?:login|sign-in|signin|auth)/i.test(
+        html,
+      )
+    ) {
+      return true;
+    }
+    return /http-equiv\s*=\s*["']refresh["'][^>]*login/i.test(html);
+  }
+
   static compareAnchor(left: string, right: string): number {
     return left.localeCompare(right, "en", { numeric: true });
   }
@@ -429,30 +491,24 @@ export class LineprosHtmlSections {
   ): LineprosExtractedSection[] {
     const found = LineprosHtmlSections.anchorSections(html);
     if (found.length === 0) {
-      if (book.anchors.length > 0) {
-        const missing = book.anchors
-          .map((anchor) => anchor.id)
-          .sort(LineprosHtmlSections.compareAnchor);
-        throw new LineprosDocsIngestError(
-          "ERR_DOCS_REQUIRED_ANCHOR_MISSING",
-          `ERR_DOCS_REQUIRED_ANCHOR_MISSING: ${book.slug} missing ${missing.join(",")}`,
-        );
-      }
-      return [
+      throw new LineprosDocsIngestError(
+        ERR_LP_PARSE_EMPTY,
+        `${ERR_LP_PARSE_EMPTY}: ${book.slug} has no chapter or page anchors`,
         {
-          anchor: "document",
-          title: LineprosHtmlSections.documentTitle(html, book.slug),
-          html,
+          book: book.slug,
+          url: book.url,
+          bytes: new TextEncoder().encode(html).byteLength,
         },
-      ];
+      );
     }
 
     const seen = new Set<string>();
     for (const section of found) {
       if (seen.has(section.anchor)) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_DUPLICATE_ANCHOR",
-          `ERR_DOCS_DUPLICATE_ANCHOR: ${book.slug}:${section.anchor}`,
+          ERR_LP_DUPLICATE_ANCHOR,
+          `${ERR_LP_DUPLICATE_ANCHOR}: ${book.slug}:${section.anchor}`,
+          { book: book.slug, url: book.url, anchor: section.anchor },
         );
       }
       seen.add(section.anchor);
@@ -464,8 +520,13 @@ export class LineprosHtmlSections {
       .sort(LineprosHtmlSections.compareAnchor);
     if (missing.length > 0) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_REQUIRED_ANCHOR_MISSING",
-        `ERR_DOCS_REQUIRED_ANCHOR_MISSING: ${book.slug} missing ${missing.join(",")}`,
+        ERR_LP_MISSING_REQUIRED_ANCHOR,
+        `${ERR_LP_MISSING_REQUIRED_ANCHOR}: ${book.slug} missing ${missing.join(",")}`,
+        {
+          book: book.slug,
+          url: book.url,
+          anchor: missing.join(","),
+        },
       );
     }
 
@@ -473,8 +534,9 @@ export class LineprosHtmlSections {
     return found.map((section) => {
       if (section.title.length === 0) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_EMPTY_TITLE",
-          `ERR_DOCS_EMPTY_TITLE: ${book.slug}:${section.anchor}`,
+          ERR_LP_EMPTY_TITLE,
+          `${ERR_LP_EMPTY_TITLE}: ${book.slug}:${section.anchor}`,
+          { book: book.slug, url: book.url, anchor: section.anchor },
         );
       }
       const spec = specById.get(section.anchor);
@@ -735,15 +797,6 @@ export class LineprosHtmlSections {
     return `${decoded}\n`;
   }
 
-  private static documentTitle(html: string, fallback: string): string {
-    const match = /<title>([^<]*)<\/title>/i.exec(html);
-    const title =
-      match?.[1] === undefined
-        ? ""
-        : decodeEntities(match[1]).replace(/\s+/g, " ").trim();
-    return title.length > 0 ? title : fallback;
-  }
-
   private static slugFromPath(pathname: string): string | null {
     const parts = pathname.split("/").filter((part) => part.length > 0);
     const last = parts[parts.length - 1];
@@ -785,8 +838,9 @@ export class LineprosHtmlSections {
       const close = html.toLowerCase().indexOf("</h1>", start.innerAt);
       if (close < 0 || close > end) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_HTML_STRUCTURE",
-          `ERR_DOCS_HTML_STRUCTURE: unclosed h1 ${start.anchor}`,
+          ERR_LP_HTML_STRUCTURE,
+          `${ERR_LP_HTML_STRUCTURE}: unclosed h1 ${start.anchor}`,
+          { anchor: start.anchor },
         );
       }
       const title = decodeEntities(
@@ -891,8 +945,21 @@ export class LineprosDocsIngest {
         fetchImpl,
         maxHtmlBytes,
         timeoutMs,
+        book.slug,
       );
-      const html = LineprosDocsIngest.decodeUtf8(bytes, book.url);
+      const html = LineprosDocsIngest.decodeUtf8(bytes, book.url, book.slug);
+      if (LineprosHtmlSections.isAuthDocument(html)) {
+        throw new LineprosDocsIngestError(
+          ERR_LP_AUTH_REDIRECT,
+          `${ERR_LP_AUTH_REDIRECT}: ${book.url} returned a login page instead of docs`,
+          {
+            url: book.url,
+            book: book.slug,
+            status: 200,
+            bytes: bytes.byteLength,
+          },
+        );
+      }
       const bookSha256 = sha256Hex(bytes);
       const extracted = LineprosHtmlSections.extract(html, book);
       const sorted = [...extracted].sort((left, right) =>
@@ -920,21 +987,35 @@ export class LineprosDocsIngest {
     }
 
     const knownSlugs = new Set(sources.books.map((book) => book.slug));
-    const discoveredBooks = discover
-      ? LineprosHtmlSections.discover(
-          LineprosDocsIngest.decodeUtf8(
-            await LineprosDocsIngest.fetchHtml(
-              sources.libraryUrl,
-              fetchImpl,
-              maxHtmlBytes,
-              timeoutMs,
-            ),
-            sources.libraryUrl,
-          ),
-          sources.libraryUrl,
-          knownSlugs,
-        )
-      : [];
+    let discoveredBooks: LineprosDiscoveredBook[] = [];
+    if (discover) {
+      const libraryBytes = await LineprosDocsIngest.fetchHtml(
+        sources.libraryUrl,
+        fetchImpl,
+        maxHtmlBytes,
+        timeoutMs,
+      );
+      const libraryHtml = LineprosDocsIngest.decodeUtf8(
+        libraryBytes,
+        sources.libraryUrl,
+      );
+      if (LineprosHtmlSections.isAuthDocument(libraryHtml)) {
+        throw new LineprosDocsIngestError(
+          ERR_LP_AUTH_REDIRECT,
+          `${ERR_LP_AUTH_REDIRECT}: ${sources.libraryUrl} returned a login page instead of the library`,
+          {
+            url: sources.libraryUrl,
+            status: 200,
+            bytes: libraryBytes.byteLength,
+          },
+        );
+      }
+      discoveredBooks = LineprosHtmlSections.discover(
+        libraryHtml,
+        sources.libraryUrl,
+        knownSlugs,
+      );
+    }
 
     const encoder = new TextEncoder();
     const parts: Uint8Array[] = [];
@@ -946,8 +1027,8 @@ export class LineprosDocsIngest {
     }
     if (total === 0) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_EMPTY_PAYLOAD",
-        "ERR_DOCS_EMPTY_PAYLOAD: no section bytes to publish",
+        ERR_LP_EMPTY_PAYLOAD,
+        `${ERR_LP_EMPTY_PAYLOAD}: no section bytes to publish`,
       );
     }
     const payload = LineprosDocsIngest.concat(parts, total);
@@ -1026,8 +1107,9 @@ export class LineprosDocsIngest {
         etag === null ? 0 : LineprosDocsIngest.readGeneration(head.body);
       if (current >= UINT32_MAX) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_GENERATION_RANGE",
-          `ERR_DOCS_GENERATION_RANGE: generation_u32 ${current} cannot increment`,
+          ERR_LP_GENERATION_RANGE,
+          `${ERR_LP_GENERATION_RANGE}: generation_u32 ${current} cannot increment`,
+          { bytes: current },
         );
       }
       const generationU32 = current + 1;
@@ -1048,9 +1130,9 @@ export class LineprosDocsIngest {
         }
         if (retry >= input.casMaxRetries) {
           throw new LineprosDocsIngestError(
-            "ERR_R2_MANIFEST_CAS_REJECTED",
-            `ERR_R2_MANIFEST_CAS_REJECTED: ${input.manifestKey} after ${input.casMaxRetries} retries`,
-            error,
+            ERR_CF_CAS_CONFLICT,
+            `${ERR_CF_CAS_CONFLICT}: ${input.manifestKey} after ${input.casMaxRetries} retries`,
+            { status: 412, cause: error },
           );
         }
         const delay = LineprosDocsIngest.fullJitterDelayMs(
@@ -1128,8 +1210,8 @@ export class LineprosDocsIngest {
   private static readGeneration(body: Uint8Array | null): number {
     if (body === null || body.byteLength === 0) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_MANIFEST_CORRUPT",
-        "ERR_DOCS_MANIFEST_CORRUPT: manifest etag without a body",
+        ERR_LP_MANIFEST_CORRUPT,
+        `${ERR_LP_MANIFEST_CORRUPT}: manifest etag without a body`,
       );
     }
     let parsed: unknown;
@@ -1138,15 +1220,15 @@ export class LineprosDocsIngest {
     } catch (cause) {
       if (cause instanceof LineprosDocsIngestError) throw cause;
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_MANIFEST_CORRUPT",
-        "ERR_DOCS_MANIFEST_CORRUPT: manifest body is not JSON",
-        cause,
+        ERR_LP_MANIFEST_CORRUPT,
+        `${ERR_LP_MANIFEST_CORRUPT}: manifest body is not JSON`,
+        { cause },
       );
     }
     if (!isRecord(parsed) || typeof parsed.generation_u32 !== "number") {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_MANIFEST_CORRUPT",
-        "ERR_DOCS_MANIFEST_CORRUPT: generation_u32 missing",
+        ERR_LP_MANIFEST_CORRUPT,
+        `${ERR_LP_MANIFEST_CORRUPT}: generation_u32 missing`,
       );
     }
     return LineprosDocsIngest.assertUint32(parsed.generation_u32);
@@ -1155,8 +1237,8 @@ export class LineprosDocsIngest {
   private static assertUint32(value: number): number {
     if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_GENERATION_RANGE",
-        `ERR_DOCS_GENERATION_RANGE: ${String(value)} is not a u32`,
+        ERR_LP_GENERATION_RANGE,
+        `${ERR_LP_GENERATION_RANGE}: ${String(value)} is not a u32`,
       );
     }
     return value;
@@ -1168,8 +1250,8 @@ export class LineprosDocsIngest {
     if (trimmed.length === 0) return null;
     if (/^W\//i.test(trimmed)) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_WEAK_ETAG",
-        `ERR_DOCS_WEAK_ETAG: ${trimmed}`,
+        ERR_LP_WEAK_ETAG,
+        `${ERR_LP_WEAK_ETAG}: ${trimmed}`,
       );
     }
     return trimmed;
@@ -1180,45 +1262,70 @@ export class LineprosDocsIngest {
     fetchImpl: LineprosDocsFetch,
     maxBytes: number,
     timeoutMs: number,
+    book?: string,
   ): Promise<Uint8Array> {
     const signal = AbortSignal.timeout(timeoutMs);
+    const where = book === undefined ? { url } : { url, book };
     let response: Response;
     try {
-      response = await fetchImpl(url, { redirect: "follow", signal });
+      response = await fetchImpl(url, { redirect: "manual", signal });
     } catch (error) {
       if (isTimeoutOrAbortError(error) || signal.aborted) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_FETCH_TIMEOUT",
-          `ERR_DOCS_FETCH_TIMEOUT: ${url}`,
-          error,
+          ERR_LP_TIMEOUT,
+          `${ERR_LP_TIMEOUT}: ${url}`,
+          { ...where, cause: error },
         );
       }
       throw error;
     }
-    if (response.status !== 200) {
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location") ?? "";
+      await response.body?.cancel();
+      if (LOGIN_LOCATION.test(location)) {
+        throw new LineprosDocsIngestError(
+          ERR_LP_AUTH_REDIRECT,
+          `${ERR_LP_AUTH_REDIRECT}: ${url} redirected to ${location}`,
+          { ...where, status: response.status },
+        );
+      }
+      throw new LineprosDocsIngestError(
+        ERR_LP_FETCH_FAILED,
+        `${ERR_LP_FETCH_FAILED}: ${url} status ${response.status}`,
+        { ...where, status: response.status },
+      );
+    }
+    if (response.status < 200 || response.status >= 300) {
       await response.body?.cancel();
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_FETCH_STATUS",
-        `ERR_DOCS_FETCH_STATUS: ${url} status ${response.status}`,
+        ERR_LP_FETCH_FAILED,
+        `${ERR_LP_FETCH_FAILED}: ${url} status ${response.status}`,
+        { ...where, status: response.status },
       );
     }
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("text/html")) {
       await response.body?.cancel();
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_FETCH_CONTENT_TYPE",
-        `ERR_DOCS_FETCH_CONTENT_TYPE: ${url} ${contentType}`,
+        ERR_LP_CONTENT_TYPE,
+        `${ERR_LP_CONTENT_TYPE}: ${url} ${contentType}`,
+        { ...where, status: response.status },
       );
     }
     try {
-      return await LineprosDocsIngest.readCapped(response, maxBytes, signal);
+      return await LineprosDocsIngest.readCapped(
+        response,
+        maxBytes,
+        signal,
+        where,
+      );
     } catch (error) {
       if (error instanceof LineprosDocsIngestError) throw error;
       if (isTimeoutOrAbortError(error) || signal.aborted) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_FETCH_TIMEOUT",
-          `ERR_DOCS_FETCH_TIMEOUT: ${url}`,
-          error,
+          ERR_LP_TIMEOUT,
+          `${ERR_LP_TIMEOUT}: ${url}`,
+          { ...where, cause: error },
         );
       }
       throw error;
@@ -1229,6 +1336,7 @@ export class LineprosDocsIngest {
     response: Response,
     maxBytes: number,
     signal: AbortSignal,
+    where: { readonly url: string; readonly book?: string },
   ): Promise<Uint8Array> {
     const declared = response.headers.get("content-length");
     if (
@@ -1237,9 +1345,11 @@ export class LineprosDocsIngest {
       Number(declared) > maxBytes
     ) {
       await response.body?.cancel();
+      const bytes = Number(declared);
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_HTML_TOO_LARGE",
-        `ERR_DOCS_HTML_TOO_LARGE: content-length ${declared} exceeds ${maxBytes}`,
+        ERR_LP_OVERSIZE,
+        `${ERR_LP_OVERSIZE}: content-length ${declared} exceeds ${maxBytes}`,
+        { ...where, bytes, status: response.status },
       );
     }
     const stream = response.body;
@@ -1247,8 +1357,9 @@ export class LineprosDocsIngest {
       const buffered = new Uint8Array(await response.arrayBuffer());
       if (buffered.byteLength > maxBytes) {
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_HTML_TOO_LARGE",
-          `ERR_DOCS_HTML_TOO_LARGE: body exceeded ${maxBytes} bytes`,
+          ERR_LP_OVERSIZE,
+          `${ERR_LP_OVERSIZE}: body exceeded ${maxBytes} bytes`,
+          { ...where, bytes: buffered.byteLength, status: response.status },
         );
       }
       return buffered;
@@ -1277,16 +1388,18 @@ export class LineprosDocsIngest {
       if (chunk === undefined) {
         reader.releaseLock();
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_HTML_STRUCTURE",
-          "ERR_DOCS_HTML_STRUCTURE: stream chunk was empty",
+          ERR_LP_HTML_STRUCTURE,
+          `${ERR_LP_HTML_STRUCTURE}: stream chunk was empty`,
+          { ...where, bytes: total, status: response.status },
         );
       }
       total += chunk.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
         throw new LineprosDocsIngestError(
-          "ERR_DOCS_HTML_TOO_LARGE",
-          `ERR_DOCS_HTML_TOO_LARGE: body exceeded ${maxBytes} bytes`,
+          ERR_LP_OVERSIZE,
+          `${ERR_LP_OVERSIZE}: body exceeded ${maxBytes} bytes`,
+          { ...where, bytes: total, status: response.status },
         );
       }
       parts.push(chunk);
@@ -1335,14 +1448,23 @@ export class LineprosDocsIngest {
     return error;
   }
 
-  private static decodeUtf8(bytes: Uint8Array, what: string): string {
+  private static decodeUtf8(
+    bytes: Uint8Array,
+    url: string,
+    book?: string,
+  ): string {
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } catch (cause) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_FETCH_CHARSET",
-        `ERR_DOCS_FETCH_CHARSET: ${what} is not utf-8`,
-        cause,
+        ERR_LP_CHARSET,
+        `${ERR_LP_CHARSET}: ${url} is not utf-8`,
+        {
+          url,
+          bytes: bytes.byteLength,
+          cause,
+          ...(book === undefined ? {} : { book }),
+        },
       );
     }
   }
@@ -1386,8 +1508,8 @@ export class LineprosDocsIngest {
       override > max
     ) {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_OPTION_INVALID",
-        `ERR_DOCS_OPTION_INVALID: ${what}`,
+        ERR_LP_OPTION_INVALID,
+        `${ERR_LP_OPTION_INVALID}: ${what}`,
       );
     }
     return override;
@@ -1396,8 +1518,8 @@ export class LineprosDocsIngest {
   private static requireWriteId(writeId: string): string {
     if (writeId.trim() === "") {
       throw new LineprosDocsIngestError(
-        "ERR_DOCS_OPTION_INVALID",
-        "ERR_DOCS_OPTION_INVALID: writeId",
+        ERR_LP_OPTION_INVALID,
+        `${ERR_LP_OPTION_INVALID}: writeId`,
       );
     }
     return writeId;
