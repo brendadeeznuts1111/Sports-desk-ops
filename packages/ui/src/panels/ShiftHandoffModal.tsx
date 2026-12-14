@@ -15,6 +15,11 @@ const KPI_LABEL: React.CSSProperties = {
   marginBottom: "4px",
 };
 
+const SHADOW_EVIDENCE_CARD: React.CSSProperties = {
+  ...KPI_CARD,
+  ...textTone("--sd-text-primary", "13px"),
+};
+
 /** Shared evidence summary for Alerts and Shift Handoff. The poll time is independent of each ticket's timestamp. */
 export function TickerShadowSummary({
   poll,
@@ -22,10 +27,7 @@ export function TickerShadowSummary({
   readonly poll: TickerShadowStatus;
 }): React.ReactElement {
   return (
-    <section
-      aria-label="Ticker shadow evidence"
-      style={{ ...KPI_CARD, ...textTone("--sd-text-primary", "13px") }}
-    >
+    <section aria-label="Ticker shadow evidence" style={SHADOW_EVIDENCE_CARD}>
       <div style={flexRow("12px", { wrap: true, center: true })}>
         <strong style={textTone("--sd-state-accent")}>
           Ticker shadow · no send

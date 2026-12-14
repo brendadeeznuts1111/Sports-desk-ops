@@ -215,6 +215,52 @@ describe("private collector replay", () => {
     expect(await poll()).toMatchObject({ held: 6, waiting: 0, recorded: 1 });
     expect(list()[0]?.wagerId).toBe("0042");
   });
+  test("deleted and settled legs invalidate the ticket even when both status flags remain P", async () => {
+    await poll();
+    const conflicts = [
+      { DeleteDateTime: "2026-12-14 11:05:00" },
+      { DeletedBy: "operator" },
+      { AmountRefunded: "1" },
+      { AmountWon: 10000 },
+      { AmountLost: 12345 },
+      { AmountRefunded: "0.001" },
+      { AmountWon: false },
+    ];
+    report(
+      ...conflicts.flatMap((fields, index) => {
+        const row = { ...pending, TicketNumber: String(index + 1) };
+        append({ ...tick, WagerNumber: row.TicketNumber });
+        return index % 2
+          ? [row, { ...row, ...fields }]
+          : [{ ...row, ...fields }, row];
+      }),
+      { ...pending, AmountWon: null, AmountLost: "0", AmountRefunded: 0 },
+    );
+    append(tick);
+    expect(await poll()).toMatchObject({ held: conflicts.length, recorded: 1 });
+    expect(list().map((row) => row.wagerId)).toEqual(["0042"]);
+  });
+  test("rejects mixed, deletion and replay envelopes without consuming the ticker", async () => {
+    await poll();
+    append(tick);
+    for (const extra of [
+      { operation: "PendingDelete" },
+      { INFO: { LIST: [pending] } },
+      { source: "capture:replay:f402-bets.jsonl" },
+      { _meta: { producer: "live_positions_cron" } },
+      { complete: false },
+      { error: "incomplete" },
+    ]) {
+      writeFileSync(
+        input.pendingReport,
+        JSON.stringify({ Pending: [pending], ...extra }),
+      );
+      await expect(poll()).rejects.toThrow("ERR_SHADOW_PENDING_REPORT");
+    }
+    expect(list()).toHaveLength(0);
+    report(pending);
+    expect(await poll()).toMatchObject({ recorded: 1 });
+  });
   test("late evidence and measured score only, no invented CLV or fabricated score", async () => {
     report();
     await poll();

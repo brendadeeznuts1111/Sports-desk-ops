@@ -67,10 +67,15 @@ questions.
   amount means the sum could not be established in integer cents.
 - For a stream replay, `source.sourceStreamMtimeIso` is the file modification
   time, a proxy for freshness. `source.generatedAtIso` dates the replay job.
-  Neither clock establishes the time a wager settled.
+  Older positions cron captures have only job time. A null stream time leaves
+  feed freshness unknown. Neither clock establishes the time a wager settled.
 - For reconciliation, check `measured` before reporting overlap. A GSLive
   match needs both ticket and customer agreement. A collision or missing
-  customer leaves the comparison unavailable. Overlap alone cannot prove a grade.
+  customer leaves the comparison unavailable. Check `lineage` even when keys
+  overlap. With `shared_ticker_replay` both samples derive from the ticker.
+  With `pending_ticker_replay` the pending sample does. `unverified` leaves
+  independence unknown. Require a separate raw `Report/Pending` response to
+  verify open tickets. Overlap alone cannot prove a grade.
 - In `customer_investigation_pack`, only the manager links target the customer.
   Weblog counts cover the corpus. Pending counts cover the agent or desk.
 

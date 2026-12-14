@@ -72,7 +72,12 @@ The regular bridge's checkpoint and the Telegram dispatcher stay separate.
   stakes cannot establish ticket identity.
 - Supply a fresh independent report from the same book. The local positions cron can derive
   both dashboard feeds from the ticker. Its `live-bets.json` cannot verify the ticker.
-  The reader rejects that artifact shape. It cannot prove the provenance of a copied raw file.
+  Check `sportsdesk_ticker` with `report: "reconcile"` for `shared_ticker_replay`.
+  The reader accepts only a single `Pending` array at the root. Keep the original
+  envelope intact. A copied array cannot prove which operation produced it.
+- Never use `PendingDelete` or deleted-wager lists. Deleted legs can retain a
+  pending status. A deletion marker or a nonzero or invalid win, loss or refund
+  amount on any leg holds the entire ticket for review.
 - Both risk and potential winnings must match the report's integer cents at the same scale.
   The match applies only to that ticket. Customer `sharp_score` uses the book's 0–100 scale
   and is divided by ten for the configured surveillance tiers. Customer CLV never fills

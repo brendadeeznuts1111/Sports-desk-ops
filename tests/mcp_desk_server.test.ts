@@ -195,6 +195,7 @@ describe("sportsdesk-desk MCP server", () => {
         overlapKeys: 1,
         verdict: "overlapping",
         overlapShare: 1,
+        lineage: "unverified",
       });
       expect(await read("pending")).toMatchObject({
         tickerOverlap: { keys: 1, shareOfPending: 1 },
@@ -258,6 +259,68 @@ describe("sportsdesk-desk MCP server", () => {
           },
         });
       }
+      expect(await read("reconcile")).toMatchObject({
+        lineage: "shared_ticker_replay",
+        overlapKeys: 1,
+        note: expect.stringContaining("same ticker"),
+      });
+      await save("live-bets", {
+        games: [game],
+        capturedAt: at,
+        dataSource: "capture:/cloud/api/Report/Pending@" + at,
+        _meta: {
+          producer: "live_positions_cron",
+          source: "f402-bets.jsonl (24h open window)",
+          complete: false,
+        },
+      });
+      await save("live-wagers", {
+        LIST: [wager],
+        observedAt: at,
+        source: "capture:/cloud/api/Manager/getBetTicker@" + at,
+        _meta: {
+          producer: "live_positions_cron",
+          source: "f402-bets.jsonl",
+          complete: false,
+        },
+      });
+      for (const report of ["pending", "wagers"]) {
+        const result = await read(report);
+        expect(result).toMatchObject({
+          source: {
+            replay: true,
+            complete: false,
+            generatedAtIso: at,
+            sourceStreamMtimeIso: null,
+          },
+          scopeNote: expect.stringContaining("same ticker"),
+        });
+      }
+      expect(await read("reconcile")).toMatchObject({
+        measured: true,
+        overlapKeys: 1,
+        lineage: "shared_ticker_replay",
+        pending: { replay: true },
+        wagers: { replay: true },
+      });
+      await save("live-wagers", { LIST: [wager], observedAt: at });
+      expect(await read("reconcile")).toMatchObject({
+        lineage: "pending_ticker_replay",
+        overlapKeys: 1,
+        wagers: { replay: false },
+      });
+      // A replay label with an inconsistent clock cannot certify a direct report.
+      await save("live-bets", {
+        games: [game],
+        capturedAt: at,
+        dataSource: replay.source,
+        sourceStreamMtimeIso: generatedAtIso,
+      });
+      expect(await read("reconcile")).toMatchObject({
+        measured: false,
+        overlapKeys: null,
+        verdict: "unavailable",
+      });
     } finally {
       await client.close();
       await rm(repoPath, { recursive: true, force: true });
