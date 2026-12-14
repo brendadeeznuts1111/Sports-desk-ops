@@ -286,13 +286,18 @@ export function alertsForWager(
   if (wager.displayOnlyIdentity || !hasWagerSourceIds(id, wager.customerId))
     return [];
   const customer = wager.customerId.trim();
-  return alerts.filter(
-    (a) =>
-      typeof a.payload?.customerId === "string" &&
-      a.payload.customerId.trim() === customer &&
-      typeof a.wagerId === "string" &&
-      normalizeTicketIdParam(a.wagerId) === id,
-  );
+  // Keep a live delivery visible even when a newer shadow observation exists.
+  return alerts
+    .filter(
+      (a) =>
+        typeof a.payload?.customerId === "string" &&
+        a.payload.customerId.trim() === customer &&
+        typeof a.wagerId === "string" &&
+        normalizeTicketIdParam(a.wagerId) === id,
+    )
+    .sort(
+      (a, b) => Number(a.status === "shadow") - Number(b.status === "shadow"),
+    );
 }
 
 export function findAlertForWager(

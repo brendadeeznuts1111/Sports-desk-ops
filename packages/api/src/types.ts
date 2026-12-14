@@ -19,6 +19,7 @@ import type {
   SportFilter,
   SubSportFilter,
   TicketVerificationSummary,
+  TickerShadowStatus,
 } from "@sportsdesk-ops/contracts";
 
 /**
@@ -173,6 +174,7 @@ export interface DashboardApiDeps {
     (() => Promise<WagersTabPolicyStamp | null>) | undefined;
   readonly getTiersConfig: () => Promise<unknown>;
   readonly alerts: {
+    readonly tickerShadow?: () => TickerShadowStatus;
     readonly sweepOnce: () => Promise<unknown>;
     readonly list: (status: string) => readonly unknown[];
     readonly ack: (input: {

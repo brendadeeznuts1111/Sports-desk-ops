@@ -35,14 +35,22 @@ describe("ticket inspector helpers", () => {
       payload: { customerId: "OTHER" },
     };
     const replay = { ...alert, deliveryId: "retry", retriedFrom: "current" };
+    const shadow = {
+      ...alert,
+      deliveryId: "shadow-0123456789",
+      status: "shadow" as const,
+    };
     const pool = [
+      shadow,
+      { ...shadow, payload: wrong.payload },
       wrong,
       replay,
       alert,
       { ...alert, wagerId: nfl.ticketId + "1" },
     ];
     expect(findAlertForWager(pool, nfl)).toBe(replay);
-    expect(alertsForWager(pool, nfl)).toEqual([replay, alert]);
+    expect(alertsForWager(pool, nfl)).toEqual([replay, alert, shadow]);
+    expect(findAlertForWager([shadow], nfl)).toBe(shadow);
     expect(alertsForWager(pool, { ...nfl, displayOnlyIdentity: true })).toEqual(
       [],
     );

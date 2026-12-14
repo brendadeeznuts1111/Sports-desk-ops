@@ -42,7 +42,53 @@ When series or shares are absent, the corresponding chart shows counts of retain
 in 12 five-minute bins ending at the alert time. These counts cover the available ledger across
 tiers. A zero bin cannot establish that the feed was healthy or that there was no exposure.
 
-## Export locally
+## Replay a private GSLIVE ticker
+
+Use a separate dashboard process for a read-only review. Set `TICKER` to the collector's
+append-only JSONL file, `REPORT` to an independently captured raw `Report/Pending` response
+with a `Pending` array, and `BOOK` to the enriched customer JSON array. Use a dedicated
+directory under the ignored `audit/` tree. The poller creates it with owner-only permissions.
+Keep all three inputs and the SQLite database private.
+
+```sh
+bun --no-env-file scripts/f402_bet_ticker_bridge3a.ts \
+  --from-jsonl "$TICKER" --pending-report "$REPORT" --score-book "$BOOK" \
+  --shadow-ledger audit/ticker-shadow --once
+
+SPORTSDESK_TICKER_SHADOW_DIR=audit/ticker-shadow \
+  bun --no-env-file scripts/dev_dashboard.ts --host 127.0.0.1 --port 4034 --no-watch
+```
+
+The first read and file rotation establish a silent baseline. Run the first command again
+after the next append or omit `--once` for polling. The command exits before creating the
+manager session, WebSocket publisher or R2 sink. Each transaction commits the private
+offset, unresolved candidates, latest poll counts and qualifying incidents together.
+After a failure, correct the input and rerun with the same directory and ticker path.
+The regular bridge's checkpoint and the Telegram dispatcher stay separate.
+
+- Only GSLIVE rows with explicit customer and ticket IDs qualify. The ticker's `WagerNumber`
+  must equal Pending's `TicketNumber`, including leading zeroes. Pending's `WagerNumber`
+  identifies an item. Preserve both provider identifiers exactly. Similar timestamps or
+  stakes cannot establish ticket identity.
+- Supply a fresh independent report from the same book. The local positions cron can derive
+  both dashboard feeds from the ticker. Its `live-bets.json` cannot verify the ticker.
+  The reader rejects that artifact shape. It cannot prove the provenance of a copied raw file.
+- Both risk and potential winnings must match the report's integer cents at the same scale.
+  The match applies only to that ticket. Customer `sharp_score` uses the book's 0–100 scale
+  and is divided by ten for the configured surveillance tiers. Customer CLV never fills
+  missing ticket CLV. The shadow ledger records qualifying tiers without scheduling delivery.
+- `waiting` counts unmatched tickets and missing scores. Refresh the report or book and poll
+  again, even with no new ticker bytes. `held` counts conflicts and invalid pending evidence.
+  Waiting and held rows expire 24 hours after ingestion. `excluded` counts ineligible rows,
+  `skipped` counts unreadable lines, and `recorded` counts new incidents in this poll.
+
+Review the latest 500 qualifying tickets in Live Wagers, DLQ & Alerts and Shift Handoff.
+Their timestamps come from the ticker. The shadow dashboard disables alert delivery,
+acknowledgment and retry. Its cards and bundles carry the `ticker-shadow` source, and its
+charts count shadow observations only. Export from the dashboard for this mode. Run
+`bun --no-env-file test tests/ticker_shadow.test.ts` for an isolated synthetic replay.
+
+## Export a live ledger card locally
 
 Set `DELIVERY_ID` to the alert's delivery ID. Run from the SportsDesk checkout with the same
 local ledger as the dashboard.

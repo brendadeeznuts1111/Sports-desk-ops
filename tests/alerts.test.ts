@@ -21,7 +21,9 @@ import {
   type QueuedAlert,
   type WagerCandidate,
 } from "../lib/alerts.ts";
-import { readAuditEntries } from "../lib/audit_log.ts";
+import { auditWager, readAuditEntries } from "../lib/audit_log.ts";
+import { classifySurveillanceTier } from "../lib/surveillance_policy.ts";
+import { loadTomlConfig } from "../lib/wager_config.ts";
 import { incidentSnapshot } from "../lib/incident_snapshot.ts";
 import { formatWagerAlertHtml, sendTelegramAlert } from "../lib/telegram.ts";
 
@@ -816,6 +818,116 @@ describe("Surveillance Alert Queue & DLQ Substrate (lib/alerts.ts)", () => {
     const res3 = await processWagerSurveillance(reconnectWager);
     expect(res3.enqueued).toBe(false);
     expect(res3.deduplicated).toBe(true);
+  });
+
+  it("recovers source, customer and opaque ticket identity even after acknowledgment", async () => {
+    const legacy = await enqueueAlert({
+      tier: "CRITICAL",
+      wagerId: "00042",
+      payload: { customerId: "Demo" },
+    });
+    await acknowledgeAlert({ deliveryId: legacy, operatorId: "tester" });
+    const wager = {
+      ticketId: "00042",
+      customerId: " demo ",
+      riskUsd: 100,
+      sharpScore: 9,
+    };
+    expect((await processWagerSurveillance(wager)).deduplicated).toBe(true);
+    const fromFeed = { ...wager, source: "feed-a" };
+    expect((await processWagerSurveillance(fromFeed)).enqueued).toBe(true);
+    for (const change of [
+      { customerId: "other" },
+      { ticketId: "42" },
+      { source: "feed-b" },
+    ]) {
+      const result = await processWagerSurveillance({ ...fromFeed, ...change });
+      expect(result.enqueued).toBe(true);
+    }
+    const replay = await processWagerSurveillance({
+      ...wager,
+      source: "feed-a",
+      riskUsd: 500,
+    });
+    expect(replay.deduplicated).toBe(true);
+    expect(recoverAlertState().surveilledWagers.size).toBe(5);
+  });
+
+  it("keeps a failed append retryable and coalesces concurrent producer calls", async () => {
+    const wager: WagerCandidate = {
+      ticketId: "1001",
+      customerId: "demo",
+      riskUsd: 250,
+      clvCents: 15,
+      event: "x".repeat(5000),
+    };
+    auditWager({
+      action: "lookup",
+      customerId: wager.customerId,
+      ticketId: wager.ticketId,
+    });
+    await expect(processWagerSurveillance(wager)).rejects.toThrow(
+      "ERR_ALERT_RECORD_TOO_LARGE",
+    );
+    expect(wager.surveilledAt).toBeUndefined();
+    expect(recoverAlertState().surveilledWagers.size).toBe(0);
+    delete wager.event;
+    const results = await Promise.all([
+      processWagerSurveillance(wager),
+      processWagerSurveillance({ ...wager }),
+    ]);
+    expect(results.filter((result) => result.enqueued)).toHaveLength(1);
+    expect(results.filter((result) => result.deduplicated)).toHaveLength(1);
+    expect(readAuditEntries({ category: "alert_queued" })).toHaveLength(1);
+  });
+
+  it("refuses missing or lossy producer identities", async () => {
+    const cfg = await loadTomlConfig();
+    const wager = {
+      customerId: "demo",
+      ticketId: "1002",
+      riskUsd: 100,
+      clvCents: 14,
+    };
+    for (const change of [
+      { source: "  " },
+      { ticketId: "0" },
+      { customerId: "" },
+      { customerId: "x".repeat(1025) },
+    ]) {
+      await expect(
+        processWagerSurveillance({ ...wager, ...change }, cfg),
+      ).rejects.toThrow("ERR_SURVEILLANCE_IDENTITY_INVALID");
+    }
+    expect(listAlerts("all")).toHaveLength(0);
+  });
+
+  it("shares the tier policy without inventing ticket CLV or suppressing later evidence", async () => {
+    const cfg = await loadTomlConfig();
+    const wager: WagerCandidate = {
+      ticketId: "1003",
+      customerId: "demo",
+      riskUsd: cfg.surveillance.highRiskThresholdUsd,
+    };
+    expect(classifySurveillanceTier(wager, cfg)).toBe("RECREATIONAL");
+    expect((await processWagerSurveillance(wager, cfg)).enqueued).toBe(false);
+    expect(wager.surveilledAt).toBeUndefined();
+    wager.sharpScore = 7;
+    expect(classifySurveillanceTier(wager, cfg)).toBe("CRITICAL");
+    const alert = await processWagerSurveillance(wager, cfg);
+    expect(alert.enqueued).toBe(true);
+    expect(
+      incidentSnapshot(listAlerts("all"), alert.deliveryId!)?.clvCents,
+    ).toBeNull();
+    expect(classifySurveillanceTier({ riskUsd: 10, sharpScore: 8 }, cfg)).toBe(
+      "STEAM",
+    );
+    expect(classifySurveillanceTier({ riskUsd: 10, clvCents: 7 }, cfg)).toBe(
+      "LATENCY",
+    );
+    expect(() =>
+      classifySurveillanceTier({ riskUsd: 10, clvCents: Infinity }, cfg),
+    ).toThrow("ERR_SURVEILLANCE_MEASUREMENT_INVALID");
   });
 
   it("acknowledges dead-letter alert and supports DLQ replay with linkage", async () => {

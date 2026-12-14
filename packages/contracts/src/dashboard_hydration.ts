@@ -27,6 +27,17 @@ export type DashboardFeedProvenanceKind =
   | "pending"
   | "unavailable";
 
+/** Per-poll counts, alongside the current unresolved review backlog. */
+export interface TickerShadowStatus {
+  readonly observedAt: string;
+  readonly baseline: boolean;
+  readonly waiting: number;
+  readonly held: number;
+  readonly excluded: number;
+  readonly skipped: number;
+  readonly recorded: number;
+}
+
 export interface DashboardSourceProvenance {
   readonly kind: DashboardFeedProvenanceKind;
   readonly label: string;

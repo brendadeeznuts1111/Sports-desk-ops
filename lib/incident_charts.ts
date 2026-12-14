@@ -35,7 +35,11 @@ export class IncidentCharts {
     r.text(
       x,
       y,
-      amount ? "LIABILITY  /  USD" : "RECORDED ALERTS  /  5 MIN",
+      amount
+        ? "LIABILITY  /  USD"
+        : s.source === "ticker-shadow"
+          ? "SHADOW RECORDS  /  5 MIN"
+          : "RECORDED ALERTS  /  5 MIN",
       2,
       muted,
     );
@@ -70,7 +74,11 @@ export class IncidentCharts {
     r.text(
       x,
       y,
-      share ? "VENUE EXPOSURE  /  POOL SHARE" : "ALERTS BY TIER  /  5 MIN",
+      share
+        ? "VENUE EXPOSURE  /  POOL SHARE"
+        : s.source === "ticker-shadow"
+          ? "SHADOW BY TIER  /  5 MIN"
+          : "ALERTS BY TIER  /  5 MIN",
       2,
       muted,
     );
@@ -130,7 +138,9 @@ export class IncidentCharts {
       33,
       s.source === "synthetic"
         ? "INCIDENT  /  DEMO"
-        : "INCIDENT  /  ALERT LEDGER",
+        : s.source === "ticker-shadow"
+          ? "TICKER SHADOW  /  NO SEND"
+          : "INCIDENT  /  ALERT LEDGER",
       3,
       accent,
     );
@@ -146,12 +156,19 @@ export class IncidentCharts {
     r.rect(609, 106, 150, 38, rule);
     r.text(621, 118, rot, 2, white);
     const money = (v: number | null) => (v === null ? "N/A" : dollars(v / 100));
-    const metrics = [
-      ["STAKE", dollars(s.stakeUsd)],
-      ["NET LIABILITY", money(s.liabilityCents)],
-      ["GAP", money(s.gapCents)],
-      ["HEDGE", s.hedge ?? "N/A"],
-    ] as const;
+    const metrics = s.verification
+      ? ([
+          ["STAKE", dollars(s.stakeUsd)],
+          ["TO WIN", dollars(s.toWinUsd)],
+          ["TICKER UNIT", s.verification.tickerUnit.toUpperCase()],
+          ["TIER CAP", dollars(s.verification.capUsd)],
+        ] as const)
+      : ([
+          ["STAKE", dollars(s.stakeUsd)],
+          ["NET LIABILITY", money(s.liabilityCents)],
+          ["GAP", money(s.gapCents)],
+          ["HEDGE", s.hedge ?? "N/A"],
+        ] as const);
     for (const [i, [name, value]] of metrics.entries()) {
       const x = 40 + i * 282;
       r.rect(x, 176, 274, 102, panel);
@@ -169,14 +186,23 @@ export class IncidentCharts {
     this.matrix(r, 544, 313, 616, 178);
     r.rect(40, 524, 1120, 1, rule);
     const rail = s.rail ? "P0 " + s.rail.p0 + " / P1 " + s.rail.p1 : "N/A";
-    const evidence = [
-      ["TO WIN", dollars(s.toWinUsd)],
-      ["CLV / CENTS", s.clvCents === null ? "N/A" : String(s.clvCents)],
-      ["RAIL EVENTS", rail],
-      ["WHAT-IF", bps(s.whatIfBps)],
-      ["HEDGE TCA", bps(s.tcaBps)],
-      ["L2 LEVELS", s.depth ? String(s.depth.length) : "N/A"],
-    ] as const;
+    const evidence = s.verification
+      ? ([
+          ["SOURCE", "GSLIVE"],
+          ["REPORT", "PENDING"],
+          ["CLV / CENTS", "N/A"],
+          ["LIABILITY", "N/A"],
+          ["HEDGE", "N/A"],
+          ["DISPATCH", "OFF"],
+        ] as const)
+      : ([
+          ["TO WIN", dollars(s.toWinUsd)],
+          ["CLV / CENTS", s.clvCents === null ? "N/A" : String(s.clvCents)],
+          ["RAIL EVENTS", rail],
+          ["WHAT-IF", bps(s.whatIfBps)],
+          ["HEDGE TCA", bps(s.tcaBps)],
+          ["L2 LEVELS", s.depth ? String(s.depth.length) : "N/A"],
+        ] as const);
     for (const [i, [label, value]] of evidence.entries()) {
       const x = 40 + i * 188;
       r.text(x, 548, label, 2, muted);

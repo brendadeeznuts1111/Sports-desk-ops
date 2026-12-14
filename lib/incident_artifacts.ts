@@ -1,5 +1,9 @@
 import { IncidentCharts } from "./incident_charts.ts";
-import { incidentSnapshot, InvalidIncident } from "./incident_snapshot.ts";
+import {
+  incidentSnapshot,
+  InvalidIncident,
+  type IncidentSource,
+} from "./incident_snapshot.ts";
 import { imageErrorCode } from "./image_errors.ts";
 import { normalizeUploadImage } from "./image_artifacts.ts";
 import { sha256Hex } from "./shared_primitives.ts";
@@ -106,7 +110,7 @@ export class IncidentArtifacts {
   #active = 0;
   constructor(
     private readonly list: () => readonly unknown[],
-    private readonly source: "alert-ledger" | "synthetic" = "alert-ledger",
+    private readonly source: IncidentSource = "alert-ledger",
   ) {}
   async handle(req: Request): Promise<Response> {
     if (this.#active >= 2)

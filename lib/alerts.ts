@@ -6,11 +6,17 @@
 
 import {
   auditWager,
+  MAX_FIELD_BYTES,
   PIPE_BUF_LIMIT,
   readAuditEntries,
   writeAuditEntry,
   type AuditEntry,
 } from "./audit_log.ts";
+import {
+  classifySurveillanceTier,
+  type AlertTier,
+} from "./surveillance_policy.ts";
+import { liveIdentifier } from "./wager_integrity.ts";
 import { sendTelegramAlert } from "./telegram.ts";
 import { createStateMachine, defineStateGraph } from "./state_machine.ts";
 import { loadTomlConfig, type WagerTiersConfig } from "./wager_config.ts";
@@ -59,9 +65,8 @@ export const ALERT_DISPATCHER_GRAPH = defineStateGraph(
   },
 );
 
-type AlertTier = "CRITICAL" | "STEAM" | "LATENCY" | "RECREATIONAL";
-
 interface AlertPayload {
+  source?: string | undefined;
   telemetry?: IncidentTelemetry | undefined;
   customerId: string;
   sport?: string | undefined;
@@ -190,14 +195,19 @@ function enqueueAlertRecordFits(record: AuditEntry): boolean {
   );
 }
 
+type AlertInput = Pick<QueuedAlert, "tier" | "wagerId" | "payload">;
+
 export async function enqueueAlert(
-  params: {
-    tier: AlertTier;
-    wagerId: string;
-    payload: AlertPayload;
-  },
+  params: AlertInput,
   options?: EnqueueAlertOptions,
 ): Promise<string> {
+  return appendAlert(params, options);
+}
+
+function appendAlert(
+  params: AlertInput,
+  options?: EnqueueAlertOptions,
+): string {
   const deliveryId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
 
@@ -331,17 +341,6 @@ export function recoverAlertState(now = new Date()): ReconstructedAlertState {
   for (const entry of entries) {
     const details = entry.details as Record<string, unknown> | undefined;
 
-    // Track surveilled wager tickets across restarts & reconnects
-    if (entry.category === "alert_queued" || entry.category === "wager") {
-      const ticketId =
-        (details?.wagerId as string | undefined) ??
-        (details?.ticketId as string | undefined) ??
-        entry.target;
-      if (ticketId) {
-        surveilledWagers.add(ticketId);
-      }
-    }
-
     const deliveryId = details?.deliveryId as string | undefined;
     if (!deliveryId) continue;
 
@@ -375,6 +374,15 @@ export function recoverAlertState(now = new Date()): ReconstructedAlertState {
         retrySchedules.set(deliveryId, nextRetryAt);
       }
     } else if (entry.category === "alert_queued") {
+      // Only a committed queue record proves delivery was scheduled. A generic
+      // wager audit can concern a lookup or a failed attempt for this ticket.
+      const payload = details?.payload as AlertPayload | undefined;
+      const identity = surveillanceIdentity(
+        details?.wagerId ?? entry.target,
+        payload?.customerId,
+        payload?.source,
+      );
+      if (entry.success && identity) surveilledWagers.add(identity);
       const next = advanceDeliveryStatus(currentStatus, "queued");
       statusByDelivery.set(deliveryId, next);
       if (!queuedPayloads.has(deliveryId)) {
@@ -382,9 +390,7 @@ export function recoverAlertState(now = new Date()): ReconstructedAlertState {
           deliveryId,
           tier: (details?.tier as AlertTier) ?? "CRITICAL",
           wagerId: (details?.wagerId as string) ?? "",
-          payload: (details?.payload as AlertPayload) ?? {
-            customerId: "UNKNOWN",
-          },
+          payload: payload ?? { customerId: "UNKNOWN" },
           createdAt: (details?.createdAt as string) ?? entry.ts,
         });
       }
@@ -440,24 +446,26 @@ function computeOldestQueuedAgeMs(
   return Number.isFinite(minTs) ? Math.max(0, nowMs - minTs) : 0;
 }
 
-const inMemorySurveilledTickets = new Set<string>();
-
-/**
- * Checks whether a wager ticket has already been processed by the surveillance engine,
- * verifying both the active in-memory set and the durable audit log recovery state.
- */
-function isWagerSurveilled(ticketId: string): boolean {
-  if (inMemorySurveilledTickets.has(ticketId)) return true;
-  const state = recoverAlertState();
-  if (state.surveilledWagers.has(ticketId)) {
-    inMemorySurveilledTickets.add(ticketId);
-    return true;
-  }
-  return false;
-}
-
-function recordSurveilledWager(ticketId: string): void {
-  inMemorySurveilledTickets.add(ticketId);
+/** Match the customer join rules while preserving opaque ticket identifiers. */
+function surveillanceIdentity(
+  ticketId: unknown,
+  customerId: unknown,
+  source: unknown = "default",
+): string | null {
+  // Reject identities that the audit writer would truncate before recovery.
+  if (
+    typeof ticketId !== "string" ||
+    typeof customerId !== "string" ||
+    typeof source !== "string" ||
+    Buffer.byteLength(ticketId) > MAX_FIELD_BYTES ||
+    Buffer.byteLength(customerId) > MAX_FIELD_BYTES ||
+    Buffer.byteLength(source) > MAX_FIELD_BYTES
+  )
+    return null;
+  const ticket = liveIdentifier(ticketId);
+  const customer = liveIdentifier(customerId);
+  if (!ticket || !customer || !source.trim()) return null;
+  return JSON.stringify([source.trim(), customer.toUpperCase(), ticket]);
 }
 
 /**
@@ -1163,6 +1171,7 @@ export function getShiftSummary(
 }
 
 export interface WagerCandidate {
+  source?: string | undefined;
   telemetry?: IncidentTelemetry | undefined;
   toWinUsd?: number | undefined;
   ticketId: string;
@@ -1172,7 +1181,7 @@ export interface WagerCandidate {
   selection?: string | undefined;
   oddsAmerican?: string | undefined;
   riskUsd: number;
-  clvCents: number;
+  clvCents?: number | undefined;
   sharpScore?: number | undefined;
   surveilledAt?: string | undefined;
 }
@@ -1180,8 +1189,8 @@ export interface WagerCandidate {
 /**
  * Classifies an incoming wager against declarative TOML tier policies.
  * If the matched tier mandates Telegram alerts, atomically enqueues an alert
- * and records an auditWager entry. Deduplicates against in-flight alerts via Bun.deepEquals.
- * Producer invariant: Idempotent by stable ticketId to prevent alert storms on reconnect/re-delivery.
+ * and records an auditWager entry. A source, customer and ticket together identify
+ * a wager across reconnects within the audit recovery window.
  */
 export async function processWagerSurveillance(
   wager: WagerCandidate,
@@ -1193,86 +1202,40 @@ export async function processWagerSurveillance(
   deliveryId?: string | undefined;
   deduplicated?: boolean | undefined;
 }> {
-  // Producer invariant guard: idempotent by stable ticket identifier across reconnects and restarts
-  if (wager.surveilledAt || isWagerSurveilled(wager.ticketId)) {
-    return {
-      tier: "RECREATIONAL",
-      enqueued: false,
-      deduplicated: true,
-      deliveryId: undefined,
-    };
-  }
-  wager.surveilledAt = new Date().toISOString();
-  recordSurveilledWager(wager.ticketId);
-
   const cfg = config ?? (await loadTomlConfig());
-  const score =
-    wager.sharpScore ??
-    (wager.clvCents >= 10 ? 9.0 : wager.clvCents >= 7 ? 7.5 : 3.0);
-
-  let tier: AlertTier = "RECREATIONAL";
-  const isHighRiskStake =
-    wager.riskUsd >= cfg.surveillance.highRiskThresholdUsd &&
-    (wager.clvCents > 0 || score >= 7.0);
-
-  if (score >= cfg.tiers.CRITICAL.minScore || isHighRiskStake) {
-    tier = "CRITICAL";
-  } else if (
-    score >= cfg.tiers.STEAM.minScore ||
-    wager.clvCents >= cfg.surveillance.clvAlertThresholdCents
-  ) {
-    tier = "STEAM";
-  } else if (score >= cfg.tiers.LATENCY.minScore) {
-    tier = "LATENCY";
-  }
-
+  const { ticketId, customerId, source } = wager;
+  const identity = surveillanceIdentity(ticketId, customerId, source);
+  if (!identity) throw new Error("ERR_SURVEILLANCE_IDENTITY_INVALID");
+  const tier = classifySurveillanceTier(wager, cfg);
   const tierConfig = cfg.tiers[tier] ?? cfg.tiers.BASELINE;
-  let enqueued = false;
-  let deliveryId: string | undefined = undefined;
-  let deduplicated = false;
+  if (!tierConfig.alertTelegram)
+    return { tier, enqueued: false, deduplicated: false };
 
-  if (tierConfig.alertTelegram) {
-    const payload: AlertPayload = {
-      customerId: wager.customerId,
-      sport: wager.sport,
-      event: wager.event,
-      selection: wager.selection,
-      oddsAmerican: wager.oddsAmerican,
-      amountUsd: wager.riskUsd,
-      ...(wager.toWinUsd !== undefined ? { toWinUsd: wager.toWinUsd } : {}),
-      ...(wager.telemetry !== undefined ? { telemetry: wager.telemetry } : {}),
-      clvCents: wager.clvCents,
-      directive: `${tierConfig.action} (autoExecute: false)`,
-    };
+  // Keep recovery and append synchronous so concurrent calls on this event
+  // loop cannot both reserve the same identity. A failed write stays retryable.
+  if (recoverAlertState().surveilledWagers.has(identity))
+    return { tier, enqueued: false, deduplicated: true };
 
-    if (options?.deduplicate ?? true) {
-      const state = recoverAlertState();
-      for (const existing of state.queued.values()) {
-        if (
-          existing.wagerId === wager.ticketId &&
-          existing.tier === tier &&
-          Bun.deepEquals(existing.payload, payload, options?.strict ?? false)
-        ) {
-          deliveryId = existing.deliveryId;
-          deduplicated = true;
-          enqueued = true;
-          break;
-        }
-      }
-    }
-
-    if (!deliveryId) {
-      deliveryId = await enqueueAlert(
-        {
-          tier,
-          wagerId: wager.ticketId,
-          payload,
-        },
-        options,
-      );
-      enqueued = true;
-    }
-  }
-
-  return { tier, enqueued, deliveryId, deduplicated };
+  const deliveryId = appendAlert(
+    {
+      tier,
+      wagerId: ticketId,
+      payload: {
+        source,
+        customerId,
+        sport: wager.sport,
+        event: wager.event,
+        selection: wager.selection,
+        oddsAmerican: wager.oddsAmerican,
+        amountUsd: wager.riskUsd,
+        toWinUsd: wager.toWinUsd,
+        telemetry: wager.telemetry,
+        clvCents: wager.clvCents,
+        directive: `${tierConfig.action} (autoExecute: false)`,
+      },
+    },
+    { ...options, deduplicate: false },
+  );
+  wager.surveilledAt = new Date().toISOString();
+  return { tier, enqueued: true, deliveryId, deduplicated: false };
 }

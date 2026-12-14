@@ -56,6 +56,8 @@ export interface F402TickerJsonlRead {
 export interface F402TickerJsonlOptions {
   readonly state?: F402TickerJsonlState;
   readonly windowBytes?: number;
+  /** Bound an incremental read. The next poll resumes after the last complete line. */
+  readonly maxIncrementalBytes?: number;
   /** Drop rows at or below the previous watermark (incremental polls). */
   readonly filterWatermark?: boolean;
 }
@@ -169,7 +171,13 @@ export async function readF402TickerJsonl(
     };
   }
 
-  const length = fileSize - start;
+  const length =
+    reset === "none"
+      ? Math.min(
+          fileSize - start,
+          positiveInt(options.maxIncrementalBytes, fileSize - start),
+        )
+      : fileSize - start;
   // `Bun.allocUnsafe(length)` skips the ~length-byte zeroing — a measurable win on multi-MB
   // ticker windows. Safe here because:
   //   1. The read loop fills `buffer[0..read]` byte-for-byte via `handle.read()`.

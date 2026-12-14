@@ -59,9 +59,12 @@ const alertSchema = z.object({
   retriedFrom: deliveryId.optional(),
   attempts: z.int().nonnegative().optional(),
   telemetryOmitted: omission.optional(),
+  verification: z
+    .object({ tickerUnit: z.enum(["cents", "dollars"]), capUsd: usd })
+    .optional(),
   wagerId: z.string(),
   tier,
-  status: z.enum(["queued", "delivered", "dead", "acknowledged"]),
+  status: z.enum(["queued", "delivered", "dead", "acknowledged", "shadow"]),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
   payload: z.object({
@@ -72,10 +75,12 @@ const alertSchema = z.object({
   }),
 });
 
+export type IncidentSource = "alert-ledger" | "synthetic" | "ticker-shadow";
+
 export function incidentSnapshot(
   rows: readonly unknown[],
   id: string,
-  source: "alert-ledger" | "synthetic" = "alert-ledger",
+  source: IncidentSource = "alert-ledger",
 ) {
   const matches = rows.filter((row) => isRecord(row) && row.deliveryId === id);
   if (matches.length === 0) return null;
@@ -89,6 +94,11 @@ export function incidentSnapshot(
     status,
     payload,
   } = validated.data;
+  if (
+    (source === "ticker-shadow") !== (status === "shadow") ||
+    (source === "ticker-shadow") !== Boolean(validated.data.verification)
+  )
+    throw new InvalidIncident();
   const end = Date.parse(createdAt);
   if (Date.parse(updatedAt) < end) throw new InvalidIncident();
   const buckets = tiers.map((label) => ({
@@ -97,6 +107,7 @@ export function incidentSnapshot(
   }));
   for (const row of rows) {
     if (!isRecord(row) || typeof row.createdAt !== "string") continue;
+    if ((row.status === "shadow") !== (status === "shadow")) continue;
     const age = end - Date.parse(row.createdAt);
     const bucket = buckets.find((b) => b.label === row.tier);
     if (!bucket || !Number.isFinite(age) || age < 0 || age >= 3600000) continue;
@@ -114,6 +125,9 @@ export function incidentSnapshot(
   const stamp = new Date(end).toISOString();
   return {
     source,
+    ...(validated.data.verification
+      ? { verification: validated.data.verification }
+      : {}),
     deliverySha256: sha256Hex(id),
     retriedFromSha256: retriedFrom ? sha256Hex(retriedFrom) : null,
     failedAttempts: attempts ?? null,

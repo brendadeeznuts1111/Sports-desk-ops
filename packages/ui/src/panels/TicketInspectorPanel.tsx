@@ -5,6 +5,7 @@
 
 import type React from "react";
 import { useMemo } from "react";
+import { alertReference } from "../alert_audit.ts";
 import { IncidentExport } from "./IncidentExport.tsx";
 import { styles } from "../dashboard_styles.ts";
 import { clvEdgeTone } from "../config/wagers.ts";
@@ -443,9 +444,16 @@ export function TicketInspectorPanel({
           {matchedAlert ? (
             <>
               <div style={styles.radarRow}>
-                <span style={textTone("--sd-text-muted")}>Delivery:</span>
+                <span style={textTone("--sd-text-muted")}>
+                  {matchedAlert.status === "shadow"
+                    ? "Ticker shadow"
+                    : "Delivery:"}
+                </span>
                 <span style={textTone("--sd-palette-slate-50", undefined, 600)}>
-                  {matchedAlert.status} · {matchedAlert.deliveryId.slice(0, 8)}…
+                  {matchedAlert.status === "shadow"
+                    ? "No send"
+                    : matchedAlert.status}{" "}
+                  · {alertReference(matchedAlert)}…
                 </span>
               </div>
               {matchedAlert.finalError ? (

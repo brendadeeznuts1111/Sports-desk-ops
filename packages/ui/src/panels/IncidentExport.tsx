@@ -6,6 +6,7 @@ import {
   type ReactElement,
 } from "react";
 import { browserDeskRequestHeaders } from "../api_request.ts";
+import { alertReference } from "../alert_audit.ts";
 import { trackedFetch } from "../api_usage.ts";
 import type { DashboardAlertRecord } from "../types.ts";
 import {
@@ -65,7 +66,7 @@ const styles = {
 } satisfies Record<string, CSSProperties>;
 
 interface Preview {
-  source: "alert-ledger" | "synthetic";
+  source: "alert-ledger" | "ticker-shadow" | "synthetic";
   revision: string;
   reference: string;
   placeholder: string;
@@ -217,14 +218,16 @@ function IncidentPreview({
     }
   }
   const card = view.file === "card.png";
+  const shadow = preview.source === "ticker-shadow";
+  const records = shadow ? "Shadow records" : "Recorded alerts";
   const series =
     preview.seriesUnit === "liability-cents"
       ? "Liability"
-      : "Recorded alerts per 5 min";
+      : records + " per 5 min";
   const heat =
     preview.heatmapUnit === "venue-share-bps"
       ? "Venue share"
-      : "Recorded alerts by tier";
+      : records + " by tier";
   const label = card
     ? series + " · " + heat
     : view.name === "Trend"
@@ -268,11 +271,16 @@ function IncidentPreview({
         />
       </div>
       <div style={styles.fileList}>
-        {preview.source === "synthetic" ? "Demo" : "Alert ledger"} ·{" "}
-        {utc(preview.observedAt)} · {label}
+        {shadow
+          ? "Ticker shadow · no send"
+          : preview.source === "synthetic"
+            ? "Demo"
+            : "Alert ledger"}{" "}
+        · {utc(preview.observedAt)} · {label}
         <br />
         Updated {utc(preview.updatedAt)}
-        {preview.failedAttempts !== null &&
+        {!shadow &&
+          preview.failedAttempts !== null &&
           " · Failed attempts " + preview.failedAttempts}
         {preview.retriedFrom && " · Replay of " + preview.retriedFrom}
       </div>
@@ -381,8 +389,10 @@ export function IncidentExport({
           {choices.length > 0 && scope !== "delivery" && (
             <label style={flexColumn("6px")}>
               {scope === "ticket"
-                ? "Deliveries for this ticket and customer"
-                : "Recent alerts in the current filter"}
+                ? "Records for this ticket and customer"
+                : choices[0]?.status === "shadow"
+                  ? "Recent shadow incidents"
+                  : "Recent alerts in the current filter"}
               <select
                 value={selected?.deliveryId ?? ""}
                 onChange={(e) => setSelection(e.currentTarget.value)}
@@ -390,13 +400,13 @@ export function IncidentExport({
               >
                 {!selected && (
                   <option value="" disabled>
-                    Select a delivery
+                    Select a record
                   </option>
                 )}
                 {choices.map((item, i) => (
                   <option key={item.deliveryId} value={item.deliveryId}>
                     {i + 1}. {item.tier} · {item.status} · {utc(item.createdAt)}{" "}
-                    · {item.deliveryId.slice(0, 8)}
+                    · {alertReference(item)}
                   </option>
                 ))}
               </select>
@@ -405,7 +415,10 @@ export function IncidentExport({
           {selected ? (
             <>
               <div style={styles.fileList}>
-                Delivery ID · {selected.deliveryId}
+                {selected.status === "shadow"
+                  ? "Shadow ID · no send"
+                  : "Delivery ID"}{" "}
+                · {selected.deliveryId}
               </div>
               <IncidentPreview
                 key={JSON.stringify([
@@ -420,8 +433,8 @@ export function IncidentExport({
           ) : (
             <span role="status">
               {choices.length
-                ? "This alert left the filter. Select another delivery."
-                : "No alerts loaded for this filter. Refresh or change the Alerts filter."}
+                ? "This alert left the filter. Select another record."
+                : "No incidents available. Refresh to check for new records."}
             </span>
           )}
         </div>
