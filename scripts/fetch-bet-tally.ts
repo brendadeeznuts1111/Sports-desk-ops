@@ -28,6 +28,11 @@ import {
   isOpenGsliveBet,
   parseCentsStrict,
 } from "../lib/gslive_tally_rollup.ts";
+import {
+  ERR_SD_RESULT_SIGN_MISMATCH,
+  WagerIntegrityError,
+  verifyWagerResult,
+} from "../lib/wager_integrity.ts";
 import { sessionFromGsliveProfile } from "../lib/gslive_session.ts";
 import {
   requireManagerSession,
@@ -100,7 +105,16 @@ export {
   isDateFilterBy,
 } from "../lib/plive_date_filter.ts";
 
-const STATE_FIELD_CANDIDATES = ["state", "status", "betState", "betStatus"];
+const STATE_FIELD_CANDIDATES = [
+  "state",
+  "status",
+  "betState",
+  "betStatus",
+  "State",
+  "Status",
+  "BetState",
+  "BetStatus",
+];
 
 export const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -310,14 +324,19 @@ const rowSchema = z.record(z.string(), z.unknown());
 
 /** Pick the field the rows actually carry, not just the first row's. */
 export function selectStateField(rows: readonly unknown[]): string {
-  let best = "state";
-  let bestScore = -1;
-  for (const field of STATE_FIELD_CANDIDATES) {
-    let score = 0;
-    for (const row of rows) {
-      const parsed = rowSchema.safeParse(row);
-      if (parsed.success && parsed.data[field] !== undefined) score += 1;
+  const scores = new Uint32Array(STATE_FIELD_CANDIDATES.length);
+  for (const row of rows) {
+    const parsed = rowSchema.safeParse(row);
+    if (!parsed.success) continue;
+    for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+      if (parsed.data[field] !== undefined)
+        scores[index] = (scores[index] ?? 0) + 1;
     }
+  }
+  let best = "state";
+  let bestScore = 0;
+  for (const [index, field] of STATE_FIELD_CANDIDATES.entries()) {
+    const score = scores[index] ?? 0;
     if (score > bestScore) {
       best = field;
       bestScore = score;
@@ -326,20 +345,86 @@ export function selectStateField(rows: readonly unknown[]): string {
   return best;
 }
 
+/** Mixed exports may also carry a display label. The raw lifecycle takes precedence. */
+export function rowStateField(
+  row: Readonly<Record<string, unknown>>,
+  preferred: string,
+): string {
+  if (String(row.partnerID) === "118" && row.state != null) return "state";
+  if (row[preferred] != null) return preferred;
+  return STATE_FIELD_CANDIDATES.find((key) => row[key] != null) ?? preferred;
+}
+
+function resultCents(value: unknown): number | null {
+  if (value == null || (typeof value === "string" && !value.trim()))
+    return null;
+  try {
+    const cents = Number(parseCentsStrict(value));
+    if (Number.isSafeInteger(cents)) return cents;
+  } catch {
+    // The parser's diagnostic may contain the raw value.
+    throw new WagerIntegrityError(
+      ERR_SD_RESULT_SIGN_MISMATCH,
+      "Invalid settlement amount",
+    );
+  }
+  throw new WagerIntegrityError(
+    ERR_SD_RESULT_SIGN_MISMATCH,
+    "Settlement exceeds safe integer cents",
+  );
+}
+
+const legOutcomes = new Map([
+  ["1", "win"],
+  ["0", "lose"],
+  ["-1", "push"],
+  ["-2", "cancel"],
+]);
+
+/** Partner 118 carries lifecycle in state and the individual leg decision in isWin.
+ * See docs/evidence/manager-betreport-field-contract.md. Never copy a parlay's
+ * repeated ticket result onto its legs. */
+export function resolvePartner118Leg(row: Readonly<Record<string, unknown>>): {
+  readonly state: string;
+  readonly resultCents: number | null;
+} {
+  const unresolved = { state: "other", resultCents: null };
+  const code = String(row.state).trim().toLowerCase();
+  if (code === "1" || code === "pending" || code === "open") {
+    const cents = resultCents(row.result) ?? 0;
+    verifyWagerResult("pending", cents);
+    if (!isOpenGsliveBet(row)) {
+      verifyWagerResult("pending", resultCents(row.betGroupResult) ?? 0);
+      return unresolved;
+    }
+    return { state: "pending", resultCents: cents };
+  }
+  if (code !== "2") return unresolved;
+  const straight = row.type == null || String(row.type) === "0";
+  const parent = straight ? resultCents(row.betGroupResult) : null;
+  const cents = resultCents(row.result) ?? parent;
+  if (cents === null) return unresolved;
+  const flag = String(row.isWin ?? "").trim();
+  let state = legOutcomes.get(flag);
+  if (!flag && parent !== null) {
+    state = parent > 0 ? "win" : parent < 0 ? "lose" : "push";
+  }
+  if (!state) return unresolved;
+  verifyWagerResult(state, cents);
+  if (parent !== null) verifyWagerResult(state, parent);
+  return { state, resultCents: cents };
+}
+
 /** Map one state cell to a label. Numeric codes resolve through the observed map. */
-export function stateLabel(row: unknown, field: string): string {
+export function stateLabel(row: unknown, preferred: string): string {
   const parsed = rowSchema.safeParse(row);
   if (!parsed.success) return "(non-object row)";
+  const field = rowStateField(parsed.data, preferred);
   const value = parsed.data[field];
   if (value === undefined || value === null) return "(missing)";
   // Partner 118's lifecycle code is a different field from the generic outcome enumeration.
   if (field === "state" && String(parsed.data.partnerID) === "118") {
-    if (isOpenGsliveBet(parsed.data)) return "pending";
-    const result = parsed.data.betGroupResult;
-    if (String(value) !== "2" || result == null || result === "")
-      return "other";
-    const cents = parseCentsStrict(result);
-    return cents > 0n ? "win" : cents < 0n ? "lose" : "push";
+    return resolvePartner118Leg(parsed.data).state;
   }
   if (typeof value === "number") {
     return GSLIVE_NUMERIC_STATE_MAP[value] ?? `(code ${value})`;

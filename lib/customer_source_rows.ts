@@ -16,6 +16,12 @@ import type {
 import { ticketWriterDisposition } from "./live_writer_policy.ts";
 import { positionIdentity } from "./position_identity.ts";
 import { isF402VipFlag } from "./f402_vip_flag.ts";
+import {
+  ERR_SD_JOIN_CUSTOMER_CONFLICT,
+  WagerIntegrityError,
+  joinPendingToGSLiveTicker,
+  liveIdentifier,
+} from "./wager_integrity.ts";
 import { extractRotationFromText } from "./rotation_normalizer.ts";
 import { usdFromWireCents } from "./wire_money.ts";
 import { asRecord as asRow } from "./json_fetch.ts";
@@ -49,8 +55,8 @@ export function liveWagerRows(raw: unknown): readonly JsonRow[] {
 export function liveWagerCustomerId(row: JsonRow): string | null {
   return (
     (
-      text(row.CustomerID) ??
-      text(row.customerId) ??
+      liveIdentifier(row.CustomerID) ??
+      liveIdentifier(row.customerId) ??
       text(row.Login) ??
       text(row.login)
     )?.toUpperCase() ?? null
@@ -147,7 +153,7 @@ function livePosition(row: JsonRow): PositionRow | null {
   }
   const risk = finite(row.AmountWagered) ?? finite(row.amountWagered);
   const toWin = finite(row.ToWinAmount) ?? finite(row.toWinAmount);
-  const number = finite(row.WagerNumber) ?? finite(row.wagerNumber);
+  const number = liveIdentifier(row.WagerNumber ?? row.wagerNumber);
   const writer = text(row.TicketWriter) ?? text(row.ticketWriter);
   const placedAt = text(row.InsertDateTime) ?? text(row.insertedAt);
   const selection = text(row.ShortDesc) ?? text(row.shortDesc);
@@ -163,7 +169,7 @@ function livePosition(row: JsonRow): PositionRow | null {
       ? null
       : Math.max(1, (selection.match(/#\d+/g) ?? []).length);
   return {
-    ...(number === null ? {} : { wager_number: String(number) }),
+    ...(number === null ? {} : { wager_number: number }),
     ...(sport === null ? {} : { sport }),
     ...(market === null ? {} : { market }),
     ...(selection === null ? {} : { selection }),
@@ -286,8 +292,8 @@ export function liveBetsRows(raw: unknown): readonly JsonRow[] {
 function liveBetCustomerId(row: JsonRow): string | null {
   return (
     (
-      text(row.customerID) ??
-      text(row.customerId) ??
+      liveIdentifier(row.customerID) ??
+      liveIdentifier(row.customerId) ??
       text(row.Login)
     )?.toUpperCase() ?? null
   );
@@ -297,7 +303,7 @@ function liveBetCustomerId(row: JsonRow): string | null {
 function liveBetPosition(row: JsonRow): PositionRow {
   const risk = finite(row.wagered) ?? finite(row.riskUsd);
   const toWin = finite(row.toWin) ?? finite(row.toWinAmount);
-  const ticket = text(row.ticketNumber) ?? text(row.ticket_number);
+  const ticket = liveIdentifier(row.ticketNumber ?? row.ticket_number);
   const number = text(row.wagerNumber) ?? text(row.wager_number);
   const sport = text(row.sport);
   const market = text(row.wagerType) ?? text(row.subSport);
@@ -381,9 +387,21 @@ export function customerRowsFromLiveCaptures(
 ): CustomerRow[] {
   const byId = new Map<string, CustomerRow>();
   const wagerRows = liveWagerRows(wagersRaw);
+  // Check shared tickets before grouping by customer. Otherwise conflicting
+  // owners land in separate groups and the disagreement is invisible.
+  const tickerOwners = new Map<string, string | null>();
   const wagerIds = new Set<string>();
   for (const row of wagerRows) {
     const id = liveWagerCustomerId(row);
+    if (
+      text(row.TicketWriter ?? row.ticketWriter)?.toUpperCase() === "GSLIVE"
+    ) {
+      const ticket = liveIdentifier(row.WagerNumber ?? row.wagerNumber);
+      if (ticket !== null) {
+        const owner = liveIdentifier(row.CustomerID ?? row.customerId);
+        tickerOwners.set(ticket, tickerOwners.has(ticket) ? null : owner);
+      }
+    }
     if (id !== null) wagerIds.add(id);
   }
   for (const id of wagerIds) {
@@ -395,6 +413,21 @@ export function customerRowsFromLiveCaptures(
   const betIds = new Set<string>();
   for (const row of betRows) {
     const id = liveBetCustomerId(row);
+    const ticket = liveIdentifier(row.ticketNumber ?? row.ticket_number);
+    if (ticket !== null && tickerOwners.has(ticket)) {
+      const owner = tickerOwners.get(ticket);
+      const customerId = liveIdentifier(row.customerID ?? row.customerId);
+      if (!owner || !customerId) {
+        throw new WagerIntegrityError(
+          ERR_SD_JOIN_CUSTOMER_CONFLICT,
+          "Missing or ambiguous GSLIVE owner",
+        );
+      }
+      joinPendingToGSLiveTicker(
+        { ticketNumber: ticket, customerId },
+        { WagerNumber: ticket, customerId: owner },
+      );
+    }
     if (id !== null) betIds.add(id);
   }
   for (const id of betIds) {

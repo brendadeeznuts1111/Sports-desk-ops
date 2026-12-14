@@ -34,7 +34,15 @@ import {
   loadProjectedUsersRoster,
   normalizeRosterId,
 } from "../lib/users_roster.ts";
-import { fetchLiveFeedObject } from "../lib/live_feed_source.ts";
+import {
+  inspectR2Report,
+  fetchLiveFeedObject,
+  type R2ReportPresence,
+} from "../lib/live_feed_source.ts";
+import {
+  ERR_SD_R2_REPORT_UNAVAILABLE,
+  WagerIntegrityError,
+} from "../lib/wager_integrity.ts";
 import {
   loadAgentDownline,
   treeCollisionIndex,
@@ -125,11 +133,28 @@ async function loadLiveArtifact(
   key: string,
   localPath: string,
 ): Promise<unknown> {
+  let remotePresence: R2ReportPresence | undefined;
+  let remoteError: string | undefined;
   if (values.feed !== "local") {
     try {
       const object = await fetchLiveFeedObject(key);
+      remotePresence = object.presence;
+      if (
+        remotePresence.status === "EMPTY_OBJECT" ||
+        remotePresence.status === "UNAVAILABLE"
+      ) {
+        throw new WagerIntegrityError(
+          ERR_SD_R2_REPORT_UNAVAILABLE,
+          remotePresence.status === "EMPTY_OBJECT"
+            ? "Empty report object"
+            : remotePresence.reason,
+        );
+      }
       liveFeedProvenance[label] = {
         source: "r2",
+        presence: remotePresence,
+        complete: object.complete,
+        totalCount: object.totalCount,
         key: object.key,
         url: object.url,
         observedAt: object.observedAtIso,
@@ -138,27 +163,27 @@ async function loadLiveArtifact(
       };
       return object.doc;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const local = await Bun.file(localPath)
-        .json()
-        .catch(() => null);
-      liveFeedProvenance[label] = {
-        source: "local-fallback",
-        key,
-        localPath: localPath.replace(REPO, "."),
-        error: message,
-      };
-      return local;
+      remoteError =
+        error instanceof WagerIntegrityError
+          ? error.message
+          : ERR_SD_R2_REPORT_UNAVAILABLE;
+      remotePresence ??= { status: "UNAVAILABLE", reason: remoteError };
     }
   }
   const local = await Bun.file(localPath)
     .json()
     .catch(() => null);
+  const inspection = inspectR2Report(key, local);
   liveFeedProvenance[label] = {
-    source: "local",
+    source: remotePresence ? "local-fallback" : "local",
+    ...(remotePresence ? { remotePresence, key, error: remoteError } : {}),
+    ...inspection,
     localPath: localPath.replace(REPO, "."),
   };
-  return local;
+  return inspection.presence.status === "VERIFIED_DATA" ||
+    inspection.presence.status === "VERIFIED_ZERO"
+    ? local
+    : null;
 }
 
 const liveWagersDoc = await loadLiveArtifact(
