@@ -1013,6 +1013,49 @@ describe("live ajax.php mode (legacy surface kept green)", () => {
 });
 
 describe("live v2 report", () => {
+  const observedWindow = {
+    fromEpochSec: 1,
+    toEpochSec: 2,
+    dateFilterBy: "logTime",
+    capturedAt: FIXTURE_MTIME,
+  } as const;
+
+  test("a shared ticket without a type keeps per-leg results apart from the ticket loss", () => {
+    const ticket = {
+      partnerID: "118",
+      state: 2,
+      ticketNumber: "42",
+      betGroupResult: "-5",
+    };
+    const rows = toLiveWagers([
+      { ...ticket, isWin: 1, result: "1.25" },
+      { ...ticket, isWin: 0, result: "-0.50" },
+      ticket,
+    ]);
+    expect(rows.map((row) => row.state)).toEqual(["win", "lose", "other"]);
+    const report = buildLiveWagerReport(
+      sortLiveWagersByState(rows),
+      observedWindow,
+    );
+    expect(report.totals.legResult).toBe(0.75);
+    expect(report.totals.wagers).toBe(1);
+    expect(report.quality.coherenceViolations).toEqual({
+      winResultNonPositive: 0,
+      loseResultNonNegative: 0,
+    });
+  });
+
+  test("unsupported decisions do not re-enter the report as unchecked display money", () => {
+    const rows = toLiveWagers([
+      { partnerID: 118, state: 2, type: 1, isWin: 99, result: 35 },
+      { partnerID: 118, state: 2, type: 1, Result: 20 },
+      { partnerID: 119, state: 1, Result: 3 },
+    ]);
+    const report = buildLiveWagerReport(rows, observedWindow);
+    expect(report.totals.legResult).toBe(3);
+    expect(report.notes.join(" ")).toContain("2 unverified leg results");
+  });
+
   test("builds the same v2 shape, with the window measured from row bet times", () => {
     const rows = [
       {

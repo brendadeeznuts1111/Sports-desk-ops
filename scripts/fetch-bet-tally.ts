@@ -28,6 +28,7 @@ import {
   isOpenGsliveBet,
   parseCentsStrict,
 } from "../lib/gslive_tally_rollup.ts";
+import { isRecord, scalarTextOrNull } from "../lib/shared_primitives.ts";
 import {
   ERR_SD_RESULT_SIGN_MISMATCH,
   WagerIntegrityError,
@@ -381,10 +382,45 @@ const legOutcomes = new Map([
   ["-2", "cancel"],
 ]);
 
+/** A repeated group or ticket rules out the legacy single-result fallback.
+ * Sort indices by exact scalar identity, keeping wire order and opaque IDs intact. */
+export function sharedPartner118Tickets(
+  rows: readonly unknown[],
+): (index: number) => boolean {
+  const shared = new Uint32Array(Math.ceil(rows.length / 32));
+  const order = new Uint32Array(rows.length);
+  const keys = Array.from({ length: rows.length }, () => "");
+  for (const field of ["betGroupId", "ticketNumber"]) {
+    let count = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!isRecord(row) || String(row.partnerID) !== "118") continue;
+      const key = scalarTextOrNull(row[field]);
+      if (key === null) continue;
+      keys[i] = key;
+      order[count++] = i;
+    }
+    order
+      .subarray(0, count)
+      .sort((a, b) => (keys[a] === keys[b] ? 0 : keys[a]! < keys[b]! ? -1 : 1));
+    for (let i = 1; i < count; i++) {
+      const a = order[i - 1]!;
+      const b = order[i]!;
+      if (keys[a] !== keys[b]) continue;
+      shared[a >>> 5] = (shared[a >>> 5] ?? 0) | (1 << (a & 31));
+      shared[b >>> 5] = (shared[b >>> 5] ?? 0) | (1 << (b & 31));
+    }
+  }
+  return (i) => ((shared[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
+}
+
 /** Partner 118 carries lifecycle in state and the individual leg decision in isWin.
  * See docs/evidence/manager-betreport-field-contract.md. Never copy a parlay's
  * repeated ticket result onto its legs. */
-export function resolvePartner118Leg(row: Readonly<Record<string, unknown>>): {
+export function resolvePartner118Leg(
+  row: Readonly<Record<string, unknown>>,
+  sharedTicket = false,
+): {
   readonly state: string;
   readonly resultCents: number | null;
 } {
@@ -400,7 +436,8 @@ export function resolvePartner118Leg(row: Readonly<Record<string, unknown>>): {
     return { state: "pending", resultCents: cents };
   }
   if (code !== "2") return unresolved;
-  const straight = row.type == null || String(row.type) === "0";
+  const straight =
+    !sharedTicket && (row.type == null || String(row.type) === "0");
   const parent = straight ? resultCents(row.betGroupResult) : null;
   const cents = resultCents(row.result) ?? parent;
   if (cents === null) return unresolved;
@@ -416,7 +453,11 @@ export function resolvePartner118Leg(row: Readonly<Record<string, unknown>>): {
 }
 
 /** Map one state cell to a label. Numeric codes resolve through the observed map. */
-export function stateLabel(row: unknown, preferred: string): string {
+export function stateLabel(
+  row: unknown,
+  preferred: string,
+  sharedTicket = false,
+): string {
   const parsed = rowSchema.safeParse(row);
   if (!parsed.success) return "(non-object row)";
   const field = rowStateField(parsed.data, preferred);
@@ -424,7 +465,7 @@ export function stateLabel(row: unknown, preferred: string): string {
   if (value === undefined || value === null) return "(missing)";
   // Partner 118's lifecycle code is a different field from the generic outcome enumeration.
   if (field === "state" && String(parsed.data.partnerID) === "118") {
-    return resolvePartner118Leg(parsed.data).state;
+    return resolvePartner118Leg(parsed.data, sharedTicket).state;
   }
   if (typeof value === "number") {
     return GSLIVE_NUMERIC_STATE_MAP[value] ?? `(code ${value})`;
@@ -438,9 +479,10 @@ export function stateLabel(row: unknown, preferred: string): string {
 
 export function tallyRows(rows: readonly unknown[]): BetTally {
   const field = selectStateField(rows);
+  const shared = sharedPartner118Tickets(rows);
   const counts: Record<string, number> = {};
-  for (const row of rows) {
-    const label = stateLabel(row, field);
+  for (const [index, row] of rows.entries()) {
+    const label = stateLabel(row, field, shared(index));
     counts[label] = (counts[label] ?? 0) + 1;
   }
   return {

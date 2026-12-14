@@ -410,6 +410,22 @@ describe("state labels", () => {
 });
 
 describe("tallyRows and formatTally", () => {
+  test("an untyped shared group or ticket cannot repeat its net as a leg grade", () => {
+    const settled = { partnerID: 118, state: 2, betGroupResult: "12" };
+    expect(
+      tallyRows([
+        { ...settled, ticketNumber: "10", betGroupId: "41" },
+        { ...settled, ticketNumber: "11", betGroupId: 41 },
+        { ...settled, ticketNumber: "12" },
+        { ...settled, ticketNumber: "13" },
+        { ...settled, ticketNumber: "013" },
+        { ...settled, ticketNumber: 12 },
+        { ...settled, partnerID: 119, ticketNumber: "13" },
+        { ...settled, partnerID: 119, ticketNumber: "13" },
+      ]).counts,
+    ).toEqual({ other: 4, win: 2, lose: 2 });
+  });
+
   test("counts states and percentages", () => {
     const tally = tallyRows([
       { state: "win" },
