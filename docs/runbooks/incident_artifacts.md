@@ -42,6 +42,34 @@ When series or shares are absent, the corresponding chart shows counts of retain
 in 12 five-minute bins ending at the alert time. These counts cover the available ledger across
 tiers. A zero bin cannot establish that the feed was healthy or that there was no exposure.
 
+## Verify current GSLIVE tickets
+
+For an authorized live comparison with existing manager sessions, run
+`bun run verify:ticker-pending --live`. Without `--live` the command prints usage
+and makes no requests. It refuses a configured replay proxy. It never mints a
+session, writes a capture, modifies the shadow ledger or dispatches an alert.
+
+The comparison reads the current ticker, a six-hour GSLive bet report and the
+agent's pending book. It then checks a separate `Report/Pending` response for up
+to ten matching customers. The entire read must finish within 60 seconds.
+
+| Output                  | How to interpret it                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openLinks`             | One leading group token in the raw ticker description links the customer to one open provider ticket.                                           |
+| `invalidAmounts`        | Linked tickets with a missing, invalid or sub-cent amount, or zero stake.                                                                       |
+| `exactPairs`            | Linked tickets where both USD stake and potential winnings agree exactly to the cent.                                                           |
+| `managerMatched`        | The agent's `Manager/getPending` rows also agree on the provider ticket, explicit owner, both amounts and open state.                           |
+| `directTicketMatches`   | Of the manager matches, how many also share the ticker's wager number. Preserve the two original identifiers even when this is zero.            |
+| `checked` / `unchecked` | Manager matches covered by the customer requests and those outside the customer cap.                                                            |
+| `verified`              | Checked tickets also present in the correct customer's intact pending report with consistent amounts and pending legs. Each ticket counts once. |
+
+An empty customer field in a customer-scoped report cannot establish ownership.
+The manager book must name the owner first. A blank outcome is allowed only
+with explicit status `P`. A conflicting owner, deleted or settled leg, or
+fractional cent prevents confirmation. Never substitute a login for the owner.
+When `ok` is false, `verified` is null and the process exits nonzero. A successful
+read covers only those samples and does not establish the complete open book.
+
 ## Replay a private GSLIVE ticker
 
 Use a separate dashboard process for a read-only review. Set `TICKER` to the collector's

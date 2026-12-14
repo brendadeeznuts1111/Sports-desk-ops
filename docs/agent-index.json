@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 27,
-    "script": 422,
+    "script": 423,
     "skill": 11
   },
   "entries": [
@@ -6187,7 +6187,7 @@
       "keywords": [
         "artifacts",
         "bun",
-        "card",
+        "current",
         "dashboard",
         "delivery",
         "docs",
@@ -6199,16 +6199,16 @@
         "incident",
         "incident_artifacts",
         "its",
-        "ledger",
-        "live",
-        "locally",
         "open",
         "preview",
         "private",
         "read",
         "replay",
         "runbook",
-        "runbooks"
+        "runbooks",
+        "shift",
+        "ticker",
+        "tickets"
       ],
       "kind": "runbook",
       "name": "Incident images and shift handoff",
@@ -14657,6 +14657,29 @@
       "summary": "bun run verification/manager-boot-oracle/run-manifest-consistency.ts"
     },
     {
+      "id": "script:verify:ticker-pending",
+      "keywords": [
+        "--no-env-file",
+        "bun",
+        "env",
+        "file",
+        "no",
+        "pending",
+        "run",
+        "script",
+        "scripts",
+        "ticker",
+        "ts",
+        "verify",
+        "verify:ticker-pending",
+        "verify_ticker_pending"
+      ],
+      "kind": "script",
+      "name": "verify:ticker-pending",
+      "path": "package.json",
+      "summary": "bun --no-env-file scripts/verify_ticker_pending.ts"
+    },
+    {
       "id": "script:wagers:by-state",
       "keywords": [
         "bun",
@@ -15443,5 +15466,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 677
+  "totalEntries": 678
 }

@@ -75,6 +75,7 @@
     "compare:gslive-users-report": "bun run scripts/gslive_users_report_compare.ts",
     "verify:gslive-users-report": "bun run scripts/gslive_users_report_verify.ts",
     "verify:gslive-tickets": "bun run scripts/verify-gslive-tickets.ts",
+    "verify:ticker-pending": "bun --no-env-file scripts/verify_ticker_pending.ts",
     "wagers:by-state": "bun run scripts/gslive_wagers_by_state.ts",
     "wagers:capture": "bun run scripts/wagers_by_state_capture.ts",
     "wagers:debug": "bun --inspect-wait scripts/wagers_by_state_capture.ts --dry-run",

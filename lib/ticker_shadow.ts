@@ -7,6 +7,11 @@ import { demuxChannel, F402_BET_TICKER_KIND } from "./f402_bet_ticker_delta.ts";
 import { readF402TickerJsonl } from "./f402_bet_ticker_jsonl.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
 import type { F402TickerRow } from "./f402_ingest.ts";
+import {
+  hasOpenAmounts,
+  isRawPendingReport,
+  pendingCents,
+} from "./pending_evidence.ts";
 import { isRecord, sha256Hex } from "./shared_primitives.ts";
 import {
   classifySurveillanceTier,
@@ -108,35 +113,10 @@ function readCursor(db: Database) {
   return db.query<Cursor, []>("SELECT * FROM cursor WHERE id=1").get();
 }
 
-function cents(value: unknown): number | null {
-  const n =
-    typeof value === "string" && /^\d+$/.test(value.trim())
-      ? Number(value)
-      : value;
-  return typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
-}
-
-// Deleted legs can retain P on both status fields. A refund or a settled
-// amount also contradicts P, including when another leg looks open.
-function hasOpenAmounts(row: Record<string, unknown>) {
-  return (
-    !("DeleteDateTime" in row || "DeletedBy" in row) &&
-    (row.AmountWon == null || cents(row.AmountWon) === 0) &&
-    (row.AmountLost == null || cents(row.AmountLost) === 0) &&
-    (row.AmountRefunded == null || cents(row.AmountRefunded) === 0) &&
-    (row.netResultCents === undefined || row.netResultCents === 0)
-  );
-}
-
 // The positions cron reconstructs its "live-bets" artifact from this same ticker.
 // Accept only the raw single-key Report/Pending envelope, never a mixed report.
 function indexEvidence(db: Database, report: unknown, book: unknown) {
-  if (
-    !isRecord(report) ||
-    !Array.isArray(report.Pending) ||
-    Object.keys(report).length !== 1
-  )
-    throw new Error("ERR_SHADOW_PENDING_REPORT");
+  if (!isRawPendingReport(report)) throw new Error("ERR_SHADOW_PENDING_REPORT");
   if (!Array.isArray(book)) throw new Error("ERR_SHADOW_SCORE_BOOK");
   const insert = db.query(`INSERT INTO pending VALUES (?,?,?,?,?)
     ON CONFLICT(ticketNumber) DO UPDATE SET conflict=1
@@ -149,8 +129,8 @@ function indexEvidence(db: Database, report: unknown, book: unknown) {
     const customer = liveIdentifier(
       row.customerID ?? row.CustomerID,
     )?.toUpperCase();
-    const stake = cents(row.AmountWagered);
-    const toWin = cents(row.ToWinAmount);
+    const stake = pendingCents(row.AmountWagered);
+    const toWin = pendingCents(row.ToWinAmount);
     const pending = (v: unknown) =>
       typeof v === "string" && /^(P|PENDING|OPEN)$/i.test(v.trim());
     const valid =
