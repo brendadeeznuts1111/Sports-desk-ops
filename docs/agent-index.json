@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 27,
-    "script": 423,
+    "script": 424,
     "skill": 11
   },
   "entries": [
@@ -8681,6 +8681,7 @@
     {
       "id": "script:check:profile-code-mode-host-seal",
       "keywords": [
+        "--env-file",
         "allowlist",
         "bun",
         "check",
@@ -8688,21 +8689,21 @@
         "check:profile-code-mode-host-seal",
         "ci",
         "code",
+        "env",
+        "file",
         "host",
+        "local",
         "mode",
         "profile",
         "profile_code_mode_host_allowlist",
         "run",
         "script",
-        "scripts",
-        "seal",
-        "test",
-        "ts"
+        "scripts"
       ],
       "kind": "script",
       "name": "check:profile-code-mode-host-seal",
       "path": "package.json",
-      "summary": "bun run check:profile-code-mode-host-allowlist && bun test scripts/ci/profile_code_mode_host_allowlist.test.ts"
+      "summary": "bun run check:profile-code-mode-host-allowlist && bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test scripts/ci/profile_code_mode_host_allowlist.test.ts"
     },
     {
       "id": "script:check:profile-snapshot",
@@ -8785,11 +8786,15 @@
     {
       "id": "script:check:signal-honesty",
       "keywords": [
+        "--env-file",
         "bun",
         "catch",
         "check",
         "check:signal-honesty",
+        "env",
+        "file",
         "honesty",
+        "local",
         "policy",
         "run",
         "script",
@@ -8803,7 +8808,7 @@
       "kind": "script",
       "name": "check:signal-honesty",
       "path": "package.json",
-      "summary": "bun test tests/silent_catch_policy.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/silent_catch_policy.test.ts"
     },
     {
       "id": "script:check:spec-citations",
@@ -9441,13 +9446,17 @@
     {
       "id": "script:dashboard:watch",
       "keywords": [
+        "--env-file",
         "--interval",
         "10",
         "bun",
         "dashboard",
         "dashboard:watch",
         "dashboard_view",
+        "env",
+        "file",
         "interval",
+        "local",
         "run",
         "script",
         "scripts",
@@ -9458,7 +9467,7 @@
       "kind": "script",
       "name": "dashboard:watch",
       "path": "package.json",
-      "summary": "bun run scripts/dashboard_view.ts watch --interval 10"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/dashboard_view.ts watch --interval 10"
     },
     {
       "id": "script:deploy",
@@ -9588,10 +9597,14 @@
     {
       "id": "script:dev",
       "keywords": [
+        "--env-file",
         "bun",
         "dashboard",
         "dev",
         "dev_dashboard",
+        "env",
+        "file",
+        "local",
         "run",
         "script",
         "scripts",
@@ -9600,18 +9613,22 @@
       "kind": "script",
       "name": "dev",
       "path": "package.json",
-      "summary": "bun run scripts/dev_dashboard.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/dev_dashboard.ts"
     },
     {
       "id": "script:dev:api",
       "keywords": [
         "--api-only",
+        "--env-file",
         "api",
         "bun",
         "dashboard",
         "dev",
         "dev:api",
         "dev_dashboard",
+        "env",
+        "file",
+        "local",
         "only",
         "run",
         "script",
@@ -9621,7 +9638,7 @@
       "kind": "script",
       "name": "dev:api",
       "path": "package.json",
-      "summary": "bun run scripts/dev_dashboard.ts --api-only"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/dev_dashboard.ts --api-only"
     },
     {
       "id": "script:docs:audit:portal",
@@ -9647,12 +9664,16 @@
     {
       "id": "script:docs:audit:portal:watch",
       "keywords": [
+        "--env-file",
         "--watch",
         "audit",
         "audit_docs_portal",
         "bun",
         "docs",
         "docs:audit:portal:watch",
+        "env",
+        "file",
+        "local",
         "portal",
         "run",
         "script",
@@ -9663,7 +9684,7 @@
       "kind": "script",
       "name": "docs:audit:portal:watch",
       "path": "package.json",
-      "summary": "bun run scripts/audit_docs_portal.ts --watch"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/audit_docs_portal.ts --watch"
     },
     {
       "id": "script:docs:deploy",
@@ -9732,10 +9753,14 @@
     {
       "id": "script:docs:serve",
       "keywords": [
+        "--env-file",
         "--no-orphans",
         "bun",
         "docs",
         "docs:serve",
+        "env",
+        "file",
+        "local",
         "no",
         "orphans",
         "run",
@@ -9748,7 +9773,7 @@
       "kind": "script",
       "name": "docs:serve",
       "path": "package.json",
-      "summary": "bun --no-orphans run scripts/serve_docs.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local --no-orphans run scripts/serve_docs.ts"
     },
     {
       "id": "script:docs:stage",
@@ -10689,11 +10714,15 @@
     {
       "id": "script:health:watcher",
       "keywords": [
+        "--env-file",
         "--no-orphans",
         "bun",
+        "env",
+        "file",
         "health",
         "health:watcher",
         "health_watcher",
+        "local",
         "no",
         "orphans",
         "run",
@@ -10705,7 +10734,7 @@
       "kind": "script",
       "name": "health:watcher",
       "path": "package.json",
-      "summary": "bun --no-orphans run workers/health_watcher.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local --no-orphans run workers/health_watcher.ts"
     },
     {
       "id": "script:hierarchy:enrich",
@@ -11310,9 +11339,13 @@
     {
       "id": "script:mcp:serve",
       "keywords": [
+        "--env-file",
         "--no-orphans",
         "bun",
         "cli",
+        "env",
+        "file",
+        "local",
         "mcp",
         "mcp:serve",
         "no",
@@ -11327,7 +11360,7 @@
       "kind": "script",
       "name": "mcp:serve",
       "path": "package.json",
-      "summary": "bun --no-orphans run cli/sportsdesk_mcp_cli.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local --no-orphans run cli/sportsdesk_mcp_cli.ts"
     },
     {
       "id": "script:mutation:code-mode",
@@ -12065,8 +12098,12 @@
     {
       "id": "script:points:shadow-price:watch",
       "keywords": [
+        "--env-file",
         "--watch",
         "bun",
+        "env",
+        "file",
+        "local",
         "points",
         "points:shadow-price:watch",
         "price",
@@ -12081,7 +12118,7 @@
       "kind": "script",
       "name": "points:shadow-price:watch",
       "path": "package.json",
-      "summary": "bun --watch scripts/shadow_price.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local --watch scripts/shadow_price.ts"
     },
     {
       "id": "script:portal:drift:cron",
@@ -12157,10 +12194,14 @@
     {
       "id": "script:predev",
       "keywords": [
+        "--env-file",
         "bun",
         "check",
         "check:pm-state",
         "ci",
+        "env",
+        "file",
+        "local",
         "pm",
         "pm_state",
         "predev",
@@ -12174,7 +12215,7 @@
       "kind": "script",
       "name": "predev",
       "path": "package.json",
-      "summary": "bun run check:pm-state && bun ci && bun test tests/pm_state.test.ts"
+      "summary": "bun run check:pm-state && bun ci && bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/pm_state.test.ts"
     },
     {
       "id": "script:preschema",
@@ -13213,11 +13254,15 @@
     {
       "id": "script:schema:watch",
       "keywords": [
+        "--env-file",
         "--no-clear-screen",
         "--watch",
         "bun",
         "clear",
         "cli",
+        "env",
+        "file",
+        "local",
         "no",
         "run",
         "schema",
@@ -13226,23 +13271,26 @@
         "script",
         "sportsdesk",
         "sportsdesk_schema_cli",
-        "ts",
-        "watch"
+        "ts"
       ],
       "kind": "script",
       "name": "schema:watch",
       "path": "package.json",
-      "summary": "bun --watch --no-clear-screen run cli/sportsdesk_schema_cli.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local --watch --no-clear-screen run cli/sportsdesk_schema_cli.ts"
     },
     {
       "id": "script:schema:watch:match_evaluations",
       "keywords": [
+        "--env-file",
         "--no-clear-screen",
         "--table",
         "--watch",
         "bun",
         "clear",
+        "env",
         "evaluations",
+        "file",
+        "local",
         "match",
         "match_evaluations",
         "no",
@@ -13250,14 +13298,12 @@
         "schema",
         "schema:watch:match_evaluations",
         "screen",
-        "script",
-        "table",
-        "watch"
+        "script"
       ],
       "kind": "script",
       "name": "schema:watch:match_evaluations",
       "path": "package.json",
-      "summary": "bun --watch --no-clear-screen run schema --table match_evaluations"
+      "summary": "bun --env-file=.env --env-file=.env.local --watch --no-clear-screen run schema --table match_evaluations"
     },
     {
       "id": "script:schema:workspaces",
@@ -13382,7 +13428,11 @@
     {
       "id": "script:serve",
       "keywords": [
+        "--env-file",
         "bun",
+        "env",
+        "file",
+        "local",
         "run",
         "script",
         "serve",
@@ -13396,16 +13446,20 @@
       "kind": "script",
       "name": "serve",
       "path": "package.json",
-      "summary": "bun run services/sportsdesk_webview_server.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run services/sportsdesk_webview_server.ts"
     },
     {
       "id": "script:serve:blob-live-bets",
       "keywords": [
+        "--env-file",
         "bets",
         "blob",
         "blob_and_live_bets_server",
         "bun",
+        "env",
+        "file",
         "live",
+        "local",
         "run",
         "script",
         "serve",
@@ -13417,7 +13471,7 @@
       "kind": "script",
       "name": "serve:blob-live-bets",
       "path": "package.json",
-      "summary": "bun run services/blob_and_live_bets_server.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run services/blob_and_live_bets_server.ts"
     },
     {
       "id": "script:session:login",
@@ -13575,8 +13629,12 @@
     {
       "id": "script:sportsdesk",
       "keywords": [
+        "--env-file",
         "bun",
         "cli",
+        "env",
+        "file",
+        "local",
         "run",
         "script",
         "sportsdesk",
@@ -13586,7 +13644,7 @@
       "kind": "script",
       "name": "sportsdesk",
       "path": "package.json",
-      "summary": "bun run cli/sportsdesk_cli.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run cli/sportsdesk_cli.ts"
     },
     {
       "id": "script:sql:query",
@@ -13774,13 +13832,17 @@
     {
       "id": "script:test",
       "keywords": [
+        "--env-file",
         "--parallel",
         "--timings",
         "--update-timings",
         "bun",
         "bun-test-timings",
         "config",
+        "env",
+        "file",
         "json",
+        "local",
         "parallel",
         "run",
         "script",
@@ -13792,15 +13854,19 @@
       "kind": "script",
       "name": "test",
       "path": "package.json",
-      "summary": "bun test --parallel --timings=.bun-test-timings.json --timings=config/test-timings.json --update-timings"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --timings=config/test-timings.json --timings=.bun-test-timings.json --update-timings && bun s..."
     },
     {
       "id": "script:test:capture",
       "keywords": [
+        "--env-file",
         "audit",
         "bun",
         "capture",
         "capture_",
+        "env",
+        "file",
+        "local",
         "portal",
         "portal_audit",
         "run",
@@ -13813,15 +13879,19 @@
       "kind": "script",
       "name": "test:capture",
       "path": "package.json",
-      "summary": "bun test tests/capture_*.test.ts tests/portal_audit.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/capture_*.test.ts tests/portal_audit.test.ts"
     },
     {
       "id": "script:test:changed",
       "keywords": [
         "--changed",
+        "--env-file",
         "--parallel",
         "bun",
         "changed",
+        "env",
+        "file",
+        "local",
         "parallel",
         "pretest",
         "pretest_skip",
@@ -13834,7 +13904,7 @@
       "kind": "script",
       "name": "test:changed",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel --changed"
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --changed"
     },
     {
       "id": "script:test:changed-plugins",
@@ -13860,9 +13930,13 @@
     {
       "id": "script:test:code-mode",
       "keywords": [
+        "--env-file",
         "bun",
         "code",
         "code_mode",
+        "env",
+        "file",
+        "local",
         "mode",
         "run",
         "script",
@@ -13874,15 +13948,19 @@
       "kind": "script",
       "name": "test:code-mode",
       "path": "package.json",
-      "summary": "bun test tests/code_mode/*.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/code_mode/*.test.ts"
     },
     {
       "id": "script:test:colocated",
       "keywords": [
+        "--env-file",
         "--parallel",
         "bun",
         "colocated",
+        "env",
+        "file",
         "lib",
+        "local",
         "parallel",
         "pretest",
         "pretest_skip",
@@ -13897,13 +13975,17 @@
       "kind": "script",
       "name": "test:colocated",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel lib/ scripts/ workers/"
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel lib/ scripts/ workers/"
     },
     {
       "id": "script:test:db",
       "keywords": [
+        "--env-file",
         "bun",
         "db",
+        "env",
+        "file",
+        "local",
         "run",
         "script",
         "scripts",
@@ -13915,17 +13997,21 @@
       "kind": "script",
       "name": "test:db",
       "path": "package.json",
-      "summary": "bun run scripts/test_db.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/test_db.ts"
     },
     {
       "id": "script:test:docs",
       "keywords": [
+        "--env-file",
         "api",
         "api_reference",
         "bun",
         "docs",
         "docs_evidence",
+        "env",
         "evidence",
+        "file",
+        "local",
         "reference",
         "run",
         "script",
@@ -13937,16 +14023,20 @@
       "kind": "script",
       "name": "test:docs",
       "path": "package.json",
-      "summary": "bun test tests/api_reference.test.ts tests/docs_evidence.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/api_reference.test.ts tests/docs_evidence.test.ts"
     },
     {
       "id": "script:test:har-redaction-verifier",
       "keywords": [
+        "--env-file",
         "bun",
+        "env",
         "f402",
         "f402_har_redaction_proof_verify",
+        "file",
         "har",
         "lib",
+        "local",
         "proof",
         "redaction",
         "run",
@@ -13960,40 +14050,44 @@
       "kind": "script",
       "name": "test:har-redaction-verifier",
       "path": "package.json",
-      "summary": "bun test lib/f402_har_redaction_proof_verify.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test lib/f402_har_redaction_proof_verify.test.ts"
     },
     {
       "id": "script:test:manager-oracle-readonly",
       "keywords": [
+        "--env-file",
         "--parallel",
         "bun",
+        "env",
         "f402",
         "f402_portal_oracle_slice",
-        "f402_portal_runtime_pin",
         "f402_production_fixture_redaction",
+        "file",
         "fixture",
         "lib",
+        "local",
         "manager",
         "oracle",
         "parallel",
-        "pin",
         "portal",
         "pretest",
         "pretest_skip",
-        "production",
-        "readonly",
-        "redaction"
+        "production"
       ],
       "kind": "script",
       "name": "test:manager-oracle-readonly",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel lib/f402_portal_oracle_slice.test.ts lib/f402_production_fixture_redaction.test.ts lib/f402_portal_runtime_pin.test.ts"
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel lib/f402_portal_oracle_slice.test.ts lib/f402_production_fixture_redaction.tes..."
     },
     {
       "id": "script:test:market-index",
       "keywords": [
+        "--env-file",
         "bun",
+        "env",
+        "file",
         "index",
+        "local",
         "market",
         "market_index",
         "require",
@@ -14008,11 +14102,12 @@
       "kind": "script",
       "name": "test:market-index",
       "path": "package.json",
-      "summary": "REQUIRE_MARKET_INDEX=1 bun test tests/market_index.test.ts"
+      "summary": "REQUIRE_MARKET_INDEX=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/market_index.test.ts"
     },
     {
       "id": "script:test:pm-contracts",
       "keywords": [
+        "--env-file",
         "behaviors",
         "bun",
         "bun_config_policy",
@@ -14021,100 +14116,131 @@
         "cache",
         "config",
         "contracts",
+        "env",
+        "file",
+        "local",
         "pm",
         "policy",
         "run",
         "script",
         "test",
-        "test:pm-contracts",
-        "tests",
-        "ts"
+        "test:pm-contracts"
       ],
       "kind": "script",
       "name": "test:pm-contracts",
       "path": "package.json",
-      "summary": "bun test tests/bun_pm_behaviors.test.ts tests/bun_pm_cache.test.ts tests/bun_config_policy.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/bun_pm_behaviors.test.ts tests/bun_pm_cache.test.ts tests/bun_config_policy.test.ts"
     },
     {
       "id": "script:test:repo-policies",
       "keywords": [
+        "--env-file",
         "--parallel",
         "bun",
-        "bun_native_idiom_polic",
-        "fetch",
-        "idiom",
-        "json",
-        "json_fetch_as_record_policy",
+        "env",
+        "file",
         "layout",
-        "native",
+        "local",
         "parallel",
-        "polic",
         "policies",
         "policy",
         "pretest",
         "pretest_skip",
         "primitives",
-        "record",
-        "repo"
+        "repo",
+        "root",
+        "root_layout_policy",
+        "run",
+        "script"
       ],
       "kind": "script",
       "name": "test:repo-policies",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/json_fetch_as_record_policy.test.ts tests/bun_native_idiom_polic..."
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel tests/root_layout_policy.test.ts tests/shared_primitives_policy.test.ts tests/..."
     },
     {
       "id": "script:test:serial",
-      "keywords": ["bun", "run", "script", "serial", "test", "test:serial"],
+      "keywords": [
+        "--env-file",
+        "bun",
+        "env",
+        "file",
+        "local",
+        "run",
+        "script",
+        "serial",
+        "test",
+        "test:serial"
+      ],
       "kind": "script",
       "name": "test:serial",
       "path": "package.json",
-      "summary": "bun test"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test"
     },
     {
       "id": "script:test:shard",
       "keywords": [
+        "--env-file",
         "--parallel",
         "--shard",
         "--timings",
         "bun",
         "bun-test-timings",
         "config",
+        "env",
+        "file",
         "json",
+        "local",
         "parallel",
         "pretest",
         "pretest_skip",
         "run",
         "script",
         "shard",
-        "skip",
-        "test",
-        "test-timings",
-        "test:shard",
-        "timings"
+        "skip"
       ],
       "kind": "script",
       "name": "test:shard",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel --shard=1/8 --timings=.bun-test-timings.json --timings=config/test-timings.json"
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --shard=1/8 --timings=.bun-test-timings.json --timings=config/test-timings.json"
+    },
+    {
+      "id": "script:test:timings:sync",
+      "keywords": [
+        "bun",
+        "run",
+        "script",
+        "scripts",
+        "sync",
+        "sync_test_timings",
+        "test",
+        "test:timings:sync",
+        "timings",
+        "ts"
+      ],
+      "kind": "script",
+      "name": "test:timings:sync",
+      "path": "package.json",
+      "summary": "bun scripts/sync_test_timings.ts"
     },
     {
       "id": "script:test:ws",
       "keywords": [
+        "--env-file",
         "--parallel",
-        "backend",
         "bun",
-        "dash",
-        "dashboard",
-        "dashboard_backend_workspace",
         "dx",
         "dx_workspaces",
+        "env",
         "fast",
+        "file",
+        "local",
         "packs",
         "parallel",
         "pretest",
         "pretest_skip",
         "run",
-        "scope",
+        "sc",
         "script",
         "skip",
         "test"
@@ -14122,7 +14248,7 @@
       "kind": "script",
       "name": "test:ws",
       "path": "package.json",
-      "summary": "PRETEST_SKIP=1 bun test --parallel tests/workspace_packs.test.ts tests/dx_workspaces.test.ts tests/verify_fast_scope.test.ts tests/dashboard_backend_workspace.test.ts tests/dash..."
+      "summary": "PRETEST_SKIP=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel tests/workspace_packs.test.ts tests/dx_workspaces.test.ts tests/verify_fast_sc..."
     },
     {
       "id": "script:theme:codegen",
@@ -14353,10 +14479,14 @@
     {
       "id": "script:verify:bun-cli",
       "keywords": [
+        "--env-file",
         "bun",
         "bun_cli_flags",
         "cli",
+        "env",
+        "file",
         "flags",
+        "local",
         "run",
         "script",
         "test",
@@ -14368,7 +14498,7 @@
       "kind": "script",
       "name": "verify:bun-cli",
       "path": "package.json",
-      "summary": "bun test tests/bun_cli_flags.test.ts"
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/bun_cli_flags.test.ts"
     },
     {
       "id": "script:verify:docs",
@@ -14438,8 +14568,12 @@
     {
       "id": "script:verify:gslive-tickets",
       "keywords": [
+        "--env-file",
         "bun",
+        "env",
+        "file",
         "gslive",
+        "local",
         "run",
         "script",
         "scripts",
@@ -14452,7 +14586,7 @@
       "kind": "script",
       "name": "verify:gslive-tickets",
       "path": "package.json",
-      "summary": "bun run scripts/verify-gslive-tickets.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/verify-gslive-tickets.ts"
     },
     {
       "id": "script:verify:gslive-users-report",
@@ -14701,8 +14835,12 @@
     {
       "id": "script:wagers:capture",
       "keywords": [
+        "--env-file",
         "bun",
         "capture",
+        "env",
+        "file",
+        "local",
         "run",
         "script",
         "scripts",
@@ -14715,32 +14853,34 @@
       "kind": "script",
       "name": "wagers:capture",
       "path": "package.json",
-      "summary": "bun run scripts/wagers_by_state_capture.ts"
+      "summary": "bun --env-file=.env --env-file=.env.local run scripts/wagers_by_state_capture.ts"
     },
     {
       "id": "script:wagers:debug",
       "keywords": [
         "--dry-run",
+        "--env-file",
         "--inspect-wait",
         "bun",
         "capture",
         "debug",
         "dry",
+        "env",
+        "file",
         "inspect",
+        "local",
         "run",
         "script",
         "scripts",
         "state",
         "ts",
         "wagers",
-        "wagers:debug",
-        "wagers_by_state_capture",
-        "wait"
+        "wagers:debug"
       ],
       "kind": "script",
       "name": "wagers:debug",
       "path": "package.json",
-      "summary": "bun --inspect-wait scripts/wagers_by_state_capture.ts --dry-run"
+      "summary": "bun --env-file=.env --env-file=.env.local --inspect-wait scripts/wagers_by_state_capture.ts --dry-run"
     },
     {
       "id": "script:wagers:publish-snapshot",
@@ -14804,10 +14944,14 @@
     {
       "id": "script:wagers:watch",
       "keywords": [
+        "--env-file",
         "--no-orphans",
         "--watch",
         "bun",
         "capture",
+        "env",
+        "file",
+        "local",
         "no",
         "orphans",
         "run",
@@ -14817,13 +14961,12 @@
         "ts",
         "wagers",
         "wagers:watch",
-        "wagers_by_state_capture",
-        "watch"
+        "wagers_by_state_capture"
       ],
       "kind": "script",
       "name": "wagers:watch",
       "path": "package.json",
-      "summary": "bun --no-orphans run scripts/wagers_by_state_capture.ts --watch"
+      "summary": "bun --env-file=.env --env-file=.env.local --no-orphans run scripts/wagers_by_state_capture.ts --watch"
     },
     {
       "id": "script:weblog:rollup",
@@ -15466,5 +15609,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 678
+  "totalEntries": 679
 }

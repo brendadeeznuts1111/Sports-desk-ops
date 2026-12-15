@@ -3,6 +3,11 @@
 # the source; tests/bun_fmt_semantics.test.ts pins those cases, and CI runs
 # `bun fmt --debug-check` on changed files (PRs) and the whole tree (verify).
 # https://bun.com/docs/runtime/bunfig#style-options
+# Disable implicit .env auto-loading across Bun runtime & package manager commands
+# (token-bleed defense). Entrypoint scripts pass explicit --env-file layers;
+# system/shell env still reaches process.env.
+env = false
+
 [fmt]
 printWidth = 80
 tabWidth = 2
