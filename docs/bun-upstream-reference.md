@@ -1151,4 +1151,18 @@ Contract test: `tests/bun_console_contract.test.ts` (MDN source:
   `console.group()` without a label prints no heading; a nested `groupCollapsed` heading uses the
   current indent but its body gets no extra indent.
 - **`console.table`:** `console.table(rows, ["a"])` restricts columns; a plain object prints a
-  `Values` column.
+  `Values` column. `new Map(...).entries()` on 1.4.5 renders plain 0/1 columns (Bun main's test
+  expects the newer `(iteration index)` / `Values` layout); `new Set(...).values()` → `Values`; a
+  non-array second argument throws `TypeError` ("properties" argument must be an instance of
+  Array); a generator is consumed once; getters and `[Bun.inspect.custom]` cells are called once.
+- **`Console` identity & internals (Bun's test/js/node/console):** global `console instanceof
+require("node:console").Console`; `console._stdout` / `_stderr` are own, writable,
+  non-enumerable, configurable aliases of `process.stdout` / `process.stderr`.
+- **`console.dir` depth:** accepts BigInt (`7n` renders like `7`); a negative depth is tolerated
+  (`[Object ...]`) whereas `Bun.inspect` throws `TypeError`. 1000-element arrays print
+  `... 900 more items`. `console.timeEnd("")` prints `[0.00ms]` with no label space.
+- **1.4.5 trap (Bun's Console#table object-cell test is newer than the pin):** the global
+  `console.table` renders object cells (`{ x: 1 }`), but
+  `new (require("node:console").Console)(...).table([{ a: { x: 1 } }])` throws
+  `TypeError: undefined is not a function`. Recursive logging from a getter (a `Map` subclass
+  whose `size` getter logs) terminates.

@@ -432,4 +432,130 @@ describe("MDN Console API on Bun 1.4.5", () => {
     expect(object).toContain("Values");
     expect(object).toContain("x");
   });
+
+  // The next four tests mine Bun's own console suites (test/js/{web,node,bun}/console)
+  // for behaviours beyond the MDN surface, re-measured on the 1.4.5 pin.
+  test("console.Console identity and _stdout/_stderr own properties", () => {
+    const probed = run(
+      [
+        'const { Console } = require("node:console");',
+        'const d = Object.getOwnPropertyDescriptor(console, "_stdout");',
+        "console.log(JSON.stringify({",
+        "  instanceOfConsole: console instanceof Console,",
+        "  stdoutEq: console._stdout === process.stdout,",
+        "  stderrEq: console._stderr === process.stderr,",
+        "  writable: d?.writable, enumerable: d?.enumerable, configurable: d?.configurable,",
+        "}));",
+      ].join("\n"),
+    );
+    expect(JSON.parse(probed.stdout.trim())).toEqual({
+      instanceOfConsole: true,
+      stdoutEq: true,
+      stderrEq: true,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
+  });
+
+  test("console.dir BigInt depth equals number depth; empty-label timeEnd; long-array cutoff", () => {
+    const depths = run(
+      "let o: any = {}, c = o; for (let i = 0; i < 6; i++) { c.n = {}; c = c.n; } for (const depth of [7n, 7, -1n, -1]) { console.dir(o, { depth: depth as any, colors: false }); console.log('--'); }",
+    );
+    const [big7, num7, bigNeg, numNeg] = depths.stdout.split("--\n");
+    expect(big7).toBe(num7);
+    expect(bigNeg).toBe(numNeg);
+    // console.dir tolerates a negative depth (Bun.inspect throws TypeError).
+    expect(bigNeg).toContain("[Object ...]");
+
+    const empty = run('console.time(""); console.timeEnd("")');
+    expect(empty.stdout).toBe("");
+    expect(empty.stderr).toMatch(/^\[\d+\.\d+ms\]\n$/);
+
+    const long = run("console.log(Array(1000).fill(0))");
+    expect(long.stdout).toContain("... 900 more items");
+  });
+
+  test("console.table iterators, invalid properties, generator and getter/custom-inspect single calls", () => {
+    // On 1.4.5 Map#entries() renders columns 0/1 (Bun main's test expects the newer
+    // '(iteration index)' + Values snapshot); record the pin's actual output.
+    const entries = run(
+      'console.table(new Map([["a",1],["b",2]]).entries())',
+    ).stdout;
+    expect(entries).toContain("a");
+    expect(entries).toContain("1");
+    expect(entries).not.toContain("iteration index");
+
+    const setValues = run("console.table(new Set([7, 8]).values())").stdout;
+    expect(setValues).toContain("Values");
+    expect(setValues).toContain("7");
+
+    const invalid = run(
+      'try { console.table({}, "invalid"); } catch (e) { console.log("THROW", e.name, e.message); }',
+    );
+    expect(invalid.stdout).toContain("THROW TypeError");
+    expect(invalid.stdout).toContain("properties");
+
+    const generator = run(
+      [
+        "let yields = 0;",
+        "function* rows() { yields++; yield { a: 1 }; yield { a: 2 }; }",
+        "console.table(rows());",
+        'console.log("yields=" + yields);',
+      ].join("\n"),
+    );
+    expect(generator.stdout).toContain("a");
+    expect(generator.stdout).toContain("yields=1");
+
+    const getter = run(
+      [
+        "let calls = 0; const data: any = {};",
+        'Object.defineProperty(data, "a", { get: () => ++calls, enumerable: true });',
+        "console.table(data);",
+        'console.log("calls=" + calls);',
+      ].join("\n"),
+    );
+    expect(getter.stdout).toContain("Values");
+    expect(getter.stdout).toContain("calls=1");
+
+    const customInspect = run(
+      [
+        "let calls = 0;",
+        'console.table([{ x: { [Bun.inspect.custom]() { return "C" + ++calls; } } }]);',
+        'console.log("calls=" + calls);',
+      ].join("\n"),
+    );
+    expect(customInspect.stdout).toContain("C1");
+    expect(customInspect.stdout).toContain("calls=1");
+  });
+
+  test("1.4.5 console.table vs Console#table object cells; recursive logging does not hang", () => {
+    const globalTable = run("console.table([{a:{x:1}, b:2}])");
+    expect(globalTable.stdout).toContain("{ x: 1 }");
+    expect(globalTable.stderr).toBe("");
+
+    // Measured trap on 1.4.5: the node:console Console#table path throws for an object cell
+    // (the global console.table renders it). Bun main's Console#table object-cell test is newer.
+    const customTable = run(
+      [
+        'const { Console } = require("node:console");',
+        "const c = new Console({ stdout: process.stdout, stderr: process.stderr });",
+        'try { c.table([{ a: { x: 1 } }]); console.error("no throw"); } catch (e) { console.error("THROW", e.name, e.message); }',
+      ].join("\n"),
+    );
+    expect(customTable.stderr).toContain("THROW TypeError");
+
+    // A getter that logs while console.log inspects must not recurse forever.
+    const recursive = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        'class MyMap extends Map { get size() { console.log("inside size"); return 0; } } console.log("map:", new MyMap()); console.log("done");',
+      ],
+      { stdout: "pipe", stderr: "pipe", timeout: 5_000 },
+    );
+    expect(recursive.exitCode).toBe(0);
+    expect(recursive.stdout.toString()).toContain("map: inside size");
+    expect(recursive.stdout.toString()).toContain("done");
+  });
 });
