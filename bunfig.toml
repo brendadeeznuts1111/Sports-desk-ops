@@ -109,9 +109,12 @@ noOrphans = true
 [console]
 # How many levels `console.log` expands before printing `[Object ...]` (Bun's default is 2). 8 keeps
 # nested report objects (a secrets row with its mention counts and aliases is 7 deep) readable.
-# MEASURED 2026-11-14 on 1.4.4: `bun --console-depth=N` does NOT override it --
-# this bunfig value wins, and the flag only applies when no [console].depth is in
-# scope. Plain `Bun.inspect` is not affected by this setting either.
+# MEASURED 2026-12-15 on 1.4.5+a7733435c (upstream docs/runtime/console.mdx:28 says the flag
+# always wins, but only direct execution honors it):
+# - `bun --console-depth=N <file>`, `-e`, and `BUN_OPTIONS=--console-depth=N bun <file>` override this.
+# - `bun --console-depth=N run <file>` and `BUN_OPTIONS=--console-depth=N bun run <file>` do NOT — this
+#   bunfig value wins.
+# Plain `Bun.inspect` is unaffected by both.
 depth = 8
 
 [test]
