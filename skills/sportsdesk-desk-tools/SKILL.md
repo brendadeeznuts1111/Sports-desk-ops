@@ -79,8 +79,12 @@ questions.
 - For an authorized live verification, use the separate read-only command
   `bun run verify:ticker-pending --live`. It checks the ticker and open GSLive
   groups against `Manager/getPending` for explicit ownership, then checks the
-  customer report. Quote `verified` with `checked`, `unchecked` and the read
-  times. A null result means unavailable. The command does not dispatch alerts.
+  customer report. `pendingConfirmed` counts tickets before the internal Blob
+  check. `verified` also requires matching group and selection bytes and the
+  same leg numbers in both reports. Quote it with `checked`, `unchecked` and
+  the read times. Separate `internalBlob.conflicts` from missing or unusable
+  evidence in `internalBlob.unavailable`. A null result means unavailable.
+  The command does not dispatch alerts.
 - In `customer_investigation_pack`, only the manager links target the customer.
   Weblog counts cover the corpus. Pending counts cover the agent or desk.
 

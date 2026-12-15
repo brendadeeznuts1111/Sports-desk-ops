@@ -2,6 +2,7 @@
 import type { Database } from "bun:sqlite";
 import { demuxChannel } from "./f402_bet_ticker_delta.ts";
 import { parseF402ServerTimestampMs } from "./f402_eastern_time.ts";
+import { internalWagerBlob } from "./f402_pending_blob.ts";
 import { LIVE_PENDING_DEFAULT_TICKER_CUSTOMER_CAP } from "./f402_live_pending.ts";
 import { isOpenGsliveBet } from "./gslive_tally_rollup.ts";
 import { hasOpenAmounts, pendingCents } from "./pending_evidence.ts";
@@ -50,7 +51,7 @@ function usdCents(value: unknown) {
     : null;
 }
 
-function indexFeeds(
+async function indexFeeds(
   db: Database,
   ticker: Rows,
   bets: Rows,
@@ -58,12 +59,12 @@ function indexFeeds(
   toSec: number,
 ) {
   db.exec(`
-    CREATE TABLE tape (g TEXT, wager TEXT, customer TEXT, stake INTEGER, win INTEGER, valid INTEGER);
+    CREATE TABLE tape (g TEXT, wager TEXT, customer TEXT, stake INTEGER, win INTEGER, valid INTEGER, body BLOB);
     CREATE TABLE provider (g TEXT, ticket TEXT, customer TEXT, stake INTEGER, win INTEGER, valid INTEGER);
-    CREATE TABLE pending (scope TEXT, ticket TEXT, customer TEXT, stake INTEGER, win INTEGER, valid INTEGER);
+    CREATE TABLE pending (scope TEXT, ticket TEXT, customer TEXT, stake INTEGER, win INTEGER, valid INTEGER, leg TEXT, body BLOB);
     CREATE INDEX pending_ticket ON pending(ticket, scope);
   `);
-  const tick = db.query("INSERT INTO tape VALUES(?,?,?,?,?,?)");
+  const tick = db.query("INSERT INTO tape VALUES(?,?,?,?,?,?,?)");
   for (const row of ticker) {
     if (!isRecord(row)) throw new Error("ERR_TICKER_ROW");
     if (demuxChannel(row.TicketWriter) !== "GSLIVE") continue;
@@ -92,6 +93,7 @@ function indexFeeds(
       pendingCents(row.AmountWagered),
       pendingCents(row.ToWinAmount),
       valid ? 1 : 0,
+      valid ? await internalWagerBlob(row, "ticker") : null,
     );
   }
   const bet = db.query("INSERT INTO provider VALUES(?,?,?,?,?,?)");
@@ -119,29 +121,38 @@ function indexFeeds(
   // lifecycle state invalidates the association in either direction.
   db.exec(`
     CREATE TEMP TABLE linked AS
-    WITH t AS (
+    WITH ticks AS (
+      SELECT g,wager,customer,stake,win,valid,
+        CASE WHEN count(body)=count(*) THEN min(body) END body,
+        count(DISTINCT body)=1 AS consistent
+      FROM tape GROUP BY g,wager,customer,stake,win,valid
+    ), t AS (
       SELECT *, count(*) OVER (PARTITION BY g) AS groups_n, count(*) OVER (PARTITION BY wager) AS wagers_n
-      FROM (SELECT DISTINCT * FROM tape)
+      FROM ticks
     ), b AS (
       SELECT *, count(*) OVER (PARTITION BY g) AS groups_n, count(*) OVER (PARTITION BY ticket) AS tickets_n
       FROM (SELECT DISTINCT * FROM provider)
     )
-    SELECT t.wager,b.ticket,t.customer,t.stake,t.win,b.stake AS providerStake,b.win AS providerWin
+    SELECT t.wager,b.ticket,t.customer,t.stake,t.win,t.body,t.consistent,b.stake AS providerStake,b.win AS providerWin
     FROM t JOIN b USING(g,customer)
     WHERE t.valid AND b.valid AND b.ticket IS NOT NULL
       AND t.groups_n=1 AND t.wagers_n=1 AND b.groups_n=1 AND b.tickets_n=1;
-    CREATE TEMP TABLE pairs AS SELECT wager,ticket,customer,stake,win FROM linked
+    CREATE TEMP TABLE pairs AS SELECT wager,ticket,customer,stake,win,body,consistent FROM linked
       WHERE stake>0 AND stake=providerStake AND win=providerWin;
     CREATE UNIQUE INDEX pair_ticket ON pairs(ticket);
   `);
 }
 
-function indexPending(db: Database, rows: Rows, scope: string) {
-  const insert = db.query("INSERT INTO pending VALUES(?,?,?,?,?,?)");
+async function indexPending(db: Database, rows: Rows, scope: string) {
+  const candidate = db.query("SELECT 1 FROM pairs WHERE ticket=?");
+  const insert = db.query("INSERT INTO pending VALUES(?,?,?,?,?,?,?,?)");
   for (const row of rows) {
     if (!isRecord(row)) throw new Error("ERR_PENDING_ROW");
     const ticket = digits(row.TicketNumber);
     if (!ticket) throw new Error("ERR_PENDING_TICKET");
+    // The manager book is much larger than the paired subset. Avoid decoding
+    // unrelated descriptions or retaining them in the private database.
+    if (!candidate.get(ticket)) continue;
     // Customer-scoped reports can leave customerID and Outcome blank. Only
     // Manager/getPending may establish ownership. Explicit contradictions veto it.
     const raw = row.customerID ?? row.CustomerID;
@@ -161,6 +172,8 @@ function indexPending(db: Database, rows: Rows, scope: string) {
       pendingCents(row.AmountWagered),
       pendingCents(row.ToWinAmount),
       valid ? 1 : 0,
+      digits(row.WagerNumber),
+      valid ? await internalWagerBlob(row, "pending") : null,
     );
   }
 }
@@ -206,10 +219,8 @@ export async function verifyTickerPending(
     }
     fresh();
     stage = "identity";
-    db.transaction(() => {
-      indexFeeds(db, ticker.value, bets.value, fromSec, toSec);
-      indexPending(db, manager.value, "");
-    })();
+    await indexFeeds(db, ticker.value, bets.value, fromSec, toSec);
+    await indexPending(db, manager.value, "");
     db.exec(`
       CREATE TEMP TABLE owned AS SELECT p.* FROM pairs p JOIN pending m ON p.ticket=m.ticket
       GROUP BY p.ticket HAVING min(m.valid AND m.customer IS p.customer
@@ -224,18 +235,34 @@ export async function verifyTickerPending(
     for (const { customer } of scopes) {
       fresh();
       const report = await read.report(customer);
-      db.transaction(() => indexPending(db, report, customer))();
+      await indexPending(db, report, customer);
     }
     const managerMatched = count(db, "SELECT count(*) n FROM owned");
     const checked = scopes.reduce((sum, scope) => sum + scope.tickets, 0);
-    const verified = count(
-      db,
-      `SELECT count(*) n FROM (
-      SELECT p.ticket FROM owned p JOIN pending r ON p.ticket=r.ticket AND r.scope!=''
-      GROUP BY p.ticket HAVING min(r.valid AND r.scope IS p.customer
-        AND r.customer IS p.customer AND r.stake IS p.stake AND r.win IS p.win)=1
-    )`,
-    );
+    stage = "blob";
+    // Keep the original ticket-level confirmation measurable. Every leg must
+    // occur in both reports, and every copy must match the ticker's bytes.
+    const internalBlob = db
+      .query<{ matched: number; unavailable: number; conflicts: number }, []>(
+        `
+      WITH confirmed AS (
+        SELECT p.ticket,p.body,p.consistent FROM owned p JOIN pending r ON p.ticket=r.ticket AND r.scope!=''
+        GROUP BY p.ticket HAVING min(r.valid AND r.scope IS p.customer
+          AND r.customer IS p.customer AND r.stake IS p.stake AND r.win IS p.win)=1
+      ), legs AS (
+        SELECT c.ticket,r.leg,
+          min(c.body IS NOT NULL AND r.leg IS NOT NULL AND r.body IS NOT NULL) AS available,
+          count(DISTINCT r.scope)=2 AND min(c.consistent AND r.body IS c.body) AS agrees
+        FROM confirmed c JOIN pending r USING(ticket) GROUP BY c.ticket,r.leg
+      ), tickets AS (
+        SELECT ticket,min(available) AS ready,min(agrees) AS agrees FROM legs GROUP BY ticket
+      )
+      SELECT count(*) FILTER (WHERE ready AND agrees) matched,
+             count(*) FILTER (WHERE NOT ready) unavailable,
+             count(*) FILTER (WHERE ready AND NOT agrees) conflicts FROM tickets
+    `,
+      )
+      .get()!;
     const end = fresh();
     return {
       ok: true,
@@ -257,7 +284,12 @@ export async function verifyTickerPending(
       customersChecked: scopes.length,
       checked,
       unchecked: managerMatched - checked,
-      verified,
+      pendingConfirmed:
+        internalBlob.matched +
+        internalBlob.unavailable +
+        internalBlob.conflicts,
+      internalBlob,
+      verified: internalBlob.matched,
       directTicketMatches: count(
         db,
         "SELECT count(*) n FROM owned WHERE ticket=wager",
@@ -268,6 +300,7 @@ export async function verifyTickerPending(
       ok: false,
       mode: "read-only",
       verified: null,
+      internalBlob: null,
       stage,
       reason:
         error instanceof Error && error.message === "ERR_STALE_READ"

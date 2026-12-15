@@ -13,6 +13,8 @@ import {
 } from "../lib/f402_live_pending.ts";
 
 const start = Date.parse("2026-12-14T16:00:00Z");
+const description = (group = "00501") =>
+  "G" + group + " FOOTBALL - 2 Teams / Game / Spread / Home +3½";
 const tick = {
   WagerNumber: "001122",
   CustomerID: "alpha",
@@ -20,7 +22,7 @@ const tick = {
   TicketWriter: "GSLIVE",
   AmountWagered: 10501,
   ToWinAmount: 5500,
-  ShortDesc: "  M.G00501\n2 Teams",
+  ShortDesc: "  M." + description().replace(" FOOTBALL", "\nFOOTBALL"),
   InsertDateTime: "2026-12-14 10:59:00",
 };
 const bet = {
@@ -40,6 +42,9 @@ const bet = {
 const pending = {
   TicketNumber: "03344",
   WagerNumber: 1,
+  WagerType: "G",
+  PlacedOn: "GSLIVE",
+  Description: description(),
   customerID: "Alpha",
   WagerStatus: "P",
   Outcome: "",
@@ -107,12 +112,97 @@ describe("independent pending confirmation", () => {
       managerMatched: 1,
       checked: 1,
       unchecked: 0,
+      pendingConfirmed: 1,
+      internalBlob: { matched: 1, unavailable: 0, conflicts: 0 },
       verified: 1,
       directTicketMatches: 0,
     });
     expect(JSON.stringify(result)).not.toMatch(
-      /alpha|001122|00501|03344|other|Teams/i,
+      /alpha|001122|00501|03344|other|Teams|football|spread|Home|[a-f0-9]{32}/i,
     );
+  });
+  test("normalizes wire whitespace and half-point entities without changing prices", async () => {
+    const equivalent = description()
+      .replace("½", "&#189;")
+      .replace(" / Game", "\r\n /   Game");
+    expect(
+      await verify({
+        manager: async () => [{ ...pending, Description: equivalent }],
+        report: async () => [
+          { ...scoped, Description: description().replace("½", "&frac12;") },
+        ],
+      }),
+    ).toMatchObject({ verified: 1, internalBlob: { matched: 1 } });
+  });
+  test("requires full internal agreement even when ticket, customer and money match", async () => {
+    for (const Description of [
+      description("501"),
+      description("00502"),
+      description().replace("Home", "Away"),
+      description().replace("+3½", "+3"),
+    ]) {
+      for (const overrides of [
+        { report: async () => [{ ...scoped, Description }] },
+        {
+          manager: async () => [{ ...pending, Description }],
+          report: async () => [{ ...scoped, Description }],
+        },
+      ]) {
+        expect(await verify(overrides)).toMatchObject({
+          pendingConfirmed: 1,
+          verified: 0,
+          internalBlob: { matched: 0, conflicts: 1, unavailable: 0 },
+        });
+      }
+    }
+  });
+  test("missing, malformed, oversized and ambiguous evidence cannot verify a ticket", async () => {
+    for (const fields of [
+      { Description: null },
+      { Description: "" },
+      { Description: "G00501 FOOTBALL - partial" },
+      { Description: description() + "\n" + description("00502") },
+      { Description: description() + "\nSoccer - Side A / Game / Win / A" },
+      { Description: description() + "\0hidden" },
+      { Description: description() + "é".repeat(3000) },
+      { Description: description() + "\ud800" },
+      { Description: "PRIVATE " + description() },
+      { WagerNumber: 0 },
+      { PlacedOn: "GSBUILDER" },
+      { WagerType: "C" },
+      { TicketWriter: "GSBUILDER" },
+    ]) {
+      expect(
+        await verify({ manager: async () => [{ ...pending, ...fields }] }),
+      ).toMatchObject({
+        pendingConfirmed: 1,
+        verified: 0,
+        internalBlob: { matched: 0, unavailable: 1 },
+      });
+    }
+    expect(
+      await verify({
+        ticker: async () => [{ ...tick, ShortDesc: "M.G00501" }],
+      }),
+    ).toMatchObject({ verified: 0, internalBlob: { unavailable: 1 } });
+  });
+  test("compares the complete leg set and vetoes a conflicting duplicate in either report", async () => {
+    const changed = description().replace("+3½", "+4");
+    for (const overrides of [
+      { ticker: async () => [tick, { ...tick, ShortDesc: "M." + changed }] },
+      { report: async () => [{ ...scoped, WagerNumber: "01" }] },
+      { report: async () => [scoped, { ...scoped, WagerNumber: 2 }] },
+      { manager: async () => [{ ...pending, WagerNumber: 2 }, pending] },
+      { manager: async () => [pending, { ...pending, Description: changed }] },
+      { report: async () => [{ ...scoped, Description: changed }, scoped] },
+    ])
+      expect(await verify(overrides)).toMatchObject({
+        verified: 0,
+        internalBlob: { conflicts: 1 },
+      });
+    expect(
+      await verify({ manager: async () => [pending, pending] }),
+    ).toMatchObject({ verified: 1, internalBlob: { matched: 1 } });
   });
   test("never infers an owner using a blank, Login or a scoped customer alone", async () => {
     let calls = 0;
@@ -258,7 +348,12 @@ describe("independent pending confirmation", () => {
     };
     for (const stage of ["ticker", "bets", "manager", "report"]) {
       const result = await verify({ [stage]: fail });
-      expect(result).toMatchObject({ ok: false, stage, verified: null });
+      expect(result).toMatchObject({
+        ok: false,
+        stage,
+        verified: null,
+        internalBlob: null,
+      });
       expect(JSON.stringify(result)).not.toContain("private record");
     }
     let at = start;
@@ -283,7 +378,7 @@ describe("independent pending confirmation", () => {
           ...tick,
           WagerNumber: n,
           CustomerID: "A" + n,
-          ShortDesc: "M.G" + n,
+          ShortDesc: "M." + description(n),
         })),
       bets: async () =>
         ids.map((n) => ({
@@ -293,8 +388,19 @@ describe("independent pending confirmation", () => {
           betGroupId: n,
         })),
       manager: async () =>
-        ids.map((n) => ({ ...pending, customerID: "A" + n, TicketNumber: n })),
-      report: async (c) => [{ ...scoped, TicketNumber: c.slice(1) }],
+        ids.map((n) => ({
+          ...pending,
+          customerID: "A" + n,
+          TicketNumber: n,
+          Description: description(n),
+        })),
+      report: async (c) => [
+        {
+          ...scoped,
+          TicketNumber: c.slice(1),
+          Description: description(c.slice(1)),
+        },
+      ],
     });
     expect(result).toMatchObject({
       ok: true,

@@ -48,6 +48,7 @@ async function liveComparison() {
       ok: false,
       mode: "read-only",
       verified: null,
+      internalBlob: null,
       stage: "session",
       reason: "replay_proxy",
     } as const;
@@ -125,7 +126,7 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length !== 1 || args[0] !== "--live") {
     console.log(
-      "Usage: bun run verify:ticker-pending --live\nReads the current ticker, GSLive bets and two pending reports. Outputs counts only.",
+      "Usage: bun run verify:ticker-pending --live\nChecks the ticker, GSLive bets, both pending reports and internal wager blobs. Outputs counts only.",
     );
     process.exitCode = args.length === 1 && args[0] === "--help" ? 0 : 2;
   } else {
@@ -133,6 +134,7 @@ if (import.meta.main) {
       ok: false,
       mode: "read-only",
       verified: null,
+      internalBlob: null,
       stage: "session",
       reason: "unavailable",
     }));
