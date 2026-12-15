@@ -230,6 +230,11 @@ const BEHAVIOR_METADATA: Readonly<Record<string, BehaviorMetadata>> = {
     docsPage: "/docs/bundler/index",
     shapes: [],
   },
+  "console-api": {
+    title: "MDN Console API on Bun 1.4.5",
+    docsPage: "https://developer.mozilla.org/en-US/docs/Web/API/console",
+    shapes: [],
+  },
 };
 
 const DOC_PATH = "docs/bun-upstream-reference.md";

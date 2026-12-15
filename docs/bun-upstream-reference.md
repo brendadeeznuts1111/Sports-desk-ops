@@ -1114,3 +1114,41 @@ token `"null"`. Validate the type before escaping, and never use escape as a cre
 | `lib/f402_bet_ticker_jsonl.ts:169`   | `handle.read(buffer, read, length - read, …)`   | `writtenUint8Prefix(buffer, read)` exposes only the written prefix                              |
 | `scripts/live_positions_cron.ts:375` | `bytesRead = readSync(fd, buf, 0, len, offset)` | `decoder.decode(buf.subarray(0, bytesRead))` slices to `bytesRead`                              |
 | `lib/gslive_tally_rollup.ts:432-679` | SoA `Uint8Array` columns                        | Only indices `0..groupCount-1` / `0..cellCount-1` are read after insert paths write every field |
+
+<!-- bun-behavior: console-api -->
+
+## MDN Console API on Bun 1.4.5 (measured 2026-12-15)
+
+Contract test: `tests/bun_console_contract.test.ts` (MDN source:
+<https://developer.mozilla.org/en-US/docs/Web/API/console>, fetched 2026-12-15).
+
+- **Surface:** MDN lists 24 instance methods; 22 are functions on the pin. `console.context` and
+  `console.exception` (MDN: alias of `error`) are `undefined`. Bun adds `Console`, `record`,
+  `recordEnd`, `screenshot`, `takeHeapSnapshot` and `write`. `globalThis.console === console` in
+  both module scope and an inner function scope.
+- **Streams:** `log` / `info` / `debug` write to **stdout**; `warn` / `error` write to **stderr**.
+  `time` / `timeLog` / `timeEnd` also write to **stderr** as `[<elapsed>ms] <label>` (not the
+  browser's `label: <elapsed> ms`), with extra arguments appended after the label.
+- **`assert`:** silent when truthy; when falsy prints the message and the inspected extra argument
+  to stderr and exits 0. With no message it prints `Assertion failed`; an explicit message gets no
+  browser-style `Assertion failed:` prefix. `console.assert(false, "n=%d", 7)` formats to `n=7`.
+- **`count` / `countReset`:** `label: N` lines to stdout; reset restarts at 1; no-argument
+  `console.count()` uses the `default` label.
+- **`group` / `groupEnd`:** the heading is printed and the body is indented by two spaces.
+  **Measured nuance:** `groupCollapsed` prints its heading but does **not** indent the body (a
+  browser devtools collapsed group stays indented until expanded).
+- **`trace`:** label line then `at …` stack frames on stdout. **`table`:** box-drawing grid with
+  an index column (`│`, `─`). **`dir` / `dirxml`:** the inspected object (no XML rendering here).
+- **`clear`, `timeStamp`, `profile`, `profileEnd`:** silent and exit 0 when stdout is not a TTY
+  and no inspector is attached.
+- **Formatting directives (MDN "String substitution and formatting"):** `%s`, `%d` / `%i`
+  (integer truncation), `%f`, `%o` / `%O` (inspected object); Bun also supports `%j` (JSON). `%c`
+  consumes the CSS argument and prints the rest unstyled when piped. Extra arguments are appended
+  after the formatted text; missing arguments leave the directive literal; **`%%` stays literal**
+  (Node `util.format` turns it into `%`).
+- **Defaults & nesting:** `console.count()` / `console.time()` / `console.timeEnd()` use the label
+  `default`; `timeEnd("unknown")` is silent. Each `console.group` level adds two spaces;
+  `console.group()` without a label prints no heading; a nested `groupCollapsed` heading uses the
+  current indent but its body gets no extra indent.
+- **`console.table`:** `console.table(rows, ["a"])` restricts columns; a plain object prints a
+  `Values` column.

@@ -370,4 +370,66 @@ describe("MDN Console API on Bun 1.4.5", () => {
     expect(snap.stdout).toContain('type: "Inspector"');
     expect(snap.stdout).toContain("nodeClassNames:");
   });
+
+  test("formatting directives: %o/%O/%c, extra args, missing args, and literal %%", () => {
+    // MDN lists %s, %d/%i, %f, %o, %O and %c. %j and literal %% are Bun/Node extensions.
+    expect(
+      run('console.log("%s %d %i %f", "s", 42.9, 42.9, 42.9)').stdout,
+    ).toBe("s 42 42 42.9\n");
+    expect(run('console.log("%o", { a: 1 })').stdout).toContain("a: 1");
+    expect(run('console.log("%O", { a: 1 })').stdout).toContain("a: 1");
+    // %c consumes the CSS argument; Bun prints the rest unstyled (no ANSI in a pipe).
+    expect(run('console.log("%c styled", "color:red")')).toEqual({
+      stdout: " styled\n",
+      stderr: "",
+      exitCode: 0,
+    });
+    // Extra arguments are appended; missing arguments leave the directive literal.
+    expect(run('console.log("only %s", "a", "b")').stdout).toBe("only a b\n");
+    expect(run('console.log("need %s %d")').stdout).toBe("need %s %d\n");
+    expect(run('console.log("100%% done")').stdout).toBe("100%% done\n");
+  });
+
+  test("default labels: count()/time() use default; unknown timeEnd is silent", () => {
+    expect(
+      run(
+        "console.count(); console.count(); console.countReset(); console.count()",
+      ).stdout,
+    ).toBe("default: 1\ndefault: 2\ndefault: 1\n");
+    const timed = run("console.time(); console.timeEnd()");
+    expect(timed.stdout).toBe("");
+    expect(timed.stderr).toMatch(/^\[\d+\.\d+ms\] default\n$/);
+    expect(run('console.timeEnd("unknown")')).toEqual({
+      stdout: "",
+      stderr: "",
+      exitCode: 0,
+    });
+  });
+
+  test("group nesting, no-label groups, and assert's default/format messages", () => {
+    expect(
+      run(
+        'console.group("a"); console.group("b"); console.log("x"); console.groupEnd(); console.log("y"); console.groupEnd(); console.log("z")',
+      ).stdout,
+    ).toBe("a\n  b\n    x\n  y\nz\n");
+    expect(
+      run('console.group(); console.log("x"); console.groupEnd()').stdout,
+    ).toBe("  x\n");
+    expect(
+      run(
+        'console.group("a"); console.groupCollapsed("b"); console.log("x"); console.groupEnd(); console.groupEnd()',
+      ).stdout,
+    ).toBe("a\n  b\n  x\n");
+    expect(run("console.assert(false)").stderr).toBe("Assertion failed\n");
+    expect(run('console.assert(false, "n=%d", 7)').stderr).toBe("n=7\n");
+  });
+
+  test("console.table: columns selection and object input", () => {
+    const columns = run('console.table([{a:1,b:2},{a:3,b:4}], ["a"])').stdout;
+    expect(columns).toContain("a");
+    expect(columns).not.toContain(" b ");
+    const object = run("console.table({x:1,y:2})").stdout;
+    expect(object).toContain("Values");
+    expect(object).toContain("x");
+  });
 });
