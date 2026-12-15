@@ -11,6 +11,7 @@
  */
 import type { ServerWebSocketSendStatus } from "bun";
 import { WsSendStatus } from "./ws_send_status.ts";
+import { stripDisplayAnsi } from "./terminal_format.ts";
 
 /** Per-connection buffer cap. Frames are small JSON, so 1 MiB is many seconds of a stalled reader. */
 export const WS_BACKPRESSURE_LIMIT_BYTES = 1024 * 1024;
@@ -51,7 +52,7 @@ export function sendFrameOrClose(
 }
 
 function stripControlChars(input: string): string {
-  const noAnsi = Bun.stripANSI(input);
+  const noAnsi = stripDisplayAnsi(input);
   let out = "";
   for (let i = 0; i < noAnsi.length; i += 1) {
     const code = noAnsi.charCodeAt(i);
