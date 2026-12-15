@@ -1149,7 +1149,8 @@ Contract test: `tests/bun_console_contract.test.ts` (MDN source:
 - **Defaults & nesting:** `console.count()` / `console.time()` / `console.timeEnd()` use the label
   `default`; `timeEnd("unknown")` is silent. Each `console.group` level adds two spaces;
   `console.group()` without a label prints no heading; a nested `groupCollapsed` heading uses the
-  current indent but its body gets no extra indent.
+  current indent but its body gets no extra indent. **`console.table` bypasses the group indent**
+  (1.4.5): the heading prints but the table grid still starts at column 0.
 - **`console.table`:** `console.table(rows, ["a"])` restricts columns; a plain object prints a
   `Values` column. `new Map(...).entries()` on 1.4.5 renders plain 0/1 columns (Bun main's test
   expects the newer `(iteration index)` / `Values` layout); `new Set(...).values()` → `Values`; a
