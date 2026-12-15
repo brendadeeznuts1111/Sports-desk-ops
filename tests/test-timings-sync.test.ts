@@ -361,4 +361,20 @@ describe("sync_test_timings (TOML canonical + generated JSON companion)", () => 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("the test script writes --update-timings to the JSON companion --from-json reads", () => {
+    // Measured on 1.4.5: --update-timings rewrites only the FIRST --timings path.
+    // The script must put the JSON companion first because `sync_test_timings.ts --from-json`
+    // imports that companion into the canonical TOML manifest.
+    const pkg = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
+    ) as { scripts?: Record<string, string> };
+    const script = pkg.scripts?.test ?? "";
+    const timings = [...script.matchAll(/--timings=([^\s]+)/g)].map(
+      (m) => m[1],
+    );
+    expect(timings[0]).toBe("config/test-timings.json");
+    expect(script).toContain("--update-timings");
+    expect(script).toContain("sync_test_timings.ts --from-json");
+  });
 });

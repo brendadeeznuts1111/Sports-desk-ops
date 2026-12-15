@@ -48,7 +48,7 @@
     "clean": "rm -rf dist && echo 'Done.'",
     "health": "bun run scripts/health_check.ts",
     "sportsdesk": "bun --env-file=.env --env-file=.env.local run cli/sportsdesk_cli.ts",
-    "test": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --timings=.bun-test-timings.json --timings=config/test-timings.json --update-timings && bun scripts/sync_test_timings.ts --from-json",
+    "test": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --timings=config/test-timings.json --timings=.bun-test-timings.json --update-timings && bun scripts/sync_test_timings.ts --from-json",
     "test:timings:sync": "bun scripts/sync_test_timings.ts",
     "test:db": "bun --env-file=.env --env-file=.env.local run scripts/test_db.ts",
     "test:market-index": "REQUIRE_MARKET_INDEX=1 bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test tests/market_index.test.ts",

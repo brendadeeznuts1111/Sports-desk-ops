@@ -13854,7 +13854,7 @@
       "kind": "script",
       "name": "test",
       "path": "package.json",
-      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --timings=.bun-test-timings.json --timings=config/test-timings.json --update-timings && bun s..."
+      "summary": "bun --env-file=.env --env-file=.env.test --env-file=.env.test.local test --parallel --timings=config/test-timings.json --timings=.bun-test-timings.json --update-timings && bun s..."
     },
     {
       "id": "script:test:capture",
