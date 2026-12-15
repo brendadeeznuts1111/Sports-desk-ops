@@ -5,7 +5,9 @@ import {
   deskDoctorExitCode,
   parseDeskDoctorArgs,
   renderDeskHealthReport,
+  renderDeskHealthToml,
 } from "../scripts/desk_doctor.ts";
+import { stripNullishForToml } from "../lib/toml_safe.ts";
 import {
   DESK_HEALTH_SCHEMA_VERSION,
   type DeskHealth,
@@ -71,6 +73,7 @@ describe("desk:doctor CLI parsing", () => {
     const invocation = mustParse();
     expect(invocation.baseUrl).toBe("http://127.0.0.1:4020");
     expect(invocation.json).toBe(false);
+    expect(invocation.toml).toBe(false);
     expect(invocation.check).toBe(false);
     expect(invocation.strict).toBe(false);
     expect(invocation.maxAgeSeconds).toBeNull();
@@ -96,6 +99,12 @@ describe("desk:doctor CLI parsing", () => {
     expect(invocation.maxAgeSeconds).toBe(3_600);
     expect(invocation.timeoutMs).toBe(1_500);
     expect(invocation.baseUrl).toBe("http://127.0.0.1:4100");
+  });
+
+  test("--toml selects the TOML document and conflicts with --json", () => {
+    expect(mustParse("--toml").toml).toBe(true);
+    expect(mustParse("--toml").json).toBe(false);
+    expect(mustFail("--json", "--toml")).toContain("mutually exclusive");
   });
 
   test("--help is recognised in both spellings", () => {
@@ -124,6 +133,7 @@ describe("desk:doctor CLI parsing", () => {
       `schemaVersion ${DESK_HEALTH_SCHEMA_VERSION}`,
     );
     expect(DESK_DOCTOR_HELP).toContain("bun run dashboard:view");
+    expect(DESK_DOCTOR_HELP).toContain("--toml");
   });
 });
 
@@ -237,6 +247,49 @@ describe("desk:doctor human report", () => {
     );
     expect(report).toContain("service: UNREACHABLE");
     expect(report).not.toContain("PANEL");
+  });
+});
+
+describe("desk:doctor TOML report", () => {
+  test("renders a TOML document (header, scalar-first, [[panels]]) that parses back to the null-free doc", () => {
+    const doc = health({
+      verdict: "warn",
+      issues: [
+        {
+          code: "fixture",
+          severity: "warn",
+          panel: "kpi.customerBook",
+          message: "demo fixture, not a measurement",
+          nextCommand: "bun run capture:pending",
+        },
+      ],
+      nextCommands: ["bun run capture:pending"],
+      panels: [
+        panel({
+          httpStatus: null,
+          ageSeconds: null,
+          stale: null,
+          partial: null,
+          state: "stale",
+        }),
+      ],
+      service: {
+        reachable: false,
+        httpStatus: null,
+        status: null,
+        pid: null,
+        uptimeSeconds: null,
+        runtime: null,
+      },
+    });
+    const toml = renderDeskHealthToml(doc);
+    expect(toml.startsWith("# desk:doctor data health")).toBe(true);
+    expect(toml).toContain("[[panels]]");
+    expect(toml).toContain("[service]");
+    expect(toml).not.toMatch(/ = null/);
+    expect(Bun.TOML.parse(toml) as Record<string, unknown>).toEqual(
+      stripNullishForToml(doc) as Record<string, unknown>,
+    );
   });
 });
 

@@ -40,14 +40,23 @@ import {
   parseCliArgs,
   type ParsedArgs,
 } from "../lib/cli_args.ts";
+import { toTomlDocument } from "../lib/toml_safe.ts";
 import { padDisplay } from "../lib/terminal_format.ts";
 
 const VALUE_FLAGS = ["--url", "--max-age", "--timeout"] as const;
-const SWITCH_FLAGS = ["--json", "--check", "--strict", "--help", "-h"] as const;
+const SWITCH_FLAGS = [
+  "--json",
+  "--toml",
+  "--check",
+  "--strict",
+  "--help",
+  "-h",
+] as const;
 
 export interface DeskDoctorInvocation {
   readonly baseUrl: string;
   readonly json: boolean;
+  readonly toml: boolean;
   readonly check: boolean;
   readonly strict: boolean;
   readonly maxAgeSeconds: number | null;
@@ -68,6 +77,8 @@ Usage:
 Options:
   --url <url>        Daemon origin (default: ${DEFAULT_DESK_BASE_URL})
   --json             Print the machine-readable document (schemaVersion ${DESK_HEALTH_SCHEMA_VERSION})
+  --toml             Print the same document as a TOML table (null fields omitted; supports tables +
+                     arrays of tables; cannot be combined with --json)
   --check            Exit 1 when an error issue is present; 0 otherwise
   --strict           With --check, treat warnings (paste, fixture, bridge job) as failures
   --max-age <s>      Mark a panel stale when its age exceeds this; no budget is invented otherwise
@@ -164,11 +175,21 @@ export function parseDeskDoctorArgs(argv: readonly string[]): DeskDoctorParse {
   });
   if (!timeout.ok) return timeout;
 
+  const json = hasFlag(args, "--json");
+  const toml = hasFlag(args, "--toml");
+  if (json && toml) {
+    return {
+      ok: false,
+      error:
+        "--json and --toml are mutually exclusive.\n  bun run desk:doctor --help",
+    };
+  }
   return {
     ok: true,
     value: {
       baseUrl: parsedUrl.origin + parsedUrl.pathname.replace(/\/+$/, ""),
-      json: hasFlag(args, "--json"),
+      json,
+      toml,
       check: hasFlag(args, "--check"),
       strict: hasFlag(args, "--strict"),
       maxAgeSeconds: maxAge.value,
@@ -176,6 +197,17 @@ export function parseDeskDoctorArgs(argv: readonly string[]): DeskDoctorParse {
       help: hasFlag(args, "--help", "-h"),
     },
   };
+}
+
+/**
+ * TOML rendering of the same document: `Bun.TOML.stringify` writes scalar keys first, then
+ * `[table]` / `[[array-of-tables]]` sections. Nullable fields (absent ages, unreachable service)
+ * are omitted because TOML cannot represent `null`; the JSON mode keeps them verbatim.
+ */
+export function renderDeskHealthToml(health: DeskHealth): string {
+  return toTomlDocument(health, {
+    header: `desk:doctor data health — schemaVersion ${health.schemaVersion} (null fields omitted; JSON mode keeps them)`,
+  });
 }
 
 function pad(value: string, width: number): string {
@@ -280,6 +312,8 @@ async function main(): Promise<number> {
   });
   if (invocation.json) {
     process.stdout.write(`${JSON.stringify(health, null, 2)}\n`);
+  } else if (invocation.toml) {
+    process.stdout.write(renderDeskHealthToml(health));
   } else {
     process.stdout.write(`${renderDeskHealthReport(health)}\n`);
   }
