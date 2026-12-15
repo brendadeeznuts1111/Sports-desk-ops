@@ -225,6 +225,8 @@ describe("minimumReleaseAgeExcludes", () => {
 });
 
 interface RootBunfigShape {
+  /** Disables implicit .env loading; entrypoints pass explicit --env-file layers. */
+  readonly env: boolean;
   readonly fmt: {
     readonly printWidth: number;
     readonly tabWidth: number;
@@ -286,6 +288,7 @@ describe("root bunfig.toml contract", () => {
   test("top-level section allowlist and property-matcher schema", () => {
     expect(Object.keys(bunfig).sort()).toEqual([
       "console",
+      "env",
       "fmt",
       "install",
       "lint",
@@ -296,6 +299,7 @@ describe("root bunfig.toml contract", () => {
     // Clone before toMatchObject: bun:test replaces matched properties on the received
     // object in place with asymmetric matchers (e.g. `expect.any(...)`).
     expect(structuredClone(parsedBunfig)).toMatchObject({
+      env: false,
       fmt: {
         printWidth: expect.any(Number),
         tabWidth: expect.any(Number),
