@@ -175,7 +175,7 @@ const MAX_ACTIVE_TICKETS = 4096;
 const PRESIGN_TTL_SEC = 3600;
 const IMAGE_CONTENT_TYPES = new Set<string>(Object.values(MIME_TYPE_BY_FORMAT));
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/;
+const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/; // keep in sync with WS_RELAY_CHANNEL_PATTERN in lib/ws_backpressure.ts
 
 const ticketPayloadSchema = z.object({
   exp: z.number().int().positive(),
@@ -854,6 +854,7 @@ export function createBlobLiveBetsServer(options: BlobLiveBetsOptions): {
       // Published frames bypass sendFrame, so the cap closes a stalled subscriber rather than
       // letting server.publish drop its frames while the socket stays open.
       ...WS_BACKPRESSURE_OPTIONS,
+      maxPayloadLength: maxWsMessageBytes,
       open(ws) {
         // Bun auto-corks open/message; this stays synchronous on purpose.
         ws.binaryType = "uint8array";

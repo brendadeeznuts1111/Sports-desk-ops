@@ -72,7 +72,13 @@ class FakeSocket implements PpmSocketLike {
   closed = false;
   private handlers = new Map<
     string,
-    Array<(event: { data?: unknown; error?: { code?: unknown } }) => void>
+    Array<
+      (event: {
+        data?: unknown;
+        message?: unknown;
+        error?: { code?: unknown } | undefined;
+      }) => void
+    >
   >();
 
   send(data: string): void {
@@ -85,7 +91,11 @@ class FakeSocket implements PpmSocketLike {
 
   addEventListener(
     type: string,
-    handler: (event: { data?: unknown; error?: { code?: unknown } }) => void,
+    handler: (event: {
+      data?: unknown;
+      message?: unknown;
+      error?: { code?: unknown } | undefined;
+    }) => void,
   ): void {
     const list = this.handlers.get(type) ?? [];
     list.push(handler);
@@ -94,7 +104,11 @@ class FakeSocket implements PpmSocketLike {
 
   emit(
     type: string,
-    event: { data?: unknown; error?: { code?: unknown } } = {},
+    event: {
+      data?: unknown;
+      message?: unknown;
+      error?: { code?: unknown } | undefined;
+    } = {},
   ): void {
     for (const handler of this.handlers.get(type) ?? []) handler(event);
   }
@@ -190,6 +204,49 @@ describe("connectPpmFeed", () => {
     expect(errors[0]).toBeInstanceOf(PpmFeedError);
     expect((errors[0] as PpmFeedError).code).toBe("ECONNREFUSED");
     expect(errors[0]!.message).toContain("ECONNREFUSED");
+  });
+
+  test("rejects ws+unix: URLs on the default factory and sanitizes error/throw messages", () => {
+    const errors: Error[] = [];
+    connectPpmFeed({
+      url: "ws+unix:///tmp/ppm-nope.sock:/socket.io/?token=SECRET",
+      onFrame: () => {},
+      onError: (error) => errors.push(error),
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.message).toContain("ws: or wss:");
+    expect(errors[0]!.message).not.toContain("SECRET");
+
+    const socket = new FakeSocket();
+    const feedErrors: Error[] = [];
+    connectPpmFeed({
+      socketFactory: () => socket,
+      onFrame: () => {},
+      onError: (error) => feedErrors.push(error),
+    });
+    socket.emit("error", {
+      message:
+        "dial \x1b[31mwss://u:p@ppm.example/socket.io/?token=SECRET\x1b[0m Bearer TOK_SECRET",
+      error: { code: "E".repeat(100) },
+    });
+    expect(feedErrors).toHaveLength(1);
+    const err = feedErrors[0] as PpmFeedError;
+    expect(err.code).toBe(`${"E".repeat(63)}…`);
+    expect(err.message).toContain("wss://ppm.example/socket.io/ Bearer");
+    expect(err.message).toContain("Bearer <redacted>");
+    expect(err.message).not.toContain("SECRET");
+    expect(err.message).not.toContain("TOK_SECRET");
+
+    const throwErrors: Error[] = [];
+    connectPpmFeed({
+      socketFactory: () => {
+        throw "connect failed wss://ppm.example/?ticket=THROW_SECRET";
+      },
+      onFrame: () => {},
+      onError: (error) => throwErrors.push(error),
+    });
+    expect(throwErrors).toHaveLength(1);
+    expect(throwErrors[0]!.message).not.toContain("THROW_SECRET");
   });
 
   test("defaults match the measured endpoint and topic", () => {

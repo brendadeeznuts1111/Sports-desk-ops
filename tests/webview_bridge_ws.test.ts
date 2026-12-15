@@ -7,7 +7,7 @@
  * This file covers the three layers separately: the pure handshake pieces, the guard reuse against
  * a non-loopback address, and a real end-to-end relay (stub blob gateway -> daemon hub -> browser).
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 
 import {
   BRIDGE_WS_PROTOCOL,
@@ -656,4 +656,121 @@ describe("daemon hub relays the blob gateway's bridge frames", () => {
     const body = (await response.json()) as { status?: unknown };
     expect(typeof body.status).toBe("string");
   });
+});
+
+describe("daemon hub relay error redaction and gateway scheme guard", () => {
+  const saved = {
+    admin: Bun.env.SPORTSDESK_ADMIN_TOKEN,
+    blobToken: Bun.env.BLOB_API_TOKEN,
+    gatewayUrl: Bun.env.BLOB_GATEWAY_URL,
+  };
+
+  afterAll(() => {
+    stopBridgeHub();
+    setEnv("SPORTSDESK_ADMIN_TOKEN", saved.admin);
+    setEnv("BLOB_API_TOKEN", saved.blobToken);
+    setEnv("BLOB_GATEWAY_URL", saved.gatewayUrl);
+  });
+
+  test("logs redacted open/close warnings on a rejected ?ticket= handshake without leaking the ticket", async () => {
+    const secretTicket = "RELAY_SECRET_TICKET_9f8a7b";
+    let rejected!: () => void;
+    const rejectedDone = new Promise<void>((resolve) => {
+      rejected = resolve;
+    });
+    const rejectingGateway = Bun.serve<undefined>({
+      port: 0,
+      hostname: "127.0.0.1",
+      routes: {
+        "/api/v1/ws-tickets": {
+          POST: () => Response.json({ ticket: secretTicket }),
+        },
+        "/ws/live-bets": () => {
+          rejected();
+          return new Response("unauthorized", { status: 401 });
+        },
+      },
+      fetch: () => new Response("not found", { status: 404 }),
+    });
+    const warnCalls: string[] = [];
+    const warnSpy = spyOn(console, "warn").mockImplementation(
+      (...args: unknown[]) => {
+        warnCalls.push(args.map(String).join(" "));
+      },
+    );
+    const hub = startServer({ port: 0, hostname: "127.0.0.1" });
+    let browser: WebSocket | undefined;
+    try {
+      setEnv("SPORTSDESK_ADMIN_TOKEN", ADMIN_TOKEN);
+      setEnv("BLOB_API_TOKEN", BLOB_TOKEN);
+      setEnv("BLOB_GATEWAY_URL", `http://127.0.0.1:${rejectingGateway.port}`);
+
+      browser = await openSocket(`ws://127.0.0.1:${hub.port}/api/live-bets`, [
+        BRIDGE_WS_PROTOCOL,
+        `bearer-${ADMIN_TOKEN}`,
+      ]);
+      await rejectedDone;
+      const deadline = Date.now() + 2_000;
+      while (
+        Date.now() < deadline &&
+        !warnCalls.some((line) => line.includes("bridge ws open failed"))
+      ) {
+        await Bun.sleep(20);
+      }
+      expect(
+        warnCalls.some((line) =>
+          line.includes("[bridge] relay bridge ws open failed"),
+        ),
+      ).toBe(true);
+      for (const line of warnCalls) {
+        expect(line).not.toContain(secretTicket);
+      }
+    } finally {
+      browser?.close();
+      stopBridgeHub();
+      hub.stop(true);
+      rejectingGateway.stop(true);
+      warnSpy.mockRestore();
+    }
+  }, 15_000);
+
+  test("refuses non-http(s) BLOB_GATEWAY_URL before constructing WebSocket", async () => {
+    const warnCalls: string[] = [];
+    const warnSpy = spyOn(console, "warn").mockImplementation(
+      (...args: unknown[]) => {
+        warnCalls.push(args.map(String).join(" "));
+      },
+    );
+    const hub = startServer({ port: 0, hostname: "127.0.0.1" });
+    let browser: WebSocket | undefined;
+    try {
+      setEnv("SPORTSDESK_ADMIN_TOKEN", ADMIN_TOKEN);
+      setEnv("BLOB_API_TOKEN", BLOB_TOKEN);
+      setEnv("BLOB_GATEWAY_URL", "ws+unix:///tmp/does-not-exist.sock:/ws");
+
+      browser = await openSocket(`ws://127.0.0.1:${hub.port}/api/live-bets`, [
+        BRIDGE_WS_PROTOCOL,
+        `bearer-${ADMIN_TOKEN}`,
+      ]);
+      const deadline = Date.now() + 2_000;
+      while (
+        Date.now() < deadline &&
+        !warnCalls.some((line) => line.includes("must use http: or https:"))
+      ) {
+        await Bun.sleep(20);
+      }
+      expect(
+        warnCalls.some((line) =>
+          line.includes(
+            "[bridge] relay gateway url must use http: or https: (got ws+unix:)",
+          ),
+        ),
+      ).toBe(true);
+    } finally {
+      browser?.close();
+      stopBridgeHub();
+      hub.stop(true);
+      warnSpy.mockRestore();
+    }
+  }, 15_000);
 });
