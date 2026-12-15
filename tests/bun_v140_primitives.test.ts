@@ -438,3 +438,110 @@ describe("Bun v1.4.0 primitives", () => {
     ).toBe("AKP");
   });
 });
+describe("Bun 1.4 release-note claims (measured on 1.4.5)", () => {
+  test("JSONL skips a UTF-8 BOM only for Uint8Array input; a leading U+FEFF string fails", () => {
+    const encoder = new TextEncoder();
+    const body = encoder.encode('{"a":1}\n{"a":2}\n');
+    const bytes = new Uint8Array(3 + body.length);
+    bytes.set([0xef, 0xbb, 0xbf]);
+    bytes.set(body, 3);
+    expect(Bun.JSONL.parse(bytes)).toEqual([{ a: 1 }, { a: 2 }]);
+    const fromBytes = Bun.JSONL.parseChunk(bytes);
+    expect(fromBytes.values).toEqual([{ a: 1 }, { a: 2 }]);
+    expect(fromBytes.error).toBeNull();
+
+    // Doc claim: "skips UTF-8 BOMs automatically". On 1.4.5 that holds for Uint8Array only.
+    expect(() => Bun.JSONL.parse('\uFEFF{"a":1}\n')).toThrow(SyntaxError);
+    const fromString = Bun.JSONL.parseChunk('\uFEFF{"a":1}\n{"a":2}');
+    expect(fromString.values).toEqual([]);
+    expect(fromString.read).toBe(0);
+    expect(fromString.done).toBe(false);
+    expect(fromString.error).toBeInstanceOf(SyntaxError);
+    expect(fromString.error?.message).toContain("Failed to parse JSONL");
+  });
+
+  test("TOML date literals are Temporal.Instant (the docs string is String(instant))", () => {
+    const cfg = Bun.TOML.parse(
+      'released = 2026-08-10T12:00:00Z\n\n[package]\nname = "app"',
+    ) as { released: unknown; package: { name: string } };
+    expect(cfg.released).toBeInstanceOf(Temporal.Instant);
+    expect(typeof cfg.released).toBe("object");
+    expect(String(cfg.released)).toBe("2026-08-10T12:00:00Z");
+    expect(cfg.package.name).toBe("app");
+  });
+
+  test("XML compact:false node shape matches the docs example", () => {
+    const compact = Bun.XML.parse(
+      '<order id="A1"><item>Tea</item><item>Mug</item><paid/></order>',
+    );
+    expect(compact).toEqual({
+      order: { "@id": "A1", item: ["Tea", "Mug"], paid: "" },
+    });
+    const verbose = Bun.XML.parse("<p>Hi <b>you</b></p>", {
+      compact: false,
+    }) as { name: string; attributes: unknown; children: unknown[] };
+    expect(verbose.name).toBe("p");
+    expect(verbose.attributes).toEqual({});
+    expect(verbose.children[0]).toBe("Hi ");
+    expect(verbose.children[1]).toMatchObject({
+      name: "b",
+      attributes: {},
+      children: ["you"],
+    });
+  });
+
+  test("PQC boundary: ML-KEM-512 and SLH-DSA are unsupported; node:crypto has no encapsulate", async () => {
+    await expect(
+      crypto.subtle.generateKey("ML-KEM-512" as never, true, [
+        "encapsulateBits",
+        "decapsulateBits",
+      ] as never),
+    ).rejects.toThrow(/Unrecognized algorithm name/);
+    const nodeCrypto = await import("node:crypto");
+    expect(() => nodeCrypto.generateKeyPairSync("ml-kem-512" as never)).toThrow(
+      /supported key type/,
+    );
+    expect(() =>
+      nodeCrypto.generateKeyPairSync("slh-dsa-128f" as never),
+    ).toThrow(/supported key type/);
+    expect(
+      (nodeCrypto as unknown as Record<string, unknown>).encapsulate,
+    ).toBeUndefined();
+  });
+
+  test("textStream: in-memory string body is one chunk; invalid UTF-8 becomes U+FFFD", async () => {
+    const chunks: string[] = [];
+    for await (const chunk of new Response("héllo").textStream())
+      chunks.push(chunk);
+    expect(chunks).toEqual(["héllo"]);
+
+    const bad: string[] = [];
+    for await (const chunk of new Response(
+      new Uint8Array([0xff, 0x41]),
+    ).textStream())
+      bad.push(chunk);
+    expect(bad.join("")).toBe("\uFFFDA");
+  });
+
+  test("a memoryPressure listener does not keep the event loop alive", () => {
+    const proc = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        'process.on("memoryPressure", () => {}); console.log("listener set");',
+      ],
+      { stdout: "pipe", stderr: "pipe", timeout: 5_000 },
+    );
+    // exitCode is null when the 5s timeout fired (a listener holding the loop would hang).
+    expect(proc.exitCode).toBe(0);
+    expect(proc.stdout.toString().trim()).toBe("listener set");
+  });
+
+  test("URLPattern matches the docs example", () => {
+    const pattern = new URLPattern({ pathname: "/users/:id" });
+    expect(pattern.test("https://example.com/users/123")).toBe(true);
+    expect(
+      pattern.exec("https://example.com/users/123")?.pathname?.groups?.id,
+    ).toBe("123");
+  });
+});
