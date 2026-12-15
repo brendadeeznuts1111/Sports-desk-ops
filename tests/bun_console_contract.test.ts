@@ -1,0 +1,373 @@
+/**
+ * @file tests/bun_console_contract.test.ts
+ * @description MDN Console API (https://developer.mozilla.org/en-US/docs/Web/API/console) on the
+ * Bun 1.4.5 pin: which of the 24 documented instance methods exist, which Bun-only members are
+ * added, and the measured stdout/stderr routing and formatting. Every behavioural assertion runs
+ * in a `bun -e` child so stdout and stderr stay separable and no test-runner console is touched.
+ *
+ * // @bun-behavior: console-api
+ */
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** The 24 instance methods MDN's console page lists (fetched 2026-12-15). */
+const MDN_CONSOLE_METHODS = [
+  "assert",
+  "clear",
+  "context",
+  "count",
+  "countReset",
+  "debug",
+  "dir",
+  "dirxml",
+  "error",
+  "exception",
+  "group",
+  "groupCollapsed",
+  "groupEnd",
+  "info",
+  "log",
+  "profile",
+  "profileEnd",
+  "table",
+  "time",
+  "timeEnd",
+  "timeLog",
+  "timeStamp",
+  "trace",
+  "warn",
+] as const;
+
+/** MDN methods that are not functions on the pin. `exception` is documented as an alias of error. */
+const MISSING_ON_BUN = new Set(["context", "exception"]);
+
+/** Own members Bun adds beyond the MDN list (all present on 1.4.5). */
+const BUN_EXTRA_MEMBERS = [
+  "Console",
+  "record",
+  "recordEnd",
+  "screenshot",
+  "takeHeapSnapshot",
+  "write",
+] as const;
+
+const consoleRecord = console as unknown as Record<string, unknown>;
+
+interface RunResult {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
+}
+
+function run(code: string): RunResult {
+  const proc = Bun.spawnSync([process.execPath, "-e", code], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    stdout: proc.stdout.toString(),
+    stderr: proc.stderr.toString(),
+    exitCode: proc.exitCode,
+  };
+}
+
+describe("MDN Console API on Bun 1.4.5", () => {
+  test("22 of 24 MDN instance methods exist; context/exception are absent; Bun extras are present", () => {
+    const present = MDN_CONSOLE_METHODS.filter(
+      (name) => typeof consoleRecord[name] === "function",
+    );
+    expect(present).toEqual(
+      MDN_CONSOLE_METHODS.filter((name) => !MISSING_ON_BUN.has(name)),
+    );
+    expect(consoleRecord.context).toBeUndefined();
+    expect(consoleRecord.exception).toBeUndefined();
+    for (const extra of BUN_EXTRA_MEMBERS) {
+      expect(typeof consoleRecord[extra], extra).not.toBe("undefined");
+    }
+  });
+
+  test("console is a global in any scope and globalThis.console is the same object", () => {
+    expect(globalThis.console).toBe(console);
+    const probed = run(
+      'console.log([console === globalThis.console, typeof console.log].join(","))',
+    );
+    expect(probed.stdout.trim()).toBe("true,function");
+  });
+
+  test("severity routing: log/info/debug → stdout, warn/error → stderr", () => {
+    expect(run('console.log("hi", 1)')).toEqual({
+      stdout: "hi 1\n",
+      stderr: "",
+      exitCode: 0,
+    });
+    for (const method of ["info", "debug"] as const) {
+      const result = run(`console.${method}("hi")`);
+      expect(result.stdout, method).toBe("hi\n");
+      expect(result.stderr, method).toBe("");
+    }
+    for (const method of ["warn", "error"] as const) {
+      const result = run(`console.${method}("hi")`);
+      expect(result.stdout, method).toBe("");
+      expect(result.stderr, method).toBe("hi\n");
+    }
+  });
+
+  test("assert is silent when truthy and prints the message + inspected object to stderr when falsy", () => {
+    expect(run('console.assert(true, "nope")')).toEqual({
+      stdout: "",
+      stderr: "",
+      exitCode: 0,
+    });
+    const failed = run('console.assert(false, "boom", { a: 1 })');
+    expect(failed.exitCode).toBe(0);
+    expect(failed.stdout).toBe("");
+    expect(failed.stderr).toContain("boom");
+    expect(failed.stderr).toContain("a: 1");
+    // Bun has no browser-style "Assertion failed:" prefix; MDN does not promise one.
+    expect(failed.stderr).not.toContain("Assertion failed");
+  });
+
+  test("count/countReset counters and group/groupEnd indentation; groupCollapsed is not indented", () => {
+    expect(
+      run(
+        'console.count("c"); console.count("c"); console.countReset("c"); console.count("c")',
+      ).stdout,
+    ).toBe("c: 1\nc: 2\nc: 1\n");
+    expect(
+      run(
+        'console.group("g"); console.log("in"); console.groupEnd(); console.log("out")',
+      ).stdout,
+    ).toBe("g\n  in\nout\n");
+    // Measured nuance: Bun prints a groupCollapsed heading without indenting its body (browser
+    // devtools indent a collapsed group until it is expanded).
+    expect(
+      run('console.groupCollapsed("g"); console.log("in"); console.groupEnd()')
+        .stdout,
+    ).toBe("g\nin\n");
+  });
+
+  test("time/timeLog/timeEnd print [<elapsed>ms] <label> to stderr, not stdout", () => {
+    const timed = run(
+      'console.time("t"); console.timeLog("t", "mid"); console.timeEnd("t")',
+    );
+    expect(timed.stdout).toBe("");
+    expect(timed.stderr).toMatch(/^\[\d+\.\d+ms\] t mid\n\[\d+\.\d+ms\] t\n$/);
+  });
+
+  test("trace prints label + stack; table prints a box-drawn grid; dir/dirxml print the object", () => {
+    const trace = run('console.trace("tr")');
+    expect(trace.stdout.startsWith("tr\n")).toBe(true);
+    expect(trace.stdout).toContain("at ");
+    expect(trace.stderr).toBe("");
+
+    const table = run("console.table([{ a: 1, b: 2 }])");
+    expect(table.stdout).toContain("a");
+    expect(table.stdout).toContain("b");
+    expect(table.stdout).toContain("│");
+    expect(table.stdout).toContain("─");
+
+    for (const method of ["dir", "dirxml"] as const) {
+      const result = run(`console.${method}({ a: 1 })`);
+      expect(result.stdout).toContain("a: 1");
+      expect(result.stderr).toBe("");
+    }
+  });
+
+  test("clear, timeStamp, profile and profileEnd stay silent without a TTY/inspector", () => {
+    expect(
+      run(
+        'console.clear(); console.timeStamp("x"); console.profile("p"); console.profileEnd("p")',
+      ),
+    ).toEqual({ stdout: "", stderr: "", exitCode: 0 });
+  });
+
+  test("object inspection depth: default 2, --console-depth, and bunfig.toml precedence split", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-console-depth-"));
+    try {
+      const script = join(dir, "nested.ts");
+      writeFileSync(
+        script,
+        [
+          'const nested = { a: { b: { c: { d: "deep" } } } };',
+          "console.log(nested);",
+          'console.log("INSPECT:" + Bun.inspect(nested));',
+          "",
+        ].join("\n"),
+      );
+
+      const execIn = (args: string[], extraEnv: Record<string, string> = {}) =>
+        Bun.spawnSync([process.execPath, ...args], {
+          cwd: dir,
+          env: { ...process.env, BUN_OPTIONS: "", ...extraEnv },
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+          .stdout.toString()
+          .replace(/\s+/g, " ")
+          .trim();
+
+      // No bunfig.toml: default depth is 2; --console-depth 4 expands d: "deep".
+      expect(execIn([script])).toContain(
+        "{ a: { b: { c: [Object ...], }, }, }",
+      );
+      expect(execIn(["--console-depth", "4", script])).toContain(
+        '{ a: { b: { c: { d: "deep", }, }, }, }',
+      );
+
+      // With bunfig.toml [console].depth = 8 (measured on 1.4.5+a7733435c):
+      // direct execution honors the CLI flag / BUN_OPTIONS, while `bun run` lets bunfig win.
+      writeFileSync(join(dir, "bunfig.toml"), "[console]\ndepth = 8\n");
+      const deep = '{ a: { b: { c: { d: "deep", }, }, }, }';
+      const shallow = "{ a: { b: [Object ...], }, }";
+
+      expect(execIn([script])).toContain(deep);
+      expect(execIn(["--console-depth=1", script])).toContain(shallow);
+      expect(execIn(["--console-depth", "1", script])).toContain(shallow);
+      expect(execIn([script], { BUN_OPTIONS: "--console-depth=1" })).toContain(
+        shallow,
+      );
+
+      expect(execIn(["--console-depth=1", "run", script])).toContain(deep);
+      expect(execIn(["run", "--console-depth", "1", script])).toContain(deep);
+      expect(
+        execIn(["run", script], { BUN_OPTIONS: "--console-depth=1" }),
+      ).toContain(deep);
+
+      // Plain Bun.inspect is unaffected by --console-depth.
+      expect(execIn(["--console-depth=1", script])).toContain(
+        `INSPECT:${deep}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("console[Symbol.asyncIterator] reads stdin line by line (LF, CRLF, EOF, UTF-8)", () => {
+    expect(typeof console[Symbol.asyncIterator]).toBe("function");
+    const reader =
+      "const out: string[] = []; for await (const line of console) out.push(line); console.log(JSON.stringify(out));";
+    const readStdin = (input: string): string[] => {
+      const proc = Bun.spawnSync([process.execPath, "-e", reader], {
+        stdin: new TextEncoder().encode(input),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(proc.exitCode).toBe(0);
+      expect(proc.stderr.toString()).toBe("");
+      return JSON.parse(proc.stdout.toString().trim()) as string[];
+    };
+
+    expect(readStdin("a\nb\nc")).toEqual(["a", "b", "c"]);
+    // Splits strictly on \n: keeps trailing \r on CRLF and emits "" after a final \n.
+    expect(readStdin("a\r\n\r\nb\r\n")).toEqual(["a\r", "\r", "b\r", ""]);
+    expect(readStdin("")).toEqual([]);
+    expect(readStdin("café\n🚀\n")).toEqual(["café", "🚀", ""]);
+  });
+
+  test("console.write writes to stdout without a newline and returns UTF-8 byte count", () => {
+    expect(
+      run('const n = console.write("hi"); console.write(":" + n);'),
+    ).toEqual({
+      stdout: "hi:2",
+      stderr: "",
+      exitCode: 0,
+    });
+    // Returns UTF-8 byte length (4 for 🚀, not UTF-16 length 2) and accepts Uint8Array.
+    expect(
+      run('const n = console.write("🚀"); console.write("|" + n);'),
+    ).toEqual({
+      stdout: "🚀|4",
+      stderr: "",
+      exitCode: 0,
+    });
+    expect(
+      run(
+        'const n = console.write(new TextEncoder().encode("ab")); console.write("|" + n);',
+      ),
+    ).toEqual({
+      stdout: "ab|2",
+      stderr: "",
+      exitCode: 0,
+    });
+    expect(
+      run(
+        "try { console.write(123 as never); } catch (e) { console.log((e as Error).name, (e as Error).message); }",
+      ).stdout.trim(),
+    ).toBe(
+      "TypeError write() expects a string, ArrayBufferView, or ArrayBuffer",
+    );
+  });
+
+  test("bun --console-depth N run <file> (space form) prints usage and exits 0 without running", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bun-console-space-"));
+    try {
+      const script = join(dir, "probe.ts");
+      writeFileSync(script, 'console.log("RAN_MARKER");\n');
+      const proc = Bun.spawnSync(
+        [process.execPath, "--console-depth", "1", "run", script],
+        { cwd: dir, stdout: "pipe", stderr: "pipe" },
+      );
+      expect(proc.exitCode).toBe(0);
+      expect(proc.stdout.toString().startsWith("Usage: bun run")).toBe(true);
+      expect(proc.stdout.toString()).not.toContain("RAN_MARKER");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("console.Console isolates custom stdout/stderr; formatters, depth=0, and takeHeapSnapshot quirks", () => {
+    const custom = run(
+      [
+        'import { Writable } from "node:stream";',
+        "const out: string[] = []; const err: string[] = [];",
+        "const c = new console.Console(",
+        "  new Writable({ write(ch, _e, cb) { out.push(ch.toString()); cb(); } }),",
+        "  new Writable({ write(ch, _e, cb) { err.push(ch.toString()); cb(); } }),",
+        ");",
+        'c.log("L"); c.error("E"); console.log(JSON.stringify({ out, err }));',
+      ].join("\n"),
+    );
+    expect(custom.exitCode).toBe(0);
+    expect(custom.stderr).toBe("");
+    expect(JSON.parse(custom.stdout.trim())).toEqual({
+      out: ["L\n"],
+      err: ["E\n"],
+    });
+
+    // Measured on 1.4.5: %d truncates like %i (3.5 -> 3) and %% stays literal %%.
+    expect(
+      run('console.log("%s %d %i %f %j %%", "x", 3.5, 3.9, 3.5, { a: 1 });')
+        .stdout,
+    ).toBe('x 3 3 3.5 {"a":1} %%\n');
+
+    // Measured on 1.4.5: --console-depth=0 does not collapse nested objects.
+    const d0 = Bun.spawnSync(
+      [
+        process.execPath,
+        "--console-depth=0",
+        "-e",
+        "console.log({ a: { b: 1 } });",
+      ],
+      { cwd: tmpdir(), stdout: "pipe", stderr: "pipe" },
+    );
+    expect(d0.stdout.toString().replace(/\s+/g, " ").trim()).toBe(
+      "{ a: { b: 1, }, }",
+    );
+
+    // Measured on 1.4.5: record/recordEnd/screenshot stay silent returning undefined, while
+    // takeHeapSnapshot dumps a JSC Inspector heap snapshot to stdout even without an inspector.
+    const silent = run(
+      "console.log(JSON.stringify([console.record?.(), console.recordEnd?.(), console.screenshot?.()].map((v) => typeof v)));",
+    );
+    expect(silent.stdout.trim()).toBe('["undefined","undefined","undefined"]');
+    const snap = run(
+      "const ret = (console as unknown as { takeHeapSnapshot: () => unknown }).takeHeapSnapshot(); if (ret !== undefined) throw new Error('expected undefined');",
+    );
+    expect(snap.exitCode).toBe(0);
+    expect(snap.stdout).toContain("version: 3");
+    expect(snap.stdout).toContain('type: "Inspector"');
+    expect(snap.stdout).toContain("nodeClassNames:");
+  });
+});
