@@ -748,11 +748,15 @@ export function createDashboardApi<TWs extends WsLike = WsLike>(
         try {
           const config = await deps.getTiersConfig();
           if (format === "json") return await json(req, config);
-          if (typeof config !== "object" || config === null) {
+          if (
+            typeof config !== "object" ||
+            config === null ||
+            Array.isArray(config)
+          ) {
             return Response.json(
               {
                 error:
-                  "Tiers config is not an object; it cannot be emitted as TOML/YAML.",
+                  "Tiers config is not an object (table); it cannot be emitted as TOML/YAML.",
               },
               { status: 500 },
             );
