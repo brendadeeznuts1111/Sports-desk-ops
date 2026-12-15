@@ -2717,4 +2717,112 @@ describe("Security & lifecycle regressions", () => {
     expect(Array.isArray(heapJson.edges)).toBe(true);
     expect(Array.isArray(heapJson.strings)).toBe(true);
   });
+
+  test("tools/call separates tool name lookup from call validation (-32602 vs -32601)", async () => {
+    using stream = createLineProsMcpStream({ capacity: 16 });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req) => stream.handleRequest(req),
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+    try {
+      const init = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1.0.0" },
+          },
+        }),
+      });
+      const sid = init.headers.get("mcp-session-id")!;
+      const callTool = async (id: number, params: unknown) => {
+        const res = await fetch(`${base}/mcp`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-session-id": sid,
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id,
+            method: "tools/call",
+            params,
+          }),
+        });
+        return {
+          status: res.status,
+          body: (await res.json()) as {
+            error?: { code: number; message: string };
+            result?: { isError: boolean };
+          },
+        };
+      };
+
+      // Missing / empty / non-string params.name -> 400 / -32602 (not 404 / -32601).
+      for (const badParams of [
+        undefined,
+        {},
+        { name: "" },
+        { name: "   " },
+        { name: 42 },
+      ]) {
+        const res = await callTool(2, badParams);
+        expect(res.status).toBe(400);
+        expect(res.body.error?.code).toBe(-32602);
+      }
+
+      // Well-formed unknown tool name -> 404 / -32601.
+      const unknown = await callTool(3, { name: "no_such_tool" });
+      expect(unknown.status).toBe(404);
+      expect(unknown.body.error?.code).toBe(-32601);
+
+      // Non-object arguments -> 400 / -32602.
+      for (const badArgs of [null, [], "str", 123]) {
+        const res = await callTool(4, {
+          name: "tail_bet_history",
+          arguments: badArgs,
+        });
+        expect(res.status).toBe(400);
+        expect(res.body.error?.code).toBe(-32602);
+      }
+
+      // Per-tool invalid argument values -> 400 / -32602 (no silent fallback).
+      for (const [name, args] of [
+        ["tail_bet_history", { format: "csv" }],
+        ["tail_bet_history", { limit: 0 }],
+        ["tail_bet_history", { peek: "yes" }],
+        ["summarize_bet_history", { status: "bogus" }],
+        ["summarize_bet_history", { eventId: -1 }],
+        ["summarize_bet_history", { agent: "   " }],
+        ["summarize_bet_history", { topK: 51 }],
+        ["correlate_syndicate_activity", { minPlayers: 0 }],
+        ["correlate_syndicate_activity", { minRows: 1.5 }],
+        ["correlate_syndicate_activity", { topK: "5" }],
+      ] as const) {
+        const res = await callTool(5, { name, arguments: args });
+        expect(res.status, `${name} ${JSON.stringify(args)}`).toBe(400);
+        expect(res.body.error?.code, `${name} ${JSON.stringify(args)}`).toBe(
+          -32602,
+        );
+      }
+
+      // Valid call with omitted arguments still succeeds.
+      const ok = await callTool(6, { name: "summarize_bet_history" });
+      expect(ok.status).toBe(200);
+      expect(ok.body.result?.isError).toBe(false);
+    } finally {
+      await server.stop(true);
+    }
+  });
 });

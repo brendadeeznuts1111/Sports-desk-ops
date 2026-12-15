@@ -2388,6 +2388,336 @@ function jsonRpcError(
   );
 }
 
+type LineProsToolName =
+  "tail_bet_history" | "summarize_bet_history" | "correlate_syndicate_activity";
+
+type ToolParseResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly message: string };
+
+interface LineProsToolCallResult {
+  readonly isError: false;
+  readonly structuredContent: unknown;
+  readonly content: readonly [{ readonly type: "text"; readonly text: string }];
+}
+
+interface LineProsToolSpec {
+  readonly name: LineProsToolName;
+  readonly title: string;
+  readonly description: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly annotations: {
+    readonly readOnlyHint: boolean;
+    readonly destructiveHint: boolean;
+    readonly idempotentHint: boolean;
+    readonly openWorldHint: boolean;
+  };
+  readonly call: (
+    ring: BetHistoryRing,
+    cursor: ClientCursor,
+    args: Record<string, unknown>,
+  ) => ToolParseResult<LineProsToolCallResult>;
+}
+
+/** Validate `params.name` independently from tool lookup and argument validation. */
+function parseToolName(
+  params: Record<string, unknown> | undefined,
+): ToolParseResult<string> {
+  const raw = params?.["name"];
+  if (typeof raw !== "string" || raw.trim() === "") {
+    return {
+      ok: false,
+      message: 'Invalid params: tools/call requires a non-empty string "name"',
+    };
+  }
+  return { ok: true, value: raw };
+}
+
+/** Validate `params.arguments` is omitted or a non-null plain object. */
+function parseToolArgumentsObject(
+  params: Record<string, unknown> | undefined,
+): ToolParseResult<Record<string, unknown>> {
+  const raw = params?.["arguments"];
+  if (raw === undefined) return { ok: true, value: {} };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return {
+      ok: false,
+      message: 'Invalid params: tools/call "arguments" must be a JSON object',
+    };
+  }
+  return { ok: true, value: raw as Record<string, unknown> };
+}
+
+function parseOptionalInt(
+  args: Record<string, unknown>,
+  key: string,
+  min: number,
+  max?: number,
+): ToolParseResult<number | undefined> {
+  const raw = args[key];
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw < min ||
+    (max !== undefined && raw > max)
+  ) {
+    const range = max !== undefined ? `${min}..${max}` : `>= ${min}`;
+    return {
+      ok: false,
+      message: `Invalid params: "${key}" must be an integer (${range})`,
+    };
+  }
+  return { ok: true, value: raw };
+}
+
+function parseTailArgs(args: Record<string, unknown>): ToolParseResult<{
+  readonly format: BetHistoryFormat;
+  readonly limit: number | undefined;
+  readonly peek: boolean;
+}> {
+  const rawFormat = args["format"];
+  if (
+    rawFormat !== undefined &&
+    rawFormat !== "tsv" &&
+    rawFormat !== "ndjson"
+  ) {
+    return {
+      ok: false,
+      message: 'Invalid params: "format" must be "tsv" or "ndjson"',
+    };
+  }
+  const limit = parseOptionalInt(args, "limit", 1);
+  if (!limit.ok) return limit;
+  const rawPeek = args["peek"];
+  if (rawPeek !== undefined && typeof rawPeek !== "boolean") {
+    return {
+      ok: false,
+      message: 'Invalid params: "peek" must be a boolean',
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      format: rawFormat ?? "tsv",
+      limit: limit.value,
+      peek: rawPeek ?? false,
+    },
+  };
+}
+
+function parseSummarizeArgs(args: Record<string, unknown>): ToolParseResult<{
+  readonly status?: BetStatusLabel;
+  readonly eventId?: number;
+  readonly agent?: string;
+  readonly topK?: number;
+}> {
+  const rawStatus = args["status"];
+  if (
+    rawStatus !== undefined &&
+    (typeof rawStatus !== "string" ||
+      !(BET_STATUS_VALUES as readonly string[]).includes(rawStatus))
+  ) {
+    return {
+      ok: false,
+      message: `Invalid params: "status" must be one of ${BET_STATUS_VALUES.join(", ")}`,
+    };
+  }
+  const eventId = parseOptionalInt(args, "eventId", 0);
+  if (!eventId.ok) return eventId;
+  const rawAgent = args["agent"];
+  if (
+    rawAgent !== undefined &&
+    (typeof rawAgent !== "string" || rawAgent.trim() === "")
+  ) {
+    return {
+      ok: false,
+      message: 'Invalid params: "agent" must be a non-empty string',
+    };
+  }
+  const topK = parseOptionalInt(args, "topK", 1, 50);
+  if (!topK.ok) return topK;
+  return {
+    ok: true,
+    value: {
+      ...(rawStatus === undefined
+        ? {}
+        : { status: rawStatus as BetStatusLabel }),
+      ...(eventId.value === undefined ? {} : { eventId: eventId.value }),
+      ...(rawAgent === undefined ? {} : { agent: rawAgent }),
+      ...(topK.value === undefined ? {} : { topK: topK.value }),
+    },
+  };
+}
+
+function parseCorrelateArgs(args: Record<string, unknown>): ToolParseResult<{
+  readonly minPlayers?: number;
+  readonly minRows?: number;
+  readonly eventId?: number;
+  readonly topK?: number;
+}> {
+  const minPlayers = parseOptionalInt(args, "minPlayers", 1);
+  if (!minPlayers.ok) return minPlayers;
+  const minRows = parseOptionalInt(args, "minRows", 1);
+  if (!minRows.ok) return minRows;
+  const eventId = parseOptionalInt(args, "eventId", 0);
+  if (!eventId.ok) return eventId;
+  const topK = parseOptionalInt(args, "topK", 1, 50);
+  if (!topK.ok) return topK;
+  return {
+    ok: true,
+    value: {
+      ...(minPlayers.value === undefined
+        ? {}
+        : { minPlayers: minPlayers.value }),
+      ...(minRows.value === undefined ? {} : { minRows: minRows.value }),
+      ...(eventId.value === undefined ? {} : { eventId: eventId.value }),
+      ...(topK.value === undefined ? {} : { topK: topK.value }),
+    },
+  };
+}
+
+const LINEPROS_TOOL_REGISTRY: readonly LineProsToolSpec[] = [
+  {
+    name: "tail_bet_history",
+    title: "Tail Buckeye 2 Bet History",
+    description:
+      "Read incremental bet-history deltas since this MCP session's last cursor (supports TSV or NDJSON).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        format: { type: "string", enum: ["tsv", "ndjson"] },
+        limit: { type: "integer", minimum: 1 },
+        peek: { type: "boolean" },
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    call(ring, cursor, rawArgs) {
+      const parsed = parseTailArgs(rawArgs);
+      if (!parsed.ok) return parsed;
+      const { format, limit, peek } = parsed.value;
+      const { nextSeq, count, text } = ring.readSince(
+        cursor.lastSeq,
+        format,
+        limit,
+      );
+      if (!peek) {
+        cursor.lastSeq = nextSeq;
+      }
+      return {
+        ok: true,
+        value: {
+          isError: false,
+          structuredContent: {
+            uri:
+              format === "ndjson"
+                ? LINEPROS_STREAM_NDJSON_URI
+                : LINEPROS_STREAM_URI,
+            format,
+            count,
+            nextSeq,
+            updates: ring.stats().updates,
+            text,
+          },
+          content: [{ type: "text", text }],
+        },
+      };
+    },
+  },
+  {
+    name: "summarize_bet_history",
+    title: "Summarize Buckeye 2 Bet History",
+    description:
+      "Zero-collection TypedArray rollup over BetHistoryRing returning leg-grain and ticket-grain (betGroup-deduped) cash/free-play risk, single-leg To win/Result (null compounded multi-leg payout), half_win/half_lose status breakdown, and top Event Id / Agent exposures.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        status: {
+          type: "string",
+          enum: [
+            "pending",
+            "win",
+            "lose",
+            "cancel",
+            "push",
+            "half_win",
+            "half_lose",
+          ],
+        },
+        eventId: { type: "integer", minimum: 0 },
+        agent: { type: "string", minLength: 1 },
+        topK: { type: "integer", minimum: 1, maximum: 50 },
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    call(ring, _cursor, rawArgs) {
+      const parsed = parseSummarizeArgs(rawArgs);
+      if (!parsed.ok) return parsed;
+      const summary = ring.summarize(parsed.value);
+      return {
+        ok: true,
+        value: {
+          isError: false,
+          structuredContent: summary,
+          content: [{ type: "text", text: JSON.stringify(summary) }],
+        },
+      };
+    },
+  },
+  {
+    name: "correlate_syndicate_activity",
+    title: "Correlate Masked Shared-IP Activity",
+    description:
+      "Zero-collection TypedArray rollup over masked IP prefix-hash buckets (/24#hash or /48#hash) flagging shared IPs across distinct Player/Agent logins. Zero raw IP storage or output.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        minPlayers: { type: "integer", minimum: 1 },
+        minRows: { type: "integer", minimum: 1 },
+        eventId: { type: "integer", minimum: 0 },
+        topK: { type: "integer", minimum: 1, maximum: 50 },
+      },
+    },
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    call(ring, _cursor, rawArgs) {
+      const parsed = parseCorrelateArgs(rawArgs);
+      if (!parsed.ok) return parsed;
+      const report = ring.correlateSyndicateActivity(parsed.value);
+      return {
+        ok: true,
+        value: {
+          isError: false,
+          structuredContent: report,
+          content: [{ type: "text", text: JSON.stringify(report) }],
+        },
+      };
+    },
+  },
+];
+
+const LINEPROS_TOOL_BY_NAME: ReadonlyMap<string, LineProsToolSpec> = new Map(
+  LINEPROS_TOOL_REGISTRY.map((spec) => [spec.name, spec]),
+);
+
+function resolveLineProsTool(name: string): LineProsToolSpec | undefined {
+  return LINEPROS_TOOL_BY_NAME.get(name);
+}
+
 type BodyReadResult =
   | { readonly ok: true; readonly text: string }
   | { readonly ok: false; readonly reason: "too_large" };
@@ -2784,206 +3114,43 @@ export function createLineProsMcpStream(
         jsonrpc: "2.0",
         id,
         result: {
-          tools: [
-            {
-              name: "tail_bet_history",
-              title: "Tail Buckeye 2 Bet History",
-              description:
-                "Read incremental bet-history deltas since this MCP session's last cursor (supports TSV or NDJSON).",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  format: { type: "string", enum: ["tsv", "ndjson"] },
-                  limit: { type: "integer", minimum: 1 },
-                  peek: { type: "boolean" },
-                },
-              },
-              annotations: {
-                readOnlyHint: true,
-                destructiveHint: false,
-                idempotentHint: false,
-                openWorldHint: false,
-              },
-            },
-            {
-              name: "summarize_bet_history",
-              title: "Summarize Buckeye 2 Bet History",
-              description:
-                "Zero-collection TypedArray rollup over BetHistoryRing returning leg-grain and ticket-grain (betGroup-deduped) cash/free-play risk, single-leg To win/Result (null compounded multi-leg payout), half_win/half_lose status breakdown, and top Event Id / Agent exposures.",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  status: {
-                    type: "string",
-                    enum: [
-                      "pending",
-                      "win",
-                      "lose",
-                      "cancel",
-                      "push",
-                      "half_win",
-                      "half_lose",
-                    ],
-                  },
-                  eventId: { type: "integer", minimum: 0 },
-                  agent: { type: "string", minLength: 1 },
-                  topK: { type: "integer", minimum: 1, maximum: 50 },
-                },
-              },
-              annotations: {
-                readOnlyHint: true,
-                destructiveHint: false,
-                idempotentHint: true,
-                openWorldHint: false,
-              },
-            },
-            {
-              name: "correlate_syndicate_activity",
-              title: "Correlate Masked Shared-IP Activity",
-              description:
-                "Zero-collection TypedArray rollup over masked IP prefix-hash buckets (/24#hash or /48#hash) flagging shared IPs across distinct Player/Agent logins. Zero raw IP storage or output.",
-              inputSchema: {
-                type: "object",
-                properties: {
-                  minPlayers: { type: "integer", minimum: 1 },
-                  minRows: { type: "integer", minimum: 1 },
-                  eventId: { type: "integer", minimum: 0 },
-                  topK: { type: "integer", minimum: 1, maximum: 50 },
-                },
-              },
-              annotations: {
-                readOnlyHint: true,
-                destructiveHint: false,
-                idempotentHint: true,
-                openWorldHint: false,
-              },
-            },
-          ],
+          tools: LINEPROS_TOOL_REGISTRY.map(
+            ({ name, title, description, inputSchema, annotations }) => ({
+              name,
+              title,
+              description,
+              inputSchema,
+              annotations,
+            }),
+          ),
         },
       });
     }
 
     if (method === "tools/call") {
-      const toolName =
-        typeof body.params?.["name"] === "string" ? body.params["name"] : "";
-      const args =
-        typeof body.params?.["arguments"] === "object" &&
-        body.params["arguments"] !== null &&
-        !Array.isArray(body.params["arguments"])
-          ? (body.params["arguments"] as Record<string, unknown>)
-          : {};
-      if (toolName === "correlate_syndicate_activity") {
-        const minPlayersArg =
-          typeof args["minPlayers"] === "number" &&
-          Number.isInteger(args["minPlayers"])
-            ? args["minPlayers"]
-            : undefined;
-        const minRowsArg =
-          typeof args["minRows"] === "number" &&
-          Number.isInteger(args["minRows"])
-            ? args["minRows"]
-            : undefined;
-        const eventIdArg =
-          typeof args["eventId"] === "number" &&
-          Number.isInteger(args["eventId"]) &&
-          args["eventId"] >= 0
-            ? args["eventId"]
-            : undefined;
-        const topKArg =
-          typeof args["topK"] === "number" && Number.isInteger(args["topK"])
-            ? args["topK"]
-            : undefined;
-        const report = ring.correlateSyndicateActivity({
-          ...(minPlayersArg === undefined ? {} : { minPlayers: minPlayersArg }),
-          ...(minRowsArg === undefined ? {} : { minRows: minRowsArg }),
-          ...(eventIdArg === undefined ? {} : { eventId: eventIdArg }),
-          ...(topKArg === undefined ? {} : { topK: topKArg }),
-        });
-        return Response.json({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: false,
-            structuredContent: report,
-            content: [{ type: "text", text: JSON.stringify(report) }],
-          },
-        });
+      // 1. Validate tool name shape (-32602), separate from unknown-tool lookup (-32601) and call.
+      const toolName = parseToolName(body.params);
+      if (!toolName.ok) {
+        return jsonRpcError(400, -32602, toolName.message, id);
       }
-      if (toolName === "summarize_bet_history") {
-        const statusArg =
-          typeof args["status"] === "string" &&
-          (BET_STATUS_VALUES as readonly string[]).includes(args["status"])
-            ? (args["status"] as BetStatusLabel)
-            : undefined;
-        const eventIdArg =
-          typeof args["eventId"] === "number" &&
-          Number.isInteger(args["eventId"]) &&
-          args["eventId"] >= 0
-            ? args["eventId"]
-            : undefined;
-        const agentArg =
-          typeof args["agent"] === "string" && args["agent"].trim() !== ""
-            ? args["agent"]
-            : undefined;
-        const topKArg =
-          typeof args["topK"] === "number" && Number.isInteger(args["topK"])
-            ? args["topK"]
-            : undefined;
-        const summary = ring.summarize({
-          ...(statusArg === undefined ? {} : { status: statusArg }),
-          ...(eventIdArg === undefined ? {} : { eventId: eventIdArg }),
-          ...(agentArg === undefined ? {} : { agent: agentArg }),
-          ...(topKArg === undefined ? {} : { topK: topKArg }),
-        });
-        return Response.json({
-          jsonrpc: "2.0",
-          id,
-          result: {
-            isError: false,
-            structuredContent: summary,
-            content: [{ type: "text", text: JSON.stringify(summary) }],
-          },
-        });
+      // 2. Resolve registered tool by name.
+      const spec = resolveLineProsTool(toolName.value);
+      if (spec === undefined) {
+        return jsonRpcError(404, -32601, `Unknown tool: ${toolName.value}`, id);
       }
-      if (toolName !== "tail_bet_history") {
-        return jsonRpcError(404, -32601, `Unknown tool: ${toolName}`, id);
+      // 3. Validate arguments object and execute tool call strictly (-32602 on schema mismatch).
+      const args = parseToolArgumentsObject(body.params);
+      if (!args.ok) {
+        return jsonRpcError(400, -32602, args.message, id);
       }
-      const format: BetHistoryFormat =
-        args["format"] === "ndjson" ? "ndjson" : "tsv";
-      const limit =
-        typeof args["limit"] === "number" &&
-        Number.isInteger(args["limit"]) &&
-        args["limit"] > 0
-          ? args["limit"]
-          : undefined;
-      const peek = args["peek"] === true;
-      const { nextSeq, count, text } = ring.readSince(
-        cursor.lastSeq,
-        format,
-        limit,
-      );
-      if (!peek) {
-        cursor.lastSeq = nextSeq;
+      const outcome = spec.call(ring, cursor, args.value);
+      if (!outcome.ok) {
+        return jsonRpcError(400, -32602, outcome.message, id);
       }
-      const structuredContent = {
-        uri:
-          format === "ndjson"
-            ? LINEPROS_STREAM_NDJSON_URI
-            : LINEPROS_STREAM_URI,
-        format,
-        count,
-        nextSeq,
-        updates: ring.stats().updates,
-        text,
-      };
       return Response.json({
         jsonrpc: "2.0",
         id,
-        result: {
-          isError: false,
-          structuredContent,
-          content: [{ type: "text", text }],
-        },
+        result: outcome.value,
       });
     }
 
