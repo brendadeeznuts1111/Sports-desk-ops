@@ -35,7 +35,10 @@ describe("bun x catalog documentation", () => {
       "sportsdesk",
     );
     expect(
-      findMatchingScript({ cli: "bun run cli/sportsdesk_cli.ts" }, "cli/sportsdesk_cli.ts"),
+      findMatchingScript(
+        { cli: "bun run cli/sportsdesk_cli.ts" },
+        "cli/sportsdesk_cli.ts",
+      ),
     ).toBe("cli");
   });
 
