@@ -250,23 +250,13 @@ describe("BunFile, FileSink, and Bun.write contracts", () => {
       "image/png",
     );
 
-    // Data-loss trap (1.4.5 & 1.4.6-canary.1 on macOS): Bun.write(same, same) returns 14 and
-    // truncates to "". On Linux the same 1.4.5 build returns 0 — record what the file holds so
-    // the platform expectation can be pinned exactly.
+    // Data-loss trap on both platforms: Bun.write(same, same) truncates the file to "". The
+    // returned byte count is platform-specific on 1.4.5: macOS resolves 14, Linux resolves 0.
     const selfPath = join(dir, "self.txt");
     await Bun.write(selfPath, "keep-me-intact");
     const selfBytes = await Bun.write(Bun.file(selfPath), Bun.file(selfPath));
-    const selfText = await Bun.file(selfPath).text();
-    console.log(
-      "SELFCOPY-DIAG",
-      JSON.stringify({ platform: process.platform, selfBytes, selfText }),
-    );
-    if (process.platform === "linux") {
-      expect(selfBytes).toBe(0);
-    } else {
-      expect(selfBytes).toBe(14);
-      expect(selfText).toBe("");
-    }
+    expect(selfBytes).toBe(process.platform === "linux" ? 0 : 14);
+    expect(await Bun.file(selfPath).text()).toBe("");
 
     // Already-consumed Response rejects; empty 204 writes 0 bytes.
     const consumed = new Response("once");
@@ -351,7 +341,10 @@ describe("BunFile, FileSink, and Bun.write contracts", () => {
     expect(isSameFileInode(orig, hard)).toBe(true);
     expect(isSameFileInode(orig, sym)).toBe(true);
     expect(isSameFileInode(orig, join(dir, "missing.txt"))).toBe(false);
-    expect(await Bun.write(Bun.file(hard), Bun.file(orig))).toBe(21);
+    // Linux resolves 0 for the same-inode copy; macOS resolves the file size (21).
+    expect(await Bun.write(Bun.file(hard), Bun.file(orig))).toBe(
+      process.platform === "linux" ? 0 : 21,
+    );
     expect(await Bun.file(orig).text()).toBe("");
     expect(await Bun.file(hard).text()).toBe("");
   });
