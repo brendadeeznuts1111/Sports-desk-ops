@@ -265,6 +265,7 @@ export function syncTestTimings(
           try {
             ms = ns.Instant.from(literal).epochMilliseconds;
           } catch {
+            // ignore: unparseable Temporal literal is skipped during salvage ingestion
             continue;
           }
           if (isValidDuration(ms))
