@@ -267,6 +267,7 @@ export function matchBridgeWsEndpoint(rawUrl: string): BridgeWsEndpoint | null {
   try {
     url = assertRemoteBridgeWsUrl(rawUrl);
   } catch {
+    // ignore: a non-matching or invalid bridge URL classifies as null for the caller to reject
     return null;
   }
   const sanitizedUrl = sanitizeWsUrl(url.href);
