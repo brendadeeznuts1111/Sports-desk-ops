@@ -7,7 +7,6 @@ import {
   deskHealthIssueRows,
   deskHealthPanelRows,
   parseDeskDoctorArgs,
-  printDeskHealthTable,
   renderDeskHealthReport,
   renderDeskHealthToml,
 } from "../scripts/desk_doctor.ts";

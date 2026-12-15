@@ -224,10 +224,10 @@ export const BUN_SHAPES: readonly BunShape[] = [
     subsystem: "process",
     heading: "Bun.nanoseconds",
     evidence: [
+      "test:lib/bun_cron.test.ts",
       "test:tests/bun_benchmarking.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_test_patterns.test.ts",
-      "test:tests/dashboard_backend_workspace.test.ts",
     ],
   },
   {
