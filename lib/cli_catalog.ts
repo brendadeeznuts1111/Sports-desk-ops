@@ -47,6 +47,11 @@ export async function requiredCliBins(
   return Object.keys((await readRootCliManifest(root)).bins).sort();
 }
 
+/** Strip a `bun [--env-file ...]*` prefix so the command can be compared literally. */
+function normalizeBunInvocation(cmd: string): string {
+  return cmd.replace(/^bun\s+(?:--env-file(?:=|\s+)\S+\s+)*/, "bun ");
+}
+
 /** Match a `bin` target to the script that invokes it, preferring an exact invocation. */
 export function findMatchingScript(
   scripts: Readonly<Record<string, string>>,
@@ -56,9 +61,10 @@ export function findMatchingScript(
   let fallback: string | null = null;
   for (const [name, cmd] of Object.entries(scripts)) {
     const trimmed = cmd.trim();
+    const normalizedCmd = normalizeBunInvocation(trimmed);
     if (
-      trimmed === `bun run ${normalized}` ||
-      trimmed === `bun ${normalized}` ||
+      normalizedCmd === `bun run ${normalized}` ||
+      normalizedCmd === `bun ${normalized}` ||
       trimmed === `./${normalized}`
     ) {
       return name;

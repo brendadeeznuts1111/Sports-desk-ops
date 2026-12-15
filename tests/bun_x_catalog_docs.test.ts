@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
+  findMatchingScript,
   readCliCatalog,
   renderCliReadmeCatalog,
   requiredCliBins,
@@ -21,6 +22,23 @@ const ROOT = join(import.meta.dir, "..");
 // @bun-behavior: bun-x-catalog
 
 describe("bun x catalog documentation", () => {
+  test("findMatchingScript prefers the exact script over a fallback with an --env-file envelope", () => {
+    // #893 layered .env via `bun --env-file=... run <target>`; the older `cli` script also
+    // invokes the same target, so the fallback would otherwise win and the README row flip
+    // from `bun run sportsdesk` to `bun run cli`.
+    const scripts = {
+      sportsdesk:
+        "bun --env-file=.env --env-file=.env.local run cli/sportsdesk_cli.ts",
+      cli: "bun run cli/sportsdesk_cli.ts",
+    };
+    expect(findMatchingScript(scripts, "cli/sportsdesk_cli.ts")).toBe(
+      "sportsdesk",
+    );
+    expect(
+      findMatchingScript({ cli: "bun run cli/sportsdesk_cli.ts" }, "cli/sportsdesk_cli.ts"),
+    ).toBe("cli");
+  });
+
   test("cli/README.md catalog matches the generator output", async () => {
     const current = await Bun.file(join(ROOT, "cli/README.md")).text();
     expect(await renderCliReadmeCatalog(ROOT, current)).toBe(current);
