@@ -477,6 +477,28 @@ Reference: [`bun.sh/#:~:text=Formats,40+%20utilities`](https://bun.sh/#:~:text=F
 | Zstd, Binary & Stream helpers           | `zstdCompressSync`/`zstdCompress`, `concatArrayBuffers`, `ArrayBufferSink`, `readableStreamTo*`, `readableStreamToFormData` | Zstd roundtrips losslessly; `readableStreamToFormData(stream, boundary)` expects raw boundary token (full `Content-Type` header throws `boundary is too long`), omitting parses URL-encoded |
 | URL, Cookies & Timing                   | `pathToFileURL`/`fileURLToPath`, `Cookie`/`CookieMap`, `nanoseconds()`, `hash.crc32`                                        | Spaces percent-encode and roundtrip cleanly; `Cookie`/`CookieMap` parse & serialize flags; `nanoseconds()` is monotonic numeric                                                             |
 
+### Bun 1.4 release-note claims re-measured on 1.4.5
+
+Contract test: `tests/bun_v140_primitives.test.ts` ("Bun 1.4 release-note claims").
+
+- **JSONL BOM:** a UTF-8 BOM is skipped only for `Uint8Array` input (`Bun.JSONL.parse(bytes)` /
+  `parseChunk(bytes)` accept the `EF BB BF` prefix). A JS string starting with U+FEFF is not a
+  BOM to the parser: `Bun.JSONL.parse("\uFEFF{...}")` throws `SyntaxError: Failed to parse JSONL`,
+  and `parseChunk` returns `{ values: [], read: 0, done: false, error: SyntaxError }`.
+- **TOML date snippet:** `Bun.TOML.parse("released = 2026-08-10T12:00:00Z")` yields a
+  `Temporal.Instant`, not a JS string; `String(released) === "2026-08-10T12:00:00Z"`.
+- **XML `compact: false`** returns `{ name, attributes, children }` nodes; the compact example
+  yields `{ order: { "@id": "A1", item: ["Tea", "Mug"], paid: "" } }`.
+- **PQC limits:** `crypto.subtle.generateKey("ML-KEM-512", ...)` rejects `NotSupportedError:
+Unrecognized algorithm name`; `node:crypto.generateKeyPairSync("ml-kem-512")` and
+  `("slh-dsa-128f")` throw `ERR_INVALID_ARG_VALUE` (must be a supported key type);
+  `node:crypto.encapsulate` is `undefined`.
+- **`textStream()`:** an in-memory string body emits one string chunk; invalid bytes become U+FFFD
+  (`[0xff, 0x41]` → `"�A"`). The BOM-strip and split multi-byte reassembly cases are in the
+  primitives test.
+- **`memoryPressure`:** adding a listener does not keep the event loop alive (a subprocess with a
+  listener exits 0). The docs' >4 GB JSONL guard was not measured (needs a >4 GiB input).
+
 <!-- bun-behavior: bun-test-api -->
 
 ## `bun:test` API surface (measured 2026-11-18)
