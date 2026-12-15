@@ -191,12 +191,17 @@ export interface ParsedWsOpenError {
   readonly message: string;
 }
 
+/** Shape a WebSocket error listener sees (a DOM `Event`, or the mock event a feed passes). */
+export interface WsErrorEventLike {
+  readonly message?: unknown;
+  readonly error?: unknown;
+}
+
 /** Extracts sanitized, length-capped `code` and `message` from a WebSocket error event. */
-export function parseWsOpenError(event: Event): ParsedWsOpenError {
-  const errEvent = event as {
-    readonly message?: unknown;
-    readonly error?: unknown;
-  };
+export function parseWsOpenError(
+  event: Event | WsErrorEventLike,
+): ParsedWsOpenError {
+  const errEvent = event as WsErrorEventLike;
   const errObj = errEvent.error as { readonly code?: unknown } | undefined;
   const rawCode =
     typeof errObj?.code === "string" && errObj.code.length > 0

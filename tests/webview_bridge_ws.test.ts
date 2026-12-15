@@ -300,8 +300,8 @@ describe("daemon hub relays the blob gateway's bridge frames", () => {
   afterAll(() => {
     browser?.close();
     stopBridgeHub();
-    hub?.stop(true);
-    gateway?.stop(true);
+    void hub?.stop(true);
+    void gateway?.stop(true);
     setEnv("SPORTSDESK_ADMIN_TOKEN", saved.admin);
     setEnv("BLOB_API_TOKEN", saved.blobToken);
     setEnv("BLOB_GATEWAY_URL", saved.gatewayUrl);
@@ -728,8 +728,8 @@ describe("daemon hub relay error redaction and gateway scheme guard", () => {
     } finally {
       browser?.close();
       stopBridgeHub();
-      hub.stop(true);
-      rejectingGateway.stop(true);
+      void hub.stop(true);
+      void rejectingGateway.stop(true);
       warnSpy.mockRestore();
     }
   }, 15_000);
@@ -769,7 +769,7 @@ describe("daemon hub relay error redaction and gateway scheme guard", () => {
     } finally {
       browser?.close();
       stopBridgeHub();
-      hub.stop(true);
+      void hub.stop(true);
       warnSpy.mockRestore();
     }
   }, 15_000);

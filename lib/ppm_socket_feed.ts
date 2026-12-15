@@ -459,7 +459,7 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
 
   socket.addEventListener("error", (event) => {
     if (machine.kind === "closed") return;
-    const { code, message } = parseWsOpenError(event as unknown as Event);
+    const { code, message } = parseWsOpenError(event);
     const detail =
       code !== undefined && message.length > 0
         ? `socket error (${code}): ${message}`

@@ -260,7 +260,9 @@ describe("Bun v1.4.4 PM gaps (hermetic mock registry)", () => {
         }
       },
     });
-    stops.push(() => registry.stop(true));
+    stops.push(() => {
+      void registry.stop(true);
+    });
 
     const regUrl = `http://127.0.0.1:${registry.port}`;
     const root = mkScratch("bun-pm-v144-gaps-");
@@ -751,7 +753,9 @@ describe("Bun v1.4.4 PM gaps (hermetic mock registry)", () => {
         }
       },
     });
-    stops.push(() => registry.stop(true));
+    stops.push(() => {
+      void registry.stop(true);
+    });
 
     const regUrl = `http://127.0.0.1:${registry.port}`;
     const root = mkScratch("bun-pm-v144-deep-");
@@ -1274,7 +1278,9 @@ module.exports = { scanner: { version: "1", async scan({ packages }) {
         return new Response("not found", { status: 404 });
       },
     });
-    stops.push(() => reg.stop(true));
+    stops.push(() => {
+      void reg.stop(true);
+    });
 
     const regUrl = `http://127.0.0.1:${reg.port}`;
     const cacheDir = join(root, "cache");
@@ -1760,7 +1766,9 @@ module.exports = { scanner: { version: "1", async scan({ packages }) {
         return new Response("not found", { status: 404 });
       },
     });
-    stops.push(() => reg.stop(true));
+    stops.push(() => {
+      void reg.stop(true);
+    });
 
     const regUrl = `http://127.0.0.1:${reg.port}`;
     const cacheDir = join(root, "cache");
