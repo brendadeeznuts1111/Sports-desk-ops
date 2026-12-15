@@ -22,6 +22,12 @@
  * frame.
  */
 
+import {
+  assertRemoteBridgeWsUrl,
+  parseWsOpenError,
+  sanitizeWsText,
+} from "./ws_backpressure.ts";
+
 export interface PpmFrame {
   readonly isDiff: boolean;
   /**
@@ -96,6 +102,7 @@ export interface PpmSocketLike {
     type: string,
     handler: (event: {
       data?: unknown;
+      message?: unknown;
       error?: { code?: unknown } | undefined;
     }) => void,
   ): void;
@@ -340,7 +347,8 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
   const url = resolvePpmFeedUrl(options);
   const factory =
     options.socketFactory ??
-    ((target: string) => new WebSocket(target) as PpmSocketLike);
+    ((target: string) =>
+      new WebSocket(assertRemoteBridgeWsUrl(target)) as PpmSocketLike);
   const report = (error: Error): void => options.onError?.(error);
 
   const machine = createStateMachine<PpmHandshakeSnapshot>({
@@ -353,7 +361,14 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
     socket = factory(url);
   } catch (error) {
     machine.transition({ kind: "closed" }, "connect_failed");
-    report(new PpmFeedError(`connect failed: ${(error as Error).message}`));
+    const detail = sanitizeWsText(
+      error instanceof Error ? error.message : String(error),
+    );
+    report(
+      new PpmFeedError(
+        detail.length > 0 ? `connect failed: ${detail}` : "connect failed",
+      ),
+    );
     return {
       get state() {
         return machine.kind;
@@ -367,7 +382,14 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
     try {
       socket.send(data);
     } catch (error) {
-      report(new PpmFeedError(`send failed: ${(error as Error).message}`));
+      const detail = sanitizeWsText(
+        error instanceof Error ? error.message : String(error),
+      );
+      report(
+        new PpmFeedError(
+          detail.length > 0 ? `send failed: ${detail}` : "send failed",
+        ),
+      );
     }
   };
 
@@ -437,14 +459,16 @@ export function connectPpmFeed(options: PpmSocketFeedOptions): PpmFeedHandle {
 
   socket.addEventListener("error", (event) => {
     if (machine.kind === "closed") return;
-    const code = event.error?.code;
-    const typed = typeof code === "string" ? code : undefined;
-    report(
-      new PpmFeedError(
-        typed === undefined ? "socket error" : `socket error: ${typed}`,
-        typed,
-      ),
-    );
+    const { code, message } = parseWsOpenError(event);
+    const detail =
+      code !== undefined && message.length > 0
+        ? `socket error (${code}): ${message}`
+        : code !== undefined
+          ? `socket error: ${code}`
+          : message.length > 0
+            ? `socket error: ${message}`
+            : "socket error";
+    report(new PpmFeedError(detail, code));
   });
 
   return {

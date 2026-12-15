@@ -9,7 +9,7 @@
  */
 
 import { Glob } from "bun";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sha256Hex } from "../lib/shared_primitives.ts";
@@ -28,6 +28,19 @@ export const ROOT_DOCS_FILES = [
   "openapi.json",
   "api-reference.md",
 ] as const;
+
+/** True when two existing paths reference the same inode (catches hardlinks, symlinks, and APFS case aliases). */
+export function isSameFileInode(srcPath: string, destPath: string): boolean {
+  const srcStat = statSync(srcPath, { bigint: true, throwIfNoEntry: false });
+  const destStat = statSync(destPath, { bigint: true, throwIfNoEntry: false });
+  return (
+    srcStat !== undefined &&
+    destStat !== undefined &&
+    srcStat.ino !== 0n &&
+    srcStat.dev === destStat.dev &&
+    srcStat.ino === destStat.ino
+  );
+}
 
 export interface StagedFileEntry {
   readonly source: string;
@@ -88,12 +101,18 @@ export async function stageDist(
 
   const staged = await Promise.all(
     pairs.map(async ({ source, dest }): Promise<StagedFileEntry> => {
-      const srcFile = Bun.file(join(root, source));
+      const srcPath = join(root, source);
+      const destPath = join(root, dest);
+      const srcFile = Bun.file(srcPath);
       if (!(await srcFile.exists())) {
         throw new Error(`[stage_dist] Missing required source file: ${source}`);
       }
-      const destFile = Bun.file(join(root, dest));
-      await Bun.write(destFile, srcFile);
+      const destFile = Bun.file(destPath);
+      // Guard against Bun.write(same, same) across equal paths, symlinks, APFS case aliases,
+      // and hardlinks — all of which return the original length while truncating to 0 B.
+      if (!isSameFileInode(srcPath, destPath)) {
+        await Bun.write(destFile, srcFile);
+      }
       const bytes = new Uint8Array(await destFile.arrayBuffer());
       return {
         source,

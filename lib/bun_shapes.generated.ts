@@ -77,8 +77,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_file_blob_contract.test.ts",
+      "test:tests/bun_file_io_contract.test.ts",
       "test:tests/bun_globals_map_summaries.test.ts",
-      "test:tests/bun_module_anchors.test.ts",
     ],
   },
   {
@@ -132,9 +132,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.FileSink (type)",
     evidence: [
       "test:tests/bun_capabilities.test.ts",
+      "test:tests/bun_file_io_contract.test.ts",
       "test:tests/bun_globals_map.test.ts",
       "test:tests/bun_shapes_manifest.test.ts",
-      "test:tests/bun_shapes_types.test-d.ts",
     ],
   },
   {
@@ -387,6 +387,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     status: "declared-only",
     evidence: [
       "test:tests/bun_capabilities.test.ts",
+      "test:tests/bun_file_io_contract.test.ts",
       "test:tests/bun_modules_surface.test.ts",
       "test:tests/subprocess_deadlock.test.ts",
     ],
@@ -399,8 +400,8 @@ export const BUN_SHAPES: readonly BunShape[] = [
     evidence: [
       "test:tests/bun_capabilities.test.ts",
       "test:tests/bun_eval_patterns.test.ts",
+      "test:tests/bun_file_io_contract.test.ts",
       "test:tests/bun_terminal_write_buffer_source.test.ts",
-      "probe:proc.stdio",
     ],
   },
   {
@@ -410,6 +411,7 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.stdout",
     evidence: [
       "test:tests/bun_capabilities.test.ts",
+      "test:tests/bun_file_io_contract.test.ts",
       "test:tests/subprocess_deadlock.test.ts",
       "probe:proc.stdio",
     ],
@@ -798,9 +800,9 @@ export const BUN_SHAPES: readonly BunShape[] = [
     heading: "Bun.YAML",
     evidence: [
       "surface:YAML",
+      "test:tests/bun_fmt_semantics.test.ts",
       "test:tests/bun_formats_and_utilities.test.ts",
       "test:tests/bun_loaders_and_import_attributes.test.ts",
-      "test:tests/bun_module_anchors.test.ts",
     ],
   },
   {

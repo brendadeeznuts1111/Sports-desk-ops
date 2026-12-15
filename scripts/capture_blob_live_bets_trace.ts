@@ -16,6 +16,10 @@ import {
   type BlobStore,
 } from "../services/blob_and_live_bets_server.ts";
 import { decodeWsEventText } from "../src/lib/binary_type.ts";
+import {
+  assertRemoteBridgeWsUrl,
+  formatBridgeWsOpenError,
+} from "../lib/ws_backpressure.ts";
 
 const API_TOKEN = "trace-api-token-not-a-secret";
 const TICKET_SECRET = "trace-ticket-secret-not-a-secret";
@@ -126,10 +130,10 @@ function wsStep(name: string, ticket: string, channel: string): Promise<Step> {
       direction: "send" | "receive" | "close";
       data: string;
     }[] = [];
-    const ws = new WebSocket(`${WS_URL}/ws/live-bets`, [
-      "live-bets.v1",
-      `ticket.${ticket}`,
-    ]);
+    const ws = new WebSocket(
+      assertRemoteBridgeWsUrl(`${WS_URL}/ws/live-bets`),
+      ["live-bets.v1", `ticket.${ticket}`],
+    );
     ws.binaryType = "arraybuffer";
     const timer = setTimeout(() => reject(new Error("ws timeout")), 5000);
     ws.onopen = () => {
@@ -172,9 +176,9 @@ function wsStep(name: string, ticket: string, channel: string): Promise<Step> {
         reject(err instanceof Error ? err : new Error(String(err)));
       });
     };
-    ws.onerror = () => {
+    ws.onerror = (event) => {
       clearTimeout(timer);
-      reject(new Error("ws error"));
+      reject(new Error(formatBridgeWsOpenError(event)));
     };
   });
 }

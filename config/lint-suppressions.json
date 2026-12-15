@@ -632,11 +632,6 @@
       "count": 3
     }
   },
-  "tests/webview_bridge_ws.test.ts": {
-    "typescript/no-floating-promises": {
-      "count": 2
-    }
-  },
   "tests/webview_pii_rejection_audit.test.ts": {
     "typescript/no-floating-promises": {
       "count": 1

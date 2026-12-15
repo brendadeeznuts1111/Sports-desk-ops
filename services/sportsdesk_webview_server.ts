@@ -5306,6 +5306,22 @@ async function connectBridgeRelay(expectedGen: number): Promise<void> {
     if (!bridgeRelayMachine.isCurrent(expectedGen)) return;
 
     const gateway = resolveBlobGatewayUrl();
+    const gatewayParsed = URL.parse(gateway);
+    if (gatewayParsed === null) {
+      console.warn("[bridge] relay gateway url is invalid");
+      scheduleBridgeRelayFrom(expectedGen);
+      return;
+    }
+    if (
+      gatewayParsed.protocol !== "https:" &&
+      gatewayParsed.protocol !== "http:"
+    ) {
+      console.warn(
+        `[bridge] relay gateway url must use http: or https: (got ${gatewayParsed.protocol})`,
+      );
+      scheduleBridgeRelayFrom(expectedGen);
+      return;
+    }
     const token = await resolveBlobApiToken();
     if (!bridgeRelayMachine.isCurrent(expectedGen)) return;
     if (token === "") {
@@ -5417,13 +5433,36 @@ async function connectBridgeRelay(expectedGen: number): Promise<void> {
       snap.hub.publish(kind, raw);
     });
 
-    socket.addEventListener("close", () => {
+    socket.addEventListener("error", (event) => {
       const snap = bridgeRelayMachine.state;
       if (
         (snap.kind !== "connecting_ws" && snap.kind !== "connected") ||
         snap.socket !== socket
       ) {
         return;
+      }
+      // Lazy import keeps line numbers above pinned spec citations stable.
+      void import("../lib/ws_backpressure.ts")
+        .then(({ formatBridgeWsOpenError }) => {
+          console.warn(`[bridge] relay ${formatBridgeWsOpenError(event)}`);
+        })
+        .catch(() => {});
+    });
+
+    socket.addEventListener("close", (event) => {
+      const snap = bridgeRelayMachine.state;
+      if (
+        (snap.kind !== "connecting_ws" && snap.kind !== "connected") ||
+        snap.socket !== socket
+      ) {
+        return;
+      }
+      if (event.code !== 1000) {
+        void import("../lib/ws_backpressure.ts")
+          .then(({ formatBridgeWsCloseError }) => {
+            console.warn(`[bridge] relay ${formatBridgeWsCloseError(event)}`);
+          })
+          .catch(() => {});
       }
       scheduleBridgeRelayFrom(bridgeRelayMachine.generation);
     });

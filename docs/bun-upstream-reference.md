@@ -1189,3 +1189,85 @@ require("node:console").Console`; `console._stdout` / `_stderr` are own, writabl
   `new (require("node:console").Console)(...).table([{ a: { x: 1 } }])` throws
   `TypeError: undefined is not a function`. Recursive logging from a getter (a `Map` subclass
   whose `size` getter logs) terminates.
+
+## `Bun.file`, `Bun.write`, `BunFile`, and `FileSink` (measured 2026-12-14)
+
+Contract test: `tests/bun_file_io_contract.test.ts` (matching results on `1.4.5+a7733435c`
+and direct `1.4.6-canary.1` `e13b16bc7`).
+
+- **Prototype surface:** `BunFile` exposes `19` members (beyond `text`/`stream`/`arrayBuffer`/
+  `json`/`bytes`/`writer`/`exists`/`delete`: `formData`, `image`, `lastModified`, `name`,
+  `slice`, `stat`, `unlink`, `write`, `size`, `type`, `constructor`); `FileSink` exposes `10`
+  (adds `_getFd`, `close`, `sinkId`). `Bun.stdin`, `Bun.stdout`, and `Bun.stderr` all report
+  `size: Infinity`, `type: "application/octet-stream"`, and `name: undefined`.
+- **Missing files, directories & `Bun.write`:** missing files report `size: 0` with
+  extension-inferred `type` and reject `.delete()` with `ENOENT`; directories report
+  `stat().isDirectory() === true` and reject `.text()` / `Bun.write()` with `EISDIR`.
+  `Bun.write` accepts `SharedArrayBuffer`, `URL("file://...")`, `BunFile`, `Response`, and
+  `fd`, creates parent dirs unless `{ createPath: false }` (`ENOENT`), and truncates on
+  overwrite. `BunFile.bytes()` returns an independent copy; `BunFile.formData()` throws
+  `"Invalid encoding"` without a `boundary=` on the MIME type.
+- **Measured traps (both `1.4.5+a7733435c` and `1.4.6-canary.1`):**
+  - `BunFile.slice(-3)` returns `""` (whereas `new Blob(["0123456789"]).slice(-3)` returns
+    `"789"`). `slice(0, 2, "text/plain").type` returns `"text/plain;charset=utf-8"` on `1.4.5`
+    vs `"text/plain"` on `1.4.6-canary.1`.
+  - Calling `file.exists()` or reading `file.lastModified` **before** `await file.unlink()`
+    causes `await file.exists()` on that same `BunFile` handle to return stale `true` after
+    deletion (fresh `Bun.file(path).exists()` and `fs.existsSync(path)` both return `false`).
+  - `Bun.write(fd, "hello-fd")` works at runtime (despite `bun-types@1.4.5` omitting `number`
+    on `Bun.write`'s destination overload) and leaves the shared kernel offset at EOF, so an
+    immediate `Bun.file(fd).text()` returns `""` (a fresh reader fd returns `"hello-fd"`).
+  - `FileSink.end()` returns bytes flushed by `end()` itself (`0` after `flush()`).
+  - `FileSink.end(new Error("abort"))` does not throw or reject and still flushes all buffered
+    bytes to disk (`7` B).
+  - `FileSink.write()` after `await sink.end()` returns boolean `true` (not a `number`) and
+    silently drops the bytes. `sinkId` and `_getFd()` exist at runtime without `FileSink` TS
+    declarations.
+  - **Data-loss trap (`1.4.5` & `1.4.6-canary.1`):** `Bun.write(Bun.file(p), Bun.file(p))`
+    resolves to the original byte length (`14`) while truncating `p` to `""`. The same wipe
+    happens through **hardlinks**, **symlinks**, and **macOS APFS case-insensitive aliases**
+    (`realpathSync` misses hardlinks; `scripts/stage_dist.ts` exports `isSameFileInode()`
+    using `statSync(..., { bigint: true, throwIfNoEntry: false })` `dev`/`ino` equality,
+    reused by `scripts/generate_pipeline_reference_images.ts`).
+  - **Docs contradictions:** default MIME for extensionless/unknown paths is
+    `"application/octet-stream"` (not `"text/plain;charset=utf-8"`), and binary overrides like
+    `{ type: "image/png" }` do not append `;charset=utf-8`; `Bun.write(Bun.stdin, "x")`
+    succeeds (`1`) on a tty/writable fd `0` despite docs calling `Bun.stdin` readonly.
+  - `FileSink.writer({ highWaterMark: 8 })` did not synchronously flush to disk upon exceeding
+    8 bytes (still `0` B until `end()`); `unref()` lets the process exit `0` while flushing
+    buffered bytes (`"hi"`). `Bun.file(p).writer()` overwrites from offset `0` **without
+    truncating** longer existing files (fixed in `lib/f402_hierarchy_redact_log.ts` via
+    `writeFileSync(path, "")`). Consumed `Response` rejects with `"Body already used"`; `204`
+    writes `0` B.
+
+## Package manager & `bun fmt` 1.4.4 gap sweep (measured 2026-12-14)
+
+Contract tests: `tests/bun_pm_v144_gaps_contract.test.ts`, `tests/bun_fmt_semantics.test.ts`
+(hermetic mock registry; matching results on `1.4.5+a7733435c` and direct `1.4.6-canary.1`
+`e13b16bc7`).
+
+- Yarn Berry v6 migrates when `yarn.lock` includes the root workspace entry and registry
+  metadata provides `dist.integrity`, copying `.yarnrc.yml` `catalog:` into
+  `package.json` `workspaces.catalog`; `exec:` entries and unconfigured `.yarnrc.yml`
+  `npmRegistryServer` fail closed with `InvalidYarnBerryLockfile`.
+- `bun publish --recursive --quiet` checks scoped packages via lowercase `GET /@scope%2fname`
+  and skips already-published versions (`200` with `versions[v]`); `--filter "@acme/*"` packs
+  matched public workspaces before publishing, skips `private: true`, and publishes
+  dependencies first.
+- Deprecated packages: `^1.0.0` prefers non-deprecated `1.0.0` over `1.1.0`, bare `bun add`
+  skips deprecated `latest`, explicit pins emit `warn: deprecated`, and transitive
+  deprecations print only under `--verbose`.
+- Isolated peer resolution keeps incompatible peer versions (`4.1.0` and `5.0.0`) side by
+  side; app-declared peers win and emit `warn: incorrect peer dependency` under `--verbose`.
+- Default backoff honors `429` `Retry-After: 1`, whereas `BUN_CONFIG_HTTP_RETRY_BACKOFF=0`
+  bypasses the wait while still retrying `429` and `408`; invalid `Retry-After` falls back
+  cleanly and `BUN_CONFIG_HTTP_RETRY_BACKOFF=100` delays `~100 ms ± 20%`.
+- `bun link`, `bun unlink`, `bun pm cache rm`, `bun pm migrate`, and `bun pm trust` all
+  respect `--dry-run` without mutating disk or running lifecycle scripts.
+- `bun fmt` (`tests/bun_fmt_semantics.test.ts`): `--sort-tailwindcss` leaves classes as-is
+  without `tailwindcss`; `--sort-package-json` preserves `scripts` key order;
+  `bunfig.toml` `[fmt] svelte = false` and Prettier `{}` skip `.svelte` (`exit 2`), while
+  `prettier-plugin-svelte` formats it (`exit 0`); mixed `prettier-plugin-packagejson` +
+  `prettier-plugin-jsdoc` skips all matched files (`exit 2`); `.oxfmtrc.json` nested configs
+  are honored (overridden by `--disable-nested-config`); pragma flags, `--range-start`/
+  `--range-end`, and `--migrate=prettier` refusal (`exit 2`) match documented behavior.

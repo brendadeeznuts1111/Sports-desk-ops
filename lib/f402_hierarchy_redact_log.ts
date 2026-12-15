@@ -2,6 +2,9 @@
  * Redacting capture log lines (File I/O: `Bun.file().writer()`).
  */
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
 import { redactUnknown } from "./f402_hierarchy_redact.ts";
 
 export { redactUnknown };
@@ -15,12 +18,15 @@ function observeSinkResult(result: number | Promise<number>): void {
 }
 
 function captureSink(path: string): Bun.FileSink {
-  if (sink !== null && sinkPath === path) return sink;
-  // `Bun.file(path).writer()` truncates; close the previous sink before switching paths so its
-  // buffered bytes are flushed instead of being abandoned.
+  const resolved = resolve(path);
+  if (sink !== null && sinkPath === resolved) return sink;
+  // Close the previous sink so buffered bytes flush, then truncate explicitly: on Bun 1.4.5+,
+  // `Bun.file(path).writer()` overwrites from offset 0 without truncating longer prior files.
   if (sink !== null) observeSinkResult(sink.end());
-  sink = Bun.file(path).writer();
-  sinkPath = path;
+  mkdirSync(dirname(resolved), { recursive: true });
+  writeFileSync(resolved, "");
+  sink = Bun.file(resolved).writer();
+  sinkPath = resolved;
   return sink;
 }
 

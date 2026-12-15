@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
+  assertRemoteBridgeWsUrl,
+  formatBridgeWsCloseError,
+  formatBridgeWsOpenError,
+  sanitizeWsUrl,
   sendFrameOrClose,
   WS_BACKPRESSURE_LIMIT_BYTES,
   WS_BACKPRESSURE_OPTIONS,
@@ -219,5 +223,121 @@ describe("bridgeWebsocket.error", () => {
     });
     expect(closes).toEqual([{ code: 1011, reason: undefined }]);
     errorSpy.mockRestore();
+  });
+});
+
+describe("shared bridge WebSocket error and URL helpers", () => {
+  test("redacts relay ?ticket= and ANSI-prefixed URL credentials and rejects ws+unix:", () => {
+    const relayError = {
+      message:
+        "WebSocket connection to \x1b[31m'wss://gateway.example/ws/live-bets?ticket=SECRET'\x1b[0m failed: Expected 101 status code: 401",
+      error: { code: "ECONNREFUSED" },
+    } as unknown as Event;
+    expect(formatBridgeWsOpenError(relayError)).toBe(
+      "bridge ws open failed (ECONNREFUSED): WebSocket connection to 'wss://gateway.example/ws/live-bets' failed: Expected 101 status code: 401",
+    );
+    expect(
+      formatBridgeWsCloseError(
+        new CloseEvent("close", {
+          code: 1006,
+          wasClean: false,
+          reason: "drop wss://u:p/s@gw.example/x?ticket=SECRET\n",
+        }),
+      ),
+    ).toBe(
+      "bridge ws closed (code=1006, wasClean=false): drop wss://gw.example/x",
+    );
+    expect(() => assertRemoteBridgeWsUrl("ws+unix:///tmp/sock:/")).toThrow(
+      "ws: or wss:",
+    );
+
+    const bearer = {
+      message: "auth failed Authorization: Bearer eyJhbGciOi.payload.sig",
+      error: null,
+    } as unknown as Event;
+    expect(formatBridgeWsOpenError(bearer)).toBe(
+      "bridge ws open failed: auth failed Authorization: Bearer <redacted>",
+    );
+    const unixMsg = {
+      message: "dial ws+unix:///tmp/secret.sock?token=S:/ws",
+      error: "boom",
+    } as unknown as Event;
+    expect(formatBridgeWsOpenError(unixMsg)).toBe(
+      "bridge ws open failed: dial ws+unix:///tmp/secret.sock",
+    );
+    const ipv6AndC1 = {
+      message: "x \x9b31mwss://[2001:db8::1]:8443/ws?ticket=SECRET\x9b0m y",
+      error: { code: "E".repeat(120) },
+    } as unknown as Event;
+    const formatted = formatBridgeWsOpenError(ipv6AndC1);
+    expect(formatted).toContain(`(${"E".repeat(63)}…):`);
+    expect(formatted).toContain("wss://[2001:db8::1]:8443/ws");
+    expect(formatted).not.toContain("SECRET");
+    const huge = {
+      message: "x".repeat(2_000),
+      error: { code: "EFAIL" },
+    } as unknown as Event;
+    const hugeFormatted = formatBridgeWsOpenError(huge);
+    expect(hugeFormatted.length).toBe(
+      "bridge ws open failed (EFAIL): ".length + 256,
+    );
+    expect(hugeFormatted.endsWith("…")).toBe(true);
+  });
+
+  test("redacts Basic auth, bare query secrets, angle-bracket URLs, secret codes, and preserves surrogate pairs", () => {
+    const basicAndBare = {
+      message:
+        "proxy Authorization: Basic dXNlcjpzZWNyZXQ= <wss://gw.example/ws?ticket=URL_SECRET> bare ticket=BARE_TICKET api_key=API_KEY_SECRET",
+      error: { code: "ECONN wss://gw.example/?token=CODE_SECRET" },
+    } as unknown as Event;
+    const formatted = formatBridgeWsOpenError(basicAndBare);
+    expect(formatted).toContain("Basic <redacted>");
+    expect(formatted).toContain("<wss://gw.example/ws>");
+    expect(formatted).toContain("ticket=<redacted>");
+    expect(formatted).toContain("api_key=<redacted>");
+    expect(formatted).not.toContain("dXNlcjpzZWNyZXQ=");
+    expect(formatted).not.toContain("URL_SECRET");
+    expect(formatted).not.toContain("BARE_TICKET");
+    expect(formatted).not.toContain("API_KEY_SECRET");
+    expect(formatted).not.toContain("CODE_SECRET");
+
+    const emojiBoundary = "a".repeat(254) + "😀" + "b";
+    const truncated = formatBridgeWsCloseError(
+      new CloseEvent("close", {
+        code: 1006,
+        wasClean: false,
+        reason: emojiBoundary,
+      }),
+    );
+    const prefix = "bridge ws closed (code=1006, wasClean=false): ";
+    const reason = truncated.slice(prefix.length);
+    expect(reason.endsWith("…")).toBe(true);
+    expect(reason).toBe(`${"a".repeat(254)}…`);
+    const lastBeforeEllipsis = reason.charCodeAt(reason.length - 2);
+    expect(lastBeforeEllipsis >= 0xd800 && lastBeforeEllipsis <= 0xdbff).toBe(
+      false,
+    );
+  });
+
+  test("preserves trailing path slashes, redacts X-Amz-*/x-api-key, and keeps benign query params in sanitizeWsUrl", () => {
+    const withTrailingSlash = {
+      message:
+        "dial wss://u:p@ppm.example/socket.io/?token=SECRET failed X-Api-Key: KEY_SECRET X-Amz-Signature=SIG_SECRET",
+      error: { code: "EFAIL" },
+    } as unknown as Event;
+    const formatted = formatBridgeWsOpenError(withTrailingSlash);
+    expect(formatted).toContain("wss://ppm.example/socket.io/ failed");
+    expect(formatted).toContain("X-Api-Key: <redacted>");
+    expect(formatted).toContain("X-Amz-Signature=<redacted>");
+    expect(formatted).not.toContain("SECRET");
+
+    expect(
+      sanitizeWsUrl(
+        "wss://u:p@pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket&token=TOK&X-Amz-Security-Token=AMZ#frag",
+      ),
+    ).toBe("wss://pandora.ganchrow.com/socket.io/?EIO=4&transport=websocket");
+    expect(sanitizeWsUrl("not a url ticket=SECRET")).toBe(
+      "not a url ticket=<redacted>",
+    );
   });
 });

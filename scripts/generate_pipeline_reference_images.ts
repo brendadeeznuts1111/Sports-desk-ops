@@ -22,6 +22,7 @@ import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
 import os from "node:os";
 import path from "node:path";
 import { escapeXmlText, sha256Hex } from "../lib/shared_primitives.ts";
+import { isSameFileInode } from "./stage_dist.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const docsAssetsDir = path.join(repoRoot, "docs", "assets");
@@ -1427,9 +1428,12 @@ async function encodeWebpFromPng(
 
 /** Copies a file into dist/assets using zero-copy `Bun.write(destFile, srcFile)` (ARCH-Guide JPEG bytes stay untouched). */
 async function copyToDist(fileName: string): Promise<void> {
-  const srcFile = Bun.file(path.join(docsAssetsDir, fileName));
+  const srcPath = path.join(docsAssetsDir, fileName);
+  const destPath = path.join(distAssetsDir, fileName);
+  const srcFile = Bun.file(srcPath);
   if (!(await srcFile.exists())) return;
-  await Bun.write(Bun.file(path.join(distAssetsDir, fileName)), srcFile);
+  if (isSameFileInode(srcPath, destPath)) return;
+  await Bun.write(Bun.file(destPath), srcFile);
 }
 
 export async function generateAllPipelineReferenceImages(): Promise<
