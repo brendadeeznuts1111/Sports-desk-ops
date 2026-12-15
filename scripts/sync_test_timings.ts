@@ -98,6 +98,9 @@ function isTemporalInstant(value: unknown): value is TemporalInstantLike {
   return ns !== null && value instanceof ns.Instant;
 }
 
+const ISO_INSTANT_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
+
 function durationFromManifestValue(value: unknown): number | null {
   if (typeof value === "number")
     return isValidDuration(value) ? Math.round(value) : null;
@@ -105,9 +108,35 @@ function durationFromManifestValue(value: unknown): number | null {
     return isValidDuration(value.epochMilliseconds)
       ? Math.round(value.epochMilliseconds)
       : null;
+  // Duck-type fallback: a parsed Temporal.Instant from a runtime without
+  // the Temporal global still carries a numeric epochMilliseconds.
+  if (value !== null && typeof value === "object") {
+    const epochMs = (value as { epochMilliseconds?: unknown })
+      .epochMilliseconds;
+    if (typeof epochMs === "number")
+      return isValidDuration(epochMs) ? Math.round(epochMs) : null;
+  }
   if (value instanceof Date) {
     const ms = value.getTime();
     return isValidDuration(ms) ? Math.round(ms) : null;
+  }
+  // Quoted ISO datetimes (hand-edited TOML, external writers, runtimes whose
+  // TOML parser returns strings) ingest as their epoch-relative duration.
+  if (typeof value === "string" && ISO_INSTANT_RE.test(value)) {
+    const ns = temporalNamespace();
+    let ms: number | null = null;
+    if (ns) {
+      try {
+        ms = ns.Instant.from(value).epochMilliseconds;
+      } catch {
+        ms = null;
+      }
+    }
+    if (ms === null) {
+      const parsed = Date.parse(value);
+      ms = Number.isFinite(parsed) ? parsed : null;
+    }
+    return ms !== null && isValidDuration(ms) ? Math.round(ms) : null;
   }
   return null;
 }
@@ -304,7 +333,10 @@ export function syncTestTimings(
     }
   }
 
-  const present = discovered === null ? null : new Set(discovered);
+  // Empty discovery (wrong cwd, deleted tests/) must never prune: treat it
+  // exactly like absent discovery and preserve every valid entry.
+  const present =
+    discovered === null || discovered.length === 0 ? null : new Set(discovered);
   const removed = [...existingMap.keys()]
     .filter((file) => present !== null && !present.has(file))
     .sort();

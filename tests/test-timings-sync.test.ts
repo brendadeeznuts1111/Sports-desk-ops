@@ -329,4 +329,36 @@ describe("sync_test_timings (TOML canonical + generated JSON companion)", () => 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("empty discovery preserves entries instead of wiping the manifest (wrong-cwd guard)", () => {
+    const dir = makeRepo({});
+    try {
+      writeJson(dir, { "tests/unit/alpha.test.ts": 100 });
+      const written = syncTestTimings(dir);
+      expect(written.removed).toEqual([]);
+      expect(readJson(dir).files).toEqual({ "tests/unit/alpha.test.ts": 100 });
+      expect(readToml(dir).files).toEqual({ "tests/unit/alpha.test.ts": 100 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("ingests quoted-string ISO datetimes as durations", () => {
+    const dir = makeRepo({ "alpha.test.ts": "export {};\n" });
+    try {
+      writeFileSync(
+        join(dir, "config/test-timings.toml"),
+        'version = 1\n\n[files]\n"tests/unit/alpha.test.ts" = "1970-01-01T00:00:01.500Z"\n',
+        "utf8",
+      );
+      const written = syncTestTimings(dir);
+      expect(written.invalidEntries).toEqual([]);
+      expect(readJson(dir).files["tests/unit/alpha.test.ts"]).toBe(1500);
+      expect(
+        readFileSync(join(dir, "config/test-timings.toml"), "utf8"),
+      ).toContain("1970-01-01T00:00:01.5Z");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
