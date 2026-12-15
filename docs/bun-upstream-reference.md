@@ -1190,7 +1190,6 @@ require("node:console").Console`; `console._stdout` / `_stderr` are own, writabl
   `TypeError: undefined is not a function`. Recursive logging from a getter (a `Map` subclass
   whose `size` getter logs) terminates.
 
-
 ## `Bun.file`, `Bun.write`, `BunFile`, and `FileSink` (measured 2026-12-14)
 
 Contract test: `tests/bun_file_io_contract.test.ts` (matching results on `1.4.5+a7733435c`
