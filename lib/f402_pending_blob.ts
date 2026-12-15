@@ -263,6 +263,57 @@ export function pendingBlobChannel(
   return "OTHER";
 }
 
+// Bound each private description before parsing. Only wire formatting differs
+// between a ticker's M.G… prefix and the two G… pending descriptions.
+const maxMatchBytes = 4096;
+
+/** Canonical UTF-8 for exact in-memory comparison, including the opaque group
+ * and the complete selection. A rotation hash cannot prove identity. */
+export async function internalWagerBlob(
+  row: Record<string, unknown>,
+  source: "ticker" | "pending",
+): Promise<Uint8Array | null> {
+  const ticker = source === "ticker";
+  if (
+    !ticker &&
+    (row.WagerType !== "G" ||
+      pendingBlobChannel(row) !== "GSLIVE" ||
+      (row.TicketWriter != null && text(row.TicketWriter) !== "GSLIVE"))
+  )
+    return null;
+  const raw = ticker ? row.ShortDesc : row.Description;
+  if (
+    typeof raw !== "string" ||
+    raw.length > maxMatchBytes ||
+    !raw.isWellFormed() ||
+    /(?![\t\r\n])\p{Cc}/u.test(raw)
+  )
+    return null;
+  const body = raw.trim().replace(/&#x0D;/gi, " ");
+  const prefix = ticker ? /^M\.G(\d{1,20})\s+/i : /^G(\d{1,20})\s+/;
+  const token = prefix.exec(body);
+  if (!token || /^0+$/.test(token[1]!)) return null;
+  const rest = body.slice(token[0].length);
+  if (/\bG\d+/i.test(rest)) return null;
+  const cleaned = sanitizePendingBlobText("G" + token[1] + " " + rest);
+  if (splitPendingBlobSegments(cleaned).length !== 1) return null;
+  const normalized = cleaned.replace(/\s+/g, " ");
+  const parsed = parsePendingBlobDescription(normalized, "G");
+  if (
+    !parsed ||
+    parsed.catalogId !== token[1] ||
+    parsed.legCount !== 1 ||
+    !parsed.sport ||
+    !parsed.matchup ||
+    !parsed.period ||
+    !parsed.market ||
+    !parsed.selection
+  )
+    return null;
+  const blob = new Blob([normalized]);
+  return blob.size <= maxMatchBytes ? blob.bytes() : null;
+}
+
 /** Stable 20-bit rotation in the builder band from catalog / prop identity. */
 export function catalogIdToBlobRotation(seed: string): number {
   const normalized = seed.trim();

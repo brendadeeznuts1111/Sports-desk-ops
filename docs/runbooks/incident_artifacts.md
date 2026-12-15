@@ -53,21 +53,35 @@ The comparison reads the current ticker, a six-hour GSLive bet report and the
 agent's pending book. It then checks a separate `Report/Pending` response for up
 to ten matching customers. The entire read must finish within 60 seconds.
 
-| Output                  | How to interpret it                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openLinks`             | One leading group token in the raw ticker description links the customer to one open provider ticket.                                           |
-| `invalidAmounts`        | Linked tickets with a missing, invalid or sub-cent amount, or zero stake.                                                                       |
-| `exactPairs`            | Linked tickets where both USD stake and potential winnings agree exactly to the cent.                                                           |
-| `managerMatched`        | The agent's `Manager/getPending` rows also agree on the provider ticket, explicit owner, both amounts and open state.                           |
-| `directTicketMatches`   | Of the manager matches, how many also share the ticker's wager number. Preserve the two original identifiers even when this is zero.            |
-| `checked` / `unchecked` | Manager matches covered by the customer requests and those outside the customer cap.                                                            |
-| `verified`              | Checked tickets also present in the correct customer's intact pending report with consistent amounts and pending legs. Each ticket counts once. |
+| Output                  | How to interpret it                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openLinks`             | One leading group token in the raw ticker description links the customer to one open provider ticket.                                                           |
+| `invalidAmounts`        | Linked tickets with a missing, invalid or sub-cent amount, or zero stake.                                                                                       |
+| `exactPairs`            | Linked tickets where both USD stake and potential winnings agree exactly to the cent.                                                                           |
+| `managerMatched`        | The agent's `Manager/getPending` rows also agree on the provider ticket, explicit owner, both amounts and open state.                                           |
+| `directTicketMatches`   | Of the manager matches, how many also share the ticker's wager number. Preserve the two original identifiers even when this is zero.                            |
+| `checked` / `unchecked` | Manager matches covered by the customer requests and those outside the customer cap.                                                                            |
+| `pendingConfirmed`      | Checked tickets also present in the correct customer's intact pending report with consistent amounts and pending legs. This is the previous verification count. |
+| `internalBlob`          | Breakdown of those tickets into `matched`, `conflicts` and `unavailable`. A missing or unusable description or leg number takes precedence over conflicts.      |
+| `verified`              | Tickets that also passed the internal description and leg checks. Equals `internalBlob.matched`. Each ticket counts once.                                       |
+
+For each confirmed ticket, the verifier compares the ticker description with the
+descriptions in both pending reports. It preserves the group digits, including
+leading zeroes, and compares the full normalized UTF-8 bytes in memory. It allows
+the ticker prefix, spacing and supported half-point entities to differ. Both
+pending reports must contain the same leg numbers. An extra leg or a different
+selection on any copy disqualifies the ticket.
+
+The check accepts single GSLIVE descriptions up to 4,096 UTF-8 bytes after
+normalization and rejects inputs over 4,096 code units before parsing. A
+builder, contest, ambiguous group or incomplete description counts as
+unavailable. No description, raw identifier or digest appears in the output.
 
 An empty customer field in a customer-scoped report cannot establish ownership.
 The manager book must name the owner first. A blank outcome is allowed only
 with explicit status `P`. A conflicting owner, deleted or settled leg, or
 fractional cent prevents confirmation. Never substitute a login for the owner.
-When `ok` is false, `verified` is null and the process exits nonzero. A successful
+When `ok` is false, `verified` and `internalBlob` are null and the process exits nonzero. A successful
 read covers only those samples and does not establish the complete open book.
 
 ## Replay a private GSLIVE ticker
