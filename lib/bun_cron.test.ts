@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 
 import {
   bunCronLaunchAgentPlistPath,
@@ -139,5 +139,109 @@ describe("bun_cron", () => {
   test("artifacts_cron default export satisfies CronScheduledWorkerExport", () => {
     const worker = artifactsCron as CronScheduledWorkerExport;
     expect(typeof worker.scheduled).toBe("function");
+  });
+
+  // Fake-clock gotchas verified on Bun 1.4.5+a7733435c:
+  // - jest.setSystemTime() alone does NOT fire Bun.cron; advanceTimersByTime() is required.
+  // - jest.advanceTimersByTimeAsync is absent; use synchronous advanceTimersByTime() +
+  //   microtask yields (await Promise.resolve()) for async handlers.
+  // - jest.advanceTimersByTime(N) advances Bun.nanoseconds() by N * 1_000_000;
+  //   jest.setSystemTime() (jump form) leaves Bun.nanoseconds() unchanged.
+  test("America/Chicago spring forward shifts 02:30 -> 03:30 CDT", () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-03-08T06:00:00Z")); // 00:00 CST
+      const parsed = Bun.cron.parse("30 2 * * *", Date.now(), {
+        tz: "America/Chicago",
+      });
+      expect(parsed?.toISOString()).toBe("2026-03-08T08:30:00.000Z");
+
+      const fired: string[] = [];
+      const job = startInProcessCron(
+        "30 2 * * *",
+        () => {
+          fired.push(new Date().toISOString());
+        },
+        { tz: "America/Chicago" },
+      );
+      try {
+        // Jumping system time alone must not fire pending cron callbacks.
+        jest.setSystemTime(new Date("2026-03-08T09:00:00Z"));
+        expect(fired).toEqual([]);
+
+        jest.setSystemTime(new Date("2026-03-08T06:00:00Z"));
+        jest.advanceTimersByTime(26 * 3_600_000);
+        expect(fired).toEqual([
+          "2026-03-08T08:30:00.000Z", // 03:30 CDT (shifted +1h past nonexistent 02:30)
+          "2026-03-09T07:30:00.000Z", // 02:30 CDT next day
+        ]);
+      } finally {
+        job.stop();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("America/Chicago fall back fires once at 01:30 CDT", () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-11-01T05:00:00Z")); // 00:00 CDT
+      const parsed = Bun.cron.parse("30 1 * * *", Date.now(), {
+        tz: "America/Chicago",
+      });
+      expect(parsed?.toISOString()).toBe("2026-11-01T06:30:00.000Z");
+
+      const fired: string[] = [];
+      const job = startInProcessCron(
+        "30 1 * * *",
+        () => {
+          fired.push(new Date().toISOString());
+        },
+        { tz: "America/Chicago" },
+      );
+      try {
+        // Covers both 01:30 CDT (06:30 UTC) and 01:30 CST (07:30 UTC).
+        jest.advanceTimersByTime(4 * 3_600_000);
+        expect(fired).toEqual(["2026-11-01T06:30:00.000Z"]);
+      } finally {
+        job.stop();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("Bun.cron.parse from is positional arg 2, not in options", () => {
+    const from = Date.UTC(2026, 0, 12, 0, 0, 0);
+    expect(
+      Bun.cron
+        .parse("0 8 * * *", from, { tz: "America/Chicago" })
+        ?.toISOString(),
+    ).toBe("2026-01-12T14:00:00.000Z");
+    expect(() =>
+      Bun.cron.parse("0 8 * * *", {
+        from,
+        tz: "America/Chicago",
+      } as unknown as number),
+    ).toThrow(TypeError);
+  });
+
+  test("advanceTimersByTime advances Bun.nanoseconds while setSystemTime does not", () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date("2026-05-01T10:00:00Z"));
+      const ns0 = Bun.nanoseconds();
+      const d0 = Date.now();
+      jest.setSystemTime(new Date("2026-05-01T11:00:00Z"));
+      expect(Date.now() - d0).toBe(3_600_000);
+      expect(Bun.nanoseconds() - ns0).toBe(0);
+
+      jest.advanceTimersByTime(60_000);
+      expect(Date.now() - d0).toBe(3_660_000);
+      expect(Bun.nanoseconds() - ns0).toBe(60_000_000_000);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -262,7 +262,8 @@ export function classifyHostname(host: string): HostClassification {
     h === "registry.npmjs.org" ||
     h === "snyk.io" ||
     h === "sansec.io" ||
-    h === "docs.linepros.com"
+    h === "docs.linepros.com" ||
+    h === "developer.mozilla.org"
   ) {
     return {
       role: "doc",

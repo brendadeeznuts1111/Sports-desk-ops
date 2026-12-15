@@ -82,6 +82,11 @@ const SKIP_EXACT_FILES = new Set([
   "scripts/ci/check_profile_code_mode_host_allowlist.ts",
   "scripts/ci/profile_code_mode_host_allowlist.ts",
   "scripts/ci/profile_code_mode_host_allowlist.test.ts",
+  // Transient fixtures written/deleted in-place by parallel audit tests:
+  // tests/audit_fetch_options.test.ts and tests/audit_bun_glob_scan.test.ts.
+  "tests/audit-fetch-fixture.ts",
+  "tests/audit-glob-fixture.ts",
+  "tests/audit-taxonomy-fixture.ts",
 ]);
 
 export type ViolationKind =

@@ -8,6 +8,7 @@
  *
  *   bun run desk:doctor                human report; exit 1 only when the verdict is FAIL
  *   bun run desk:doctor --json         machine-readable document (schemaVersion 1)
+ *   bun run desk:doctor --table        compact console.table / console.group view for operators
  *   bun run desk:doctor --check        exit 1 on an error issue (stale, unread, unclassified)
  *   bun run desk:doctor --check --strict
  *                                      exit 1 on any warning too (paste, fixture, bridge job)
@@ -40,14 +41,25 @@ import {
   parseCliArgs,
   type ParsedArgs,
 } from "../lib/cli_args.ts";
+import { toTomlDocument } from "../lib/toml_safe.ts";
 import { padDisplay } from "../lib/terminal_format.ts";
 
 const VALUE_FLAGS = ["--url", "--max-age", "--timeout"] as const;
-const SWITCH_FLAGS = ["--json", "--check", "--strict", "--help", "-h"] as const;
+const SWITCH_FLAGS = [
+  "--json",
+  "--toml",
+  "--table",
+  "--check",
+  "--strict",
+  "--help",
+  "-h",
+] as const;
 
 export interface DeskDoctorInvocation {
   readonly baseUrl: string;
   readonly json: boolean;
+  readonly toml: boolean;
+  readonly table: boolean;
   readonly check: boolean;
   readonly strict: boolean;
   readonly maxAgeSeconds: number | null;
@@ -68,6 +80,10 @@ Usage:
 Options:
   --url <url>        Daemon origin (default: ${DEFAULT_DESK_BASE_URL})
   --json             Print the machine-readable document (schemaVersion ${DESK_HEALTH_SCHEMA_VERSION})
+  --toml             Print the same document as a TOML table (null fields omitted; supports tables +
+                     arrays of tables; cannot be combined with --json)
+  --table            Compact operator view: console.table grids for panels and console.group'd
+                     issues, plus the verdict/next commands (cannot be combined with --json/--toml)
   --check            Exit 1 when an error issue is present; 0 otherwise
   --strict           With --check, treat warnings (paste, fixture, bridge job) as failures
   --max-age <s>      Mark a panel stale when its age exceeds this; no budget is invented otherwise
@@ -164,11 +180,27 @@ export function parseDeskDoctorArgs(argv: readonly string[]): DeskDoctorParse {
   });
   if (!timeout.ok) return timeout;
 
+  const json = hasFlag(args, "--json");
+  const toml = hasFlag(args, "--toml");
+  const table = hasFlag(args, "--table");
+  const outputModes = [
+    json ? "--json" : null,
+    toml ? "--toml" : null,
+    table ? "--table" : null,
+  ].filter((mode): mode is string => mode !== null);
+  if (outputModes.length > 1) {
+    return {
+      ok: false,
+      error: `${outputModes.join(" and ")} are mutually exclusive.\n  bun run desk:doctor --help`,
+    };
+  }
   return {
     ok: true,
     value: {
       baseUrl: parsedUrl.origin + parsedUrl.pathname.replace(/\/+$/, ""),
-      json: hasFlag(args, "--json"),
+      json,
+      toml,
+      table,
       check: hasFlag(args, "--check"),
       strict: hasFlag(args, "--strict"),
       maxAgeSeconds: maxAge.value,
@@ -176,6 +208,17 @@ export function parseDeskDoctorArgs(argv: readonly string[]): DeskDoctorParse {
       help: hasFlag(args, "--help", "-h"),
     },
   };
+}
+
+/**
+ * TOML rendering of the same document: `Bun.TOML.stringify` writes scalar keys first, then
+ * `[table]` / `[[array-of-tables]]` sections. Nullable fields (absent ages, unreachable service)
+ * are omitted because TOML cannot represent `null`; the JSON mode keeps them verbatim.
+ */
+export function renderDeskHealthToml(health: DeskHealth): string {
+  return toTomlDocument(health, {
+    header: `desk:doctor data health — schemaVersion ${health.schemaVersion} (null fields omitted; JSON mode keeps them)`,
+  });
 }
 
 function pad(value: string, width: number): string {
@@ -250,6 +293,74 @@ export function renderDeskHealthReport(health: DeskHealth): string {
   return lines.join("\n");
 }
 
+/**
+ * Rows for the `--table` view. Every cell is a string: the global `console.table` renders object
+ * cells fine on 1.4.5, but a `node:console` Console#table with object cells throws until the
+ * post-1.4.5 fix (see docs/bun-upstream-reference.md "MDN Console API on Bun 1.4.5").
+ */
+export function deskHealthPanelRows(
+  health: DeskHealth,
+): Array<Record<string, string>> {
+  return health.panels.map((panel) => ({
+    panel: panel.id,
+    state: panel.state,
+    basis: panel.basis,
+    age: formatAge(panel.ageSeconds),
+    http: panel.httpStatus === null ? "—" : String(panel.httpStatus),
+    source: panel.source ?? "—",
+  }));
+}
+
+/** One `console.table` row per issue for the `--table` view. */
+export function deskHealthIssueRows(
+  health: DeskHealth,
+): Array<Record<string, string>> {
+  return health.issues.map((issue) => ({
+    severity: issue.severity,
+    panel: issue.panel,
+    code: issue.code,
+    message: issue.message,
+    next: issue.nextCommand ?? "—",
+  }));
+}
+
+/**
+ * Compact operator view: `console.table` for the panel grid, then a `console.group`-wrapped
+ * issues table (so the group heading prints and the rows are indented), then next commands.
+ * Writes straight to the global console; the JSON and TOML modes stay the machine-readable
+ * formats and the plain human report stays byte-stable.
+ */
+export function printDeskHealthTable(health: DeskHealth): void {
+  const service = health.service;
+  console.log(`desk:doctor — data health for ${health.baseUrl}`);
+  if (!service.reachable) {
+    console.log(
+      `service: UNREACHABLE${service.httpStatus === null ? "" : ` (HTTP ${service.httpStatus})`}`,
+    );
+  } else {
+    console.log(
+      `service: ${service.status ?? "answered"} · pid ${service.pid ?? "—"} · up ${formatAge(service.uptimeSeconds)} · ${service.runtime ?? "unknown runtime"}`,
+    );
+  }
+  console.log(`verdict: ${health.verdict.toUpperCase()}`);
+  if (health.panels.length > 0) {
+    console.table(deskHealthPanelRows(health));
+  } else {
+    console.log("panels: none");
+  }
+  if (health.issues.length === 0) {
+    console.log("issues: none");
+  } else {
+    console.group(`issues (${health.issues.length})`);
+    console.table(deskHealthIssueRows(health));
+    console.groupEnd();
+  }
+  if (health.nextCommands.length > 0) {
+    console.log("next commands:");
+    for (const command of health.nextCommands) console.log(`  ${command}`);
+  }
+}
+
 /** Exit code policy; kept separate so it can be asserted without spawning a process. */
 export function deskDoctorExitCode(
   health: DeskHealth,
@@ -280,6 +391,10 @@ async function main(): Promise<number> {
   });
   if (invocation.json) {
     process.stdout.write(`${JSON.stringify(health, null, 2)}\n`);
+  } else if (invocation.toml) {
+    process.stdout.write(renderDeskHealthToml(health));
+  } else if (invocation.table) {
+    printDeskHealthTable(health);
   } else {
     process.stdout.write(`${renderDeskHealthReport(health)}\n`);
   }

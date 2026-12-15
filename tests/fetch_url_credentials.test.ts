@@ -39,21 +39,39 @@ describe("Fetch Security & URL Credentials Audit", () => {
     );
     expect(files.length).toBeGreaterThan(15);
 
-    // Regex matching http(s)://user:password@host embedded credentials
-    const credentialUrlRegex = /https?:\/\/[a-zA-Z0-9_\-.]+:[^@\s/]+@/g;
+    // Exact negative validator fixtures (no real credentials); any other host/user/pass fails.
+    const allowedNegativeFixtures = new Map<string, ReadonlySet<string>>([
+      [
+        "tests/api_base_validate.test.ts",
+        new Set([
+          "https://api.bookdeskops.com:1337@evil.example",
+          "https://user:pass@sub.bookdeskops.com",
+        ]),
+      ],
+      ["tests/r2_s3_client.test.ts", new Set(["https://user:pass@r2.test"])],
+    ]);
+
+    // Regex matching http(s)://user:password@host embedded credentials (capturing full authority/host).
+    const credentialUrlRegex =
+      /https?:\/\/[a-zA-Z0-9_\-.]+:[^@\s/]+@[^\s"'`,)]*/g;
     const violations: { file: string; line: number; match: string }[] = [];
 
     for (const file of files) {
+      const rel = file.slice(repoRoot.length + 1).replace(/\\/g, "/");
+      const allowed = allowedNegativeFixtures.get(rel);
       const content = readFileSync(file, "utf-8");
       const lines = content.split("\n");
       lines.forEach((lineText, idx) => {
         const matches = lineText.match(credentialUrlRegex);
         if (matches) {
-          violations.push({
-            file,
-            line: idx + 1,
-            match: matches[0],
-          });
+          for (const match of matches) {
+            if (allowed?.has(match)) continue;
+            violations.push({
+              file,
+              line: idx + 1,
+              match,
+            });
+          }
         }
       });
     }

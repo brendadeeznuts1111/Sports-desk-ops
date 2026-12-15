@@ -33,6 +33,7 @@ import {
 } from "../lib/portal_period_taxonomy.ts";
 import { cliInspectOptions, inspectReport } from "../lib/cli_inspect.ts";
 import { F402_BETS_JSONL_OPERATOR_DEFAULT } from "../lib/f402_bets_corpus_path.ts";
+import { stripNullishForToml } from "../lib/toml_safe.ts";
 
 function printUsage(): void {
   console.log(`
@@ -490,23 +491,6 @@ export async function runNormalizer(options: CliOptions): Promise<{
   );
 
   return { records, provenance, inspection };
-}
-
-/** Strip `null`/`undefined` entries because `Bun.TOML.stringify` rejects `null`. */
-function stripNullishForToml(value: unknown): unknown {
-  if (value === null || value === undefined) return undefined;
-  if (Array.isArray(value)) {
-    return value.map(stripNullishForToml).filter((item) => item !== undefined);
-  }
-  if (typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      const cleaned = stripNullishForToml(entry);
-      if (cleaned !== undefined) out[key] = cleaned;
-    }
-    return out;
-  }
-  return value;
 }
 
 function serializeStructuredOutput(
