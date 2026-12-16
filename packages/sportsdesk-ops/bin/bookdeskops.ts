@@ -1,0 +1,1 @@
+../../../cli/bookdeskops_cli.ts
