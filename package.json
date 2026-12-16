@@ -160,7 +160,7 @@
     "typecheck:ui": "bun check --no-script -p packages/ui/tsconfig.json && bun check --no-script -p src/dashboard/tsconfig.json",
     "typecheck": "bun run ensure:deep-tsconfig && bun run typecheck:ws && bun check --no-script -p tsconfig.json",
     "lint": "bun run scripts/lint_native.ts --fix",
-    "lint:check": "bun run scripts/lint_native.ts --type-aware --deny-warnings",
+    "lint:check": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --deny-warnings",
     "lint:native": "bun lint --no-script --deny-warnings",
     "lint:native:type-aware": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --deny-warnings",
     "lint:suppressions:prune": "bun lint --no-script --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --prune-suppressions && bun fmt --no-script config/lint-suppressions.json",

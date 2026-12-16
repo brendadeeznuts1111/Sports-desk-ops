@@ -11078,27 +11078,29 @@
     {
       "id": "script:lint:check",
       "keywords": [
-        "--deny-warnings",
+        "--de",
+        "--ignore-pattern",
+        "--suppressions-location",
         "--type-aware",
+        "-c",
         "aware",
         "bun",
         "check",
-        "deny",
+        "config",
+        "de",
+        "desk",
+        "ignore",
+        "json",
         "lint",
+        "lint-suppressions",
         "lint:check",
         "lint_native",
-        "native",
-        "run",
-        "script",
-        "scripts",
-        "ts",
-        "type",
-        "warnings"
+        "location"
       ],
       "kind": "script",
       "name": "lint:check",
       "path": "package.json",
-      "summary": "bun run scripts/lint_native.ts --type-aware --deny-warnings"
+      "summary": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --de..."
     },
     {
       "id": "script:lint:native",
