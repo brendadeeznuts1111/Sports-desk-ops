@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { FEATURES } from "@sportsdesk-ops/contracts";
+import { BUILD_FEATURES, FEATURES } from "@sportsdesk-ops/contracts";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -183,6 +183,41 @@ describe("@sportsdesk-ops/ui modular App & panels (renderToStaticMarkup)", () =>
     );
     expect(stateAlias?.target).toBe("--sd-tier-whale");
     expect(html).toContain("--sd-state-ok ← --sd-tier-whale");
+  });
+
+  test("BuildMatrixDrawer fallback derives enabled flags from BUILD_FEATURES for each target", () => {
+    for (const target of ["dev", "prod", "test"] as const) {
+      const html = renderToStaticMarkup(
+        React.createElement(BuildMatrixDrawer, {
+          dceMarker: "",
+          loading: false,
+          target,
+          error: null,
+          rows: null,
+        }),
+      );
+      const expected = BUILD_FEATURES[target];
+      expect(html).toContain(
+        `Flags (${expected.length}/${FEATURES.length} enabled)`,
+      );
+      for (const flag of expected) {
+        expect(html).toContain(`✅ ${flag}`);
+      }
+    }
+  });
+
+  test("BuildMatrixDrawer explicit empty enabledFeatures wins over target fallback", () => {
+    const html = renderToStaticMarkup(
+      React.createElement(BuildMatrixDrawer, {
+        dceMarker: "",
+        loading: false,
+        target: "dev",
+        enabledFeatures: [],
+        error: null,
+        rows: null,
+      }),
+    );
+    expect(html).toContain(`Flags (0/${FEATURES.length} enabled)`);
   });
 
   test("BuildMatrixDrawer flags an unregistered bun:bundle flag instead of listing it as known", () => {

@@ -10,7 +10,11 @@
  * The two states are labelled separately rather than merged into one "DCE" claim.
  */
 
-import { DESCRIPTIONS, FEATURES } from "@sportsdesk-ops/contracts";
+import {
+  BUILD_FEATURES,
+  DESCRIPTIONS,
+  FEATURES,
+} from "@sportsdesk-ops/contracts";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -354,20 +358,13 @@ export function BuildMatrixDrawer({
   );
 
   const activeFeatureSet = useMemo(() => {
-    if (enabledFeatures && enabledFeatures.length > 0) {
-      return new Set(enabledFeatures);
+    if (enabledFeatures !== undefined) return new Set(enabledFeatures);
+    // An omitted flag list falls back to the SHARED target SSOT, including TEST and ANALYTICS.
+    if (target === "dev" || target === "prod" || target === "test") {
+      return new Set(BUILD_FEATURES[target]);
     }
-    // Derive from target or marker prefix without embedding literal DCE sentinel strings
-    // outside `runtime_flags.ts` `feature()` branches.
-    const set = new Set<string>();
-    if (target === "prod" || dceMarker.includes("_PROD_")) set.add("PROD");
-    if (target === "dev" || dceMarker.includes("_DEBUG_")) set.add("DEBUG");
-    if (target === "test") set.add("TEST");
-    if (target === "dev" || dceMarker.includes("_EXPERIMENTAL_")) {
-      set.add("EXPERIMENTAL");
-    }
-    return set;
-  }, [enabledFeatures, target, dceMarker]);
+    return new Set<string>();
+  }, [enabledFeatures, target]);
 
   const payoff = useMemo(
     () => (rows !== null ? deriveDcePayoff(rows) : null),

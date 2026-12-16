@@ -82,8 +82,8 @@ export function getDashboardRuntimeFlags(): DashboardRuntimeFlags {
 
 /**
  * Feature-flag gate for the typed `SliceMetrics` SoA DataTable + DiffView:
- * enabled in `dev` (`EXPERIMENTAL`) and unbundled HMR by default, gated off in
- * `prod` unless `?sliceMetrics=1` is explicitly supplied.
+ * enabled in `dev` (via EXPERIMENTAL) and `test` targets and in unbundled HMR by
+ * default; gated off in `prod` unless `?sliceMetrics=1` is explicitly supplied.
  */
 export function resolveSliceMetricsFeatureDefault(
   searchOverride?: string,

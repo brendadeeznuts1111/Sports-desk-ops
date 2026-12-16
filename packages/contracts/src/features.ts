@@ -25,7 +25,7 @@ export const BUILD_FEATURES: Record<BuildTarget, readonly Feature[]> = {
 } as const;
 
 export const DESCRIPTIONS: Record<Feature, string> = {
-  DEBUG: "Verbose logging and dev-only assertions.",
+  DEBUG: "Verbose logging and dev/test assertions.",
   PROD: "Production-only code paths.",
   TEST: "Test-harness hooks; stripped in prod.",
   ANALYTICS: "Telemetry emission.",

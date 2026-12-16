@@ -4,7 +4,7 @@
     "dx_command": 66,
     "mcp_tool": 28,
     "runbook": 27,
-    "script": 424,
+    "script": 428,
     "skill": 11
   },
   "entries": [
@@ -3476,6 +3476,7 @@
       "keywords": [
         "architecture",
         "augmentation",
+        "build",
         "code",
         "compile",
         "compile-time",
@@ -3485,19 +3486,18 @@
         "dead-code",
         "demonstrates",
         "doc",
-        "drift",
         "elimination",
         "examples",
         "feature",
         "feature_flags",
         "flags",
-        "generators",
         "ipc",
         "ops",
         "package",
         "package-readme",
         "process",
-        "readme"
+        "readme",
+        "registry"
       ],
       "kind": "doc",
       "name": "SportsDesk Feature Flags & IPC Showcase",
@@ -8393,29 +8393,22 @@
     {
       "id": "script:check:features",
       "keywords": [
-        "--",
-        "--exit-code",
         "bun",
-        "bundle",
-        "bundle_types",
         "check",
         "check:features",
-        "code",
-        "dashboard",
-        "diff",
-        "examples",
-        "exit",
+        "check_feature_flags",
         "feature",
-        "feature_flags",
         "features",
         "flags",
-        "gen",
-        "gen:features"
+        "run",
+        "script",
+        "scripts",
+        "ts"
       ],
       "kind": "script",
       "name": "check:features",
       "path": "package.json",
-      "summary": "bun run gen:features && git diff --exit-code -- tests/bundle_types.test-d.ts types/README.md examples/feature_flags/dashboard.html"
+      "summary": "bun run scripts/check_feature_flags.ts"
     },
     {
       "id": "script:check:fetch-init",
@@ -11103,6 +11096,48 @@
       "summary": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern 'packages/nsh-desk/**' --suppressions-location config/lint-suppressions.json --de..."
     },
     {
+      "id": "script:lint:check:baseline",
+      "keywords": [
+        "baseline",
+        "bun",
+        "check",
+        "check_lint_warning_baseline",
+        "lint",
+        "lint:check:baseline",
+        "run",
+        "script",
+        "scripts",
+        "ts",
+        "warning"
+      ],
+      "kind": "script",
+      "name": "lint:check:baseline",
+      "path": "package.json",
+      "summary": "bun run scripts/check_lint_warning_baseline.ts"
+    },
+    {
+      "id": "script:lint:check:baseline:update",
+      "keywords": [
+        "--update",
+        "baseline",
+        "bun",
+        "check",
+        "check_lint_warning_baseline",
+        "lint",
+        "lint:check:baseline:update",
+        "run",
+        "script",
+        "scripts",
+        "ts",
+        "update",
+        "warning"
+      ],
+      "kind": "script",
+      "name": "lint:check:baseline:update",
+      "path": "package.json",
+      "summary": "bun run scripts/check_lint_warning_baseline.ts --update"
+    },
+    {
       "id": "script:lint:native",
       "keywords": [
         "--deny-warnings",
@@ -11121,6 +11156,56 @@
       "name": "lint:native",
       "path": "package.json",
       "summary": "bun lint --no-script --deny-warnings"
+    },
+    {
+      "id": "script:lint:native:baseline",
+      "keywords": [
+        "--variant",
+        "baseline",
+        "bun",
+        "check",
+        "check_lint_warning_baseline",
+        "lint",
+        "lint:native:baseline",
+        "native",
+        "run",
+        "script",
+        "scripts",
+        "standard",
+        "ts",
+        "variant",
+        "warning"
+      ],
+      "kind": "script",
+      "name": "lint:native:baseline",
+      "path": "package.json",
+      "summary": "bun run scripts/check_lint_warning_baseline.ts --variant=standard"
+    },
+    {
+      "id": "script:lint:native:baseline:update",
+      "keywords": [
+        "--update",
+        "--variant",
+        "baseline",
+        "bun",
+        "check",
+        "check_lint_warning_baseline",
+        "lint",
+        "lint:native:baseline:update",
+        "native",
+        "run",
+        "script",
+        "scripts",
+        "standard",
+        "ts",
+        "update",
+        "variant",
+        "warning"
+      ],
+      "kind": "script",
+      "name": "lint:native:baseline:update",
+      "path": "package.json",
+      "summary": "bun run scripts/check_lint_warning_baseline.ts --variant=standard --update"
     },
     {
       "id": "script:lint:native:doctor",
@@ -15611,5 +15696,5 @@
     }
   ],
   "schemaVersion": 1,
-  "totalEntries": 679
+  "totalEntries": 683
 }
