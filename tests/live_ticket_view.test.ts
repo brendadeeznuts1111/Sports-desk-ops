@@ -24,6 +24,9 @@ describe("live_ticket_view", () => {
       product: "GSLIVE",
       wagerType: "P",
       wagerTypeLabel: "Parlay",
+      wagerTypeCodename: "Parlay",
+      wagerTypeAlias: "Parlay",
+      wagerTypeShortcode: "parlay",
       phase: "pregame",
       live: false,
       vip: false,
@@ -33,6 +36,8 @@ describe("live_ticket_view", () => {
       insertedAt: "2026-11-01T23:15:02.770Z",
       descCode: "P.G319747616",
       writer: null,
+      channel: "GSLIVE",
+      writerGroup: "gslive",
       ticketWriter: "GSLIVE",
       legs: [
         {

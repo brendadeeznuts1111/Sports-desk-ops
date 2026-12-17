@@ -15,6 +15,13 @@
  * `currencyScale` only to the JSON path.
  */
 
+import {
+  writerChannelOf,
+  writerGroupOf,
+  type WriterChannelCode,
+  type WriterGroup,
+} from "@sportsdesk-ops/contracts";
+
 import { decodeEntities } from "./ticket_html.ts";
 import { getTicketInternal, setTicketInternal } from "./ticket_internal.ts";
 import {
@@ -29,6 +36,10 @@ export interface HtmlBetTicket {
   readonly wagerNumber: string;
   /** Trimmed writer cell (`GSLIVE`, `Internet`, …). */
   readonly source: string;
+  /** Exact SSOT channel code derived from TicketWriter; null for an unknown token. */
+  readonly channel: WriterChannelCode | null;
+  /** Writer family derived from TicketWriter (gslive, gsbuilder, internet, ..., other). */
+  readonly writer: WriterGroup;
   /** The HTML "Type" column: `Straight`, `Parlay`, `Prop`, `Teaser`. Not a wire code. */
   readonly ticketStructure: string;
   /** The same display label, for callers that use the normalized ticket field name. */
@@ -215,13 +226,15 @@ export function parseBetTickerHtml(html: string): HtmlBetTicket[] {
     if (descCell === undefined) continue;
 
     const typeLabel = cellText(cells[1]?.html ?? "");
-    const writer = cellText(cells[6]?.html ?? "");
+    const source = cellText(cells[6]?.html ?? "");
     const description = descriptionText(descCell.html);
     const ticketStructure = typeLabel === "" ? "Other" : typeLabel;
 
     const ticket: HtmlBetTicket = {
       wagerNumber,
-      source: writer,
+      source,
+      channel: writerChannelOf(source),
+      writer: writerGroupOf(source),
       ticketStructure,
       wagerTypeLabel: ticketStructure,
       timeOnly: timeCell === undefined ? null : cellText(timeCell.html) || null,

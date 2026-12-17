@@ -9,6 +9,14 @@
  * `null`; `product` carries the channel that `TicketWriter` named.
  */
 
+import {
+  wagerTypeCodeMeta,
+  writerChannelOf,
+  writerGroupOf,
+  type WriterChannelCode,
+  type WriterGroup,
+} from "@sportsdesk-ops/contracts";
+
 import { periodCode, wagerTypeLabel } from "./bet_ticker_labels.ts";
 import { portalWallClockIso } from "./gslive_manager_deeplink_sidecar.ts";
 import { setTicketInternal } from "./ticket_internal.ts";
@@ -41,6 +49,12 @@ export interface NormalizedTicket {
   readonly product: string;
   readonly wagerType: string;
   readonly wagerTypeLabel: string;
+  /** Canonical wire codename (`Spread`), separate from raw code and alias. */
+  readonly wagerTypeCodename: string;
+  /** Legacy/report alias (`Straight` for `S`); `—` when none is documented. */
+  readonly wagerTypeAlias: string;
+  /** Leg-level shortcode (`spread`, `money`, …). */
+  readonly wagerTypeShortcode: string;
   readonly phase: "live" | "pregame";
   readonly live: boolean;
   readonly vip: boolean;
@@ -59,6 +73,10 @@ export interface NormalizedTicket {
   readonly legs: readonly NormalizedTicketLeg[];
   /** Trimmed `TicketWriter` channel (`Internet`, `GSLIVE`, …). */
   readonly source: string;
+  /** Exact SSOT channel code derived from TicketWriter; null when the token is unknown. */
+  readonly channel: WriterChannelCode | null;
+  /** Writer family (six-bucket desk pill) derived from TicketWriter. */
+  readonly writerGroup: WriterGroup;
   readonly provenance: {
     readonly file: string | null;
     readonly capturedAt: string | null;
@@ -132,11 +150,15 @@ export function normalizeTicket(
 ): NormalizedTicket {
   const wager = isLiveWager(input) ? input : toLiveWager(input);
   const ticketWriter = wager.ticketWriter.trim();
+  const wagerTypeMeta = wagerTypeCodeMeta(wager.wagerType);
   const view: NormalizedTicket = {
     wagerNumber: String(wager.wagerNumber),
     product: ticketWriter === "" ? "OTHER" : ticketWriter.toUpperCase(),
     wagerType: wager.wagerType,
     wagerTypeLabel: wagerTypeLabel(wager.wagerType),
+    wagerTypeCodename: wagerTypeMeta.codename,
+    wagerTypeAlias: wagerTypeMeta.alias,
+    wagerTypeShortcode: wagerTypeMeta.shortcode,
     phase: wager.live ? "live" : "pregame",
     live: wager.live,
     vip: wager.vip,
@@ -149,6 +171,8 @@ export function normalizeTicket(
     ticketWriter,
     legs: wager.legs.map((leg, index) => normalizeLeg(leg, index + 1)),
     source: ticketWriter === "" ? "OTHER" : ticketWriter,
+    channel: writerChannelOf(ticketWriter),
+    writerGroup: writerGroupOf(ticketWriter),
     provenance: {
       file: meta.file ?? null,
       capturedAt: meta.capturedAt ?? null,
@@ -184,8 +208,13 @@ const SAFE_TICKET_FIELDS = [
   "wagerNumber",
   "product",
   "source",
+  "channel",
+  "writerGroup",
   "wagerType",
   "wagerTypeLabel",
+  "wagerTypeCodename",
+  "wagerTypeAlias",
+  "wagerTypeShortcode",
   "ticketStructure",
   "phase",
   "live",

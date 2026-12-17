@@ -159,9 +159,14 @@ async function publishedValidatorReady(): Promise<boolean> {
   }
   const rootPkg = (await Bun.file(join(ROOT, "package.json")).json()) as {
     devDependencies?: Record<string, string>;
+    catalog?: Record<string, string>;
   };
-  const expected =
+  const declared =
     rootPkg.devDependencies?.["@deepseek-ai/dsh-plugin-market-index"];
+  const expected =
+    typeof declared === "string" && declared.startsWith("catalog:")
+      ? rootPkg.catalog?.["@deepseek-ai/dsh-plugin-market-index"]
+      : declared;
   const pkg = (await Bun.file(PUBLISHED_PARSER_PKG).json()) as {
     version?: string;
   };
