@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { looksBinary, scanText } from "../lib/secret_scan.ts";
+import {
+  CAPTURED_ASSET_PATH,
+  looksBinary,
+  scanText,
+} from "../lib/secret_scan.ts";
 
 /**
  * The check exists because a HAR with "redacted" in its name shipped 311-character `cf_clearance`
@@ -12,6 +16,50 @@ import { looksBinary, scanText } from "../lib/secret_scan.ts";
 const CLEARANCE = `cf_clearance=${"C".repeat(311)}`;
 const BOT_MGMT = `__cf_bm=${"b".repeat(199)}`;
 const JWT = `eyJhbGciOiJIUzI1NiJ9.${"p".repeat(40)}.${"s".repeat(43)}`;
+
+describe("captured-asset plaintext credentials", () => {
+  // Shape-only, and only for HTML/JS captures: a partner page shipped
+  // `.constant('DIFFUSION_CREDENTIALS', '…')` and no token rule could see it.
+  // The value below is synthetic; the real one must not be copied here.
+  const line = `.constant('DIFFUSION_CREDENTIALS', 'Partner2020ReaderPass')`;
+
+  test("flags a literal credential in a captured page or bundle", () => {
+    const [finding] = scanText(line, { asset: true });
+    expect(finding?.kind).toBe("plaintext-credential");
+    expect(finding?.masked).not.toContain("2020");
+  });
+
+  test("the default profile leaves fixtures alone", () => {
+    expect(scanText('PASSWORD: "Partner2020ReaderPass"')).toEqual([]);
+  });
+
+  test("placeholders and lowercase fixture words pass even as assets", () => {
+    expect(
+      scanText(".constant('X', '$GS_DIFFUSION_PASSWORD')", { asset: true }),
+    ).toEqual([]);
+    expect(scanText('PASSWORD: "ci_test_password"', { asset: true })).toEqual(
+      [],
+    );
+    expect(scanText(".constant('Y', '<token>')", { asset: true })).toEqual([]);
+  });
+
+  test("a placeholder earlier on a minified line does not hide a literal", () => {
+    const line =
+      'const c={PASSWORD:"ci_test_password",API_KEY:"Partner2020ReaderPass"}';
+    const [finding] = scanText(line, { asset: true });
+    expect(finding?.kind).toBe("plaintext-credential");
+    expect(finding?.masked).not.toContain("2020");
+  });
+
+  test("the asset predicate covers pages and bundles only", () => {
+    expect(CAPTURED_ASSET_PATH.test("verification/partner/page.html")).toBe(
+      true,
+    );
+    expect(CAPTURED_ASSET_PATH.test("assets/js/mainapp.js")).toBe(true);
+    expect(CAPTURED_ASSET_PATH.test("tests/check_secrets.test.ts")).toBe(false);
+    expect(CAPTURED_ASSET_PATH.test("lib/secret_scan.ts")).toBe(false);
+  });
+});
 
 describe("scanText", () => {
   test("finds the four shapes that matter", () => {

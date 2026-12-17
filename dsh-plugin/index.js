@@ -415,6 +415,107 @@ const CUSTOMER_BOOK = {
 };
 
 /**
+ * Wager taxonomy over the customer book's sampled tickets.
+ *
+ * The sample carries `league`, `market` and `selection` but not the desk's own leg dimensions,
+ * so these are derived here and labelled derived. The vocabulary follows `lib/leg_taxonomy.ts`
+ * where the fields allow it (sport family, canonical period, market kind); `other` is honest
+ * unknown, never a guess, and `micro` is a market-class heuristic — not a liquidity or a limit
+ * measurement, and not a closing price.
+ */
+const TAXONOMY_SPORTS = new Map([
+  ["NFL", "football"],
+  ["NCAAF", "football"],
+  ["CFB", "football"],
+  ["NBA", "basketball"],
+  ["NCAAB", "basketball"],
+  ["CBB", "basketball"],
+  ["WNBA", "basketball"],
+  ["MLB", "baseball"],
+  ["NHL", "hockey"],
+  ["UFC", "mma"],
+  ["MMA", "mma"],
+  ["BOX", "boxing"],
+  ["SOC", "soccer"],
+  ["EPL", "soccer"],
+  ["UCL", "soccer"],
+  ["MLS", "soccer"],
+  ["TEN", "tennis"],
+  ["ATP", "tennis"],
+  ["WTA", "tennis"],
+  ["GOLF", "golf"],
+  ["PGA", "golf"],
+  ["NASCAR", "motorsport"],
+  ["F1", "motorsport"],
+]);
+
+/** Canonical-period vocabulary plus `other` for in-game segments the desk does not normalize (F5, innings). */
+const TAXONOMY_PERIODS = [
+  [/(?:1st|first)\s+half|\b1h\b/i, "1h"],
+  [/(?:2nd|second)\s+half|\b2h\b/i, "2h"],
+  [/(?:1st|first)\s+quarter|\bq1\b/i, "1q"],
+  [/(?:2nd|second)\s+quarter|\bq2\b/i, "2q"],
+  [/(?:3rd|third)\s+quarter|\bq3\b/i, "3q"],
+  [/(?:4th|fourth)\s+quarter|\bq4\b/i, "4q"],
+  [/\blive\b|in[- ]?play/i, "live"],
+  [/(?:1st|first)\s+(?:5|five)\s+innings|\bf5\b|first\s+five/i, "other"],
+];
+
+const TAXONOMY_MARKET_KINDS = [
+  [/TEAM\s*TOTAL|TEAM\s*O\/U/i, "team_total"],
+  [/(?:PLAYER\s*)?PROP|PLAYER\s+PERFORMANCE/i, "prop"],
+  [/\bALT(?:ERNATE)?\b/i, "alt_line"],
+  [/TOTAL|OVER\s*\/\s*UNDER|\bO\/U\b/i, "total"],
+  [/(?:MONEY\s*LINE|MONEYLINE|\bML\b|TO\s+WIN)/i, "moneyline"],
+  [/SPREAD|HANDICAP|\bRUN\s*LINE\b|PUCK\s*LINE/i, "spread"],
+];
+
+const TAXONOMY_MICRO_KINDS = new Set(["prop", "team_total", "alt_line"]);
+
+function taxonomyPeriod(text) {
+  for (const [pattern, period] of TAXONOMY_PERIODS) {
+    if (pattern.test(text)) return period;
+  }
+  return "game";
+}
+
+function taxonomyMarketKind(market, selection) {
+  for (const [pattern, kind] of TAXONOMY_MARKET_KINDS) {
+    if (pattern.test(market) || pattern.test(selection)) return kind;
+  }
+  return "other";
+}
+
+/**
+ * One ticket's taxonomy. `micro` is true when the period is not the full game or the market is
+ * a prop, team total or alternate line — the classes where the desk's own limits and prices are
+ * thinnest.
+ */
+function deriveTicketTaxonomy(ticket) {
+  const league = String(ticket?.league ?? "")
+    .trim()
+    .toUpperCase();
+  const market = String(ticket?.market ?? "").trim();
+  const selection = String(ticket?.selection ?? "").trim();
+  const sport = TAXONOMY_SPORTS.get(league) ?? "other";
+  const period = taxonomyPeriod(`${market} ${selection}`);
+  const marketKind = taxonomyMarketKind(market, selection);
+  const microReasons = [];
+  if (period !== "game") microReasons.push(`period:${period}`);
+  if (TAXONOMY_MICRO_KINDS.has(marketKind)) {
+    microReasons.push(`market:${marketKind}`);
+  }
+  return {
+    league: league === "" ? "UNKNOWN" : league,
+    sport,
+    period,
+    marketKind,
+    micro: microReasons.length > 0,
+    microReasons,
+  };
+}
+
+/**
  * The wager-state table artifact: the interface between
  * `scripts/gslive_wagers_by_state.ts` (producer, `--json`) and `sportsdesk_wagers` (consumer).
  *
@@ -4696,7 +4797,12 @@ export function apply(ctx, config) {
         "then reports open exposure, the settled record by structure, measured findings and the " +
         "limits of the evidence. Unlike the other reports it does NOT require the customer to be " +
         "in the book (the book is a fixture cohort on this desk); a login in no wager source " +
-        'returns available:false with reason "unknown_customer".',
+        'returns available:false with reason "unknown_customer". "taxonomy" classifies the ' +
+        "sampled tickets on the desk's wager taxonomy (sport family, canonical period, market " +
+        "kind, league) and audits micro-market exposure (props, team totals, alternate lines, " +
+        "non-full-game periods) with the rule and the derived fields it used; pass customerId " +
+        "to scope one customer, omit it for the cohort. Micro is a market-class heuristic, " +
+        "not a liquidity measurement, and nothing it reports is a closing price.",
       parameters: {
         type: "object",
         properties: {
@@ -4768,6 +4874,7 @@ export function apply(ctx, config) {
           "compare",
           "integrity",
           "wagers",
+          "taxonomy",
         ];
         if (
           typeof request.report !== "string" ||
@@ -4853,6 +4960,155 @@ export function apply(ctx, config) {
         }
         const rows = book.rows;
         const source = book.source;
+        if (request.report === "taxonomy") {
+          const requested =
+            typeof request.customerId === "string"
+              ? request.customerId.trim()
+              : "";
+          const scoped =
+            requested === ""
+              ? rows
+              : rows.filter(
+                  (row) =>
+                    String(row?.customer_id ?? "").toLowerCase() ===
+                    requested.toLowerCase(),
+                );
+          if (requested !== "" && scoped.length === 0) {
+            return {
+              available: false,
+              reason: "unknown_customer",
+              message: `No customer ${JSON.stringify(requested)} in the customer book.`,
+              source,
+            };
+          }
+          const classified = [];
+          for (const row of scoped) {
+            const customerId = String(row?.customer_id ?? "UNKNOWN");
+            const tickets = Array.isArray(row?.recent_tickets)
+              ? row.recent_tickets
+              : [];
+            for (const ticket of tickets) {
+              classified.push({
+                customerId,
+                ticket,
+                taxonomy: deriveTicketTaxonomy(ticket),
+              });
+            }
+          }
+          const rowsBy = (entries, keyOf) => {
+            const buckets = new Map();
+            for (const entry of entries) {
+              const key = keyOf(entry);
+              if (key === null) continue;
+              const bucket = buckets.get(key) ?? {
+                key,
+                tickets: 0,
+                customers: new Set(),
+                riskUsd: 0,
+                netUsd: 0,
+              };
+              bucket.tickets += 1;
+              bucket.customers.add(entry.customerId);
+              const risk = Number(entry.ticket?.risk_usd);
+              const net = Number(entry.ticket?.net_usd);
+              if (Number.isFinite(risk)) bucket.riskUsd += risk;
+              if (Number.isFinite(net)) bucket.netUsd += net;
+              buckets.set(key, bucket);
+            }
+            return [...buckets.values()]
+              .map((bucket) => ({
+                key: bucket.key,
+                tickets: bucket.tickets,
+                customers: bucket.customers.size,
+                riskUsd: bucket.riskUsd,
+                netUsd: bucket.netUsd,
+                roiPct:
+                  bucket.riskUsd === 0
+                    ? null
+                    : (bucket.netUsd / bucket.riskUsd) * 100,
+              }))
+              .sort((left, right) => right.riskUsd - left.riskUsd)
+              .slice(0, limit);
+          };
+          const totals = (entries) => {
+            let riskUsd = 0;
+            let netUsd = 0;
+            for (const entry of entries) {
+              const risk = Number(entry.ticket?.risk_usd);
+              const net = Number(entry.ticket?.net_usd);
+              if (Number.isFinite(risk)) riskUsd += risk;
+              if (Number.isFinite(net)) netUsd += net;
+            }
+            return {
+              riskUsd,
+              netUsd,
+              roiPct: riskUsd === 0 ? null : (netUsd / riskUsd) * 100,
+            };
+          };
+          const microEntries = classified.filter(
+            (entry) => entry.taxonomy.micro,
+          );
+          const microTotals = totals(microEntries);
+          return {
+            available: true,
+            ok: true,
+            report: request.report,
+            scope: {
+              kind: requested === "" ? "cohort" : "customer",
+              customerId: requested === "" ? null : requested,
+              customers: scoped.length,
+              sampledTickets: classified.length,
+            },
+            source,
+            dimensions: {
+              sport: rowsBy(classified, (entry) => entry.taxonomy.sport),
+              period: rowsBy(classified, (entry) => entry.taxonomy.period),
+              marketKind: rowsBy(
+                classified,
+                (entry) => entry.taxonomy.marketKind,
+              ),
+              league: rowsBy(classified, (entry) => entry.taxonomy.league),
+            },
+            microMarketAudit: {
+              tickets: microEntries.length,
+              sharePctOfSample:
+                classified.length === 0
+                  ? null
+                  : (microEntries.length / classified.length) * 100,
+              customers: new Set(microEntries.map((entry) => entry.customerId))
+                .size,
+              riskUsd: microTotals.riskUsd,
+              netUsd: microTotals.netUsd,
+              roiPct: microTotals.roiPct,
+              byMarketKind: rowsBy(
+                microEntries,
+                (entry) => entry.taxonomy.marketKind,
+              ),
+              byPeriod: rowsBy(microEntries, (entry) => entry.taxonomy.period),
+              topCustomers:
+                requested === ""
+                  ? rowsBy(microEntries, (entry) => entry.customerId).slice(
+                      0,
+                      limit,
+                    )
+                  : [],
+              rule:
+                "micro when the period is not the full game, or the market is a prop, " +
+                "team total, or alternate line",
+            },
+            provenance: {
+              source,
+              sampleOnly: true,
+              fields: ["league", "market", "selection", "risk_usd", "net_usd"],
+              derived:
+                "taxonomy is derived in-plugin from league/market/selection; it mirrors " +
+                "lib/leg_taxonomy.ts only where those fields allow it",
+              note:
+                "micro is a market-class heuristic, not a liquidity or limit measurement, " +
+                "and nothing here is a closing price",
+            },
+          };
+        }
         if (request.report === "summary") {
           const tickets = rows.flatMap((row) =>
             Array.isArray(row?.recent_tickets) ? row.recent_tickets : [],

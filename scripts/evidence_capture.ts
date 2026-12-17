@@ -21,6 +21,7 @@
  */
 
 import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   AllowlistError,
@@ -28,7 +29,11 @@ import {
   READ_ONLY_OPS,
   type ReadOnlyOp,
 } from "./capture/allowlist.ts";
-import { cookieHandoffForHost } from "./capture/cookies.ts";
+import {
+  cookieHandoffForHost,
+  type CdpCookie,
+  type CookieHandoff,
+} from "./capture/cookies.ts";
 import { submitLoginForm } from "./capture/f402_login.ts";
 import { isPlainObject, sha256Hex } from "./capture/json.ts";
 import {
@@ -350,6 +355,16 @@ export function evaluateLiveGate(env: Env): LiveGate {
  * Authenticate in a headless Chrome WebView and hand back the session Cookie
  * header. The view is always closed; only the cookie header survives in memory.
  */
+/**
+ * The Chrome profile the login runs in: `F402_WEBVIEW_PROFILE` when set, else a persistent
+ * per-user directory. Never ephemeral — an unreadable jar looks exactly like a failed login.
+ */
+export function resolveWebViewProfileDir(env: Env): string {
+  const explicit = env["F402_WEBVIEW_PROFILE"]?.trim();
+  if (explicit !== undefined && explicit !== "") return explicit;
+  return join(homedir(), ".cache", "sportsdesk", "f402-webview");
+}
+
 export async function authenticateWithWebView(
   config: LiveAuthConfig,
 ): Promise<LiveAuthSession> {
@@ -366,6 +381,14 @@ export async function authenticateWithWebView(
   }
   const view = ManagedWebView.launch({
     backend: "chrome",
+    // A pinned profile is what makes the cookie jar readable at all; without one Chrome runs
+    // an ephemeral store and the login hands off an empty jar. The default persists so one
+    // login can also serve later attempts (and `--from-profile`).
+    dataStoreDir: resolveWebViewProfileDir(config.env),
+    // Chrome's own stderr is the only place a browser-level failure explains itself
+    // ("Chrome process closed the pipe" with no cause). Keep it in the login's stderr so the
+    // refresher's classifier can read it; it carries no cookie or token.
+    stderr: "inherit",
     navigateTimeoutMs: config.timeoutMs,
   });
   try {
@@ -427,20 +450,48 @@ export async function authenticateWithWebView(
         "login did not complete: password field is still present after submit",
       );
     }
-    const cookies = await view.getAllCookies();
-    const handoff = cookieHandoffForHost(
-      cookies,
-      hostOf(config.baseUrl),
-      undefined,
-      undefined,
-      {
-        requestSecure: config.baseUrl.startsWith("https:"),
-      },
-    );
+    // A portal can authenticate with a bearer in sessionStorage instead of cookies
+    // (2026-12-07: manager.html landed, sessionStorage.token present, cookie jar empty). Read the
+    // bearer first, and treat any cookie-side failure as "no jar" — a CDP or store error must not
+    // throw away a login that produced one.
     const authorizationHeader = await extractPortalAuthorization(view);
+    let cookies: CdpCookie[] = [];
+    let handoff: CookieHandoff | null = null;
+    let cookieError: unknown = null;
+    try {
+      cookies = await view.getAllCookies();
+      handoff = cookieHandoffForHost(
+        cookies,
+        hostOf(config.baseUrl),
+        undefined,
+        undefined,
+        {
+          requestSecure: config.baseUrl.startsWith("https:"),
+        },
+      );
+    } catch (error) {
+      cookieError = error;
+    }
+    if (handoff === null && authorizationHeader === undefined) {
+      // Domains and the landed page — never a cookie value.
+      const seen =
+        [...new Set(cookies.map((cookie) => cookie.domain))]
+          .sort()
+          .join(", ") || "none";
+      const landed = isPlainObject(probe)
+        ? `; landed on ${String(probe["url"] ?? "?")} (title ${JSON.stringify(probe["title"] ?? "")})`
+        : "";
+      const message =
+        cookieError instanceof Error
+          ? cookieError.message
+          : "no session cookies were found after login";
+      throw new Error(`${message} (cookie domains seen: ${seen}${landed})`, {
+        cause: cookieError,
+      });
+    }
     return {
-      cookieHeader: handoff.header,
-      cookieNames: handoff.summary.names,
+      cookieHeader: handoff?.header ?? "",
+      cookieNames: handoff?.summary.names ?? [],
       ...(authorizationHeader === undefined ? {} : { authorizationHeader }),
       close: async () => {
         // The WebView is already closed in the finally block below; cookies were

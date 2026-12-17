@@ -147,6 +147,21 @@ async function expectedBookRows() {
       `sportsdesk_customer reports its book unavailable (${probe.reason ?? "unknown"}): ${absolute}`,
     );
   }
+  // The taxonomy audit must execute under the host runtime too: it walks every sampled
+  // ticket, so a template-literal or Map iteration bug shows up here as a crash, not a
+  // field. The summary above proves the book; this proves the derivation.
+  const taxonomy = await byName
+    .get("sportsdesk_customer")
+    .execute({ report: "taxonomy", limit: 3 });
+  if (
+    taxonomy?.available !== true ||
+    typeof taxonomy.microMarketAudit?.tickets !== "number" ||
+    taxonomy.provenance?.sampleOnly !== true
+  ) {
+    throw new Error(
+      `sportsdesk_customer taxonomy failed (${taxonomy?.reason ?? "no micro-market audit"})`,
+    );
+  }
   // ast-grep-ignore: node-fs-read-async -- same runtime split: this script must run under Node.
   return JSON.parse(readFileSync(absolute, "utf8"));
 }

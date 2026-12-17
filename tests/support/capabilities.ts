@@ -40,13 +40,24 @@ const withTimeout = async <T>(
 
 async function runCdpProbe(): Promise<CapabilityDiagnostics["cdp"]> {
   let view: ReturnType<typeof ManagedWebView.launch> | undefined;
+  let server: ReturnType<typeof Bun.serve> | undefined;
   try {
+    server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () =>
+        new Response("ok", { headers: { "content-type": "text/html" } }),
+    });
     view = ManagedWebView.launch({
       backend: "chrome",
       width: 200,
       height: 150,
     });
-    await withTimeout(view.navigate("about:blank"), 5_000, "CDP navigate");
+    await withTimeout(
+      view.navigate(`http://127.0.0.1:${server.port}/`),
+      5_000,
+      "CDP navigate",
+    );
     return {
       available: true,
       reason: "chrome backend instantiated and navigated",
@@ -62,10 +73,24 @@ async function runCdpProbe(): Promise<CapabilityDiagnostics["cdp"]> {
         () => undefined,
       );
     }
+    await server?.stop(true);
   }
 }
 
-async function probeCdp(): Promise<CapabilityDiagnostics["cdp"]> {
+export const isCI = Bun.env.CI === "true";
+export const liveChromeAllowed =
+  isCI ||
+  (Boolean(Bun.env.BUN_TEST_LIVE_CHROME) &&
+    Bun.env.BUN_TEST_LIVE_CHROME !== "0");
+
+export async function probeCdp(): Promise<CapabilityDiagnostics["cdp"]> {
+  if (!liveChromeAllowed) {
+    return {
+      available: false,
+      reason:
+        "live Chrome CDP probe disabled locally by default (set BUN_TEST_LIVE_CHROME=1 to opt in)",
+    };
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<CapabilityDiagnostics["cdp"]>((resolve) => {
@@ -145,7 +170,7 @@ async function probePty(): Promise<CapabilityDiagnostics["pty"]> {
   }
 }
 
-async function probeSecretsWrite(): Promise<
+export async function probeSecretsWrite(): Promise<
   CapabilityDiagnostics["secretsWrite"]
 > {
   if (process.platform !== "darwin") {
@@ -250,9 +275,16 @@ function probeChromeProfile(): CapabilityDiagnostics["chromeProfile"] {
   };
 }
 
-const cdp = await probeCdp();
+const cdp: CapabilityDiagnostics["cdp"] = {
+  available: false,
+  reason:
+    "lazy probe — call probeCdp() in Chrome suites (auto-enabled in CI; set BUN_TEST_LIVE_CHROME=1 locally)",
+};
 const pty = await probePty();
-const secretsWrite = await probeSecretsWrite();
+const secretsWrite: CapabilityDiagnostics["secretsWrite"] = {
+  available: false,
+  reason: "lazy probe — call probeSecretsWrite() in keychain-specific suites",
+};
 const chromeProfile = probeChromeProfile();
 
 export const capabilityDiagnostics: CapabilityDiagnostics = {

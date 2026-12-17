@@ -15,7 +15,8 @@ export type SecretKind =
   | "cloudflare-clearance"
   | "cloudflare-bot-management"
   | "bearer-token"
-  | "private-key";
+  | "private-key"
+  | "plaintext-credential";
 
 export interface SecretFinding {
   readonly kind: SecretKind;
@@ -57,17 +58,69 @@ const PUBLIC_EXAMPLE_TOKENS: ReadonlySet<string> = new Set([
   "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
 ]);
 
+/**
+ * Files whose shape is a captured page or bundle. A literal credential there is
+ * never a test value: the partner prematch shell shipped
+ * `.constant('DIFFUSION_CREDENTIALS', 'Reader…')` in plain sight, and the
+ * shape-based rules above cannot see it because it is a password, not a token.
+ */
+export const CAPTURED_ASSET_PATH = /\.(?:html?|mjs?|js)$/i;
+
+/**
+ * `KEY: "literal"`, `KEY = "literal"` or `.constant('KEY', 'literal')`.
+ * The value must still look like a real secret — mixed case plus a digit — so
+ * placeholders (`$VAR`, `${VAR}`, `<token>`) and lowercase fixture words pass.
+ */
+const PLAINTEXT_CREDENTIAL =
+  /(?:CREDENTIALS?|PASSWORD|PASSWD|SECRET|API_?KEY)["']?\s*[,:=]\s*["']([^"']{10,})["']/gi;
+const CREDENTIAL_VALUE_SHAPE =
+  /^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9!@#$%^&*._-]+$/;
+
+function plaintextCredentialOn(line: string): string | null {
+  // One minified line can carry several assignments. A placeholder first must not
+  // hide a literal later on the same line, so keep scanning past rejected matches.
+  PLAINTEXT_CREDENTIAL.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PLAINTEXT_CREDENTIAL.exec(line)) !== null) {
+    const value = match[1];
+    if (value === undefined) continue;
+    if (!CREDENTIAL_VALUE_SHAPE.test(value)) continue;
+    if (value.startsWith("$") || value.startsWith("<")) continue;
+    return value;
+  }
+  return null;
+}
+
 function mask(value: string): string {
   const visible = value.slice(0, 4);
   return `${visible}… (${value.length} chars)`;
 }
 
-/** Scan one file's text; returns findings ordered by line. */
-export function scanText(text: string): SecretFinding[] {
+/**
+ * Scan one file's text; returns findings ordered by line.
+ *
+ * `asset` opts into the captured-page rule (see {@link CAPTURED_ASSET_PATH}):
+ * only call it for HTML/JS/ESM captures, never for test fixtures that carry
+ * deliberate fixture passwords.
+ */
+export function scanText(
+  text: string,
+  options: { readonly asset?: boolean } = {},
+): SecretFinding[] {
   const findings: SecretFinding[] = [];
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? "";
+    if (options.asset === true) {
+      const credential = plaintextCredentialOn(line);
+      if (credential !== null) {
+        findings.push({
+          kind: "plaintext-credential",
+          line: i + 1,
+          masked: mask(credential),
+        });
+      }
+    }
     for (const rule of RULES) {
       const match = rule.pattern.exec(line);
       if (match === null) continue;

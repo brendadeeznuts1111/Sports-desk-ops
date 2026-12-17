@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CdpCookie } from "../scripts/capture/cookies.ts";
-import { hasCdp, hasChromeProfile } from "./support/capabilities.ts";
+import { hasChromeProfile } from "./support/capabilities.ts";
 import {
   acquireProfileLock,
   ProfileInUseError,
@@ -92,7 +92,7 @@ const SESSION_COOKIES: readonly CdpCookie[] = [
   cookie({ name: "stale", value: "v-stale", expires: 1_000_000 }),
 ];
 
-describe.skipIf(!hasCdp)("sessionFromWebViewProfile", () => {
+describe("sessionFromWebViewProfile", () => {
   test("builds a session from the scoped profile cookies only", async () => {
     const dir = profileDir();
     const { view, calls } = fakeView({ cookies: SESSION_COOKIES });
@@ -132,7 +132,7 @@ describe.skipIf(!hasCdp)("sessionFromWebViewProfile", () => {
     expect(session.expiresAtIso).toBe("2026-11-02T12:15:00.000Z");
   });
 
-  test("defaults the ttl to 30 minutes and carries no bearer token", async () => {
+  test("defaults the ttl to 24 hours and carries no bearer token", async () => {
     const now = Date.parse("2026-11-02T12:00:00.000Z");
     const { view } = fakeView({ cookies: SESSION_COOKIES });
 
@@ -143,7 +143,7 @@ describe.skipIf(!hasCdp)("sessionFromWebViewProfile", () => {
       viewFactory: async () => view,
     });
 
-    expect(session.expiresAtIso).toBe("2026-11-02T12:30:00.000Z");
+    expect(session.expiresAtIso).toBe("2026-11-03T12:00:00.000Z");
     expect(session.authorizationHeader).toBeUndefined();
   });
 
