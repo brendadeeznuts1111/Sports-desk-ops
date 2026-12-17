@@ -18,6 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { spawnSyncBounded } from "../lib/spawn_sync_bounded.ts";
+
 const ROOT = resolve(import.meta.dir, "..");
 const LINT_SCRIPT = join(ROOT, "scripts/lint_native.ts");
 
@@ -183,7 +185,7 @@ function runLintReport(variant: LintBaselineVariant): LintReport {
   const dir = mkdtempSync(join(tmpdir(), "sportsdesk-lint-baseline-"));
   const reportPath = join(dir, "lint-report.json");
   try {
-    const result = Bun.spawnSync(
+    const result = spawnSyncBounded(
       [
         process.execPath,
         LINT_SCRIPT,
