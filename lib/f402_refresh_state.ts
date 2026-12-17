@@ -80,6 +80,7 @@ export function readF402RefreshState(
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch {
+    // ignore: unreadable/malformed state file is "no evidence" (see doc comment above)
     return null;
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
