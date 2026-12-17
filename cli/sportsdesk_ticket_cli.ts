@@ -14,6 +14,17 @@
 
 import { parseArgs } from "node:util";
 
+import {
+  WRITER_CHANNEL_CODES,
+  WRITER_GROUPS,
+  type WriterChannelCode,
+  type WriterGroup,
+  wagerTypeCodeMeta,
+  writerChannelOf,
+  writerGroupLabel,
+  writerGroupOf,
+} from "@sportsdesk-ops/contracts";
+
 import { wagerTypeLabel } from "../lib/bet_ticker_labels.ts";
 import { normalizeTicket } from "../lib/live_ticket_view.ts";
 import { readWagerListArtifact, type LiveWager } from "../lib/live_wagers.ts";
@@ -64,6 +75,8 @@ Usage: bun run ticket <wagerNumber> [--file <artifact>] [--json]
 
   --file <path>       Capture artifact (default: ${DEFAULT_FILE})
   --list              Every ticket with its leg count (safe fields only)
+  --channel <code>     With --list: exact channel code (case-insensitive), or "unknown" for channel null
+  --writer <family>    With --list: writer family id or label (gslive, gsbuilder, internet, alert, blocked, other)
   --analyze           Totals by ticket structure (Straight/Parlay/Teaser/If Bet)
   --capture-info      Print format, status, Pace and confidence diagnostics
   --require-confidence <level>  Exit 1 when confidence is below none|low|medium|high
@@ -96,6 +109,56 @@ function usage(message: string): never {
 function fail(message: string): never {
   console.error(`ticket: ${message}`);
   process.exit(1);
+}
+
+type ChannelListFilter = WriterChannelCode | "unknown" | "all";
+type WriterListFilter = WriterGroup | "all";
+
+function parseChannelListFilter(raw: string | undefined): ChannelListFilter {
+  if (raw === undefined) return "all";
+  const key = raw.trim().toLowerCase();
+  if (key === "" || key === "all") return "all";
+  if (key === "unknown") return "unknown";
+  const match = WRITER_CHANNEL_CODES.find((code) => code.toLowerCase() === key);
+  if (match === undefined) {
+    usage(
+      `unknown --channel ${JSON.stringify(raw)}; expected ${WRITER_CHANNEL_CODES.join(" | ")} | unknown | all`,
+    );
+  }
+  return match;
+}
+
+function parseWriterListFilter(raw: string | undefined): WriterListFilter {
+  if (raw === undefined) return "all";
+  const key = raw.trim().toLowerCase();
+  if (key === "" || key === "all") return "all";
+  const byId = WRITER_GROUPS.find((group) => group === key);
+  if (byId !== undefined) return byId;
+  const byLabel = WRITER_GROUPS.find(
+    (group) => writerGroupLabel(group).toLowerCase() === key,
+  );
+  if (byLabel !== undefined) return byLabel;
+  usage(
+    `unknown --writer ${JSON.stringify(raw)}; expected ${WRITER_GROUPS.join(" | ")} | all`,
+  );
+}
+
+function matchesChannelWriterFilters(
+  row: {
+    readonly channel: WriterChannelCode | null;
+    readonly writer: WriterGroup;
+  },
+  channelFilter: ChannelListFilter,
+  writerFilter: WriterListFilter,
+): boolean {
+  if (channelFilter !== "all") {
+    if (channelFilter === "unknown") {
+      if (row.channel !== null) return false;
+    } else if (row.channel !== channelFilter) {
+      return false;
+    }
+  }
+  return writerFilter === "all" || row.writer === writerFilter;
 }
 
 const money = new Intl.NumberFormat("en-US", {
@@ -183,12 +246,17 @@ function structureLabel(
 
 /** The only shape either view emits; identifiers from the wire are deliberately absent. */
 function safeWagerView(wager: LiveWager, scale = 1) {
+  const wagerTypeMeta = wagerTypeCodeMeta(wager.wagerType);
   return {
     wagerNumber: wager.wagerNumber,
     ticketWriter: wager.ticketWriter.trim(),
     writer: wager.writer,
+    channel: writerChannelOf(wager.ticketWriter),
     wagerType: wager.wagerType,
     wagerTypeLabel: wagerTypeLabel(wager.wagerType),
+    wagerTypeCodename: wagerTypeMeta.codename,
+    wagerTypeAlias: wagerTypeMeta.alias,
+    wagerTypeShortcode: wagerTypeMeta.shortcode,
     live: wager.live,
     vip: wager.vip,
     amountWagered: scaleMoney(wager.amountWagered, scale),
@@ -413,6 +481,8 @@ let values: {
   readonly file?: string;
   readonly json?: boolean;
   readonly list?: boolean;
+  readonly channel?: string | undefined;
+  readonly writer?: string | undefined;
   readonly normalized?: boolean;
   readonly analyze?: boolean;
   readonly lang?: string;
@@ -433,6 +503,8 @@ try {
       file: { type: "string", default: DEFAULT_FILE },
       json: { type: "boolean", default: false },
       list: { type: "boolean", default: false },
+      channel: { type: "string" },
+      writer: { type: "string" },
       normalized: { type: "boolean", default: false },
       analyze: { type: "boolean", default: false },
       lang: { type: "string", default: "ENGLISH" },
@@ -452,6 +524,8 @@ try {
     file: parsed.values.file,
     json: parsed.values.json,
     list: parsed.values.list,
+    channel: parsed.values.channel,
+    writer: parsed.values.writer,
     normalized: parsed.values.normalized,
     analyze: parsed.values.analyze,
     lang: parsed.values.lang,
@@ -584,7 +658,12 @@ if (values.htmlHeaderMap === true) {
 
 const analyze = values.analyze === true;
 const listing = values.list === true;
+const channelFilter = parseChannelListFilter(values.channel);
+const writerFilter = parseWriterListFilter(values.writer);
 const captureInfo = values.captureInfo === true;
+if ((channelFilter !== "all" || writerFilter !== "all") && !listing) {
+  usage("--channel and --writer require --list");
+}
 if (analyze && listing) usage("--analyze and --list are mutually exclusive");
 if ((analyze || captureInfo) && positionals.length !== 0) {
   usage(
@@ -617,7 +696,9 @@ if (!(await handle.exists())) {
 
 const text = await handle.text();
 if (text.trimStart().startsWith("<")) {
-  const tickets = parseBetTickerHtml(text);
+  const tickets = parseBetTickerHtml(text).filter((ticket) =>
+    matchesChannelWriterFilters(ticket, channelFilter, writerFilter),
+  );
   const provenance = { source: "html-capture", observedAt: null };
   const info: CaptureInfo = {
     format: "html",
@@ -698,6 +779,9 @@ if (text.trimStart().startsWith("<")) {
       langArg === "ENGLISH" || langArg === "JAPANESE"
         ? tickets.map((ticket) => ({
             ticket: ticket.wagerNumber,
+            source: ticket.source,
+            channel: ticket.channel ?? "—",
+            writer: writerGroupLabel(ticket.writer),
             type: ticket.ticketStructure,
             live: ticket.live,
             legs: ticket.legs.length,
@@ -706,6 +790,9 @@ if (text.trimStart().startsWith("<")) {
         : tickets.map((ticket) => {
             const row: Record<string, unknown> = {};
             row[L("Ticket")] = ticket.wagerNumber;
+            row[L("Source")] = ticket.source;
+            row["Channel"] = ticket.channel ?? "—";
+            row["Writer"] = writerGroupLabel(ticket.writer);
             row[L("Type")] = ticket.ticketStructure;
             row[L("Live")] = ticket.live;
             row["Legs"] = ticket.legs.length;
@@ -754,6 +841,7 @@ if (text.trimStart().startsWith("<")) {
       return `  ${index + 1}. ${parts.join(" · ")}${leg.live ? " · LIVE" : ""}`;
     }),
     `${L("Source")}: ${ticket.source}`,
+    `${L("Channel")}: ${ticket.channel ?? "—"} · ${L("Writer")}: ${writerGroupLabel(ticket.writer)}`,
   ];
   console.log(lines.join("\n"));
   process.exit(0);
@@ -769,6 +857,18 @@ try {
 }
 
 const artifact = readWagerListArtifact(payload);
+const listedWagers = listing
+  ? artifact.wagers.filter((wager) =>
+      matchesChannelWriterFilters(
+        {
+          channel: writerChannelOf(wager.ticketWriter),
+          writer: writerGroupOf(wager.ticketWriter),
+        },
+        channelFilter,
+        writerFilter,
+      ),
+    )
+  : artifact.wagers;
 const meta = {
   file,
   source: artifact.provenance.source,
@@ -852,7 +952,7 @@ if (analyze) {
 if (listing) {
   if (values.json === true) {
     if (values.normalized === true) {
-      const tickets = artifact.wagers.map((wager) =>
+      const tickets = listedWagers.map((wager) =>
         normalizedView(wager, meta, currencyScale),
       );
       const legs = tickets.reduce(
@@ -871,7 +971,7 @@ if (listing) {
         ),
       );
     } else {
-      const tickets = artifact.wagers.map((candidate) =>
+      const tickets = listedWagers.map((candidate) =>
         safeWagerView(candidate, currencyScale),
       );
       const legs = tickets.reduce(
@@ -893,7 +993,7 @@ if (listing) {
     process.exit(0);
   }
 
-  const tickets = artifact.wagers.map((candidate) =>
+  const tickets = listedWagers.map((candidate) =>
     safeWagerView(candidate, currencyScale),
   );
   const legs = tickets.reduce((total, ticket) => total + ticket.legs.length, 0);
@@ -901,8 +1001,13 @@ if (listing) {
     langArg === "ENGLISH"
       ? tickets.map((ticket) => ({
           ticket: ticket.wagerNumber,
-          writer: ticket.writer,
-          type: ticket.wagerType,
+          source: ticket.ticketWriter,
+          channel: ticket.channel ?? "—",
+          writer: writerGroupLabel(ticket.writer),
+          code: ticket.wagerType,
+          codename: ticket.wagerTypeCodename,
+          alias: ticket.wagerTypeAlias,
+          shortcode: ticket.wagerTypeShortcode,
           live: ticket.live,
           legs: ticket.legs.length,
           stake: ticket.amountWagered,
@@ -911,8 +1016,13 @@ if (listing) {
       : tickets.map((ticket) => {
           const row: Record<string, unknown> = {};
           row[L("Ticket")] = ticket.wagerNumber;
-          row["Writer"] = ticket.writer;
+          row[L("Source")] = ticket.ticketWriter;
+          row["Channel"] = ticket.channel ?? "—";
+          row["Writer"] = writerGroupLabel(ticket.writer);
           row[L("Type")] = ticket.wagerType;
+          row["Codename"] = ticket.wagerTypeCodename;
+          row["Alias"] = ticket.wagerTypeAlias;
+          row["Shortcode"] = ticket.wagerTypeShortcode;
           row[L("Live")] = ticket.live;
           row["Legs"] = ticket.legs.length;
           row["Stake"] = ticket.amountWagered;
@@ -970,6 +1080,7 @@ const statusLine =
     : [`${L("Status")}: ${wagerStatusLabel(statusCode, langArg, uiTable)}`];
 const lines = [
   `${localized ? L("Ticket") : "Ticket"} ${wager.wagerNumber} · ${view.ticketWriter || view.writer.toUpperCase()} · ${typeLabel} (${view.wagerType}) · ${liveLabel}${view.vip ? " · VIP" : ""}`,
+  `${L("Channel")}: ${view.channel ?? "—"} · ${L("Writer")}: ${writerGroupLabel(view.writer)}`,
   ...statusLine,
   localized
     ? `${L("Stake")} ${money.format(view.amountWagered)} · ${L("To Win")} ${money.format(view.toWinAmount)}${view.volumeDiffers ? ` · Volume ${money.format(view.volumeAmount)}` : ""}`
