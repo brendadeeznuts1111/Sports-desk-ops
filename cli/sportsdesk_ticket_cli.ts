@@ -250,7 +250,7 @@ function safeWagerView(wager: LiveWager, scale = 1) {
   return {
     wagerNumber: wager.wagerNumber,
     ticketWriter: wager.ticketWriter.trim(),
-    writer: wager.writer,
+    writer: writerGroupOf(wager.ticketWriter),
     channel: writerChannelOf(wager.ticketWriter),
     wagerType: wager.wagerType,
     wagerTypeLabel: wagerTypeLabel(wager.wagerType),

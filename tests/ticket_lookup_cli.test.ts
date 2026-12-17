@@ -271,6 +271,45 @@ describe("sportsdesk_ticket_cli", () => {
     });
   });
 
+  test("--writer internet matches MOBILE alias and serializes the same writer family", async () => {
+    const source = JSON.parse(readFileSync(FIXTURE, "utf8")) as {
+      LIST: Array<Record<string, unknown>>;
+    };
+    source.LIST[0]!.TicketWriter = "MOBILE";
+    const aliasFile = join(TMP, "alias-mobile-writer.json");
+    writeFileSync(aliasFile, JSON.stringify(source));
+    const result = await run([
+      "--list",
+      "--file",
+      aliasFile,
+      "--writer",
+      "internet",
+      "--json",
+    ]);
+    expect(result.code).toBe(0);
+    const payload = JSON.parse(result.stdout) as {
+      tickets: Array<{
+        wagerNumber: number;
+        ticketWriter: string;
+        channel: string | null;
+        writer: string;
+      }>;
+      totals: { tickets: number };
+    };
+    const alias = payload.tickets.find(
+      (ticket) => ticket.wagerNumber === 767125863,
+    );
+    expect(alias).toMatchObject({
+      ticketWriter: "MOBILE",
+      channel: "Internet",
+      writer: "internet",
+    });
+    expect(
+      payload.tickets.every((ticket) => ticket.writer === "internet"),
+    ).toBe(true);
+    expect(payload.totals.tickets).toBe(2);
+  });
+
   test("--channel and --writer reject unknown values and require --list", async () => {
     const badChannel = await run(["--list", "--channel", "DEV"]);
     expect(badChannel.code).toBe(2);
