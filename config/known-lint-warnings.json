@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "gate": "lint:check",
+  "command": "bun run scripts/lint_native.ts --type-aware -c config/oxlintrc.type-aware.json --ignore-pattern packages/nsh-desk/** --suppressions-location config/lint-suppressions.json --deny-warnings -f json",
+  "diagnostics": []
+}

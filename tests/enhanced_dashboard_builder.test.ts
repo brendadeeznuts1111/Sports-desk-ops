@@ -9,6 +9,7 @@
 
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
+import { BUILD_FEATURES } from "../types/features.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -102,6 +103,11 @@ describe("Enhanced Dashboard Builder & Shadow-Pricing Suite", () => {
       const prod = matrix.find((r) => r.target === "prod")!;
       const dev = matrix.find((r) => r.target === "dev")!;
       const testTarget = matrix.find((r) => r.target === "test")!;
+
+      // The dashboard probe rows must carry the same SSOT feature lists as the builders
+      expect(prod.features).toEqual([...BUILD_FEATURES.prod]);
+      expect(dev.features).toEqual([...BUILD_FEATURES.dev]);
+      expect(testTarget.features).toEqual([...BUILD_FEATURES.test]);
 
       // PROD keeps PROD + ANALYTICS sentinels and eliminates DEBUG, TEST, EXPERIMENTAL sentinels
       expect(prod.hasProdSentinel).toBe(true);

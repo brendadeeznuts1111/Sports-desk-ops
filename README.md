@@ -138,6 +138,11 @@ not on the pinned stable Bun 1.4.5. `bun run lint:check` is the read-only gate a
 `bun run lint` applies safe fixes; both resolve a canary binary (`BUN_LINT_BIN`,
 `bun-canary`, `$BUN_INSTALL/bin/bun`, `~/.bun-canary/bin/bun`, or
 `~/.bun/bin/bun-canary*`) and exit 2 when none is installed.
+`bun run lint:check:baseline` runs the same type-aware lint invocation as JSON and compares
+grouped findings in `config/known-lint-warnings.json` (currently zero findings); it exits 0 only
+on an exact snapshot match and 1 on new or stale entries. `bun run lint:native:baseline` does the
+same for the non-type-aware report with `config/known-lint-warnings-native.json` (also zero).
+Both have `:update` commands to refresh after intentional changes.
 `lint:check` first generates the gitignored `packages/nsh-desk/.nsh/types`
 (`bun run nsh:check`; install `nsh` with `bash scripts/ci/install-nsh.sh`).
 CI's lint gate is the required `lint-native` job; `bun run verify:fast` fails

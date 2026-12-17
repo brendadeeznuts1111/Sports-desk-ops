@@ -19,11 +19,27 @@ export interface Wager {
   readonly isLive: boolean;
 }
 
+export type BuildTargetName = "prod" | "test" | "dev" | "unbundled";
+
 export interface RiskAssessment {
   readonly ticketId: string;
   readonly riskScore: number;
   readonly action: "APPROVE" | "REVIEW" | "REJECT";
   readonly flags: readonly string[];
+  /** Target inferred from the compile-time feature set (dev-like custom flags report dev). */
+  readonly buildTarget: BuildTargetName;
+}
+
+/** Which build target this copy of risk_engine is in; unbundled when no flags were passed. */
+export function activeBuildTarget(): BuildTargetName {
+  if (feature("PROD")) return "prod";
+  // dev is the only target that enables EXPERIMENTAL (test also enables TEST/DEBUG).
+  if (feature("EXPERIMENTAL")) return "dev";
+  if (feature("TEST")) return "test";
+  // There is no DEV flag: DEBUG is the dev-build marker; dev also enables TEST/ANALYTICS/EXPERIMENTAL.
+  if (feature("DEBUG")) return "dev";
+  if (feature("ANALYTICS")) return "dev";
+  return "unbundled";
 }
 
 export function evaluateWagerRisk(wager: Wager): RiskAssessment {
@@ -75,6 +91,7 @@ export function evaluateWagerRisk(wager: Wager): RiskAssessment {
     riskScore,
     action,
     flags,
+    buildTarget: activeBuildTarget(),
   };
 }
 
