@@ -7,6 +7,7 @@ import {
 } from "../lib/bet_ticker_html.ts";
 import { parseShortDesc } from "../lib/live_wagers.ts";
 import { normalizeLeg } from "../lib/live_ticket_view.ts";
+import { writerChannelOf, writerGroupOf } from "@sportsdesk-ops/contracts";
 import { decodeEntities } from "../lib/ticket_html.ts";
 
 /**
@@ -89,9 +90,12 @@ async function parseWithRewriter(html: string): Promise<HtmlBetTicket[]> {
           if ((row.cells[3] ?? "").trim() === "") return;
           const typeLabel = cellText(row.cells[1] ?? "");
           const ticketStructure = typeLabel === "" ? "Other" : typeLabel;
+          const source = cellText(row.cells[6] ?? "");
           tickets.push({
             wagerNumber: row.wagerNumber,
-            source: cellText(row.cells[6] ?? ""),
+            source,
+            channel: writerChannelOf(source),
+            writer: writerGroupOf(source),
             ticketStructure,
             wagerTypeLabel: ticketStructure,
             timeOnly: cellText(row.cells[7] ?? "") || null,

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -49,6 +49,7 @@ describe("sportsdesk_ticket_cli", () => {
     );
     expect(stdout).toContain("New England Patriots -252");
     expect(stdout).toContain("Source: unlabelled");
+    expect(stdout).toContain("Channel: GSLIVE · Writer: GSLIVE");
   });
 
   test("the portal b prefix resolves to the same wager", async () => {
@@ -75,8 +76,12 @@ describe("sportsdesk_ticket_cli", () => {
       wagerNumber: 767125863,
       ticketWriter: "GSLIVE",
       writer: "gslive",
+      channel: "GSLIVE",
       wagerType: "P",
       wagerTypeLabel: "Parlay",
+      wagerTypeCodename: "Parlay",
+      wagerTypeAlias: "Parlay",
+      wagerTypeShortcode: "parlay",
       live: false,
       vip: false,
       amountWagered: 1000,
@@ -102,6 +107,11 @@ describe("sportsdesk_ticket_cli", () => {
     expect(code).toBe(0);
     expect(stdout).toContain("ticket");
     expect(stdout).toContain("legs");
+    expect(stdout).toContain("source");
+    expect(stdout).toContain("channel");
+    expect(stdout).toContain("writer");
+    expect(stdout).toContain("GSLIVE");
+    expect(stdout).toContain("GS Builder");
     expect(stdout).toContain("767125863");
     expect(stdout).toContain("767126230");
     expect(stdout).toContain("7 tickets · 12 legs · avg 1.71 legs/ticket");
@@ -114,7 +124,12 @@ describe("sportsdesk_ticket_cli", () => {
     const { code, stdout } = await run(["--list", "--file", FIXTURE, "--json"]);
     expect(code).toBe(0);
     const payload = JSON.parse(stdout) as {
-      tickets: Array<{ wagerNumber: number; legs: unknown[] }>;
+      tickets: Array<{
+        wagerNumber: number;
+        legs: unknown[];
+        channel: string | null;
+        writer: string;
+      }>;
       totals: { tickets: number; legs: number };
       provenance: { source: string };
     };
@@ -133,9 +148,221 @@ describe("sportsdesk_ticket_cli", () => {
       [767126230, 3],
     ]);
     expect(payload.provenance.source).toBe("unlabelled");
+    expect(payload.tickets[0]).toMatchObject({
+      channel: "GSLIVE",
+      writer: "gslive",
+    });
     for (const identifier of ["WC9001", "ADAM", "MARWES50", "JP1833"]) {
       expect(stdout).not.toContain(identifier);
     }
+  });
+
+  test("--list --channel and --writer filter JSON and HTML rows", async () => {
+    const channelRun = await run([
+      "--list",
+      "--file",
+      FIXTURE,
+      "--channel",
+      "gsbuilder",
+      "--json",
+    ]);
+    expect(channelRun.code).toBe(0);
+    expect(JSON.parse(channelRun.stdout)).toMatchObject({
+      tickets: [{ wagerNumber: 767126230, channel: "GSBUILDER" }],
+      totals: { tickets: 1, legs: 3 },
+    });
+
+    const labelRun = await run([
+      "--list",
+      "--file",
+      FIXTURE,
+      "--writer",
+      "GS Builder",
+      "--json",
+    ]);
+    expect(labelRun.code).toBe(0);
+    const labelPayload = JSON.parse(labelRun.stdout) as {
+      tickets: Array<{ wagerNumber: number; writer: string }>;
+    };
+    expect(labelPayload.tickets.map((ticket) => ticket.wagerNumber)).toEqual([
+      767126230,
+    ]);
+    expect(
+      labelPayload.tickets.every((ticket) => ticket.writer === "gsbuilder"),
+    ).toBe(true);
+
+    const htmlRun = await run([
+      "--list",
+      "--file",
+      HTML_FIXTURE,
+      "--writer",
+      "gslive",
+      "--json",
+    ]);
+    expect(htmlRun.code).toBe(0);
+    const htmlPayload = JSON.parse(htmlRun.stdout) as {
+      tickets: Array<{ channel: string | null; writer: string }>;
+    };
+    expect(htmlPayload.tickets.length).toBeGreaterThan(0);
+    expect(
+      htmlPayload.tickets.every(
+        (ticket) => ticket.writer === "gslive" && ticket.channel === "GSLIVE",
+      ),
+    ).toBe(true);
+  });
+
+  test("--list filters combine and accept unknown channel for unmapped writers", async () => {
+    const combined = await run([
+      "--list",
+      "--file",
+      FIXTURE,
+      "--channel",
+      "GSBUILDER",
+      "--writer",
+      "gsbuilder",
+      "--json",
+    ]);
+    expect(combined.code).toBe(0);
+    expect(JSON.parse(combined.stdout)).toMatchObject({
+      totals: { tickets: 1 },
+    });
+
+    const none = await run([
+      "--list",
+      "--file",
+      FIXTURE,
+      "--channel",
+      "unknown",
+      "--json",
+    ]);
+    expect(none.code).toBe(0);
+    expect(JSON.parse(none.stdout)).toMatchObject({
+      tickets: [],
+      totals: { tickets: 0, legs: 0 },
+    });
+
+    const source = JSON.parse(readFileSync(FIXTURE, "utf8")) as {
+      LIST: Array<Record<string, unknown>>;
+    };
+    const unknownFile = join(TMP, "unknown-writer.json");
+    source.LIST[0]!.TicketWriter = "CSJOSHUA";
+    writeFileSync(unknownFile, JSON.stringify(source));
+    const unknown = await run([
+      "--list",
+      "--file",
+      unknownFile,
+      "--channel",
+      "unknown",
+      "--writer",
+      "other",
+      "--json",
+    ]);
+    expect(unknown.code).toBe(0);
+    expect(JSON.parse(unknown.stdout)).toMatchObject({
+      tickets: [
+        {
+          wagerNumber: 767125863,
+          ticketWriter: "CSJOSHUA",
+          channel: null,
+          writer: "other",
+        },
+      ],
+      totals: { tickets: 1 },
+    });
+  });
+
+  test("--writer internet matches MOBILE alias and serializes the same writer family", async () => {
+    const source = JSON.parse(readFileSync(FIXTURE, "utf8")) as {
+      LIST: Array<Record<string, unknown>>;
+    };
+    source.LIST[0]!.TicketWriter = "MOBILE";
+    const aliasFile = join(TMP, "alias-mobile-writer.json");
+    writeFileSync(aliasFile, JSON.stringify(source));
+    const result = await run([
+      "--list",
+      "--file",
+      aliasFile,
+      "--writer",
+      "internet",
+      "--json",
+    ]);
+    expect(result.code).toBe(0);
+    const payload = JSON.parse(result.stdout) as {
+      tickets: Array<{
+        wagerNumber: number;
+        ticketWriter: string;
+        channel: string | null;
+        writer: string;
+      }>;
+      totals: { tickets: number };
+    };
+    const alias = payload.tickets.find(
+      (ticket) => ticket.wagerNumber === 767125863,
+    );
+    expect(alias).toMatchObject({
+      ticketWriter: "MOBILE",
+      channel: "Internet",
+      writer: "internet",
+    });
+    expect(
+      payload.tickets.every((ticket) => ticket.writer === "internet"),
+    ).toBe(true);
+    expect(payload.totals.tickets).toBe(2);
+  });
+
+  test("--channel and --writer reject unknown values and require --list", async () => {
+    const badChannel = await run(["--list", "--channel", "DEV"]);
+    expect(badChannel.code).toBe(2);
+    expect(badChannel.stderr).toContain("unknown --channel");
+    expect(badChannel.stderr).toContain("unknown | all");
+
+    const badWriter = await run(["--list", "--writer", "DEV"]);
+    expect(badWriter.code).toBe(2);
+    expect(badWriter.stderr).toContain("unknown --writer");
+
+    const notList = await run([
+      "767125863",
+      "--file",
+      FIXTURE,
+      "--writer",
+      "gslive",
+    ]);
+    expect(notList.code).toBe(2);
+    expect(notList.stderr).toContain("--channel and --writer require --list");
+  });
+
+  test("--list on an HTML capture shows Channel and Writer columns", async () => {
+    const { code, stdout } = await run(["--list", "--file", HTML_FIXTURE]);
+    expect(code).toBe(0);
+    expect(stdout).toContain("source");
+    expect(stdout).toContain("channel");
+    expect(stdout).toContain("writer");
+    expect(stdout).toContain("GSLIVE");
+    expect(stdout).toContain("GS Builder");
+  });
+
+  test("--list --json on an HTML capture carries channel and writer", async () => {
+    const { code, stdout } = await run([
+      "--list",
+      "--file",
+      HTML_FIXTURE,
+      "--json",
+    ]);
+    expect(code).toBe(0);
+    const payload = JSON.parse(stdout) as {
+      tickets: Array<{
+        source: string;
+        channel: string | null;
+        writer: string;
+      }>;
+    };
+    const gslive = payload.tickets.find((ticket) => ticket.source === "GSLIVE");
+    expect(gslive).toBeDefined();
+    expect(gslive?.channel).toBe("GSLIVE");
+    expect(gslive?.writer).toBe("gslive");
+    const alert = payload.tickets.find((ticket) => ticket.source === "ALERT");
+    expect(alert?.channel).toBe("ALERT");
+    expect(alert?.writer).toBe("alert");
   });
 
   test("--json --normalized emits the canonical public ticket", async () => {
@@ -164,6 +391,8 @@ describe("sportsdesk_ticket_cli", () => {
       insertedAt: "2026-11-01T23:15:02.770Z",
       descCode: "P.G319747616",
       writer: null,
+      channel: "GSLIVE",
+      writerGroup: "gslive",
       ticketWriter: "GSLIVE",
       source: "GSLIVE",
       provenance: {
@@ -401,6 +630,8 @@ describe("sportsdesk_ticket_cli", () => {
     expect(stdout).toContain("bun run ticket <wagerNumber>");
     expect(stdout).toContain("bun run ticket --list");
     expect(stdout).toContain("--normalized");
+    expect(stdout).toContain("--channel");
+    expect(stdout).toContain("--writer");
     expect(stdout).toContain("--lang");
     expect(stdout).toContain("--lang-coverage");
     expect(stdout).toContain("b767125863");
