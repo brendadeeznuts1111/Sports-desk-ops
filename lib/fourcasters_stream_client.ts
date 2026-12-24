@@ -18,6 +18,7 @@ import {
   FOURCASTERS_CLOSE_CODE_SUBSCRIPTION_LIMIT_OR_LOST,
   FOURCASTERS_MAX_PENDING_COMMANDS,
   FOURCASTERS_MAX_SUBSCRIPTIONS,
+  FOURCASTERS_MAX_URL_SUBSCRIPTIONS,
   FOURCASTERS_STREAM_URL,
   FourcastersProtocol,
   type FourcastersErrorPayload,
@@ -32,6 +33,7 @@ import {
   type FourcastersSubscriptionScope,
   type FourcastersUnsubscribeCommand,
 } from "./fourcasters_protocol.ts";
+import { rename, unlink } from "node:fs/promises";
 import { FourcastersOrderBookStore } from "./fourcasters_orderbook.ts";
 
 export type FourcastersConnectionState =
@@ -54,6 +56,17 @@ export type FourcastersStreamLogSink = (
 export interface FourcastersResumeTokenStore {
   load(): Promise<string | null>;
   save(token: string): Promise<void>;
+}
+
+/** Thrown by connect() when no FOURCASTERS_API_KEY / FOURCASTERS_TOKEN credential is available. */
+export class FourcastersAuthError extends Error {
+  override readonly name = "FourcastersAuthError";
+
+  constructor(
+    message = "FourcastersStreamClient cannot connect: FOURCASTERS_API_KEY or FOURCASTERS_TOKEN is required",
+  ) {
+    super(message);
+  }
 }
 
 export class MemoryResumeTokenStore implements FourcastersResumeTokenStore {
@@ -86,8 +99,18 @@ export class FileResumeTokenStore implements FourcastersResumeTokenStore {
     return text.length > 0 ? text : null;
   }
 
+  /** Atomic write: write a unique temp file in the same directory, then rename over the target. */
   async save(token: string): Promise<void> {
-    await Bun.write(this.filePath, `${token.trim()}\n`);
+    const tmpPath = `${this.filePath}.${crypto.randomUUID()}.tmp`;
+    try {
+      await Bun.write(tmpPath, `${token.trim()}\n`);
+      await rename(tmpPath, this.filePath);
+    } catch (err) {
+      await unlink(tmpPath).catch(() => {
+        // signal-honesty: intentional-ignore - best-effort cleanup of the temp file.
+      });
+      throw err;
+    }
   }
 }
 
@@ -222,6 +245,12 @@ export class FourcastersStreamClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingCommands = 0;
   private manuallyClosed = false;
+  /** Remaining expected server responses for each in-flight command, in send order. */
+  private readonly pendingAcks: number[] = [];
+  /** Subscriptions this connection holds (confirmed or optimistically requested). */
+  private readonly heldScopes = new Set<string>();
+  /** Scopes beyond the 100 URL subscribe params, sent as subscribe frames after open. */
+  private urlOverflowScopes: FourcastersSubscriptionScope[] = [];
 
   constructor(options: FourcastersStreamClientOptions = {}) {
     this.url = options.url ?? FOURCASTERS_STREAM_URL;
@@ -296,6 +325,16 @@ export class FourcastersStreamClient {
     return [...this.desiredScopes.values()];
   }
 
+  /** Commands sent on the current connection that still await a server response. */
+  getPendingCommandCount(): number {
+    return this.pendingCommands;
+  }
+
+  /** Subscriptions believed held on the current connection. */
+  getHeldSubscriptions(): readonly string[] {
+    return [...this.heldScopes].sort();
+  }
+
   on<K extends FourcastersEventName>(
     event: K,
     listener: FourcastersEventListener<K>,
@@ -317,13 +356,18 @@ export class FourcastersStreamClient {
       this.log("error", "connect_missing_credentials", {
         token: FourcastersProtocol.redactToken(this.token),
       });
-      throw new Error(
-        "FourcastersStreamClient cannot connect: FOURCASTERS_API_KEY or FOURCASTERS_TOKEN is required",
-      );
+      throw new FourcastersAuthError();
     }
 
     this.manuallyClosed = false;
     this.clearReconnectTimer();
+    // Guard double connect(): retire any prior socket so it is never leaked.
+    const prior = this.socket;
+    if (prior) {
+      this.socket = null;
+      this.log("warn", "ws_reconnect_replacing_socket", {});
+      prior.close(1000, "replaced_by_connect");
+    }
 
     const storedToken = await this.resumeTokenStore.load();
     if (storedToken && !this.orderBook.getLastResumeToken()) {
@@ -336,7 +380,8 @@ export class FourcastersStreamClient {
   disconnect(code = 1000, reason = "client_shutdown"): void {
     this.manuallyClosed = true;
     this.clearReconnectTimer();
-    this.pendingCommands = 0;
+    this.resetPending();
+    this.heldScopes.clear();
     const current = this.socket;
     this.socket = null;
     if (current) {
@@ -370,7 +415,7 @@ export class FourcastersStreamClient {
     }
 
     if (this.socket && this.socket.readyState === WS_OPEN) {
-      this.sendFrame(frame);
+      this.sendFrame(frame, this.planSubscribeAcks(command));
     }
   }
 
@@ -381,7 +426,7 @@ export class FourcastersStreamClient {
       this.desiredScopes.delete(FourcastersProtocol.scopeKey(s));
     }
     if (this.socket && this.socket.readyState === WS_OPEN) {
-      this.sendFrame(frame);
+      this.sendFrame(frame, this.planUnsubscribeAcks(command));
     }
   }
 
@@ -392,13 +437,23 @@ export class FourcastersStreamClient {
     );
 
     const resumeToken = this.orderBook.getLastResumeToken() ?? undefined;
+    const desired = this.getDesiredSubscriptions();
+    // A URL carries at most 100 subscribe params; overflow scopes go out as frames after open.
+    const urlScopes = this.useUrlSubscriptions
+      ? desired.slice(0, FOURCASTERS_MAX_URL_SUBSCRIPTIONS)
+      : [];
+    this.urlOverflowScopes = this.useUrlSubscriptions
+      ? desired.slice(FOURCASTERS_MAX_URL_SUBSCRIPTIONS)
+      : [];
     const connectUrl = this.useUrlSubscriptions
-      ? FourcastersProtocol.buildStreamUrl(
-          this.url,
-          this.getDesiredSubscriptions(),
-          resumeToken,
-        )
+      ? FourcastersProtocol.buildStreamUrl(this.url, urlScopes, resumeToken)
       : this.url;
+    this.heldScopes.clear();
+    if (this.useUrlSubscriptions) {
+      for (const scope of urlScopes) {
+        this.heldScopes.add(FourcastersProtocol.scopeKey(scope));
+      }
+    }
 
     this.log("info", "ws_connecting", {
       url: this.url,
@@ -413,13 +468,22 @@ export class FourcastersStreamClient {
     ws.addEventListener("open", () => {
       if (this.socket !== ws) return;
       this.reconnectAttempts = 0;
-      this.pendingCommands = 0;
+      this.resetPending();
       this.transitionState("connected");
       this.log("info", "ws_open", {
         desiredSubscriptions: this.desiredScopes.size,
       });
       if (!this.useUrlSubscriptions && this.desiredScopes.size > 0) {
         this.resubscribeAll();
+      } else if (this.urlOverflowScopes.length > 0) {
+        const overflow = this.urlOverflowScopes;
+        this.urlOverflowScopes = [];
+        const resume = this.orderBook.getLastResumeToken();
+        for (const scope of overflow) {
+          this.sendSubscribe(
+            resume ? { ...scope, resumeToken: resume } : scope,
+          );
+        }
       }
     });
 
@@ -439,7 +503,8 @@ export class FourcastersStreamClient {
     ws.addEventListener("close", (event) => {
       if (this.socket !== ws) return;
       this.socket = null;
-      this.pendingCommands = 0;
+      this.resetPending();
+      this.heldScopes.clear();
 
       if (event.code === FOURCASTERS_CLOSE_CODE_SLOW_CONSUMER) {
         this.log("warn", "ws_slow_consumer_close", {
@@ -476,19 +541,98 @@ export class FourcastersStreamClient {
         ? { ...scope, resumeToken }
         : scope;
       const frame = FourcastersProtocol.encodeSubscribe(withResume);
-      this.sendFrame(frame);
+      this.sendFrame(frame, this.planSubscribeAcks(withResume));
     }
   }
 
-  private sendFrame(frame: string): void {
+  private sendSubscribe(scope: FourcastersSubscriptionScope): void {
     if (!this.socket || this.socket.readyState !== WS_OPEN) return;
+    this.sendFrame(
+      FourcastersProtocol.encodeSubscribe(scope),
+      this.planSubscribeAcks(scope),
+    );
+  }
+
+  /**
+   * Send a command. Only commands that expect at least one server response count toward the
+   * 2,000 pending-command cap: per 4casters docs, a list subscribe entry the connection already
+   * holds gets no response, and a list unsubscribe entry it does not hold is ignored.
+   */
+  private sendFrame(frame: string, expectedAcks: number): void {
+    if (!this.socket || this.socket.readyState !== WS_OPEN) return;
+    if (expectedAcks <= 0) {
+      this.socket.send(frame);
+      return;
+    }
     if (this.pendingCommands >= FOURCASTERS_MAX_PENDING_COMMANDS) {
       throw new RangeError(
         `4casters pending command limit exceeded: ${this.pendingCommands} >= ${FOURCASTERS_MAX_PENDING_COMMANDS}`,
       );
     }
-    this.pendingCommands += 1;
+    this.pendingAcks.push(expectedAcks);
+    this.pendingCommands = this.pendingAcks.length;
     this.socket.send(frame);
+  }
+
+  private planSubscribeAcks(command: FourcastersSubscribeCommand): number {
+    if (FourcastersProtocol.isSingleScope(command)) {
+      const key = FourcastersProtocol.scopeKey(command);
+      // Re-subscribing a held single scope: server sends unsubscribed, then snapshot-subscribed.
+      const expected = this.heldScopes.has(key) ? 2 : 1;
+      this.heldScopes.add(key);
+      return expected;
+    }
+    const named = new Set<string>();
+    for (const scope of FourcastersProtocol.expandSubscribeScopes(command)) {
+      named.add(FourcastersProtocol.scopeKey(scope));
+    }
+    let expected = 0;
+    for (const key of named) {
+      if (!this.heldScopes.has(key)) expected += 1;
+    }
+    if (command.replace === true) {
+      for (const key of this.heldScopes) {
+        if (!named.has(key)) expected += 1;
+      }
+      this.heldScopes.clear();
+    }
+    for (const key of named) this.heldScopes.add(key);
+    return expected;
+  }
+
+  private planUnsubscribeAcks(command: FourcastersUnsubscribeCommand): number {
+    if (FourcastersProtocol.isSingleScope(command)) {
+      // Single unsubscribe always answers: unsubscribed, or error if not held.
+      this.heldScopes.delete(FourcastersProtocol.scopeKey(command));
+      return 1;
+    }
+    let expected = 0;
+    for (const scope of FourcastersProtocol.expandSubscribeScopes(command)) {
+      const key = FourcastersProtocol.scopeKey(scope);
+      if (this.heldScopes.delete(key)) expected += 1;
+    }
+    return expected;
+  }
+
+  private resetPending(): void {
+    this.pendingAcks.length = 0;
+    this.pendingCommands = 0;
+  }
+
+  /** One server response for the oldest in-flight command. */
+  private acknowledgePending(): void {
+    if (this.pendingAcks.length === 0) return;
+    const remaining = (this.pendingAcks[0] ?? 1) - 1;
+    if (remaining <= 0) this.pendingAcks.shift();
+    else this.pendingAcks[0] = remaining;
+    this.pendingCommands = this.pendingAcks.length;
+  }
+
+  /** A server error rejects the oldest in-flight command as a whole. */
+  private rejectPendingCommand(): void {
+    if (this.pendingAcks.length === 0) return;
+    this.pendingAcks.shift();
+    this.pendingCommands = this.pendingAcks.length;
   }
 
   private handleRawMessage(rawData: unknown): void {
@@ -518,6 +662,8 @@ export class FourcastersStreamClient {
       });
     }
 
+    const persistable = outcome.applied;
+
     switch (msg.type) {
       case "hello":
         this.connectionId = msg.payload.connectionId;
@@ -525,43 +671,59 @@ export class FourcastersStreamClient {
         this.emit("hello", msg.payload);
         break;
       case "snapshot-subscribed":
-        this.decrementPending();
-        this.persistResumeToken(msg.payload.resumeToken);
+        {
+          this.acknowledgePending();
+          const subScope = msg.payload.scope;
+          if (FourcastersProtocol.isSingleScope(subScope)) {
+            this.heldScopes.add(FourcastersProtocol.scopeKey(subScope));
+          }
+          if (persistable) this.persistResumeToken(msg.payload.resumeToken);
+        }
         this.emit("snapshot", msg.payload);
         break;
       case "snapshot":
-        this.persistResumeToken(msg.payload.resumeToken);
+        if (persistable) this.persistResumeToken(msg.payload.resumeToken);
         this.emit("snapshot", msg.payload);
         break;
       case "sideUpdate":
-        this.persistResumeToken(msg.payload.resumeToken);
+        if (persistable) this.persistResumeToken(msg.payload.resumeToken);
         this.emit("sideUpdate", msg.payload);
         break;
       case "gameUpdate":
-        this.persistResumeToken(msg.payload.resumeToken);
+        if (persistable) this.persistResumeToken(msg.payload.resumeToken);
         this.emit("gameUpdate", msg.payload);
         break;
       case "matchedVolumeUpdate":
         this.emit("matchedVolumeUpdate", msg.payload);
         break;
       case "heartbeat":
-        this.persistResumeToken(msg.payload.resumeToken);
+        if (persistable) this.persistResumeToken(msg.payload.resumeToken);
         this.emit("heartbeat", msg.payload);
         break;
-      case "unsubscribed":
-        this.decrementPending();
-        this.persistResumeToken(msg.payload.resumeToken);
+      case "unsubscribed": {
+        this.acknowledgePending();
+        const endedScope = msg.payload.scope;
+        if (FourcastersProtocol.isSingleScope(endedScope)) {
+          this.heldScopes.delete(FourcastersProtocol.scopeKey(endedScope));
+        }
+        if (persistable) this.persistResumeToken(msg.payload.resumeToken);
         break;
-      case "subscribeFailed":
-        this.decrementPending();
+      }
+      case "subscribeFailed": {
+        this.acknowledgePending();
+        const failedScope = msg.payload.scope;
+        if (FourcastersProtocol.isSingleScope(failedScope)) {
+          this.heldScopes.delete(FourcastersProtocol.scopeKey(failedScope));
+        }
         this.log("warn", "ws_subscribe_failed", {
           scope: msg.payload.scope,
           reason: msg.payload.reason,
         });
         this.emit("subscribeFailed", msg.payload);
         break;
+      }
       case "error":
-        this.decrementPending();
+        this.rejectPendingCommand();
         this.log("error", "ws_server_error", { reason: msg.payload.reason });
         this.emit("error", msg.payload);
         break;
@@ -632,10 +794,6 @@ export class FourcastersStreamClient {
       FourcastersProtocol.scopeKey(cleanScope),
       cleanScope,
     );
-  }
-
-  private decrementPending(): void {
-    if (this.pendingCommands > 0) this.pendingCommands -= 1;
   }
 
   private clearReconnectTimer(): void {

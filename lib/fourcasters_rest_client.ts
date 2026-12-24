@@ -19,6 +19,10 @@ import {
   FourcastersProtocol,
   type FourcastersGame,
 } from "./fourcasters_protocol.ts";
+import {
+  FourcastersOrderBookStore,
+  type FourcastersRestOrderbookGame,
+} from "./fourcasters_orderbook.ts";
 
 export const FOURCASTERS_REST_TIMEOUT_MS = 10_000;
 
@@ -34,9 +38,46 @@ const GamesEnvelopeSchema = z.object({
   }),
 });
 
+/** One resting order in the flat v2 orderbook (docs: types/orderbook-order). */
+export const FourcastersRestOrderbookOrderSchema = z
+  .object({
+    id: z.string().optional(),
+    type: z.string().optional(),
+    odds: z.number().finite(),
+    sumUntaken: z.number().finite().nonnegative().optional(),
+    bet: z.number().finite().nonnegative().optional(),
+    participantID: z.string().optional(),
+    spread: z.number().finite().optional(),
+    total: z.number().finite().optional(),
+    OU: z.enum(["over", "under"]).optional(),
+    market: z.string().optional(),
+    side: z.enum(["yes", "no"]).optional(),
+  })
+  .passthrough();
+
+const restOrders = z.array(FourcastersRestOrderbookOrderSchema).optional();
+
+/** GameOrderbookFlat: the Game shape plus per-market arrays of resting orders. */
+export const FourcastersRestOrderbookGameSchema = FourcastersGameSchema.omit({
+  liveDelayMs: true,
+}).extend({
+  liveDelayMs: z.number().nonnegative().nullable().optional(),
+  awayMoneylines: restOrders,
+  homeMoneylines: restOrders,
+  awaySpreads: restOrders,
+  homeSpreads: restOrders,
+  over: restOrders,
+  under: restOrders,
+  awayMoneylines1x2: restOrders,
+  homeMoneylines1x2: restOrders,
+  draw1x2: restOrders,
+  openInterest: z.number().finite().nonnegative().optional(),
+  matchedVolume: z.number().finite().nonnegative().optional(),
+});
+
 const OrderbookEnvelopeSchema = z.object({
   data: z.object({
-    games: z.array(FourcastersGameSchema),
+    games: z.array(FourcastersRestOrderbookGameSchema),
   }),
 });
 
@@ -183,7 +224,7 @@ export class FourcastersRestClient {
     readonly sport?: string;
     readonly gameID?: string;
     readonly traceId?: string;
-  }): Promise<FourcastersRestResult<readonly FourcastersGame[]>> {
+  }): Promise<FourcastersRestResult<readonly FourcastersRestOrderbookGame[]>> {
     const traceId = options.traceId ?? this.traceId;
     const gameID = options.gameID?.trim();
     const league = options.league?.trim();
@@ -219,6 +260,40 @@ export class FourcastersRestClient {
       data: parsed.data.data.games,
       traceId: res.traceId,
       status: res.status,
+    };
+  }
+
+  /**
+   * Read-only REST bootstrap: fetch GET /exchange/v2/getOrderbook and hydrate the given
+   * FourcastersOrderBookStore (or a fresh one). Failure is returned as structured data and
+   * leaves the store untouched.
+   */
+  async hydrateOrderBookStore(
+    store: FourcastersOrderBookStore,
+    options: {
+      readonly league?: string;
+      readonly sport?: string;
+      readonly gameID?: string;
+      readonly traceId?: string;
+      readonly observedAt?: string;
+    },
+  ): Promise<
+    FourcastersRestResult<{
+      readonly gamesLoaded: number;
+      readonly sidesLoaded: number;
+    }>
+  > {
+    const result = await this.getOrderbook(options);
+    if (!result.ok) return result;
+    const loaded = store.hydrateFromRestOrderbook(
+      result.data,
+      options.observedAt ?? new Date().toISOString(),
+    );
+    return {
+      ok: true,
+      data: loaded,
+      traceId: result.traceId,
+      status: result.status,
     };
   }
 

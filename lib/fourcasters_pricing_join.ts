@@ -89,7 +89,16 @@ export class FourcastersPricingJoin {
     referenceNotionalUsd: number,
   ): FourcastersExecutableQuote | null {
     if (priceLevels.length === 0) return null;
-    const sorted = FourcastersProtocol.sortPriceLevelsDescending(priceLevels);
+    // Skip invalid levels (zero/invalid odds, non-positive volume) instead of letting a bad
+    // top-of-book level wipe the whole side quote.
+    const sorted = FourcastersProtocol.sortPriceLevelsDescending(
+      priceLevels,
+    ).filter(
+      (level) =>
+        level.volume > 0 &&
+        FourcastersProtocol.americanOddsToImpliedProbability(level.odds) !==
+          null,
+    );
     const best = sorted[0];
     if (!best) return null;
     const bestImpliedProb =
@@ -147,7 +156,11 @@ export class FourcastersPricingJoin {
       ...options.config,
     };
     const nowMs = options.nowMs ?? Date.now();
-    const gameBook = FourcastersPricingJoin.findMatchingGame(signal, store);
+    const gameBook = FourcastersPricingJoin.findMatchingGame(
+      signal,
+      store,
+      nowMs,
+    );
 
     if (!gameBook) {
       const verdict: SignalVerdict = signal.provenance.fixture
@@ -225,9 +238,6 @@ export class FourcastersPricingJoin {
     if (signal.provenance.fixture) {
       verdict = "fixture_only";
       reason = "fixture_provenance_capped";
-    } else if (!quote) {
-      verdict = "thin_liquidity";
-      reason = "empty_4casters_side_book";
     } else if (fairProb === null) {
       verdict = "no_fair_price";
       reason = "missing_fair_probability";
@@ -239,6 +249,9 @@ export class FourcastersPricingJoin {
       reason = signal.provenance.stale
         ? "stale_signal_provenance"
         : `stale_4casters_book_${Math.round(bookAgeSeconds)}s`;
+    } else if (!quote) {
+      verdict = "thin_liquidity";
+      reason = "empty_4casters_side_book";
     } else if (quote.totalAvailableVolumeUsd < config.minAvailableVolumeUsd) {
       verdict = "thin_liquidity";
       reason = `available_volume_${quote.totalAvailableVolumeUsd.toFixed(2)}_below_min`;
@@ -295,9 +308,15 @@ export class FourcastersPricingJoin {
     return { joined, matchedCount, actionableCount };
   }
 
+  /**
+   * Match a signal to a 4casters game. When several games share the same teams (back-to-backs,
+   * series, doubleheaders) prefer an in-play game, then the scheduled start nearest to nowMs,
+   * then the lowest game id, so the choice is deterministic rather than store order.
+   */
   private static findMatchingGame(
     signal: WatchlistSignal,
     store: FourcastersOrderBookStore,
+    nowMs: number,
   ): FourcastersGameBook | null {
     const leagueCodes = new Set(
       FourcastersPricingJoin.fourcastersLeagueCodes(signal.league).map((c) =>
@@ -312,6 +331,7 @@ export class FourcastersPricingJoin {
         (g) => leagueCodes.has(g.game.league.toUpperCase()) && !g.game.ended,
       );
 
+    const matches: FourcastersGameBook[] = [];
     for (const gameBook of candidates) {
       const participants = gameBook.game.participants;
       if (participants.length < 2) continue;
@@ -324,9 +344,27 @@ export class FourcastersPricingJoin {
           ),
         ),
       );
-      if (allTeamsMatch) return gameBook;
+      if (allTeamsMatch) matches.push(gameBook);
     }
-    return null;
+    if (matches.length <= 1) return matches[0] ?? null;
+
+    const startDistance = (g: FourcastersGameBook): number => {
+      const startMs =
+        typeof g.game.start === "string"
+          ? FourcastersProtocol.parseIsoTimestampMs(g.game.start)
+          : null;
+      return startMs === null
+        ? Number.POSITIVE_INFINITY
+        : Math.abs(startMs - nowMs);
+    };
+    matches.sort((a, b) => {
+      if (a.game.live !== b.game.live) return a.game.live ? -1 : 1;
+      const da = startDistance(a);
+      const db = startDistance(b);
+      if (da !== db) return da < db ? -1 : 1;
+      return a.game.id < b.game.id ? -1 : a.game.id > b.game.id ? 1 : 0;
+    });
+    return matches[0] ?? null;
   }
 
   private static findMatchingSide(

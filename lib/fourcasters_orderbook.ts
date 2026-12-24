@@ -30,6 +30,46 @@ import {
   type FourcastersUnsubscribedPayload,
 } from "./fourcasters_protocol.ts";
 
+export interface FourcastersRestOrderbookOrder {
+  readonly type?: string | undefined;
+  readonly odds: number;
+  readonly sumUntaken?: number | undefined;
+  readonly bet?: number | undefined;
+  readonly participantID?: string | undefined;
+  readonly spread?: number | undefined;
+  readonly total?: number | undefined;
+  readonly OU?: "over" | "under" | undefined;
+  readonly market?: string | undefined;
+  readonly side?: "yes" | "no" | undefined;
+}
+
+export interface FourcastersRestOrderbookGame {
+  readonly id: string;
+  readonly parentGameID?: string | null | undefined;
+  readonly league: string;
+  readonly sport: string;
+  readonly start?: string | undefined;
+  readonly live: boolean;
+  readonly ended: boolean;
+  readonly participants: FourcastersGame["participants"];
+  readonly liveDelayMs?: number | null | undefined;
+  readonly awayMoneylines?:
+    readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly homeMoneylines?:
+    readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly awaySpreads?: readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly homeSpreads?: readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly over?: readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly under?: readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly awayMoneylines1x2?:
+    readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly homeMoneylines1x2?:
+    readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly draw1x2?: readonly FourcastersRestOrderbookOrder[] | undefined;
+  readonly openInterest?: number | undefined;
+  readonly matchedVolume?: number | undefined;
+}
+
 export interface FourcastersGameBook {
   readonly game: FourcastersGame;
   readonly mainLines: FourcastersMainLines;
@@ -194,6 +234,131 @@ export class FourcastersOrderBookStore {
       appliedMessages: this.appliedMessages,
       droppedOutOfOrderCount: this.droppedOutOfOrderCount,
     };
+  }
+
+  /**
+   * Hydrate this store from REST GET /exchange/v2/getOrderbook games (flat per-market order
+   * arrays). Resting orders are aggregated per side and odds into priceLevels (volume =
+   * sum of sumUntaken, falling back to bet), sorted descending by odds, mirroring the
+   * streaming priceLevels semantics. Each game's sides are fully replaced.
+   */
+  hydrateFromRestOrderbook(
+    games: readonly FourcastersRestOrderbookGame[],
+    observedAt: string = new Date().toISOString(),
+  ): { readonly gamesLoaded: number; readonly sidesLoaded: number } {
+    const observedAtMs =
+      FourcastersProtocol.parseIsoTimestampMs(observedAt) ?? Date.now();
+    let sidesLoaded = 0;
+    for (const game of games) {
+      const {
+        awayMoneylines,
+        homeMoneylines,
+        awaySpreads,
+        homeSpreads,
+        over,
+        under,
+        awayMoneylines1x2,
+        homeMoneylines1x2,
+        draw1x2,
+      } = game;
+      const normalizedGame: FourcastersGame = {
+        id: game.id,
+        ...(game.parentGameID !== undefined
+          ? { parentGameID: game.parentGameID }
+          : {}),
+        league: game.league,
+        sport: game.sport,
+        ...(game.start !== undefined ? { start: game.start } : {}),
+        live: game.live,
+        ended: game.ended,
+        participants: game.participants,
+        liveDelayMs:
+          typeof game.liveDelayMs === "number" ? game.liveDelayMs : undefined,
+      };
+      this.games.set(game.id, {
+        game: normalizedGame,
+        mainLines: this.games.get(game.id)?.mainLines ?? {},
+        updatedAt: observedAt,
+        updatedAtMs: observedAtMs,
+      });
+      this.clearSidesForGame(game.id);
+
+      const groups: ReadonlyArray<
+        readonly [readonly FourcastersRestOrderbookOrder[] | undefined, string]
+      > = [
+        [awayMoneylines, "moneyline"],
+        [homeMoneylines, "moneyline"],
+        [awaySpreads, "spread"],
+        [homeSpreads, "spread"],
+        [over, "total"],
+        [under, "total"],
+        [awayMoneylines1x2, "moneyline1x2"],
+        [homeMoneylines1x2, "moneyline1x2"],
+        [draw1x2, "moneyline1x2"],
+      ];
+      const bySide = new Map<
+        string,
+        { side: FourcastersOrderbookSide; levels: Map<number, number> }
+      >();
+      for (const [orders, fallbackType] of groups) {
+        for (const order of orders ?? []) {
+          const type = order.type ?? fallbackType;
+          const side: FourcastersOrderbookSide = {
+            gameID: game.id,
+            type,
+            participantID:
+              type === "moneyline1x2" ? "" : (order.participantID ?? ""),
+            ...(order.OU !== undefined ? { OU: order.OU } : {}),
+            ...(order.total !== undefined ? { total: order.total } : {}),
+            ...(order.spread !== undefined ? { spread: order.spread } : {}),
+            ...(order.market !== undefined ? { market: order.market } : {}),
+            ...(order.side !== undefined ? { side: order.side } : {}),
+          };
+          const key = FourcastersProtocol.sideKey(side);
+          let bucket = bySide.get(key);
+          if (!bucket) {
+            bucket = { side, levels: new Map() };
+            bySide.set(key, bucket);
+          }
+          const volume = order.sumUntaken ?? order.bet ?? 0;
+          if (!Number.isFinite(order.odds) || volume <= 0) continue;
+          bucket.levels.set(
+            order.odds,
+            (bucket.levels.get(order.odds) ?? 0) + volume,
+          );
+        }
+      }
+      for (const [key, bucket] of bySide) {
+        const levels: FourcastersPriceLevel[] = [...bucket.levels].map(
+          ([odds, volume]) => ({ odds, volume }),
+        );
+        this.setSideBook(
+          key,
+          bucket.side,
+          FourcastersProtocol.sortPriceLevelsDescending(levels),
+          observedAt,
+          observedAtMs,
+        );
+        sidesLoaded += 1;
+      }
+
+      const matchedVolume = game.matchedVolume;
+      if (typeof matchedVolume === "number" && matchedVolume >= 0) {
+        const existing = this.matchedVolumes.get(game.id);
+        this.matchedVolumes.set(game.id, {
+          gameID: game.id,
+          rootGameID:
+            typeof game.parentGameID === "string" ? game.parentGameID : game.id,
+          league: game.league,
+          sport: game.sport,
+          matchedVolume,
+          rootGameMatchedVolumeIncludingChildren:
+            existing?.rootGameMatchedVolumeIncludingChildren ?? matchedVolume,
+          byMarketType: existing?.byMarketType ?? {},
+        });
+      }
+    }
+    return { gamesLoaded: games.length, sidesLoaded };
   }
 
   clear(): void {

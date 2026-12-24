@@ -6,6 +6,10 @@
  * order; the only live call in the feature is in the run route, behind its gate.
  */
 import { resolve } from "node:path";
+import {
+  FourcastersDeskFeed,
+  type FourcastersDeskJoin,
+} from "./fourcasters_desk_feed.ts";
 import { KalshiClient } from "./kalshi_client.ts";
 import { PolymarketQuoteClient } from "./polymarket_quote.ts";
 import {
@@ -259,6 +263,11 @@ export interface ExecutionPlan {
   readonly signals: readonly WatchlistSignal[];
   /** Current order books keyed `<venue>:<token>`, for sweeping resting maker quotes. */
   readonly venueBooks: ReadonlyMap<string, QuoteBook>;
+  /**
+   * Read-only 4casters order-book join. Present only when FOURCASTERS_API_KEY or
+   * FOURCASTERS_TOKEN is configured; never feeds decisions.
+   */
+  readonly fourcasters?: FourcastersDeskJoin;
 }
 
 export interface BuildExecutionPlanOptions {
@@ -285,6 +294,8 @@ export interface BuildExecutionPlanOptions {
   readonly stylePreference?: "auto" | "taker" | "maker";
   /** Restrict the plan to these signal ids (human-in-the-loop approval filters). */
   readonly signalIds?: readonly string[];
+  /** Injectable 4casters REST fetch (tests); the join stays off unless a credential is set. */
+  readonly fourcastersFetch?: typeof fetch;
 }
 
 function aggregateProvenance(
@@ -455,6 +466,38 @@ export async function buildExecutionPlan(
       : { stylePreference: options.stylePreference }),
   });
 
+  // Optional read-only 4casters join: skipped entirely (no request, no field) without credentials.
+  let fourcasters: FourcastersDeskJoin | null = null;
+  if (FourcastersDeskFeed.isEnabled(env)) {
+    try {
+      fourcasters = await FourcastersDeskFeed.joinSignals(selected, {
+        env,
+        nowMs: now.getTime(),
+        ...(options.fourcastersFetch === undefined
+          ? {}
+          : { fetchImpl: options.fourcastersFetch }),
+      });
+    } catch (error) {
+      fourcasters = {
+        enabled: true,
+        source: "rest_orderbook",
+        traceId: "",
+        leaguesRequested: [],
+        degraded: [
+          error instanceof Error
+            ? "fourcasters_join_failed: " + error.message.slice(0, 200)
+            : "fourcasters_join_failed",
+        ],
+        gamesLoaded: 0,
+        sidesLoaded: 0,
+        matchedCount: 0,
+        actionableCount: 0,
+        verdictCounts: {},
+        joined: [],
+      };
+    }
+  }
+
   const venueBooks = new Map<string, QuoteBook>();
   for (const join of joins) {
     const view = kalshiBookView(join.kalshi, false, null);
@@ -503,5 +546,6 @@ export async function buildExecutionPlan(
     joins,
     signals,
     venueBooks,
+    ...(fourcasters === null ? {} : { fourcasters }),
   };
 }
