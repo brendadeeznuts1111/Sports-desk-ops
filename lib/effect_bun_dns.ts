@@ -137,10 +137,21 @@ export const LiveResolver: Layer.Layer<ResolverTag> = Layer.succeed(
 );
 
 /**
+ * Module-private allowlist of layers created by {@link TestResolver}. A
+ * `WeakSet` keyed on object identity cannot be forged from outside this
+ * module, so wrapping (`Layer.merge(LiveResolver, Layer.empty)`), aliasing
+ * (`livePlatformLayer`), or a custom layer never counts as a test resolver.
+ */
+const testResolverLayers = new WeakSet<object>();
+
+/**
  * Hermetic test-double `Resolver` layer with zero global monkey-patching.
+ * The returned layer is registered in the test-resolver allowlist.
  */
 export function TestResolver(impl: Resolver): Layer.Layer<ResolverTag> {
-  return Layer.succeed(ResolverTag, impl);
+  const layer = Layer.succeed(ResolverTag, impl);
+  testResolverLayers.add(layer);
+  return layer;
 }
 
 /** Services provided by {@link EffectBunDns.offlinePlatformLayer} and {@link EffectBunDns.livePlatformLayer}. */
@@ -225,6 +236,20 @@ export class EffectBunDns {
   /** Hermetic test-double `Resolver` layer (alias of {@link TestResolver}). */
   static testResolver(impl: Resolver): Layer.Layer<ResolverTag> {
     return TestResolver(impl);
+  }
+
+  /**
+   * True only for a layer object returned directly by {@link TestResolver}
+   * or {@link EffectBunDns.testResolver}. Any other layer — `LiveResolver`,
+   * `Layer.merge(LiveResolver, Layer.empty)`, `livePlatformLayer`, or a
+   * custom layer — returns false.
+   */
+  static isTestResolverLayer(layer: unknown): boolean {
+    return (
+      typeof layer === "object" &&
+      layer !== null &&
+      testResolverLayers.has(layer)
+    );
   }
 
   /**

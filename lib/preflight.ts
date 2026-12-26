@@ -18,7 +18,6 @@ import * as Layer from "effect/Layer";
 
 import {
   EffectBunDns,
-  LiveResolver,
   PreflightError,
   ResolverTag,
   type PlatformLayerMode,
@@ -51,10 +50,12 @@ export interface PreflightResolverOptions {
    */
   readonly mode?: PlatformLayerMode | undefined;
   /**
-   * Hermetic or custom `Resolver` layer (e.g. `TestResolver(impl)`). It
-   * answers lookups without network access and never enables prefetch,
-   * preconnect, or the TLS probe. The known live resolver (`LiveResolver`)
-   * is ignored unless `mode: "live"` is also passed.
+   * Hermetic `Resolver` layer created by `TestResolver(impl)` (checked by
+   * `EffectBunDns.isTestResolverLayer`). It answers lookups without network
+   * access and never enables prefetch, preconnect, or the TLS probe. Any
+   * other layer — `LiveResolver`, `Layer.merge(LiveResolver, Layer.empty)`,
+   * `EffectBunDns.livePlatformLayer`, or a custom layer — is ignored unless
+   * `mode: "live"` is also passed.
    */
   readonly resolver?: Layer.Layer<ResolverTag> | undefined;
 }
@@ -68,12 +69,12 @@ export class PreflightResolver {
   static route(options: PreflightResolverOptions): ResolverRoute {
     const live = options.mode === "live";
     const injected = options.resolver;
-    if (injected !== undefined) {
-      const injectedIsLive =
-        injected === LiveResolver || injected === EffectBunDns.liveResolver;
-      if (!injectedIsLive) return "injected";
-      return live ? "live" : "offline";
+    if (injected !== undefined && EffectBunDns.isTestResolverLayer(injected)) {
+      // Only layers minted by TestResolver(...) are hermetic by construction.
+      return "injected";
     }
+    // Untagged layers (LiveResolver, wrapped live layers, livePlatformLayer,
+    // arbitrary custom layers) never bypass the offline default.
     return live ? "live" : "offline";
   }
 

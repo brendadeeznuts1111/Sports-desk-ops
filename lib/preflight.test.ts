@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import {
+  EffectBunDns,
   LiveResolver,
   PreflightError,
+  ResolverTag,
   TestResolver,
 } from "./effect_bun_dns.ts";
 import {
@@ -153,5 +156,119 @@ describe("preflight live opt-in", () => {
     const answers = await resolveHost("localhost", { mode: "live" });
     expect(answers.length).toBeGreaterThan(0);
     expect(spies.lookup.mock.calls.length).toBe(1);
+  });
+});
+
+describe("test resolver allowlist", () => {
+  test("only layers minted by TestResolver are recognized", () => {
+    expect(EffectBunDns.isTestResolverLayer(hermetic)).toBe(true);
+    expect(
+      EffectBunDns.isTestResolverLayer(
+        EffectBunDns.testResolver({ lookup: () => Effect.succeed([]) }),
+      ),
+    ).toBe(true);
+    expect(EffectBunDns.isTestResolverLayer(LiveResolver)).toBe(false);
+    expect(EffectBunDns.isTestResolverLayer(EffectBunDns.liveResolver)).toBe(
+      false,
+    );
+    expect(
+      EffectBunDns.isTestResolverLayer(Layer.merge(LiveResolver, Layer.empty)),
+    ).toBe(false);
+    expect(
+      EffectBunDns.isTestResolverLayer(EffectBunDns.livePlatformLayer),
+    ).toBe(false);
+    expect(
+      EffectBunDns.isTestResolverLayer(Layer.merge(hermetic, Layer.empty)),
+    ).toBe(false);
+    expect(EffectBunDns.isTestResolverLayer(undefined)).toBe(false);
+    expect(EffectBunDns.isTestResolverLayer(null)).toBe(false);
+  });
+});
+
+describe("wrapped live resolver stays offline", () => {
+  const wrappedLive = Layer.merge(LiveResolver, Layer.empty);
+
+  /** A custom layer that would call Bun.dns.lookup if it were ever selected. */
+  const customLayer = Layer.succeed(ResolverTag, {
+    lookup: (host: string) =>
+      Effect.tryPromise({
+        try: async () => {
+          const answers = await Bun.dns.lookup(host);
+          return answers.map((answer) => ({
+            address: answer.address,
+            family: answer.family,
+            ttl: answer.ttl,
+          }));
+        },
+        catch: () => new PreflightError({ reason: "custom", host }),
+      }),
+  });
+
+  const cases: ReadonlyArray<
+    readonly [
+      string,
+      Layer.Layer<ResolverTag, never, never> | Layer.Layer<never>,
+    ]
+  > = [
+    ["Layer.merge(LiveResolver, Layer.empty)", wrappedLive],
+    ["EffectBunDns.livePlatformLayer", EffectBunDns.livePlatformLayer],
+    ["LiveResolver", LiveResolver],
+    ["EffectBunDns.liveResolver", EffectBunDns.liveResolver],
+    ["wrapped TestResolver", Layer.merge(hermetic, Layer.empty)],
+    ["arbitrary custom layer", customLayer],
+  ];
+
+  for (const [label, layer] of cases) {
+    test(
+      label + " passed as resolver without mode live fails closed",
+      async () => {
+        const spies = startSpies();
+        const connect = spyOn(Bun, "connect");
+        try {
+          const resolver = layer as Layer.Layer<ResolverTag>;
+          expect(PreflightResolver.route({ resolver })).toBe("offline");
+          expect(PreflightResolver.route({ resolver, mode: "offline" })).toBe(
+            "offline",
+          );
+
+          await expect(
+            resolveHost("localhost", { resolver }),
+          ).rejects.toBeInstanceOf(PreflightError);
+          const result = await preflight("localhost", { resolver });
+          expect(result.ok).toBe(false);
+          expect(result.dns).toEqual([]);
+          expect(result.tls).toBeNull();
+          expect(result.dnsPrefetched).toBe(false);
+          expect(result.error).toContain("offline_egress_disabled");
+
+          expect(egressCounts(spies)).toEqual({
+            lookup: 0,
+            prefetch: 0,
+            preconnect: 0,
+          });
+          expect(connect.mock.calls.length).toBe(0);
+        } finally {
+          connect.mockRestore();
+        }
+      },
+    );
+  }
+
+  test("hermetic TestResolver is still accepted without mode live", async () => {
+    const spies = startSpies();
+    expect(PreflightResolver.route({ resolver: hermetic })).toBe("injected");
+    const answers = await resolveHost("desk.test", { resolver: hermetic });
+    expect(answers).toEqual([{ address: "192.0.2.10", family: 4, ttl: 30 }]);
+    expect(egressCounts(spies)).toEqual({
+      lookup: 0,
+      prefetch: 0,
+      preconnect: 0,
+    });
+  });
+
+  test("explicit mode live still routes live when a wrapped layer is passed", () => {
+    expect(
+      PreflightResolver.route({ resolver: wrappedLive, mode: "live" }),
+    ).toBe("live");
   });
 });
