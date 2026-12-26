@@ -115,18 +115,13 @@ export const LiveResolver: Layer.Layer<ResolverTag> = Layer.succeed(
     lookup: (host, options) =>
       Effect.tryPromise({
         try: () => {
-          if (options === undefined) {
-            return Bun.dns.lookup(host);
-          }
+          // Default to the `system` backend so this matches `BunDns.layer`.
           const bunOptions: {
             family?: BunDnsLookupFamily;
-            backend?: BunDnsLookupBackend;
-          } = {};
-          if (options.family !== undefined) {
+            backend: BunDnsLookupBackend;
+          } = { backend: options?.backend ?? "system" };
+          if (options?.family !== undefined) {
             bunOptions.family = options.family;
-          }
-          if (options.backend !== undefined) {
-            bunOptions.backend = options.backend;
           }
           return Bun.dns.lookup(host, bunOptions);
         },
@@ -276,11 +271,16 @@ export class EffectBunDns {
     extra: Layer.Layer<ROut, E, RIn>,
     options?: { readonly mode?: PlatformLayerMode | undefined },
   ): Layer.Layer<EffectBunPlatformServices | ROut, E, RIn> {
-    const base =
-      options?.mode === "live"
-        ? EffectBunDns.livePlatformLayer
-        : EffectBunDns.offlinePlatformLayer;
-    return Layer.merge(base, extra);
+    if (options?.mode === "live") {
+      return Layer.merge(EffectBunDns.livePlatformLayer, extra);
+    }
+    // Offline (default): `Layer.merge` combines contexts with
+    // `Context.mergeAll`, where later layers overwrite earlier ones on a
+    // service collision (effect@4.2.2). Placing `offlinePlatformLayer` on the
+    // right means `offlineDnsLayer` + `OfflineResolver` win over `extra`, so
+    // passing `EffectBunDns.layer` or `LiveResolver` cannot re-enable DNS
+    // egress. Non-DNS services from `extra` stay available.
+    return Layer.merge(extra, EffectBunDns.offlinePlatformLayer);
   }
 
   /** Looks up `host` through the active direct {@link ResolverTag} layer. */

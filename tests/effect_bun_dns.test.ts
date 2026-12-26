@@ -254,6 +254,136 @@ describe("EffectBunDns layer composition", () => {
       EffectBunDns.lookup("localhost").pipe(Effect.provide(emptyLayer)),
     );
     expect(Exit.isFailure(missingExit)).toBe(true);
+    if (!Exit.isFailure(missingExit)) {
+      throw new Error("effect_bun_dns test: expected missing config to fail");
+    }
+    const missing = Cause.findError(missingExit.cause);
+    if (Result.isFailure(missing)) {
+      throw new Error("effect_bun_dns test: missing config carried no error");
+    }
+    expect((missing.success as { readonly _tag?: string })._tag).toBe(
+      "ConfigError",
+    );
+    expect(missing.success).toBeInstanceOf(Config.ConfigError);
+  });
+});
+
+describe("EffectBunDns offline platform lock", () => {
+  /**
+   * Counts calls to `Bun.dns.lookup` while `run` executes, restoring the
+   * original afterwards. A zero count proves no outgoing DNS lookup happened.
+   */
+  async function countDnsLookups(run: () => Promise<void>): Promise<number> {
+    const original = Bun.dns.lookup;
+    let calls = 0;
+    const spy = ((...args: Parameters<typeof original>) => {
+      calls += 1;
+      return original(...args);
+    }) as typeof original;
+    Bun.dns.lookup = spy;
+    try {
+      await run();
+    } finally {
+      Bun.dns.lookup = original;
+    }
+    return calls;
+  }
+
+  test("makePlatformLayer(EffectBunDns.layer) stays fail closed with zero DNS lookups", async () => {
+    const layer = EffectBunDns.makePlatformLayer(EffectBunDns.layer);
+    const calls = await countDnsLookups(async () => {
+      for (const host of ["localhost", "example.com"]) {
+        const exit = await Effect.runPromiseExit(
+          EffectBunDns.lookup(host).pipe(Effect.provide(layer)),
+        );
+        const error = dnsErrorOf(exit);
+        expect(error._tag).toBe("DnsError");
+        expect(error.reason).toBe("Refused");
+      }
+      const resolveExit = await Effect.runPromiseExit(
+        EffectBunDns.resolve("localhost", "A").pipe(Effect.provide(layer)),
+      );
+      expect(dnsErrorOf(resolveExit).reason).toBe("Refused");
+    });
+    expect(calls).toBe(0);
+  });
+
+  test("makePlatformLayer(LiveResolver) stays fail closed with zero DNS lookups", async () => {
+    const layer = EffectBunDns.makePlatformLayer(LiveResolver);
+    const calls = await countDnsLookups(async () => {
+      for (const host of ["localhost", "example.com"]) {
+        const exit = await Effect.runPromiseExit(
+          EffectBunDns.resolveDirect(host).pipe(Effect.provide(layer)),
+        );
+        const error = preflightErrorOf(exit);
+        expect(error._tag).toBe("PreflightError");
+        expect(error.reason).toBe("offline_egress_disabled");
+        expect(error.host).toBe(host);
+      }
+      // The Effect Dns service from the offline base is still fail closed.
+      const dnsExit = await Effect.runPromiseExit(
+        EffectBunDns.lookup("localhost").pipe(Effect.provide(layer)),
+      );
+      expect(dnsErrorOf(dnsExit).reason).toBe("Refused");
+    });
+    expect(calls).toBe(0);
+
+    // Non-DNS services merged in from extra remain available.
+    const withExtra = EffectBunDns.makePlatformLayer(
+      Layer.merge(LiveResolver, Layer.succeed(ExtraDeskTag, { label: "kept" })),
+    );
+    const label = await Effect.runPromise(
+      ExtraDeskTag.use((svc) => Effect.succeed(svc.label)).pipe(
+        Effect.provide(withExtra),
+      ),
+    );
+    expect(label).toBe("kept");
+    const blocked = await Effect.runPromiseExit(
+      EffectBunDns.resolveDirect("localhost").pipe(Effect.provide(withExtra)),
+    );
+    expect(preflightErrorOf(blocked).reason).toBe("offline_egress_disabled");
+  });
+
+  test("explicit live mode still lets extra supply live DNS", async () => {
+    const layer = EffectBunDns.makePlatformLayer(EffectBunDns.layer, {
+      mode: "live",
+    });
+    const addresses = await Effect.runPromise(
+      EffectBunDns.lookup("localhost").pipe(Effect.provide(layer)),
+    );
+    expect(addresses.length).toBeGreaterThan(0);
+  });
+
+  test("LiveResolver defaults backend to system when omitted", async () => {
+    const original = Bun.dns.lookup;
+    const seen: Array<unknown> = [];
+    const spy = ((host: string, options?: unknown) => {
+      seen.push(options);
+      return original(host, options as Parameters<typeof original>[1]);
+    }) as typeof original;
+    Bun.dns.lookup = spy;
+    try {
+      await Effect.runPromise(
+        EffectBunDns.resolveDirect("localhost").pipe(
+          Effect.provide(LiveResolver),
+        ),
+      );
+      await Effect.runPromise(
+        EffectBunDns.resolveDirect("localhost", { family: "IPv4" }).pipe(
+          Effect.provide(LiveResolver),
+        ),
+      );
+      await Effect.runPromise(
+        EffectBunDns.resolveDirect("localhost", {
+          backend: "c-ares",
+        }).pipe(Effect.provide(LiveResolver)),
+      );
+    } finally {
+      Bun.dns.lookup = original;
+    }
+    expect(seen[0]).toEqual({ backend: "system" });
+    expect(seen[1]).toEqual({ backend: "system", family: "IPv4" });
+    expect(seen[2]).toEqual({ backend: "c-ares" });
   });
 });
 
