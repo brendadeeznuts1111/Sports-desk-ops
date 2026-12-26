@@ -1,11 +1,18 @@
 /**
  * @file lib/effect_bun_dns.ts
- * @description Standalone Effect v4 `Dns` wiring on `@effect/platform-bun` `BunDns`.
+ * @description Standalone Effect v4 `Dns` and direct-`Bun.dns` `Resolver`
+ * wiring on `@effect/platform-bun` `BunDns`.
  *
- * Provides the default system-resolver layer, a config-driven layer, a composed
- * platform layer (`BunServices.layer` + `BunDns.layer`) that later Bun platform
- * services can merge into, typed `lookup` / `resolve` / `reverse` wrappers over
- * the `Dns` service, and test-double layers.
+ * Provides:
+ * - Swappable direct-`Bun.dns` `Resolver` service (`ResolverTag`) with typed
+ *   `PreflightError` and three layers: `OfflineResolver` (fail-closed default,
+ *   zero outgoing DNS/network hits), `LiveResolver` (explicit opt-in wrapping
+ *   `Bun.dns.lookup`), and `TestResolver` (hermetic mock layer).
+ * - Fail-closed `offlinePlatformLayer` / `defaultPlatformLayer` (zero DNS
+ *   egress by default) and explicit opt-in `livePlatformLayer`
+ *   (`BunServices.layer` + `BunDns.layer` + `LiveResolver`).
+ * - `BunDns.layer`, `BunDns.layerConfig`, typed `lookup` / `resolve` /
+ *   `reverse` wrappers over the Effect `Dns` service, and test-double layers.
  *
  * Resolver behavior (installed `@effect/platform-bun@4.2.2`):
  * - `lookup` uses `Bun.dns.lookup` with the `system` backend (`getaddrinfo`,
@@ -27,6 +34,8 @@ import * as BunDns from "@effect/platform-bun/BunDns";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import type * as Arr from "effect/Array";
 import type * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Dns } from "effect/net";
@@ -38,8 +47,111 @@ export type EffectBunDnsOptions = BunDns.Options;
 /** Config input accepted by {@link EffectBunDns.layerConfig}. */
 export type EffectBunDnsConfig = Config.Wrap<BunDns.Options>;
 
-/** Services provided by {@link EffectBunDns.livePlatformLayer}. */
-export type EffectBunPlatformServices = BunServices.BunServices | Dns.Dns;
+/** Family options accepted by `Bun.dns.lookup`. */
+export type BunDnsLookupFamily = 4 | 6 | 0 | "IPv4" | "IPv6" | "any";
+
+/** Backend options accepted by `Bun.dns.lookup`. */
+export type BunDnsLookupBackend = "libc" | "c-ares" | "system" | "getaddrinfo";
+
+/** Options passed through to direct `Bun.dns.lookup`. */
+export interface ResolverLookupOptions {
+  readonly family?: BunDnsLookupFamily | undefined;
+  readonly backend?: BunDnsLookupBackend | undefined;
+}
+
+/** Record shape returned by `Bun.dns.lookup`. */
+export interface ResolvedAddress {
+  readonly address: string;
+  readonly family: 4 | 6;
+  readonly ttl: number;
+}
+
+/**
+ * Typed failure returned by {@link Resolver} lookups (including fail-closed
+ * {@link OfflineResolver} rejections).
+ */
+export class PreflightError extends Data.TaggedError("PreflightError")<{
+  readonly reason: string;
+  readonly host?: string;
+}> {}
+
+/** Direct-`Bun.dns` resolver service contract. */
+export interface Resolver {
+  readonly lookup: (
+    host: string,
+    options?: ResolverLookupOptions,
+  ) => Effect.Effect<ReadonlyArray<ResolvedAddress>, PreflightError>;
+}
+
+/** Effect v4 `Context.Service` tag for the direct-`Bun.dns` {@link Resolver}. */
+export class ResolverTag extends Context.Service<ResolverTag, Resolver>()(
+  "Resolver",
+) {}
+
+/**
+ * Explicit default `Resolver` layer: fail-closed with zero outgoing DNS or
+ * network hits to any domain.
+ */
+export const OfflineResolver: Layer.Layer<ResolverTag> = Layer.succeed(
+  ResolverTag,
+  {
+    lookup: (host) =>
+      Effect.fail(
+        new PreflightError({
+          reason: "offline_egress_disabled",
+          host,
+        }),
+      ),
+  },
+);
+
+/**
+ * Explicit opt-in `Resolver` layer wrapping `Bun.dns.lookup` directly with
+ * family and backend options. Leaves `lib/preflight.ts` untouched.
+ */
+export const LiveResolver: Layer.Layer<ResolverTag> = Layer.succeed(
+  ResolverTag,
+  {
+    lookup: (host, options) =>
+      Effect.tryPromise({
+        try: () => {
+          if (options === undefined) {
+            return Bun.dns.lookup(host);
+          }
+          const bunOptions: {
+            family?: BunDnsLookupFamily;
+            backend?: BunDnsLookupBackend;
+          } = {};
+          if (options.family !== undefined) {
+            bunOptions.family = options.family;
+          }
+          if (options.backend !== undefined) {
+            bunOptions.backend = options.backend;
+          }
+          return Bun.dns.lookup(host, bunOptions);
+        },
+        catch: (cause) =>
+          new PreflightError({
+            reason: cause instanceof Error ? cause.message : String(cause),
+            host,
+          }),
+      }),
+  },
+);
+
+/**
+ * Hermetic test-double `Resolver` layer with zero global monkey-patching.
+ */
+export function TestResolver(impl: Resolver): Layer.Layer<ResolverTag> {
+  return Layer.succeed(ResolverTag, impl);
+}
+
+/** Services provided by {@link EffectBunDns.offlinePlatformLayer} and {@link EffectBunDns.livePlatformLayer}. */
+export type EffectBunPlatformServices =
+  BunServices.BunServices | Dns.Dns | ResolverTag;
+
+/** Platform layer mode selector for {@link EffectBunDns.makePlatformLayer}. */
+export type PlatformLayerMode = "offline" | "live";
 
 /** Platform resolver callbacks accepted by {@link EffectBunDns.testDoubleLayer}. */
 export interface DnsTestDouble {
@@ -65,11 +177,58 @@ type LookupResult<F extends NetAddress.IpFamily> = Arr.NonEmptyReadonlyArray<
 >;
 
 /**
- * Static accessors for the Effect v4 Bun `Dns` integration.
+ * Static accessors for the Effect v4 Bun `Dns` and direct `Resolver`
+ * integration.
  */
 export class EffectBunDns {
-  /** Bun `Dns` layer using the system resolver configuration. */
+  /** Bun `Dns` layer using the system resolver configuration (explicit opt-in). */
   static readonly layer: Layer.Layer<Dns.Dns> = BunDns.layer;
+
+  /**
+   * Fail-closed `Dns` layer for zero-egress / offline mode. Refuses every
+   * `lookup`, `resolve`, and `reverse` call with `DnsError(Refused)` without
+   * making any outgoing network or DNS request.
+   */
+  static readonly offlineDnsLayer: Layer.Layer<Dns.Dns> = Layer.succeed(
+    Dns.Dns,
+    Dns.make({
+      lookup: (host) =>
+        Effect.fail(
+          new Dns.DnsError({
+            reason: "Refused",
+            method: "lookup",
+            hostname: String(host),
+          }),
+        ),
+      resolve: (name) =>
+        Effect.fail(
+          new Dns.DnsError({
+            reason: "Refused",
+            method: "resolve",
+            hostname: String(name),
+          }),
+        ),
+      reverse: (address) =>
+        Effect.fail(
+          new Dns.DnsError({
+            reason: "Refused",
+            method: "reverse",
+            hostname: String(address),
+          }),
+        ),
+    }),
+  );
+
+  /** Fail-closed default direct `Resolver` layer (alias of {@link OfflineResolver}). */
+  static readonly offlineResolver: Layer.Layer<ResolverTag> = OfflineResolver;
+
+  /** Explicit opt-in direct `Bun.dns.lookup` `Resolver` layer (alias of {@link LiveResolver}). */
+  static readonly liveResolver: Layer.Layer<ResolverTag> = LiveResolver;
+
+  /** Hermetic test-double `Resolver` layer (alias of {@link TestResolver}). */
+  static testResolver(impl: Resolver): Layer.Layer<ResolverTag> {
+    return TestResolver(impl);
+  }
 
   /**
    * Bun `Dns` layer whose name servers, timeout, and tries are read from
@@ -82,21 +241,58 @@ export class EffectBunDns {
   }
 
   /**
-   * `BunServices.layer` (child process, filesystem, path, stdio, terminal)
-   * merged with `BunDns.layer`.
+   * Fail-closed default platform layer: `BunServices.layer` merged with
+   * `offlineDnsLayer` and `OfflineResolver` (zero outgoing DNS egress).
    */
-  static readonly livePlatformLayer: Layer.Layer<EffectBunPlatformServices> =
-    Layer.mergeAll(BunServices.layer, BunDns.layer);
+  static readonly offlinePlatformLayer: Layer.Layer<EffectBunPlatformServices> =
+    Layer.mergeAll(
+      BunServices.layer,
+      EffectBunDns.offlineDnsLayer,
+      OfflineResolver,
+    );
 
   /**
-   * {@link EffectBunDns.livePlatformLayer} merged with more layers, so later
-   * Bun platform services (`BunHttpServer`, `BunHttpClient`, `BunWorker`,
-   * `BunRedis`, ...) can plug in without rebuilding the base.
+   * Default platform layer export — fail-closed/offline for DNS until live
+   * egress is explicitly opted into via {@link EffectBunDns.livePlatformLayer}.
+   */
+  static readonly defaultPlatformLayer: Layer.Layer<EffectBunPlatformServices> =
+    EffectBunDns.offlinePlatformLayer;
+
+  /**
+   * Explicit opt-in live platform layer: `BunServices.layer` (child process,
+   * filesystem, path, stdio, terminal) merged with `BunDns.layer` and
+   * `LiveResolver`.
+   */
+  static readonly livePlatformLayer: Layer.Layer<EffectBunPlatformServices> =
+    Layer.mergeAll(BunServices.layer, BunDns.layer, LiveResolver);
+
+  /**
+   * Merges extra layers onto the platform base so later Bun platform services
+   * (`BunHttpServer`, `BunHttpClient`, `BunWorker`, `BunRedis`, ...) can plug
+   * in without rebuilding the base. Defaults to fail-closed `offline` mode;
+   * pass `{ mode: "live" }` to opt into live DNS egress.
    */
   static makePlatformLayer<ROut, E = never, RIn = never>(
     extra: Layer.Layer<ROut, E, RIn>,
+    options?: { readonly mode?: PlatformLayerMode | undefined },
   ): Layer.Layer<EffectBunPlatformServices | ROut, E, RIn> {
-    return Layer.merge(EffectBunDns.livePlatformLayer, extra);
+    const base =
+      options?.mode === "live"
+        ? EffectBunDns.livePlatformLayer
+        : EffectBunDns.offlinePlatformLayer;
+    return Layer.merge(base, extra);
+  }
+
+  /** Looks up `host` through the active direct {@link ResolverTag} layer. */
+  static resolveDirect(
+    host: string,
+    options?: ResolverLookupOptions,
+  ): Effect.Effect<
+    ReadonlyArray<ResolvedAddress>,
+    PreflightError,
+    ResolverTag
+  > {
+    return ResolverTag.use((resolver) => resolver.lookup(host, options));
   }
 
   /** Looks up addresses for `host`, restricted to one family. */

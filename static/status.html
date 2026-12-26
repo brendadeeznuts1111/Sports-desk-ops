@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SportsDesk Status</title>
+    <title>SportsDesk Status — OFFLINE</title>
     <style>
       body {
         font-family: system-ui, sans-serif;
@@ -29,52 +29,85 @@
       .bad {
         color: #ef4444;
       }
+      .offline-banner {
+        background: #0d1527;
+        border: 1px solid #ef4444;
+        border-radius: 8px;
+        padding: 1rem;
+        margin: 0 0 1.25rem;
+      }
+      .service-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 1.25rem;
+        display: grid;
+        gap: 0.5rem;
+      }
+      .service-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: #0d1527;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
+        padding: 0.75rem 1rem;
+      }
+      .badge-offline {
+        color: #ef4444;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
     </style>
   </head>
   <body>
     <h1>SportsDesk Status</h1>
-    <p id="summary">Loading…</p>
-    <pre id="payload"></pre>
-    <script>
-      // No innerHTML: the repo's check:innerhtml gate treats a dynamic assignment as unsafe even
-      // when every branch is a literal. Build the status line from DOM nodes instead.
-      function setSummary(tone, label, detail) {
-        const summary = document.getElementById("summary");
-        const dot = document.createElement("span");
-        dot.className = tone;
-        dot.textContent = "\u25cf ";
-        dot.setAttribute("aria-hidden", "true");
-        const text = document.createElement("strong");
-        text.textContent = label;
-        summary.replaceChildren(dot, text);
-        if (detail) {
-          const rest = document.createElement("span");
-          rest.textContent = " \u2014 " + detail;
-          summary.appendChild(rest);
-        }
-      }
-
-      fetch("/api/status", { cache: "no-store" })
-        .then((r) => r.json())
-        .then((d) => {
-          const failed = Object.entries(d.checks || {})
-            .filter(([, state]) => state !== "ok")
-            .map(([name]) => name);
-          setSummary(
-            d.ok ? "ok" : "bad",
-            d.ok ? "serving" : "degraded",
-            failed.length > 0 ? "failed checks: " + failed.join(", ") : "",
-          );
-          document.getElementById("payload").textContent = JSON.stringify(
-            d,
-            null,
-            2,
-          );
-        })
-        .catch((e) => {
-          setSummary("bad", "unreachable", String(e));
-          document.getElementById("payload").textContent = String(e);
-        });
-    </script>
+    <div id="offline-banner" class="offline-banner" role="status">
+      <strong class="bad">OFFLINE — ZERO-EGRESS MODE</strong>
+      <p>
+        All outgoing network requests, live polling, and remote probes are
+        disabled. Every service below is explicitly marked OFFLINE with no live
+        or synthetic metrics.
+      </p>
+    </div>
+    <p id="summary">
+      <span class="bad" aria-hidden="true">&#9679; </span
+      ><strong>OFFLINE</strong> — Zero-egress mode active; outgoing probes
+      disabled
+    </p>
+    <ul id="services" class="service-list" aria-label="Service status">
+      <li class="service-item" data-service="daemon-api" data-state="offline">
+        <span>Daemon HTTP API (/api/status)</span>
+        <span class="badge-offline">OFFLINE</span>
+      </li>
+      <li class="service-item" data-service="live-refresh" data-state="offline">
+        <span>Live Refresh Loop</span>
+        <span class="badge-offline">OFFLINE</span>
+      </li>
+      <li class="service-item" data-service="telegram" data-state="offline">
+        <span>Telegram Service &amp; Scheduler</span>
+        <span class="badge-offline">OFFLINE</span>
+      </li>
+      <li class="service-item" data-service="dns-egress" data-state="offline">
+        <span>DNS Preflight &amp; Outgoing Egress</span>
+        <span class="badge-offline">OFFLINE</span>
+      </li>
+      <li class="service-item" data-service="market-probes" data-state="offline">
+        <span>External Market &amp; Feed Probes</span>
+        <span class="badge-offline">OFFLINE</span>
+      </li>
+    </ul>
+    <pre id="payload">{
+  "ok": false,
+  "status": "offline",
+  "egress": "disabled",
+  "checks": {
+    "daemonApi": "offline",
+    "liveRefresh": "offline",
+    "telegram": "offline",
+    "dnsEgress": "offline",
+    "marketProbes": "offline"
+  },
+  "metrics": null
+}</pre>
   </body>
 </html>

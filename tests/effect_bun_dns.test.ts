@@ -1,13 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystemModule from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import { Dns, NetAddress } from "effect/net";
 import * as Result from "effect/Result";
 
-import { EffectBunDns } from "../lib/effect_bun_dns.ts";
+import {
+  EffectBunDns,
+  LiveResolver,
+  OfflineResolver,
+  PreflightError,
+  ResolverTag,
+  TestResolver,
+} from "../lib/effect_bun_dns.ts";
 
 const LOOPBACK = new Set(["127.0.0.1", "::1"]);
 
@@ -32,6 +42,21 @@ function dnsErrorOf<A, E>(exit: Exit.Exit<A, E>): Dns.DnsError {
   return error;
 }
 
+function preflightErrorOf<A, E>(exit: Exit.Exit<A, E>): PreflightError {
+  if (!Exit.isFailure(exit)) {
+    throw new Error("effect_bun_dns test: expected a PreflightError failure");
+  }
+  const found = Cause.findError(exit.cause);
+  if (Result.isFailure(found)) {
+    throw new Error("effect_bun_dns test: failure carried no PreflightError");
+  }
+  const error = found.success;
+  if (!(error instanceof PreflightError)) {
+    throw new Error("effect_bun_dns test: failure was not a PreflightError");
+  }
+  return error;
+}
+
 function failingDouble(
   method: Dns.DnsError["method"],
   reason: Dns.DnsErrorReason,
@@ -41,38 +66,194 @@ function failingDouble(
   );
 }
 
+class ExtraDeskTag extends Context.Service<
+  ExtraDeskTag,
+  { readonly label: string }
+>()("ExtraDeskTag") {}
+
+describe("EffectBunDns direct Resolver layers", () => {
+  test("OfflineResolver blocks all domain lookups with typed PreflightError and zero network hits", async () => {
+    for (const host of ["localhost", "example.com", "api.4casters.io"]) {
+      const exit = await Effect.runPromiseExit(
+        EffectBunDns.resolveDirect(host).pipe(Effect.provide(OfflineResolver)),
+      );
+      const error = preflightErrorOf(exit);
+      expect(error._tag).toBe("PreflightError");
+      expect(error.reason).toBe("offline_egress_disabled");
+      expect(error.host).toBe(host);
+    }
+  });
+
+  test("ResolverTag swaps cleanly between OfflineResolver, TestResolver, and LiveResolver", async () => {
+    const program = Effect.gen(function* () {
+      const resolver = yield* ResolverTag;
+      return yield* resolver.lookup("localhost", {
+        family: "IPv4",
+        backend: "system",
+      });
+    });
+
+    // 1. OfflineResolver (fail-closed default)
+    const offlineExit = await Effect.runPromiseExit(
+      program.pipe(Effect.provide(OfflineResolver)),
+    );
+    const offlineError = preflightErrorOf(offlineExit);
+    expect(offlineError.reason).toBe("offline_egress_disabled");
+    expect(offlineError.host).toBe("localhost");
+
+    // 2. TestResolver (hermetic mock, zero global monkey-patching)
+    const seen: Array<{ readonly host: string; readonly family: unknown }> = [];
+    const mockLayer = TestResolver({
+      lookup: (host, options) => {
+        seen.push({ host, family: options?.family });
+        return Effect.succeed([{ address: "127.0.0.1", family: 4, ttl: 0 }]);
+      },
+    });
+    const mocked = await Effect.runPromise(
+      program.pipe(Effect.provide(mockLayer)),
+    );
+    expect(mocked).toEqual([{ address: "127.0.0.1", family: 4, ttl: 0 }]);
+    expect(seen).toEqual([{ host: "localhost", family: "IPv4" }]);
+
+    // 3. LiveResolver (explicit opt-in wrapping Bun.dns.lookup)
+    const live = await Effect.runPromise(
+      program.pipe(Effect.provide(LiveResolver)),
+    );
+    expect(live.length).toBeGreaterThan(0);
+    for (const entry of live) {
+      expect(entry.family).toBe(4);
+      expect(LOOPBACK.has(entry.address)).toBe(true);
+    }
+  });
+
+  test("TestResolver propagates typed PreflightError failures", async () => {
+    const failingLayer = EffectBunDns.testResolver({
+      lookup: (host) =>
+        Effect.fail(new PreflightError({ reason: "mock_refused", host })),
+    });
+    const exit = await Effect.runPromiseExit(
+      EffectBunDns.resolveDirect("desk.local").pipe(
+        Effect.provide(failingLayer),
+      ),
+    );
+    const error = preflightErrorOf(exit);
+    expect(error._tag).toBe("PreflightError");
+    expect(error.reason).toBe("mock_refused");
+    expect(error.host).toBe("desk.local");
+  });
+});
+
 describe("EffectBunDns layer composition", () => {
-  test("livePlatformLayer provides BunServices and BunDns together", async () => {
+  test("defaultPlatformLayer / offlinePlatformLayer provides BunServices while failing closed for DNS", async () => {
+    const fsProgram = Effect.gen(function* () {
+      const fs = yield* FileSystemModule.FileSystem;
+      return yield* fs.exists("package.json");
+    });
+    const exists = await Effect.runPromise(
+      fsProgram.pipe(Effect.provide(EffectBunDns.defaultPlatformLayer)),
+    );
+    expect(exists).toBe(true);
+
+    const directExit = await Effect.runPromiseExit(
+      EffectBunDns.resolveDirect("localhost").pipe(
+        Effect.provide(EffectBunDns.defaultPlatformLayer),
+      ),
+    );
+    expect(preflightErrorOf(directExit).reason).toBe("offline_egress_disabled");
+
+    const dnsExit = await Effect.runPromiseExit(
+      EffectBunDns.lookup("localhost").pipe(
+        Effect.provide(EffectBunDns.offlinePlatformLayer),
+      ),
+    );
+    expect(dnsErrorOf(dnsExit).reason).toBe("Refused");
+  });
+
+  test("livePlatformLayer provides BunServices, BunDns, and LiveResolver together", async () => {
     const program = Effect.gen(function* () {
       const fs = yield* FileSystemModule.FileSystem;
       const addresses = yield* EffectBunDns.lookup("localhost");
-      return { exists: yield* fs.exists("package.json"), addresses };
+      const direct = yield* EffectBunDns.resolveDirect("localhost", {
+        backend: "system",
+      });
+      return {
+        exists: yield* fs.exists("package.json"),
+        addresses,
+        direct,
+      };
     });
     const result = await Effect.runPromise(
       program.pipe(Effect.provide(EffectBunDns.livePlatformLayer)),
     );
     expect(result.exists).toBe(true);
     expect(result.addresses.length).toBeGreaterThan(0);
+    expect(result.direct.length).toBeGreaterThan(0);
   });
 
-  test("makePlatformLayer merges an extra layer onto the platform layer", async () => {
-    const merged = EffectBunDns.makePlatformLayer(BunServices.layer);
-    const addresses = await Effect.runPromise(
-      EffectBunDns.lookup("localhost").pipe(Effect.provide(merged)),
-    );
-    expect(addresses.length).toBeGreaterThan(0);
-  });
+  test("makePlatformLayer merges a distinct extra service (offline default and explicit live opt-in)", async () => {
+    const extraLayer = Layer.succeed(ExtraDeskTag, { label: "extra-service" });
 
-  test("layerConfig with empty options resolves localhost", async () => {
-    const addresses = await Effect.runPromise(
-      EffectBunDns.lookup("localhost").pipe(
-        Effect.provide(EffectBunDns.layerConfig({})),
+    // Default mode: offline / fail-closed for DNS, extra service available.
+    const offlineMerged = EffectBunDns.makePlatformLayer(extraLayer);
+    const offlineExtra = await Effect.runPromise(
+      ExtraDeskTag.use((svc) => Effect.succeed(svc.label)).pipe(
+        Effect.provide(offlineMerged),
       ),
+    );
+    expect(offlineExtra).toBe("extra-service");
+    const blockedExit = await Effect.runPromiseExit(
+      EffectBunDns.resolveDirect("localhost").pipe(
+        Effect.provide(offlineMerged),
+      ),
+    );
+    expect(preflightErrorOf(blockedExit).reason).toBe(
+      "offline_egress_disabled",
+    );
+
+    // Explicit live mode: extra service + live DNS together.
+    const liveMerged = EffectBunDns.makePlatformLayer(extraLayer, {
+      mode: "live",
+    });
+    const liveResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        const extra = yield* ExtraDeskTag;
+        const addresses = yield* EffectBunDns.lookup("localhost");
+        return { label: extra.label, count: addresses.length };
+      }).pipe(Effect.provide(liveMerged)),
+    );
+    expect(liveResult.label).toBe("extra-service");
+    expect(liveResult.count).toBeGreaterThan(0);
+  });
+
+  test("layerConfig reads options from a real ConfigProvider", async () => {
+    const provider = ConfigProvider.fromUnknown({
+      DNS_TIMEOUT: "2 seconds",
+      DNS_TRIES: "2",
+    });
+    const configLayer = EffectBunDns.layerConfig({
+      timeout: Config.Duration("DNS_TIMEOUT"),
+      tries: Config.Int("DNS_TRIES"),
+    }).pipe(Layer.provide(ConfigProvider.layer(provider)));
+
+    const addresses = await Effect.runPromise(
+      EffectBunDns.lookup("localhost").pipe(Effect.provide(configLayer)),
     );
     expect(addresses.length).toBeGreaterThan(0);
     for (const address of formatted(addresses)) {
       expect(LOOPBACK.has(address)).toBe(true);
     }
+
+    // Prove layerConfig actually reads from ConfigProvider by failing when a required key is absent.
+    const emptyLayer = EffectBunDns.layerConfig({
+      timeout: Config.Duration("DNS_TIMEOUT"),
+      tries: Config.Int("DNS_TRIES"),
+    }).pipe(
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({}))),
+    );
+    const missingExit = await Effect.runPromiseExit(
+      EffectBunDns.lookup("localhost").pipe(Effect.provide(emptyLayer)),
+    );
+    expect(Exit.isFailure(missingExit)).toBe(true);
   });
 });
 
