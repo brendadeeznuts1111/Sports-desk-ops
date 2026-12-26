@@ -112,18 +112,19 @@ describe("capture:preflight CLI run", () => {
 
   test("program effect records the offline failure exit code", async () => {
     const spies = spyEgress();
-    const previous = process.exitCode;
-    try {
-      await Effect.runPromise(
-        CapturePreflightCli.program(["--host", "localhost"], {
-          stdout: () => {},
-          stderr: () => {},
-        }),
-      );
-      expect(process.exitCode).toBe(1);
-    } finally {
-      process.exitCode = previous;
-    }
+    const recorded: number[] = [];
+    const before = process.exitCode;
+    await Effect.runPromise(
+      CapturePreflightCli.program(["--host", "localhost"], {
+        stdout: () => {},
+        stderr: () => {},
+        setExitCode: (code) => {
+          recorded.push(code);
+        },
+      }),
+    );
+    expect(recorded).toEqual([1]);
+    expect(process.exitCode).toBe(before);
     expect(counts(spies)).toEqual(ZERO);
   });
 

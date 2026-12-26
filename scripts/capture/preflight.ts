@@ -72,6 +72,12 @@ export interface CapturePreflightRunOptions {
   readonly resolver?: Layer.Layer<ResolverTag> | undefined;
   readonly stdout?: ((text: string) => void) | undefined;
   readonly stderr?: ((text: string) => void) | undefined;
+  /**
+   * Records a nonzero exit code for {@link CapturePreflightCli.program}.
+   * Defaults to assigning `process.exitCode`; tests inject a recorder so
+   * they never mutate the test runner's `process.exitCode`.
+   */
+  readonly setExitCode?: ((code: number) => void) | undefined;
 }
 
 /** Static helpers for the `capture:preflight` CLI. */
@@ -149,7 +155,13 @@ export class CapturePreflightCli {
   ): Effect.Effect<void> {
     return Effect.promise(() => CapturePreflightCli.run(argv, options)).pipe(
       Effect.map((code) => {
-        if (code !== 0) process.exitCode = code;
+        if (code === 0) return;
+        const setExitCode =
+          options.setExitCode ??
+          ((next: number) => {
+            process.exitCode = next;
+          });
+        setExitCode(code);
       }),
     );
   }
