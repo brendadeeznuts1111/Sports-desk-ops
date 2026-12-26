@@ -27,7 +27,8 @@
  * - TLSA records are not supported; TLSA queries fail with `DnsError` reason
  *   `Unsupported`.
  * - `Bun.dns.prefetch` and `Bun.dns.getCacheStats` stay in `lib/preflight.ts`;
- *   this module does not wrap them.
+ *   this module does not wrap them. `lib/preflight.ts` routes its lookups
+ *   through `ResolverTag` / `makePlatformLayer` and defaults to offline.
  */
 
 import * as BunDns from "@effect/platform-bun/BunDns";
@@ -107,7 +108,8 @@ export const OfflineResolver: Layer.Layer<ResolverTag> = Layer.succeed(
 
 /**
  * Explicit opt-in `Resolver` layer wrapping `Bun.dns.lookup` directly with
- * family and backend options. Leaves `lib/preflight.ts` untouched.
+ * family and backend options. Used by `lib/preflight.ts` only on explicit
+ * `{ mode: "live" }` opt-in.
  */
 export const LiveResolver: Layer.Layer<ResolverTag> = Layer.succeed(
   ResolverTag,
